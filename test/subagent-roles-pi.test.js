@@ -317,6 +317,7 @@ test(
       "the Executor's task tells it to read the checkout's pitfalls"
     );
     assert.match(system, /You are the Executor/, "the role line is the in-process role line");
+    assert.match(system, /Built-in web tools.*`search`.*`visit`/);
     assert.match(system, /Use ask_main.*Ask Maestro/, "the ask_main guidance reaches the model");
     assert.match(system, /send_peer_message/, "the peer-message guidance reaches the model");
     assert.doesNotMatch(system, /submit_review/, "review submission belongs to the Reviewer");
@@ -344,6 +345,9 @@ test(
         const declared = toolNames(body);
         assert.equal(declared.includes("search"), false, "search off means no search tool is declared");
         assert.equal(declared.includes("visit"), false, "search off means no visit tool is declared");
+        const system = body.messages.find((message) => message.role === "system").content;
+        assert.match(system, /Built-in web search is unavailable/);
+        assert.doesNotMatch(system, /`search`|`visit`|`tool_search`/);
         return { text: "NO_WEB" };
       }
     });
@@ -397,6 +401,8 @@ test(
 
     const system = request.messages.find((message) => message.role === "system").content;
     assert.match(system, /independent Reviewer/, "the role line is the in-process Reviewer line");
+    assert.match(system, /Built-in web tools.*`search`.*`visit`/);
+    assert.match(system, /Independently verify material external claims/);
     assert.match(
       firstUserText(request),
       /docs\/pitfalls\/README\.md, indexed by trigger/,

@@ -296,7 +296,7 @@ export function agentToolNames(definition: AgentDefinition): string[] {
 /** The Main system prompt section that lists the user's Agents. */
 export function customAgentsPrompt(agents: AgentDefinition[]): string {
   return [
-    "The user defined these Agents. Delegate to one with call_subagent agent=<name> when its description fits the work; omit agent for the built-in Executor or Reviewer. A write Agent changes code in its own checkout; a read Agent examines a copy and answers in text.",
+    "When delegating, select a matching custom Agent with call_subagent agent=<name>. Omit agent for the built-in Executor or Reviewer. A write Agent needs developmentId for a separate checkout. A read Agent inspects a copy and answers in text.",
     ...agents.map(
       (agent) => `- ${agent.name} (${agent.permission}): ${agent.description.replace(/\s+/g, " ")}`
     )

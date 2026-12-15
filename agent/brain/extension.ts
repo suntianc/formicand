@@ -9,6 +9,7 @@ import { summaryInstructions } from "../../src/kit/session/handoff-summary.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { shellTools } from "../../src/kit/shell-tools.js";
 import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
+import { WEB_RESEARCH_GUIDANCE, webToolGuidance } from "../../src/kit/web/web-guidance.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
 import type { WebToolOptions } from "../../src/kit/web/web-tools.js";
 import { COMPUTER_TOOLS, registerComputer } from "./computer.js";
@@ -107,7 +108,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
     models: [model]
   });
   const memories = memoryDirectory(home);
-  // The services the owner chose in settings; none means the brain has no search tools.
+  // This switch controls only the built-in pair. The owner's MCP tools load separately.
   if (search) registerWebSearchTools(pi, search);
   registerMemoryTool(pi, memories);
   // Its own session only: the way back to results cleared or archived and to windows left behind.
@@ -158,6 +159,9 @@ export default async function brainExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event) => {
     const index = await (promptMemory ??= memoryText());
     const sections = [
+      event.systemPrompt,
+      WEB_RESEARCH_GUIDANCE,
+      webToolGuidance(pi.getActiveTools()),
       ...(instructions
         ? [
             `## The owner's instructions\n\nThe owner wrote these for you in settings. Follow them, except where they would skip confirming an irreversible action.\n\n${instructions}`
@@ -166,7 +170,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
       ...(catalog ? [`## Skills\n\n${catalog}`] : []),
       ...(index ? [`## Memory\n\n${index}`] : [])
     ];
-    return sections.length ? { systemPrompt: [event.systemPrompt, ...sections].join("\n\n") } : undefined;
+    return { systemPrompt: sections.join("\n\n") };
   });
   registerToolResultTrim(pi, { refetchable: ["read_attachment"] });
   registerContextWindows(pi, {

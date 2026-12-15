@@ -1650,6 +1650,11 @@ test(
     });
     /** The names one recorded model request declares, Main's own table included. */
     const declared = (body) => (body.tools ?? []).map((tool) => tool.function?.name ?? tool.name);
+    const latestUpdate = () =>
+      f.requests
+        .at(-1)
+        .messages.map((message) => JSON.stringify(message.content))
+        .findLast((text) => text.includes("<settings_update>"));
     const saveSearch = async (input) => {
       const response = await fixtureFetch(`${f.dashboard.base}/api/web-search-settings`, {
         method: "POST",
@@ -1695,9 +1700,9 @@ test(
     await f.settleTurn("resident-web-config");
     assert.equal((await f.mainRecord("resident-web-config")).pid, record.pid, "still the first process");
     const refusal = f.requests.at(-1).messages.findLast((message) => message.role === "tool");
-    assert.match(JSON.stringify(refusal.content), /Web search is off/);
+    assert.match(JSON.stringify(refusal.content), /Built-in web search is off.*MCP/);
     assert.deepEqual(declared(f.requests.at(-1)), tools, "search off keeps the tool list");
-    assert.match(JSON.stringify(f.requests.at(-1).messages), /Web search is off: search and visit fail/);
+    assert.match(latestUpdate(), /Built-in web search is off.*even though listed/);
 
     // Switching it back on follows the same rule.
     assert.equal((await saveSearch({ provider: "exa" })).enabled, true);
@@ -1706,7 +1711,7 @@ test(
     await f.settleTurn("resident-web-config");
     assert.equal((await f.mainRecord("resident-web-config")).pid, record.pid, "still the first process");
     assert.deepEqual(declared(f.requests.at(-1)), tools, "search on keeps the tool list");
-    assert.match(JSON.stringify(f.requests.at(-1).messages), /Web search is on: search and visit work/);
+    assert.match(latestUpdate(), /Built-in web search is on/);
   }
 );
 

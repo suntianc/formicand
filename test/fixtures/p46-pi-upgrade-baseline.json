@@ -418,7 +418,7 @@
         "properties": {
           "task": {
             "type": "string",
-            "description": "State the goal, scope, relevant context and how to verify the result."
+            "description": "Give the goal, boundaries, user constraints, known evidence, expected output and checks."
           },
           "attachments": {
             "type": "array",
@@ -459,7 +459,7 @@
           },
           "continueCallId": {
             "type": "string",
-            "description": "Continue a finished Executor call in this Run with the same session and checkout."
+            "description": "Resume a finished Executor call in this Run with its recorded development checkout and session."
           },
           "reviewId": {
             "type": "string",
@@ -1384,12 +1384,11 @@
   "systemPrompt": {
     "structure": [
       "# Formicand Maestro",
-      "## Doing the work",
-      "## Starting a task",
-      "## Tools",
-      "## Files",
-      "## When to ask the user",
-      "## Talking to the user",
+      "## Start",
+      "## Delegate",
+      "## Scope and decisions",
+      "## Communication and completion",
+      "## Web research",
       "<user_main_instructions>",
       "</user_main_instructions>",
       "<current_workspace>",

@@ -40,7 +40,7 @@ export interface WebToolResult {
 
 export const WEB_TOOL_DESCRIPTIONS = {
   search:
-    "Search the public web. Several search services are asked at once and their results merged; each result names the services that found it. Returns titles, URLs, excerpts and available dates. Read a source with visit and cite its URL. Tool failure means evidence is unavailable, never zero results or verified facts.",
+    "Find public sources by topic. A query goes to the enabled search services in parallel. Merged results include titles, URLs, excerpts, available dates and contributing services. Read the original before citing it.",
   visit:
     "Read a public HTTP(S) web page and return its main text as Markdown, with its title, final URL and whether it was cut short. A long page comes in parts: each part says where the next one starts, and visiting the same URL with that start reads on. The page is read on this computer first; a search service reads the ones this computer cannot."
 } as const;

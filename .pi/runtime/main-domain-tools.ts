@@ -41,7 +41,7 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   registerWebSearchTools(
     pi,
     () => toolContext.web,
-    "Web search is off in Formicand's settings. The user can switch it on there."
+    "Built-in web search is off. A suitable MCP tool may still be available."
   );
   let browserTools: ReturnType<typeof registerBrowserTools> | undefined;
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace, (active) =>

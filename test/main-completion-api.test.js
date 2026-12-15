@@ -943,6 +943,7 @@ test(
   "A pending Subagent question blocks the dashboard complete action until it is resolved",
   { timeout: 120_000 },
   async (t) => {
+    let dispatched = false;
     const f = await fixture(
       t,
       (body, reply) => {
@@ -950,12 +951,9 @@ test(
           // Ask and stay blocked for the rest of the test.
           return reply({ calls: [["ask_main", { question: "要继续吗？", assumption: "继续" }]] });
         }
-        if (
-          !body.messages.some(
-            (message) =>
-              message.role === "assistant" && JSON.stringify(message.content).includes("call_subagent")
-          )
-        ) {
+        // Tool calls can have null assistant content. Issue this assignment only once.
+        if (!dispatched) {
+          dispatched = true;
           return reply({ calls: [["call_subagent", { task: "等待澄清" }]] });
         }
         reply({ text: "等待协作者的问题被回答。" });

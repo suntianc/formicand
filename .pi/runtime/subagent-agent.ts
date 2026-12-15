@@ -45,6 +45,7 @@ import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
 import { registerLoadSkillTool } from "./tools/workspace.ts";
 import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
+import { WEB_RESEARCH_GUIDANCE, webToolGuidance } from "../../dist/src/kit/web/web-guidance.js";
 import { SubagentQuestionStore } from "../../dist/src/runtime/subagent-questions.js";
 import {
   agentDefinitionSchema,
@@ -135,9 +136,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   // limits; without it Pi has no stream to the configured connection.
   const config = loadConfig();
   const runtimeEnv = runtimeSettingsEnv(config);
-  // The same public web provider Main reads from this config: a delegated item
-  // that must cite a source reads it itself. Search turned off registers nothing,
-  // and the role table's names for it then resolve to no tool, as on Main.
+  // A delegate starts with a fixed provider and may have fewer tools than Maestro.
   const web = configuredWebTools(config);
   const baseUrl = process.env.FORMICAND_API_BASE ?? config.baseUrl ?? config.apiBase ?? "";
   const apiKey = process.env.FORMICAND_API_KEY ?? config.apiKey;
@@ -207,6 +206,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   const rolePrompt = () =>
     subagentRolePrompt({
       role,
+      activeTools: pi.getActiveTools(),
       ...(agent ? { agent } : {}),
       ...(builtin?.prompt ? { extraPrompt: builtin.prompt } : {}),
       name,
@@ -444,6 +444,7 @@ const HAND_BACK =
  */
 export function subagentRolePrompt(input: {
   role: SubagentRole;
+  activeTools: readonly string[];
   /** The custom Agent: its read permission answers in text, and its prompt follows the role's. */
   agent?: AgentDefinition;
   /** The user's extra prompt for a built-in role, from the Agent page. */
@@ -473,26 +474,27 @@ export function subagentRolePrompt(input: {
           `Instructions the user set for this role. They add to the rules above and never replace them:\n${input.extraPrompt.trim()}`
         ]
       : [];
+  const guidance = [WEB_RESEARCH_GUIDANCE, webToolGuidance(input.activeTools), ...extra];
   if (input.role === "reviewer") {
     const review = [
       ...shared,
       "You have a separate checkout and no edit or write tool. Files created there do not reach the project or candidate."
     ];
-    if (input.agent) return [...review, HAND_BACK, ...extra].join("\n\n");
+    if (input.agent) return [...review, HAND_BACK, ...guidance].join("\n\n");
     return [
       ...review,
-      "Inspect `git diff <base>...HEAD` against the base in the brief. Run the checks the brief names and relevant tests. Check callers, data integrity and risks identified for protected paths.",
+      "Inspect `git diff <base>...HEAD` against the base in the brief. Run the checks the brief names and relevant tests. Check callers, data integrity and risks identified for protected paths. Independently verify material external claims at the original source. Search again only for gaps or conflicts.",
       "Report only confirmed defects that should prevent merging. Explain the location, evidence and impact. Omit style preferences, speculative risks, alternative designs and extra features.",
       "If a required check is unavailable, explain the gap to Maestro. Do not invent a defect or claim an unverified pass.",
       "Use submit_review for the verdict and findings. On re-review verify each previous blocker and check the effects of the latest changes. End with a short summary of your checks for Maestro.",
-      ...extra
+      ...guidance
     ].join("\n\n");
   }
   return [
     ...shared,
-    "Follow existing conventions, preserve unrelated changes and solve obstacles within scope. Keep going through verification. Ask Maestro before expanding the assignment.",
+    "Follow existing conventions, preserve unrelated changes and verify your result. Reuse supplied evidence and investigate only your assigned gaps. Return sources and limitations to Maestro. Ask before expanding scope.",
     `Put reusable outputs in ${input.deliverablesDirectory}. Keep scratch files at the work site. Maestro publishes accepted files to artifacts/.`,
     HAND_BACK,
-    ...extra
+    ...guidance
   ].join("\n\n");
 }

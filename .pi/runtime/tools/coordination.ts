@@ -146,18 +146,19 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "call_subagent",
     label: "Call Subagent",
     description:
-      "Assign one independently checkable result. Returns a callId immediately. The result arrives as a callback.",
+      "Assign one checkable result. Returns a callId immediately. The result arrives as a callback.",
     promptSnippet: "Delegate a concrete task",
     promptGuidelines: [
-      "Delegate independent work together. Avoid duplicate work or concurrent edits to the same file. Use dependsOn only for real dependencies.",
-      "Keep working independently. When only callbacks remain, end the turn so they can wake you. Use wait_for_subagents only if this turn needs the result.",
-      "Answer questions promptly with send_subagent_message using callId and questionId. Check the evidence and copy accepted outputFiles to artifacts/.",
-      "For frozen reviews supply reviewId. The program provides the baseline, candidate, criteria and prior findings. Add only missing context and relevant checks."
+      "Dispatch independent work together. Give each question or file one owner. Use dependsOn only for real dependencies.",
+      "The delegate does not inherit the conversation or your MCP access. Pass the user's constraints, including network and provider limits, and known evidence or URLs. Keep lookups only you can perform. Assign remaining gaps.",
+      "For project changes pass developmentId for a separate checkout. For frozen review use role=reviewer and reviewId. The program supplies the baseline, candidate, criteria and prior findings.",
+      "Answer questions promptly with send_subagent_message. Prefer continueCallId for follow-up on eligible Executor work. Check the result and copy accepted outputFiles to artifacts/."
     ],
     parameters: Type.Object(
       {
         task: Type.String({
-          description: "State the goal, scope, relevant context and how to verify the result."
+          description:
+            "Give the goal, boundaries, user constraints, known evidence, expected output and checks."
         }),
         attachments: Type.Optional(
           Type.Array(Type.String(), {
@@ -192,7 +193,8 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         ),
         continueCallId: Type.Optional(
           Type.String({
-            description: "Continue a finished Executor call in this Run with the same session and checkout."
+            description:
+              "Resume a finished Executor call in this Run with its recorded development checkout and session."
           })
         ),
         reviewId: Type.Optional(
@@ -287,12 +289,10 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "send_subagent_message",
     label: "Send Subagent Message",
     description:
-      "Queue a message from Maestro to a running Subagent, or answer a question a Subagent asked. The message is durable and delivered at a safe turn boundary; it does not interrupt an in-flight model request. Pass questionId to answer a pending question — that Subagent is blocked waiting for it.",
+      "Queue guidance for a running Subagent or answer its question. Delivery at a turn boundary does not interrupt a model request. Acknowledgment means queued, not acted on.",
     promptSnippet: "Answer a Subagent's question or send it guidance",
     promptGuidelines: [
-      "Use the callId returned by call_subagent.",
-      "To answer a question a Subagent asked, pass both its callId and the questionId from the question, and put the decision in message. That Subagent is blocked and its wait is bounded, so answer before doing other work; a late answer still arrives as ordinary guidance, but it will already have continued on its stated assumption.",
-      "Messages are queued durably and will be injected before the Subagent's next turn; a queued response is not proof that the Subagent has already acted on it.",
+      "Answer a blocked Subagent first. Pass callId, questionId and the decision in message. After timeout it proceeds on its stated assumption and receives late answers as ordinary guidance.",
       "Keep the message focused: one correction, new constraint, or concrete follow-up requirement."
     ],
     parameters: Type.Object({
@@ -461,13 +461,11 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
   pi.registerTool({
     name: "wait_for_subagents",
     label: "Wait for Subagents",
-    description:
-      "Wait for selected or all currently active Subagent calls to reach a terminal state and for their Maestro callbacks to be durably queued. Use this when the final answer or task completion depends on async work; it prevents Maestro from finishing while required Subagents are still running.",
-    promptSnippet: "Wait for async Subagent work before finishing",
+    description: "Wait for selected Subagents (default all) to finish and their callbacks to be queued.",
+    promptSnippet: "Wait for a result this turn needs",
     promptGuidelines: [
-      "Use this only when the result is needed for the current task or before calling finish_task.",
-      "A timeout returns the current structured state; inspect pending and callbackPending before deciding whether to continue waiting or proceed.",
-      "The wait also ends early when a Subagent asks a question or the user sends a message: answer it, then wait again if you still need the result."
+      "Wait only when a step in this turn needs the result. If only callbacks remain, end the turn and let them wake you. Do not poll.",
+      "Handle incoming questions or user messages first. On timeout check pending and callbackPending before deciding what still needs attention."
     ],
     parameters: Type.Object({
       callIds: Type.Optional(Type.Array(Type.String({ description: "A callId returned by call_subagent." }))),

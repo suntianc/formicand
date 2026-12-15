@@ -92,6 +92,12 @@ test(
     assert.equal(sent.length, 2);
     const prompt = system(sent[0]);
     assert.match(prompt, /^# Formicand Maestro\n/);
+    assert.match(prompt, /proactively use `call_subagent`/i);
+    assert.match(prompt, /no-network and source limits across all tools and delegates/);
+    assert.equal(prompt.match(/## Web research/g)?.length, 1);
+    assert.match(prompt, /<web_search>\nBuilt-in web search is on/);
+    const delegate = sent[0].tools.find((tool) => tool.function.name === "call_subagent").function;
+    assert.match(delegate.description, /network and provider limits.*evidence or URLs/);
     assert.deepEqual(
       sectionTags(prompt).filter((name) => name !== "available_skills"),
       [...ORDER.slice(0, 2), "project_context", ...ORDER.slice(2)]

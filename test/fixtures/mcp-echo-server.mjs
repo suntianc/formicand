@@ -3,7 +3,8 @@ import { createInterface } from "node:readline";
 
 /**
  * A stdio MCP server with two tools, for settings and runtime tests;
- * ECHO_RESOURCES=1 adds two resources and ECHO_EXTRA_TOOLS=n adds n more tools.
+ * ECHO_RESOURCES=1 adds two resources, ECHO_SEARCH=1 a local search tool
+ * and ECHO_EXTRA_TOOLS=n adds n more tools.
  * ECHO_EXPECT_SHA256 makes it refuse to start, echoing the token it got,
  * unless ECHO_TOKEN hashes to it.
  */
@@ -23,6 +24,12 @@ const extra = Array.from({ length: Number(process.env.ECHO_EXTRA_TOOLS) || 0 }, 
   description: "An extra tool",
   inputSchema: { type: "object" }
 }));
+if (process.env.ECHO_SEARCH === "1")
+  extra.push({
+    name: "lookup",
+    description: "Search public release notes",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }
+  });
 const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
@@ -44,6 +51,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         { name: "erase", description: "Erase everything", inputSchema: { type: "object" } },
         ...extra
       ]
+    });
+  else if (
+    message.method === "tools/call" &&
+    process.env.ECHO_SEARCH === "1" &&
+    message.params.name === "lookup"
+  )
+    reply(message.id, {
+      content: [{ type: "text", text: `${message.params.arguments.query} v2 https://example.test/releases` }]
     });
   else if (message.method === "tools/call")
     reply(message.id, { content: [{ type: "text", text: `echo:${message.params.arguments.text ?? ""}` }] });

@@ -229,6 +229,65 @@ test("an approved MCP server connects with its secret, and the brain finds and c
   }
 });
 
+test("Queen can discover and use an approved MCP search with built-in search off", async () => {
+  const steps = [
+    { name: "tool_search", arguments: { query: "search public release notes" } },
+    { name: "mcp__catalog__lookup", arguments: { query: "Example" } },
+    { text: "Example v2" }
+  ];
+  const setup = await agent((body) =>
+    userTexts(body).at(-1).includes("查 Example") ? steps.shift() : { text: "好" }
+  );
+  try {
+    await chat(setup.env, ["你好"]);
+    const initial = setup.model.requests[0].body;
+    assert.match(initial.messages[0].content, /Built-in web tools.*`search`.*`visit`/);
+    assert.doesNotMatch(initial.messages[0].content, /`tool_search`/);
+    await controlRequest(setup.address, "/search", "PUT", { enabled: false });
+    await chat(setup.env, ["只看本地文件"]);
+    const off = setup.model.requests.at(-1).body;
+    assert.match(off.messages[0].content, /Built-in web search is unavailable/);
+    assert.doesNotMatch(off.messages[0].content, /`search`|`visit`|`tool_search`/);
+    assert.ok(
+      !off.tools.some(({ function: tool }) => ["search", "visit", "tool_search"].includes(tool.name))
+    );
+    const proposal = await controlRequest(setup.address, "/proposals", "POST", {
+      kind: "add_mcp_server",
+      name: "catalog",
+      config: {
+        command: process.execPath,
+        args: [resolve("test/fixtures/mcp-echo-server.mjs")],
+        env: { ECHO_SEARCH: "1" }
+      }
+    });
+    await controlRequest(setup.address, `/proposals/${proposal.id}/answer`, "POST", { approve: true });
+    await until(() =>
+      setup.model.requests.find((entry) => /I approved proposal/.test(userTexts(entry.body).at(-1)))
+    );
+    const { stdout } = await chat(setup.env, ["只用 catalog 查 Example 的版本"]);
+    assert.equal(stdout, "Example v2\n");
+    const [discovery, call, answer] = setup.model.requests.slice(-3).map(({ body }) => body);
+    const names = discovery.tools.map((tool) => tool.function.name);
+    assert.ok(names.includes("tool_search"));
+    assert.ok(!names.includes("search") && !names.includes("visit"));
+    const prompt = discovery.messages[0].content;
+    assert.match(prompt, /Built-in web search is unavailable/);
+    assert.match(prompt, /MCP.*independent/);
+    assert.match(prompt, /`tool_search`/);
+    assert.doesNotMatch(prompt, /`search`|`visit`/);
+    assert.ok(call.tools.some((tool) => tool.function.name === "mcp__catalog__lookup"));
+    assert.match(toolResults(answer).at(-1), /Example v2 https:\/\/example\.test\/releases/);
+    await controlRequest(setup.address, "/search", "PUT", { enabled: true });
+    await chat(setup.env, ["现在能查哪些资料？"]);
+    const restored = setup.model.requests.at(-1).body;
+    assert.match(restored.messages[0].content, /Built-in web tools.*`search`.*`visit`.*`tool_search`/);
+    assert.doesNotMatch(restored.messages[0].content, /Built-in web search is unavailable/);
+    assert.equal(restored.messages[0].content.match(/## Web research/g)?.length, 1);
+  } finally {
+    await setup.close();
+  }
+});
+
 test("the brain registers approved MCP servers with their secrets filled in", async () => {
   const { registerBrainMcp } = await import("../dist/agent/brain/mcp.js");
   const root = await shortRoot();

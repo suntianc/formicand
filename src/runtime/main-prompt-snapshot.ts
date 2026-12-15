@@ -4,6 +4,7 @@ import { atomicWrite } from "../storage/atomic-file.js";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { mainContextPaths } from "./main-context.js";
 import { skillCatalogPrompt, type SkillMetadata } from "../kit/skills/skill-catalog.js";
+import { MCP_DISCOVERY_GUIDANCE, WEB_RESEARCH_GUIDANCE } from "../kit/web/web-guidance.js";
 
 /**
  * The parts of Main's system prompt that come from the user's settings.
@@ -98,8 +99,8 @@ const sections: {
     tag: "web_search",
     body: (enabled) =>
       enabled
-        ? "Web search is on: search and visit work."
-        : "Web search is off: search and visit fail until the user switches it on in settings."
+        ? "Built-in web search is on. Use `search` to find public sources and `visit` to read them."
+        : "Built-in web search is off. Skip `search` and `visit` even though listed. MCP tools are unaffected."
   },
   skills: {
     tag: "skills",
@@ -107,7 +108,10 @@ const sections: {
   },
   mcpServers: {
     tag: "mcp_servers",
-    body: (names) => `Connected MCP servers: ${names.join(", ") || "none"}.`
+    body: (names) =>
+      names.length
+        ? `Registered MCP servers: ${names.join(", ")}. ${MCP_DISCOVERY_GUIDANCE}`
+        : "Registered MCP servers: none."
   },
   memory: { tag: "memory", body: (text) => text || "The memory index is empty." }
 };
@@ -134,6 +138,7 @@ export function mainPromptSections(
 ): Record<string, string> {
   return {
     preamble: fixed.preamble,
+    research: WEB_RESEARCH_GUIDANCE,
     user_main_instructions: render("userMainInstructions", settings),
     current_workspace: tag("current_workspace", fixed.workspace),
     ...(fixed.projectContext ? { project_context: fixed.projectContext } : {}),

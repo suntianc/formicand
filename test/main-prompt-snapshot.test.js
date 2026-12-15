@@ -74,7 +74,8 @@ test("a settings update names only what changed and is what Main sees from then 
   assert.match(update.content, /^<settings_update>\n[^]*<\/settings_update>$/);
   assert.match(update.content, /<skills>\n[^]*<name>a<\/name>[^]*<description>B &amp; more<\/description>/);
   assert.match(update.content, /<memory>\nThe memory index is empty\.\n<\/memory>/);
-  assert.match(update.content, /<web_search>\nWeb search is off: search and visit fail/);
+  assert.match(update.content, /<web_search>\nBuilt-in web search is off.*MCP tools are unaffected/);
+  assert.doesNotMatch(update.content, /## Web research/, "only availability changes on reload");
   assert.doesNotMatch(update.content, /<custom_agents>|<user_main_instructions>|<mcp_servers>/);
 
   // The latest update newer than the prompt wins; without one, the prompt's own settings.
@@ -118,6 +119,7 @@ test("the prompt's sections run from what changes least to what changes most", (
   });
   assert.deepEqual(Object.keys(sections), [
     "preamble",
+    "research",
     "user_main_instructions",
     "current_workspace",
     "project_context",
@@ -128,6 +130,7 @@ test("the prompt's sections run from what changes least to what changes most", (
     "memory"
   ]);
   assert.equal(sections.preamble, "BASE");
+  assert.match(sections.mcp_servers, /docs.*tool_search/);
   assert.equal(sections.current_workspace, "<current_workspace>\nPATHS\n</current_workspace>");
   // Every settings section is there even when empty, so an update always has one to replace.
   assert.equal(

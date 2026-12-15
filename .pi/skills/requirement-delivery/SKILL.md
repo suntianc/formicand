@@ -20,18 +20,22 @@ For a small trial, a visual tweak, ongoing refinement or "don't commit": `projec
 2. Investigate read-only in the project directory until you know the cause or the shape of the change and the files it touches. Reproduce a bug before fixing it.
 3. Settle the owner: `lookup` with `paths`, the files you will change, lists the features whose earlier merges touched them. Reuse the owning feature even when it is named differently; use misc for changes no feature owns; create a feature only when none owns it. Read its `context` for current rules.
 4. `create` with `goal` and `completionCriteria`. Your file and command tools now work in the record's checkout, which starts from the code you investigated.
-5. Write the change, run the checks that cover it and commit.
-6. `request_merge` with `selfCheck: true` and self-contained `mergeChecks`: setup first (such as `npm ci`), then the build and the affected tests. The backend runs them on a clean checkout and again if the target moves. For checks that cannot run there (external state, clean installs, manual checks), pass the `checks` you ran instead. The result wakes you: on a setup failure fix the command, on a code defect fix the change, on a conflict merge the latest target first. Do not poll.
+5. Implement, verify and commit in the requirement checkout. When delegating changes, pass its `developmentId`, then inspect and integrate the results. Complete any required independent review before requesting a merge.
+6. For self-check, use `request_merge` with `selfCheck: true` and self-contained `mergeChecks`. Include setup (such as `npm ci`), build and affected tests. The backend runs them on a clean checkout and again if the target moves. For manual checks or checks relying on external state, submit the `checks` you ran on the committed candidate and omit `selfCheck`. For independent review follow the section below.
+
+The merge result wakes you. Do other work or end the turn without polling. Fix setup errors in the command, fix defects in the checkout and resolve conflicts against the latest target.
 
 A requirement is done only when merged. Report what changed, the evidence and what is left open.
 
 ## Independent review
 
-When the change touches a path the project's `AGENTS.md` lists under independent review, or the user asks for a review, the program refuses your own checks. `freeze_candidate`, then delegate `role=reviewer` with the `reviewId`. Fix what it reports in the checkout, `freeze_candidate` with `previousReviewId` and send the review back. Once it passes, use `request_merge` with `mergeChecks` and omit `selfCheck`. When you think a finding is wrong, say why in the re-review brief; if the Reviewer still holds it, ask the user.
+Respect a user request for independent review. The program also requires it for paths listed under independent review in the project's baseline `AGENTS.md`. Once a review has started, keep that route.
+
+Use `freeze_candidate`, then `call_subagent` with `role=reviewer` and the `reviewId`. Fix confirmed defects in the checkout, commit, `freeze_candidate` with `previousReviewId` and send the new candidate for review. Explain disputed findings in the re-review brief. If the Reviewer still disagrees, ask the user. Once approved, use `request_merge` with `mergeChecks` and omit `selfCheck` and `checks`.
 
 ## Scope and criteria
 
-- Start from the smallest solution on the data and flows the project already has. Name the cases it leaves out and ask the user about them.
+- Start from the smallest solution on the data and flows the project already has. Ask about omitted cases only when the answer affects the requested result.
 - Robustness nobody asked for (concurrency, restarts, old records, retries) becomes a criterion only where the project already guards it.
 - Say what is observed, when and where: "running `summarize.sh scores.csv` prints `total: 42`", not "totals are correct". Give each criterion a check command, or say how it is checked.
 - A change to the agreed goal or criteria goes to the user first.

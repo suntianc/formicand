@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
+import { WEB_RESEARCH_GUIDANCE } from "../dist/src/kit/web/web-guidance.js";
 
 /**
  * The size limits of each prompt layer. A layer that grows past its limit must
@@ -24,8 +25,8 @@ const TOOL = 1.5 * 1024;
 const bytes = (text) => Buffer.byteLength(text ?? "");
 
 test("the base prompt and every bundled skill stay within their limits", async () => {
-  const base = await readFile(".pi/prompts/formicand-main.md", "utf8");
-  assert.ok(bytes(base) <= BASE, `formicand-main.md is ${bytes(base)} bytes, over ${BASE}`);
+  const base = [await readFile(".pi/prompts/formicand-main.md", "utf8"), WEB_RESEARCH_GUIDANCE].join("\n\n");
+  assert.ok(bytes(base) <= BASE, `Maestro's fixed prompt is ${bytes(base)} bytes, over ${BASE}`);
   const skills = await readdir(".pi/skills", { withFileTypes: true });
   assert.ok(skills.length > 0);
   // Skills adapted from upstream keep the length their method needs; the limit is for ours.
@@ -127,6 +128,7 @@ test("the Executor's and the Reviewer's role prompts stay within the base limit"
   for (const role of ["executor", "reviewer"]) {
     const prompt = subagentRolePrompt({
       role,
+      activeTools: ["search", "visit", "tool_search"],
       name: "worker",
       workingDirectory: "/w",
       taskWorkspace: "/t",

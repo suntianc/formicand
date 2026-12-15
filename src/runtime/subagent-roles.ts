@@ -34,7 +34,7 @@ const CHANNEL_TOOLS = ["ask_main", "send_peer_message"] as const;
 /**
  * Public web reading, read-only: the same `search`/`visit` Main holds through the
  * same provider, so a delegated item reads its own sources instead of trusting a
- * summary of them. Absent when search is switched off, exactly as on Main.
+ * summary of them. Absent when switched off, unlike Main's stable tool table.
  */
 const WEB_TOOLS = ["search", "visit"] as const;
 

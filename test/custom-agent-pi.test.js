@@ -201,9 +201,11 @@ test(
     ]);
     const system = systemText(request);
     assert.match(system, /Instructions for the db-migrator Agent[^]*AGENT_PROMPT_MARK/);
+    assert.match(system, /Built-in web search is unavailable/);
+    assert.doesNotMatch(system, /`search`|`visit`|`tool_search`/, "direct MCP needs no discovery tool");
     assert.match(system, /<name>pg-migration<\/name>/);
     assert.doesNotMatch(system, /release-notes/);
-    assert.ok(system.indexOf("You run this work item as the Executor") < system.indexOf("AGENT_PROMPT_MARK"));
+    assert.match(system, /You are the Executor[^]*AGENT_PROMPT_MARK/);
 
     const events = (await readFile(join(runRoot, "run_events.jsonl"), "utf8"))
       .split("\n")
@@ -275,6 +277,30 @@ test(
     assert.doesNotMatch(system, /pg-migration/);
   }
 );
+
+test("a custom Agent gets guidance only for its granted web tool", { timeout: 150_000 }, async (t) => {
+  const { service, provider, runRoot, home } = await setup(t, () => ({ text: "DONE" }));
+  for (const [allowed, omitted] of [
+    ["search", "visit"],
+    ["visit", "search"]
+  ]) {
+    const agent = `only-${allowed}`;
+    await writeFile(
+      join(home, "agents", `${agent}.md`),
+      `---\nname: ${agent}\ndescription: 单项资料核对\npermission: read\ntools: [read, ${allowed}]\nskills: []\n---\n`
+    );
+    const { callId } = await service.dispatch({ taskId: "task", task: "核对资料", role: "executor", agent });
+    const item = await settled(runRoot, callId);
+    assert.equal(item.status, "completed", item.error);
+    const request = provider.requests.at(-1);
+    assert.ok(toolNames(request).includes(allowed) && !toolNames(request).includes(omitted));
+    const prompt = systemText(request);
+    assert.ok(prompt.includes("`" + allowed + "`"));
+    assert.ok(!prompt.includes("`" + omitted + "`"));
+    const description = request.tools.find((tool) => tool.function.name === allowed).function.description;
+    assert.ok(!description.includes("with " + omitted));
+  }
+});
 
 test(
   "a read Agent works in its own checkout, has no write tool or review form, and answers in text",
