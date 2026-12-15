@@ -254,7 +254,6 @@ export default {
     "Cannot reach the local service. Your input is retained. Try again later.",
   "模型服务未返回有效的设置响应，请稍后重试": "Invalid model settings response. Try again later.",
   模型设置无法读取: "Could not load model settings",
-  返回设置: "Back to settings",
   连接模型: "Connect model",
   添加项目: "Add project",
   前往设置: "Open settings",

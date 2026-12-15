@@ -239,12 +239,18 @@ test("node connections, tools and members show only the information each section
     await expect(page.locator("#settings-node-local [data-backend-open]")).toHaveCount(1);
     await page.locator("#settings-node-local [data-backend-open]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeVisible();
+    // Closing returns to settings, so the page has no back button of its own.
+    await expect(
+      page.getByRole("dialog", { name: "后端" }).locator(".settings-heading").getByRole("button")
+    ).toHaveCount(1);
     const address = page.getByRole("dialog", { name: "后端" }).getByRole("textbox");
     await address.press("Enter");
     await expect(page).toHaveURL(dashboard.base + "/");
     await expect(address).toBeFocused();
     await page.locator("[data-backend-close]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeHidden();
+    await expect(page.locator("#settings-entry")).toBeVisible();
+    await expect(page.locator("#settings-node-local [data-backend-open]")).toBeFocused();
     await expect(page.locator("#settings-node-add")).toHaveCount(0);
     await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
 
