@@ -116,16 +116,19 @@ function userMessages(
   return lines.join("\n\n");
 }
 
-function section(heading: string, text: string, limit: number): string {
+function section(heading: string, text: HandoffSection["text"], limit: number): string {
   const label = `\n\n## ${heading}\n`;
-  if (!text || limit <= label.length) return "";
-  return label + truncateToolText(text, limit - label.length);
+  const budget = limit - label.length;
+  if (budget <= 0) return "";
+  const body = typeof text === "function" ? text(budget) : text;
+  return body ? label + truncateToolText(body, budget) : "";
 }
 
 /** One of the application's records on the page, after the summary and before the user's messages. */
 export interface HandoffSection {
   heading: string;
-  text: string;
+  /** Source references and quotes must fit whole, even on a small window. */
+  text: string | ((budget: number) => string);
   /** The most of the page it may take; what it leaves goes to the user's messages. */
   share: number;
   /** A cap in characters, whatever the share. */

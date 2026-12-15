@@ -245,14 +245,18 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       // registration, dependencies, checkout, role connection and settlement
       // all happen there.
       const agent = typeof params.agent === "string" ? params.agent.trim() : "";
+      const developmentId = params.developmentId?.trim();
+      if (!developmentId && !requestedReview && !continueCallId && context.files.unavailable())
+        throw new Error("请先恢复工作目录，再向当前草稿派单。");
       const accepted = await createSubagentClient({ taskId: context.taskId }).dispatch({
         task: goal,
+        ...(!developmentId && !requestedReview && !continueCallId && context.files.draftId()
+          ? { draftId: context.files.draftId() }
+          : {}),
         role,
         ...(agent ? { agent } : {}),
         ...(dependsOn.length > 0 ? { dependsOn } : {}),
-        ...(typeof params.developmentId === "string" && params.developmentId.trim()
-          ? { developmentId: params.developmentId.trim() }
-          : {}),
+        ...(developmentId ? { developmentId } : {}),
         ...(continueCallId ? { continueCallId } : {}),
         ...(requestedReview ? { reviewId: requestedReview } : {}),
         ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
@@ -268,6 +272,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         runId: accepted.runId,
         agentId: accepted.agentId,
         name: accepted.name,
+        ...(accepted.draftId ? { draftId: accepted.draftId } : {}),
         role: accepted.role ?? role,
         ...(accepted.agent ? { agent: accepted.agent } : {}),
         ...(accepted.developmentId

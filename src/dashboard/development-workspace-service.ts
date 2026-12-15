@@ -12,6 +12,7 @@ import { withFileLock } from "../storage/file-lock.js";
 import { type ReviewCandidate } from "../domain/development-review.js";
 import {
   DevelopmentExistsError,
+  directOrigin,
   developmentIdentifier,
   developmentNotActive,
   mergeExecutionBackendId,
@@ -148,10 +149,11 @@ export function createDevelopmentWorkspaceService({
     record: DevelopmentRecord,
     directory: string,
     branch: string,
-    error: string
+    error: string,
+    draftId?: string
   ): Promise<DevelopmentRecord> {
     return (await gateway()).recordDevelopmentWorkspace(projectId, record.developmentId, {
-      workspaceId: record.workspace?.workspaceId ?? id("workspace"),
+      workspaceId: record.workspace?.workspaceId ?? id("workspace") + (draftId ? "_direct_" + draftId : ""),
       backendId: ports.backendId,
       directory: record.workspace?.directory ?? directory,
       branch: record.workspace?.branch ?? branch,
@@ -177,7 +179,8 @@ export function createDevelopmentWorkspaceService({
         record,
         directory,
         branch,
-        DIRECT_TRANSFER + "，重试 promote_direct。"
+        DIRECT_TRANSFER + "，重试 promote_direct。",
+        direct.draftId
       );
     try {
       if (direct) {
@@ -235,6 +238,8 @@ export function createDevelopmentWorkspaceService({
       existing.baseline.commit === direct.commit &&
       existing.baseline.branch === direct.target
     ) {
+      if ((directOrigin(existing.workspace!.workspaceId) ?? "original") !== direct.draftId)
+        throw conflict("这次移交属于另一份 Direct 草稿，请先切回原草稿。", "direct_transfer_failed");
       const config = await requiredMergeConfig(projectId);
       await verifyPromotion(
         direct,

@@ -391,6 +391,7 @@ export function createDashboardApplication(options: {
     workspaceRoots: knownWorkspaceRoots,
     config: () => runtimeConfig,
     resolveMainModel: (request) => resolveModelRole(runtimeConfig, request),
+    withDirectDraft: developments.withDirectDraft,
     development: async ({ taskId, developmentId }) => {
       const site = await developments.dispatchSiteForTask(taskId, developmentId);
       return { directory: site.directory };

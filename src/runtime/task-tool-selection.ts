@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -17,13 +18,18 @@ async function readGroups(path: string): Promise<string[] | undefined> {
   }
 }
 
-/** Tool selection is additive within a Task. Permissions are checked separately on every refresh. */
+/** Tool selection is additive within one work item. Permissions are checked separately on every refresh. */
 export async function selectTaskToolGroups(
   taskDirectory: string,
-  additions: readonly string[]
+  additions: readonly string[],
+  workId?: string
 ): Promise<string[]> {
-  const path = join(taskDirectory, "sessions", "main", filename);
+  const root = join(taskDirectory, "sessions", "main");
+  const path = workId
+    ? join(root, "tool-groups", createHash("sha256").update(workId).digest("hex") + ".json")
+    : join(root, filename);
   const saved = await readGroups(path);
+  if (!additions.length) return saved ?? [];
   if (saved && additions.every((group) => saved.includes(group))) return saved;
 
   return withFileLock(path, async () => {

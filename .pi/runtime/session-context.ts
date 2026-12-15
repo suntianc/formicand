@@ -1,4 +1,5 @@
 import { estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { DIRECTORY_MARKER, TOPIC_MARKER } from "../../dist/src/runtime/session-work.js";
 import { basename } from "node:path";
 import { registerToolResultTrim } from "../../dist/src/kit/session/context-windows.js";
 import type { SessionContextUsage } from "../../dist/src/runtime/session-context-usage.js";
@@ -8,14 +9,16 @@ import { loadConfig } from "./helpers.ts";
 /** Results an agent still reads from: skills it loaded, answers it was given, the latest development record. */
 const PROTECTED_TOOLS = new Set(["load_skill", "askhuman"]);
 
-/** `enabled` is read at every turn's end; the settings switch is the default. */
+/** `enabled` is read at every turn's end; legacy configurations may still opt out of automatic pruning. */
 export function registerSessionContext(
   pi: ExtensionAPI,
   usagePath?: string,
   enabled: () => boolean = () => loadConfig().contextTrim !== false
-): void {
-  registerToolResultTrim(pi, {
+) {
+  const folding = registerToolResultTrim(pi, {
     enabled,
+    foldBoundary: (entry) =>
+      entry.type === "custom" && [DIRECTORY_MARKER, TOPIC_MARKER].includes(entry.customType),
     refetchable: [
       "browse_workspace",
       "get_task_status",
@@ -59,4 +62,5 @@ export function registerSessionContext(
     pi.on("session_compact", saveUsage);
     pi.on("agent_settled", saveUsage);
   }
+  return folding;
 }

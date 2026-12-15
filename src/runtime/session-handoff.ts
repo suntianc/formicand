@@ -2,6 +2,7 @@ import type { CompactionEntryDraft, ExtensionContext, SessionEntry } from "@eare
 import { join } from "node:path";
 import { sessionHandoff as kitSessionHandoff, type WindowDetails } from "../kit/session/context-handoff.js";
 import { summaryInstructions } from "../kit/session/handoff-summary.js";
+import { workHistory, workSourceText } from "./session-work.js";
 import { historyUserText } from "./session-history.js";
 import { readSessionNotes, sessionNotesPath } from "./session-notes.js";
 import { DurableScheduler } from "./scheduler.js";
@@ -44,15 +45,22 @@ export interface HandoffScope {
   readDevelopment?: (signal?: AbortSignal) => Promise<WindowDevelopment | undefined>;
 }
 
-async function pendingWork({ callId, workspaceRoot, taskId, runId }: HandoffScope) {
+async function pendingWork(
+  { callId, workspaceRoot, taskId, runId }: HandoffScope,
+  history?: ReturnType<typeof workHistory>
+) {
+  const owner = (id: string) => {
+    const work = history?.delegations.get(id);
+    return work && work !== history?.key ? " [other work " + work + "]" : "";
+  };
   if (!runId) return [];
   const questions = await new SubagentQuestionStore(workspaceRoot).list(taskId, "pending");
   const unresolved = questions.filter(
     (question) => question.runId === runId && (!callId || question.callId === callId)
   );
   const lines = unresolved.map(
-    ({ questionId, agentName, question }) =>
-      `- Unanswered question ${questionId} from ${agentName}: ${question}`
+    ({ questionId, agentName, question, callId }) =>
+      `- Unanswered question ${questionId}${owner(callId)} from ${agentName}: ${question}`
   );
   if (callId) return lines;
   const queue = new DurableScheduler(join(workspaceRoot, taskId, "runs", runId, "queue.json"));
@@ -63,7 +71,7 @@ async function pendingWork({ callId, workspaceRoot, taskId, runId }: HandoffScop
   return [
     ...items.filter(workItemUnsettled).map(({ agentId, stepId, payload, createdAt, status }) => {
       const task = (payload as { task?: unknown } | undefined)?.task;
-      return `- ${agentId} (${stepId}, ${status}, dispatched ${createdAt})${typeof task === "string" ? `: ${task}` : ""}`;
+      return `- ${agentId}${owner(stepId)} (${stepId}, ${status}, dispatched ${createdAt})${typeof task === "string" ? `: ${task}` : ""}`;
     }),
     ...human
       .filter((request) => request.runId === runId)
@@ -91,37 +99,51 @@ export async function sessionHandoff(input: {
       error instanceof Error ? error.message : String(error)
     );
   };
+  const history = scope.callId ? undefined : workHistory(input.entries, scope.taskId);
   const [notes, work, development] = await Promise.all([
-    readSessionNotes(sessionNotesPath(session)).catch((error: unknown) => {
+    readSessionNotes(sessionNotesPath(session, history?.key)).catch((error: unknown) => {
       unavailable("session notes", error);
       return "Session notes unavailable.";
     }),
-    pendingWork(scope).catch((error: unknown) => {
+    pendingWork(scope, history).catch((error: unknown) => {
       unavailable("pending work", error);
       return ["Pending work records unavailable."];
     }),
-    scope.readDevelopment?.(AbortSignal.timeout(emergency ? 500 : 3_000)).catch((error: unknown) => {
-      unavailable("development", error);
-      return undefined;
-    })
+    history?.site && !history.site.developmentId
+      ? undefined
+      : scope.readDevelopment?.(AbortSignal.timeout(emergency ? 500 : 3_000)).catch((error: unknown) => {
+          unavailable("development", error);
+          return undefined;
+        })
   ]);
-  const progress = development
-    ? [
-        `Development ${development.developmentId}`,
-        `Goal: ${development.goal}`,
-        `Completion criteria: ${development.completionCriteria.join("; ")}`,
-        `Next: ${development.next}`
-      ].join("\n")
-    : "";
+  const progress =
+    development &&
+    (!history?.topic || history.site) &&
+    (!history?.site || history.site.developmentId === development.developmentId)
+      ? [
+          `Development ${development.developmentId}`,
+          `Goal: ${development.goal}`,
+          `Completion criteria: ${development.completionCriteria.join("; ")}`,
+          `Next: ${development.next}`
+        ].join("\n")
+      : "";
   return kitSessionHandoff({
     entries: input.entries,
     intro: HANDOFF_INTRO,
     sections: [
+      {
+        heading: "Current work",
+        text: history ? (budget) => workSourceText(history, budget) : "",
+        share: emergency ? 0.3 : 0.14,
+        maxChars: emergency ? 950 : 2400
+      },
+      { heading: "Last observed checkout", text: history?.evidence ?? "", share: 0.06, maxChars: 950 },
       { heading: "Development progress", text: progress, share: SHARES.development },
       { heading: "In progress", text: work.join("\n"), share: SHARES.work },
       { heading: "Session notes", text: notes, share: SHARES.notes, maxChars: MAX_NOTES_CHARS }
     ],
-    userText: historyUserText,
+    userText: (entry) =>
+      history && history.owners.get(entry.id) !== history.key ? undefined : historyUserText(entry),
     contextWindow: input.contextWindow,
     reason,
     firstKeptEntryId: input.firstKeptEntryId,

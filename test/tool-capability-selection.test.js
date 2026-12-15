@@ -185,6 +185,28 @@ test("project and image choices are scoped to the current step, with the old led
   await assert.rejects(text.controller.restoreSelection(["read_image"]), /read_image/);
 });
 
+test("optional groups stay with their work through window changes, switch and restart", async (t) => {
+  const f = await fixture(t);
+  let focus = "draft:one";
+  const start = () => f.start(true, "task", { workId: () => focus });
+  const main = start();
+  await main.enable(["browser"]);
+  main.controller.begin("resume");
+  await main.controller.refresh();
+  assert.ok(main.pi.getActiveTools().includes("browser_open"));
+  focus = "draft:two";
+  await main.controller.finishStep(false, false);
+  assert.ok(!main.pi.getActiveTools().includes("browser_open"));
+  await main.enable(["delivery"]);
+  const cold = start();
+  await cold.controller.refresh();
+  assert.ok(cold.pi.getActiveTools().includes("publish_artifact"));
+  focus = "draft:one";
+  await cold.controller.refresh();
+  assert.ok(cold.pi.getActiveTools().includes("browser_open"));
+  assert.ok(!cold.pi.getActiveTools().includes("publish_artifact"));
+});
+
 test("concurrent selections from two runs retain both groups on resume", async (t) => {
   const f = await fixture(t);
   await f.store.createRun("task", "second");

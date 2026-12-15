@@ -232,7 +232,9 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 **完成判定由程序做。** 状态和输出落盘后才算完成，不能拿最后一条回复代替。完成判定会检查有没有没结束的派单、后台任务、待回答的提问和未读消息。
 
-**会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。会话笔记和历史查询按会话隔离。
+**会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。[工作记录](../src/runtime/session-work.ts)从当前 Pi 分支重建用户原话、消息编号、工作树和派单归属。[交接页](../src/runtime/session-handoff.ts)在长度预算内优先保留最初要求、最近更正和有修改记录的请求。超出预算时按消息编号回查。交接引用按先后排列，用户后续更正优先，旧的交付指示不自动授权新工作。接口已报超限时直接按持久记录交接。没有工作树的会话可用 `session_notes` 的 `focus` 分开记录不同主题，`topic` 取 `new`、`list`、已有主题 ID 或 `session`。
+
+**局部整理。** [上下文工具](../src/kit/session/context-windows.ts)的 `clear_context` 支持 `inspect` 查看剩余容量、可折叠的结果编号、预估节省量和读取过的文件名，`fold` 用 `ids` 和 `summary` 整理已结束的长输出，`window` 或省略动作时换窗。折叠前再次核对调用与结果配对、当前工作边界和受保护的结果。原文按 `read_history` 的 `id` 回读，未知编号用 `search_history` 检索。自动整理优先处理重复输出和可重读的旧结果，保留最近五条、技能和用户答复。接近上限时允许较小的批次，仍放不下才换窗。桌面不显示清理开关。旧主机的 `contextTrim: false` 仍可停用自动清理，主动整理和换窗独立运行。
 
 **异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题恢复时仍按旧版回答文本展示。等候运行名额时只排队唤醒请求，新旧回答都保留在收件箱，待会话持久化后按消息 ID 确认送达。
 
@@ -244,7 +246,7 @@ Maestro 根据用户想拿到的结果选流程。问答、排查和只读审查
 | --------------------- | ------------------------------------------------------------ | ------------------------------------------ |
 | 解释、排查或查历史    | 读取证据，需要时用 `project_read` 查记录                     | 对话中的结论与依据                         |
 | 只登记功能            | 先查归属，确实缺少独立功能时再登记，到此结束                 | 项目需求台账                               |
-| Direct 试改或连续微调 | 同一会话复用独立工作树，按影响范围验证                       | 对话中的文件、差异和自查结果               |
+| Direct 试改或连续微调 | 同一草稿复用工作树，不同试改各用一个工作树                   | 对话中的文件、差异和自查结果               |
 | 交付功能或修复        | Maestro 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
 
 Maestro 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前会话切换目录。打开或接续开发、恢复开发、开始 Direct 和移交草稿后，相对路径指向对应的工作树。此时 `edit` 和 `write` 拒绝写回原项目，仍可读取。合入完成、暂停或撤回后回到项目目录。
@@ -255,15 +257,17 @@ Maestro 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前�
 
 Maestro 根据当前请求、已有成果和之前的约束选择[内置交付技能](../.pi/skills/requirement-delivery/SKILL.md)的 `mode`。默认 `read` 只开 `project_read`，包括 `development_get` 与 `development_query`。试改用 `preview`，只开 `project_preview`。正式交付用 `development`，同时开 `project_read` 和 `project_development`。同名的外部技能不触发切换。新增长期功能要单独启用 `project_create`，写入前按标题核对当前项目中的同名功能和别名，返回匹配记录供核对。操作成功后立即收回。整理台账或操作看板单独启用 `project_admin`。
 
-用户发来新请求时收回临时选择，保留现有工作目录。回调、换窗和恢复时按当前工作树重算。在原请求重试时先恢复对应工具，再重放原请求。旧版 `project_ledger` 仅为原请求重试保留。修改工具集合时用 [Pi 请求测试](../test/main-system-prompt-pi.test.js) 和 [重试测试](../test/main-request-retry-pi.test.js) 同时核对实际请求和写入结果。
+[工具组选择](../src/runtime/task-tool-selection.ts)按当前工作保存，重新打开时再检查权限。用户插问保留工作目录，临时的写入工具按当轮用途重新选择。试改写入成功或检测到命令引起的工作树变化后再次提供预览入口。[目录观察](../src/runtime/checkout-state.ts)比较 Git 提交、分支、差异和前 128 个路径的文件元数据。只将相同观察版本的工具结果作为复核线索，正式审查仍按冻结提交执行。回调、换窗和恢复时按当前工作树重算。在原请求重试时先恢复对应工具，再重放原请求。旧版 `project_ledger` 仅为原请求重试保留。修改工具集合时用 [Pi 请求测试](../test/main-system-prompt-pi.test.js) 和 [重试测试](../test/main-request-retry-pi.test.js) 同时核对实际请求和写入结果。
 
 ### Direct 连续调整
 
-Maestro 用 `project_preview` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
+Maestro 用 `project_preview` 的 `direct` 接续当前草稿，省略 `draftId` 且没有活动草稿时新建。独立试改用 `draftId: "new"` 和短标题，`draftId: "list"` 仅列出现有草稿，传具体编号切回原工作树。旧版未分组的目录作为 `original` 原样接续。[本地索引](../src/dashboard/direct-draft-index.ts)按项目和会话记录工作归属，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
+
+`preview_direct` 和 `promote_direct` 核对当前草稿编号。移交前将来源草稿编号记录在新建的本机工作区标识里，失败重试时核对来源，即使基线相同也不会用别的草稿替代。接续同一次开发沿用原草稿的笔记和工具选择。Direct Executor 在派单时绑定该目录，切换草稿不改变已有派单，仍在执行的派单会阻止移动工作树。正式独立审查使用冻结的候选版本。
 
 `preview_direct` 以起始提交为基准，用独立的临时索引收集已提交、工作区和未忽略的新文件差异，保留实际暂存区。折叠后显示最近一次成功的预览。对话预览最多列出 100 个文件和 24,000 个字符，审查规则检查完整路径列表。自查结果由 Maestro 提供。Direct 无需登记需求，也不会生成交付进度。
 
-删除会话或项目时清理干净的工作树。有未交付修改时，两个删除接口会返回 `direct_changes`。用户可取消、保留完整工作树（`?direct=save`）或明确放弃（`?direct=discard`）。原仓库失联或选择保留移交中断的草稿时，后端把工作树移到 `direct/saved-*/`，以免丢失唯一副本。已改名的正式分支随草稿归档到 `formicand/saved/`，供同一开发重新接入时复用原分支名。响应中的 `savedDirect` 列出保留路径。明确选择放弃时，即使原仓库失联也移除对应的本地副本。
+删除会话或项目先预检关联的全部草稿，取消时保留原工作树和当前选择。确认删除后清理干净的工作树。有未交付修改时，两个删除接口会返回 `direct_changes`。用户可取消、保留完整工作树（`?direct=save`）或明确放弃（`?direct=discard`）。原仓库失联或选择保留移交中断的草稿时，后端把工作树移到 `direct/saved-*/`，以免丢失唯一副本。已改名的正式分支随草稿归档到 `formicand/saved/`，供同一开发重新接入时复用原分支名。响应中的 `savedDirect` 列出保留路径。明确选择放弃时，即使原仓库失联也移除对应的本地副本。
 
 通过「设置 → 通用 → 管理草稿」可查看和删除已保留的工作树。列表按需读取 `direct/saved-*/` 归档和当前工作区有 `.saved` 标记的原位草稿。标记与目录身份绑定。仍有会话的工作树和旧版未标记的原位目录不会列出。原仓库失联时显示目录里的文件名。后端的[草稿服务](../src/dashboard/direct-drafts.ts)在 `GET /api/direct-drafts` 返回本机列表，`GET /api/direct-drafts/:id` 返回预览，`DELETE /api/direct-drafts/:id` 删除单份草稿。使用列表返回的标识，后端在持锁时再次核对会话归属和目录身份。原仓库失联期间删除或归档的工作树会在 Git 里留下登记和分支。仓库恢复后，新开 Direct、删除会话或删除草稿时，后端移除指向已不存在的 `direct/<hash>` 目录的登记，仍有归档副本或已锁定的登记保留。分支没有新提交时一并删除，在设置里删除的草稿连同提交一起删除。
 

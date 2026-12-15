@@ -149,9 +149,17 @@ export async function handleDevelopmentRequest(
   const body = await readJsonBody(request);
   try {
     switch (body.action) {
+      case "context_handoff":
       case "direct":
       case "preview_direct":
       case "promote_direct": {
+        if (body.action === "context_handoff") {
+          if (!taskId) throw new HttpError(400, "交接页需要会话 ID");
+          if (body.directoryOnly !== true)
+            return reply(response, 200, { development: await ports.service.contextHandoffForTask(taskId) });
+        }
+        // Directory recovery can also retire a transferred draft in the
+        // local index, so it has the same scope as selection and promotion.
         if (
           !taskId ||
           declared ||
@@ -161,13 +169,13 @@ export async function handleDevelopmentRequest(
             request.headers["x-formicand-task-id"] !== taskId)
         )
           throw new HttpError(403, "Direct 仅在所属会话的执行后端可用", "direct_scope_denied");
-        return reply(response, 200, await ports.service.directForTask(taskId, body));
-      }
-      case "context_handoff": {
-        if (!taskId) throw new HttpError(400, "交接页需要会话 ID");
-        if (body.directoryOnly === true)
-          return reply(response, 200, await ports.service.workingDirectoryForTask(projectId, taskId));
-        return reply(response, 200, { development: await ports.service.contextHandoffForTask(taskId) });
+        return reply(
+          response,
+          200,
+          body.action === "context_handoff"
+            ? await ports.service.workingDirectoryForTask(projectId, taskId, body.draftId)
+            : await ports.service.directForTask(taskId, body)
+        );
       }
       case "query":
         return reply(response, 200, await listing());

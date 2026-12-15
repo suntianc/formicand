@@ -102,6 +102,7 @@ export function registerCapabilityTools(
     /** Desktop, browser and CUA tools deliver screenshots, so a text-only Main never sees them. */
     supportsImages: boolean;
     phase?: () => string | undefined;
+    workId?: () => string | undefined;
     additionalGroups?: Record<string, { description: string; tools: readonly string[] }>;
   }
 ) {
@@ -134,9 +135,16 @@ export function registerCapabilityTools(
   }
   const taskDirectory = join(input.workspaceRoot, input.taskId);
   let loaded = false;
+  let workId: string | undefined;
   let available: Record<string, { enabled: boolean; tools: string[]; reason?: string }> = {};
   // Pi action methods are available only after session_start, never during extension loading.
   async function refresh(additions: string[] = []) {
+    const active = input.workId?.();
+    if (active !== workId) {
+      for (const name of requested) if (!temporary.has(name)) requested.delete(name);
+      loaded = false;
+      workId = active;
+    }
     const phase = input.phase?.();
     if (phase !== checkout) {
       checkout = phase;
@@ -145,7 +153,7 @@ export function registerCapabilityTools(
     }
     const durable = additions.filter((name) => !temporary.has(name));
     if (!loaded || durable.length) {
-      for (const name of await selectTaskToolGroups(taskDirectory, durable)) {
+      for (const name of await selectTaskToolGroups(taskDirectory, durable, workId)) {
         if (Object.hasOwn(groups, name) && !temporary.has(name)) requested.add(name);
       }
       loaded = true;
@@ -345,9 +353,23 @@ export function registerCapabilityTools(
   return {
     refresh,
     begin,
-    async finishStep(created: boolean, images: boolean) {
+    async finishStep(created: boolean, images: boolean, edited = false) {
       const addImages = images && input.supportsImages && !requested.has("images");
-      if (!created && !legacyGroups && !addImages && checkout === input.phase?.()) return;
+      const restorePreview =
+        edited &&
+        input.phase?.() === "project_preview" &&
+        !requested.has("project_preview") &&
+        !requested.has("project_development");
+      if (
+        !created &&
+        !legacyGroups &&
+        !addImages &&
+        !restorePreview &&
+        checkout === input.phase?.() &&
+        workId === input.workId?.()
+      )
+        return;
+      if (restorePreview) select(["project_preview"]);
       legacyGroups = undefined;
       if (created) requested.delete("project_create");
       if (addImages) requested.add("images");

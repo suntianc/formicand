@@ -50,12 +50,13 @@ async function turn(dashboard, prompt) {
 }
 
 /** A Main whose model answers each tool-carrying request from `script`; a summary request gets a summary. */
-async function mainWith(t, script) {
+async function mainWith(t, script, delegate) {
   let step = 0;
   const provider = await startLocalProvider({
     model: MODEL,
     handle: (body) => {
       if (!body.tools?.length) return { text: "Window summary." };
+      if (delegate && body.messages[0]?.content.includes("<subagent_role>")) return delegate(body);
       const reply = script[step++];
       return typeof reply === "function" ? reply(body) : (reply ?? { text: "DONE" });
     }
@@ -81,6 +82,130 @@ async function mainWith(t, script) {
   const requests = () => provider.requests.filter((request) => request.tools?.length);
   return { dashboard, requests, projectDirectory, projectId: project.projectId };
 }
+
+test(
+  "a returning delegated edit belongs to the selected draft at dispatch, even after a switch",
+  { timeout: 100000 },
+  async (t) => {
+    const release = Promise.withResolvers();
+    let writes = 0;
+    const script = [];
+    const { dashboard, requests, projectDirectory } = await mainWith(t, script, async () => {
+      await release.promise;
+      if (!writes++)
+        return {
+          name: "write",
+          arguments: { path: join(projectDirectory, "must-not-exist.txt"), content: "original" }
+        };
+      if (writes === 2) return { name: "write", arguments: { path: "same.txt", content: "agent A" } };
+      return { text: "A settled" };
+    });
+    t.after(() => release.resolve());
+    const git = async (...args) => promisify(execFile)("git", args, { cwd: projectDirectory });
+    await git("init", "-b", "main");
+    await git("add", ".");
+    await git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "base");
+    const task = "/api/tasks/" + TASK_ID;
+    const selected = () =>
+      api(dashboard, task + "/developments", { action: "context_handoff", directoryOnly: true });
+    const tool = (name, args) => ({ name, arguments: args });
+    let first, second;
+    script.push(
+      tool("load_skill", { name: "requirement-delivery", mode: "preview" }),
+      tool("project_preview", { action: "direct", title: "first" }),
+      async () => {
+        first = await selected();
+        return tool("call_subagent", {
+          role: "executor",
+          developmentId: "  ",
+          task: "Write agent A to same.txt inside this draft."
+        });
+      },
+      tool("project_preview", { action: "direct", draftId: "new", title: "second" }),
+      tool("write", { path: "same.txt", content: "B" }),
+      () => tool("write", { path: join(first.directory, "forbidden.txt"), content: "inactive write" }),
+      () =>
+        tool("bash", { command: 'echo inactive > "' + join(first.directory, "forbidden-shell.txt") + '"' }),
+      async () => {
+        second = await selected();
+        release.resolve();
+        return tool("wait_for_subagents", {});
+      },
+      { text: "Done." }
+    );
+    await turn(dashboard, "Check routing across two drafts.");
+    const attempts = async () => {
+      for (let i = 0; i < 150; i++) {
+        if (
+          requests().some(
+            (r) =>
+              JSON.stringify(r.messages).includes("A settled") &&
+              r.tools.some((t) => t.function.name === "call_subagent")
+          )
+        )
+          return;
+        await delay(100);
+      }
+    };
+    await attempts();
+    assert.ok(first?.draftId && second?.draftId);
+    assert.notEqual(first.draftId, second.draftId);
+    assert.equal((await selected()).draftId, second.draftId);
+    await assert.rejects(readFile(join(projectDirectory, "must-not-exist.txt")), { code: "ENOENT" });
+    assert.equal(await readFile(join(first.directory, "same.txt"), "utf8"), "agent A");
+    for (const name of ["forbidden.txt", "forbidden-shell.txt"])
+      await assert.rejects(readFile(join(first.directory, name)), { code: "ENOENT" });
+    assert.ok(requests().some((req) => JSON.stringify(req.messages).includes("请先切换到要修改的草稿")));
+    assert.equal(await readFile(join(second.directory, "same.txt"), "utf8"), "B");
+    await assert.rejects(readFile(join(projectDirectory, "same.txt")), { code: "ENOENT" });
+    const callback = requests()
+      .flatMap((r) => r.messages)
+      .find((m) => JSON.stringify(m.content).includes("A settled") && m.role !== "assistant");
+    assert.ok(callback);
+    assert.ok(JSON.stringify(callback.content).includes(first.draftId));
+  }
+);
+
+test(
+  "Returning to a draft restores that draft's user sources and notes after a restart",
+  { timeout: 100000 },
+  async (t) => {
+    const script = [];
+    const { dashboard, requests, projectDirectory } = await mainWith(t, script);
+    const git = async (...args) => promisify(execFile)("git", args, { cwd: projectDirectory });
+    await git("init", "-b", "main");
+    await git("add", ".");
+    await git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "base");
+    const tool = (name, args) => ({ name, arguments: args });
+    const load = tool("load_skill", { name: "requirement-delivery", mode: "preview" });
+    const select = (draftId) => tool("project_preview", { action: "direct", draftId });
+    const note = (text) => tool("session_notes", { action: "append", text });
+    const write = (content) => tool("write", { path: "same.txt", content });
+    const ask = async (prompt, ...steps) => {
+      script.push(...steps, { text: "OK" });
+      await turn(dashboard, prompt);
+      return requests().at(-1);
+    };
+    const selected = () =>
+      api(dashboard, "/api/tasks/" + TASK_ID + "/developments", {
+        action: "context_handoff",
+        directoryOnly: true
+      });
+    await ask("Alpha must retain columns", load, select("new"), write("A"), note("ALPHA-115"));
+    const a = await selected();
+    await ask("Bravo reverses columns", load, select("new"), write("B"), note("BRAVO-228"));
+    const b = await selected();
+    await dashboard.restart();
+    const restored = await ask("Return to Alpha", load, select(a.draftId));
+    const last = JSON.stringify(restored.messages.at(-1));
+    assert.match(last, /Alpha must retain columns/);
+    assert.match(last, /ALPHA-115/);
+    assert.doesNotMatch(last, /BRAVO-228/);
+    assert.equal((await selected()).directory, a.directory);
+    assert.equal(await readFile(join(b.directory, "same.txt"), "utf8"), "B");
+    assert.equal(await readFile(join(a.directory, "same.txt"), "utf8"), "A");
+  }
+);
 
 const system = (request) => request.messages[0].content;
 const sectionTags = (text) => [...text.matchAll(/^<([a-z_]+)>$/gm)].map((match) => match[1]);
@@ -172,6 +297,7 @@ test(
       "把草稿转入搜索功能开发",
       load("development"),
       read,
+      tool("session_notes", { action: "append", text: "RADIUS-NOTE-824" }),
       tool("project_development", { action: "promote_direct", ...goal })
     );
     assert.ok(!promoted.tools.some((entry) => entry.function.name === "project_create"));
@@ -181,11 +307,13 @@ test(
     assert.equal(await git(current.directory, "rev-parse", "HEAD"), commit);
     assert.equal(await git(current.directory, "rev-parse", "HEAD^"), base);
     assert.equal(await readFile(join(current.directory, "radius.txt"), "utf8"), "6");
-    await ask(
+    const reopened = await ask(
       "继续刚才的开发",
       load("development"),
-      tool("project_development", { action: "create", ...goal })
+      tool("project_development", { action: "create", ...goal }),
+      tool("session_notes", { action: "read" })
     );
+    assert.ok(JSON.stringify(reopened.messages.at(-1)).includes("RADIUS-NOTE-824"));
     assert.deepEqual(
       (await records("query")).developments.map((item) => item.developmentId),
       [opened.developmentId]

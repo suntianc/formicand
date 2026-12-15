@@ -4,6 +4,40 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
 
+test(
+  "topic notes follow the selected work through restart without leaking into the other topic",
+  { timeout: 60_000 },
+  async (t) => {
+    const notes = (action, fields = {}) => ({ name: "session_notes", arguments: { action, ...fields } });
+    let first;
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step === 1) return notes("focus", { topic: "new", text: "Research" });
+      if (step === 2) {
+        first = JSON.parse(lastToolText(body)).active.id;
+        return notes("append", { text: "A-only constraint" });
+      }
+      if (step === 3) return notes("focus", { topic: "new", text: "Editing" });
+      if (step === 4 || step === 7 || step === 9) return notes("read");
+      if (step === 5) {
+        assert.doesNotMatch(lastToolText(body), /A-only/);
+        return notes("rewrite", { text: "B-only constraint" });
+      }
+      if (step === 6) return { text: "Paused." };
+      if (step === 8) {
+        assert.match(lastToolText(body), /B-only/);
+        assert.doesNotMatch(lastToolText(body), /A-only/);
+        return notes("focus", { topic: first });
+      }
+      assert.match(lastToolText(body), /A-only/);
+      assert.doesNotMatch(lastToolText(body), /B-only/);
+      return { text: "Resumed research." };
+    });
+    await fixture.launch("Record notes for two topics.");
+    await fixture.launch("Check the current topic, then return to the first.", { resume: true });
+    assert.equal(fixture.requests.length, 10);
+  }
+);
+
 function lastToolText(body) {
   return withoutMainState(
     providerText({ messages: [body.messages.filter((message) => message.role === "tool").at(-1)] })

@@ -52,6 +52,11 @@ export interface SubagentBackendPorts {
   /** This host's saved configuration; read again at every start boundary. */
   config(): FormicandConfig;
   resolveMainModel(request: ModelRoleRequest): ResolvedModelRole;
+  withDirectDraft?(
+    taskId: string,
+    draftId: string,
+    dispatch: (directory: string) => Promise<SubagentDispatchAccepted>
+  ): Promise<SubagentDispatchAccepted>;
   /** The requirement checkout a bound work item forks from. */
   development(input: { taskId: string; developmentId: string }): Promise<{ directory: string } | undefined>;
   reviewDevelopment(input: { taskId: string; reviewId: string }): Promise<string>;
@@ -349,7 +354,12 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       const runId = request.runId?.trim() || location.task.activeRunId;
       if (!runId) throw new Error("当前对话没有可派单的运行");
       await track(location.workspaceRoot, request.taskId, runId);
-      const accepted = await serviceFor(location.workspaceRoot).dispatch({ ...request, runId });
+      const dispatch = (directory?: string) =>
+        serviceFor(location.workspaceRoot).dispatch({ ...request, runId }, directory);
+      const accepted =
+        request.draftId && ports.withDirectDraft
+          ? await ports.withDirectDraft(request.taskId, request.draftId, dispatch)
+          : await dispatch();
       tracked.set(key({ workspaceRoot: location.workspaceRoot, taskId: request.taskId, runId }), {
         workspaceRoot: location.workspaceRoot,
         taskId: request.taskId,

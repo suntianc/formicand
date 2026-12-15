@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { readOnlyRead } from "./development-route-scope.js";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import type { SubagentBackend } from "./subagent-backend.js";
@@ -26,6 +27,13 @@ export async function handleSubagentRequest(
   if (!match) return false;
   if (request.method !== "POST") throw new HttpError(405, "method not allowed");
   const taskId = decodeURIComponent(match[1]);
+  const declaredTask = request.headers["x-formicand-task-id"];
+  if (
+    (declaredTask !== undefined && declaredTask !== taskId) ||
+    readOnlyRead(request) ||
+    request.headers["x-formicand-backend-id"] !== undefined
+  )
+    throw new HttpError(403, "子代理只能在所属会话的执行后端调度", "subagent_scope_denied");
   const body = await readJsonBody(request, 64 * 1024);
   const action = body.action;
   if (action === "dispatch") {
@@ -35,6 +43,7 @@ export async function handleSubagentRequest(
       role: body.role === undefined ? "executor" : oneOf(body.role, ["executor", "reviewer"], "角色"),
       ...(optionalText(body.agent) === undefined ? {} : { agent: text(body.agent, "Agent", 64) }),
       ...(body.dependsOn === undefined ? {} : { dependsOn: strings(body.dependsOn, "dependsOn", 16) }),
+      ...(body.draftId === undefined ? {} : { draftId: text(body.draftId, "Direct 草稿 ID", 32) }),
       ...(optionalText(body.developmentId) === undefined
         ? {}
         : { developmentId: text(body.developmentId, "需求 ID", 200) }),

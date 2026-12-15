@@ -115,6 +115,7 @@ export class SubagentSettlement {
         (current?.payload as WorkPayload | undefined)?.reviewId
       );
       return await enqueueMainCallback({
+        work: current?.payload as WorkPayload | undefined,
         workspaceRoot: this.workspaceRoot,
         taskId: record.taskId,
         runId: record.runId,
@@ -373,6 +374,7 @@ export class SubagentSettlement {
       // eslint-disable-next-line no-restricted-syntax -- 启动失败的诊断事件写失败不能阻止给 Main 的失败回调，原始错误已经随回调与队列返回
       .catch(() => undefined);
     await enqueueMainCallback({
+      work: item.payload as WorkPayload | undefined,
       workspaceRoot: this.workspaceRoot,
       taskId: item.taskId,
       runId: item.runId,

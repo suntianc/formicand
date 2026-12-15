@@ -191,13 +191,13 @@ async function directFixture(t, env = {}) {
     const { direct } = await tool.execute({ action: "direct" });
     return { dir: direct.directory, base: direct.baseCommit, taskId, tool };
   };
-  const promote = async () => {
+  const promote = async (title = "调整") => {
     const {
       requirement: { requirementId }
     } = await post("/api/projects/" + projectId + "/ledger", {
       action: "create",
-      title: "调整",
-      summary: "调整"
+      title,
+      summary: title
     });
     return {
       action: "promote_direct",
@@ -213,8 +213,112 @@ async function directFixture(t, env = {}) {
         (mode ? "?direct=" + mode : ""),
       { method: "DELETE", headers }
     );
-  return { repo, root, create, remove, promote, dashboard };
+  return { repo, root, create, remove, promote, dashboard, post };
 }
+
+test("One conversation can switch between independent drafts and promote only the selected edits", async (t) => {
+  const { create, dashboard, promote, repo, remove } = await directFixture(t);
+  const { dir, taskId, tool } = await create();
+  const open = (draftId, title) => tool.execute({ action: "direct", draftId, title });
+  const preview = (draftId) =>
+    tool.execute({ action: "preview_direct", draftId, checks: [{ name: "test", exitCode: 0 }] });
+  const a = (await open(undefined, "Pagination")).direct;
+  await writeFile(join(dir, "tracked"), "A\n");
+  for (const header of [
+    { "x-formicand-task-id": "another-task" },
+    { "x-formicand-read-only": "1" },
+    { "x-formicand-backend-id": "elsewhere" }
+  ]) {
+    const answer = await fixtureFetch(dashboard.base + "/api/tasks/" + taskId + "/subagents", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...header },
+      body: JSON.stringify({ action: "dispatch", task: "should not start", draftId: a.draftId })
+    });
+    assert.equal(answer.status, 403);
+    const recovery = await fixtureFetch(dashboard.base + "/api/tasks/" + taskId + "/developments", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...header },
+      body: JSON.stringify({ action: "context_handoff", directoryOnly: true, draftId: a.draftId })
+    });
+    assert.equal(recovery.status, 403);
+  }
+  await assert.rejects(open(null), /Direct/);
+  await assert.rejects(open("list", "rename"), /标题/);
+  const b = (await open("new", "Docs")).direct;
+  assert.notEqual(b.directory, dir);
+  assert.notEqual(a.draftId, b.draftId);
+  assert.equal(await readFile(join(b.directory, "tracked"), "utf8"), "before\n");
+  await writeFile(join(b.directory, "tracked"), "B\n");
+  assert.match((await preview()).direct.patch, /\+B/);
+  await assert.rejects(preview(a.draftId), /Direct/);
+  await assert.rejects(open("../../elsewhere"), /Direct/);
+  await assert.rejects((await create()).tool.execute({ action: "direct", draftId: b.draftId }), /Direct/);
+  await dashboard.restart();
+  assert.equal((await open()).direct.directory, b.directory);
+  assert.deepEqual(
+    (await open("list")).drafts.map((d) => d.title),
+    ["Pagination", "Docs"]
+  );
+  assert.equal((await open(a.draftId)).direct.directory, dir);
+  assert.match((await preview()).direct.patch, /\+A/);
+  assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
+  assert.equal((await remove(taskId)).ok, false);
+  const input = await promote();
+  await assert.rejects(tool.execute({ ...input, draftId: b.draftId }), /Direct/);
+  const { development } = await tool.execute({ ...input, draftId: a.draftId });
+  assert.equal(await readFile(join(development.workspace.directory, "tracked"), "utf8"), "A\n");
+  assert.deepEqual(
+    (await open("list")).drafts.map((d) => d.draftId),
+    [b.draftId]
+  );
+  await assert.rejects(open(a.draftId), /Direct/);
+  assert.equal((await open(b.draftId)).direct.directory, b.directory);
+  assert.match((await preview()).direct.patch, /\+B/);
+});
+
+test("A failed handoff cannot move a different draft at the same baseline", async (t) => {
+  const { create, promote, repo, dashboard } = await directFixture(t);
+  const { dir, tool } = await create();
+  const a = (await tool.execute({ action: "direct" })).direct;
+  await writeFile(join(dir, "tracked"), "A\n");
+  const input = await promote();
+  await git(repo, "worktree", "lock", dir);
+  await assert.rejects(tool.execute(input), /promote_direct/);
+  await git(repo, "worktree", "unlock", dir);
+  const b = (await tool.execute({ action: "direct", draftId: "new" })).direct;
+  await writeFile(join(b.directory, "tracked"), "B\n");
+  await dashboard.restart();
+  await assert.rejects(tool.execute(input), /Direct/);
+  await tool.execute({ action: "direct", draftId: a.draftId });
+  const { development } = await tool.execute(input);
+  assert.equal(await readFile(join(development.workspace.directory, "tracked"), "utf8"), "A\n");
+  assert.equal(await readFile(join(b.directory, "tracked"), "utf8"), "B\n");
+});
+
+test("Cancelling deletion keeps the clean selected draft in front of a dirty sibling", async (t) => {
+  const { create, remove } = await directFixture(t);
+  const { dir, taskId, tool } = await create();
+  const a = (await tool.execute({ action: "direct" })).direct;
+  const b = (await tool.execute({ action: "direct", draftId: "new" })).direct;
+  await writeFile(join(b.directory, "tracked"), "pending");
+  await tool.execute({ action: "direct", draftId: a.draftId });
+  assert.equal((await remove(taskId)).ok, false);
+  assert.equal((await tool.execute({ action: "direct" })).direct.directory, dir);
+  assert.equal(await readFile(join(b.directory, "tracked"), "utf8"), "pending");
+});
+
+test("Deleting a task accounts for inactive drafts and preserves both dirty worktrees on save", async (t) => {
+  const { create, remove } = await directFixture(t);
+  const { dir, taskId, tool } = await create();
+  await writeFile(join(dir, "tracked"), "first");
+  const { direct } = await tool.execute({ action: "direct", draftId: "new" });
+  assert.equal((await remove(taskId)).ok, false);
+  await writeFile(join(direct.directory, "tracked"), "second");
+  const response = await remove(taskId, "save");
+  assert.ok(response.ok);
+  assert.equal(await readFile(join(dir, "tracked"), "utf8"), "first");
+  assert.equal(await readFile(join(direct.directory, "tracked"), "utf8"), "second");
+});
 
 test("Direct accepts descendant commits, previews from the initial base and preserves it on promotion", async (t) => {
   const { create, promote, remove } = await directFixture(t);
@@ -450,7 +554,7 @@ exec "${stdout.trim()}" "$@"
   }
 );
 
-for (const scenario of ["retry", "delete", "restart"])
+for (const scenario of ["retry", "delete", "restart", "reopen"])
   test(
     "Direct interrupted after moving the checkout: " + scenario,
     { skip: process.platform === "win32" },
@@ -474,10 +578,12 @@ exec "${stdout.trim()}" "$@"
 `,
         { mode: 0o700 }
       );
-      const { create, promote, repo, remove, dashboard } = await directFixture(t, {
+      const { create, promote, repo, remove, dashboard, post } = await directFixture(t, {
         PATH: bin + ":" + process.env.PATH
       });
-      const { dir, tool } = await create();
+      const { dir, tool, taskId } = await create();
+      const draftId = (await tool.execute({ action: "direct" })).direct.draftId;
+      if (scenario === "reopen") await tool.execute({ ...(await promote("Other")), action: "create" });
       await writeFile(join(dir, "draft"), "keep");
       await writeFile(marker, "");
       const request = await promote();
@@ -517,6 +623,24 @@ exec "${stdout.trim()}" "$@"
           await git(repo, "branch", "--list", "formicand/direct/manual"),
           "formicand/direct/manual"
         );
+        return;
+      }
+      if (scenario === "reopen") {
+        const resolve = () =>
+          post("/api/tasks/" + taskId + "/developments", {
+            action: "context_handoff",
+            directoryOnly: true,
+            draftId
+          });
+        const unresolved = await resolve();
+        assert.equal(unresolved.directory, undefined);
+        assert.ok(unresolved.unavailable);
+        const { development } = await tool.execute({ ...request, action: "create" });
+        const recovered = await resolve();
+        assert.equal(recovered.developmentId, development.developmentId);
+        assert.equal(recovered.originDraftId, draftId);
+        assert.equal(await readFile(join(recovered.directory, "draft"), "utf8"), "keep");
+        assert.deepEqual((await tool.execute({ action: "direct", draftId: "list" })).drafts, []);
         return;
       }
       const { development } = await tool.execute(request);

@@ -1,9 +1,13 @@
+import { ProjectDataInvalidError } from "../domain/project-ledger.js";
+import { directOrigin } from "../domain/project-development.js";
 import {
   createDirectWorkspaceService,
-  directDirectory,
+  readDirect,
   directoryExists,
   transferPending
 } from "./direct-workspace-service.js";
+import { isRegisteredWorktree } from "../workspace/development-workspace.js";
+import { directDrafts } from "./direct-draft-index.js";
 import { briefReview } from "../runtime/project-development-tool.js";
 import { recordCheck, recoverChecks } from "./check-recovery.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
@@ -125,7 +129,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     requiredMergeConfig,
     saveMergeConfig,
     create,
-    ensureWorkspace,
+    ensureWorkspace: prepareWorkspace,
     reviewDevelopment,
     openDevelopment,
     inspectWorkspace,
@@ -133,6 +137,13 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     requireCall,
     inDevelopment
   } = createDevelopmentWorkspaceService({ gateway, ports });
+
+  async function ensureWorkspace(projectId: string, developmentId: string) {
+    const record = await prepareWorkspace(projectId, developmentId);
+    const source = record.workspace?.state === "ready" && directOrigin(record.workspace.workspaceId);
+    if (source && record.taskId) await directDrafts(ports, projectId, record.taskId).retire(source);
+    return record;
+  }
 
   const { reviewScopeOf, releaseDevelopmentReviewSites, attachReviewer, completeReview } =
     createDevelopmentReviewEvidenceService({ gateway, ports, requireCall });
@@ -357,6 +368,20 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return create(projectId, input);
     },
 
+    // Hold the same selection lock as promotion through the durable enqueue.
+    async withDirectDraft<T>(taskId: string, draftId: string, operation: (directory: string) => Promise<T>) {
+      const { projectId } = await taskProject(taskId);
+      return directDrafts(ports, projectId, taskId).withSelected(draftId, async (directory) => {
+        const config = await requiredMergeConfig(projectId);
+        if (
+          !(await directoryExists(directory)) ||
+          !(await isRegisteredWorktree(config.repository, directory))
+        )
+          throw conflict("Direct 工作树已变更。", "direct_drift");
+        await readDirect(directory, directory, config.targetBranch);
+        return operation(directory);
+      });
+    },
     directForTask: createDirectWorkspaceService(
       ports,
       requiredMergeConfig,
@@ -372,13 +397,15 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
           taskId,
           site
         ),
-      async (taskId, projectId, requirementId) => {
+      async (taskId, projectId, requirementId, draftId) => {
         if (typeof requirementId !== "string") return;
         const record = await (
           await gateway()
         ).findDevelopmentByRequirement(projectId, requirementId, ports.backendId);
         if (record?.taskId !== taskId || record.status !== "active" || !transferPending(record)) return;
-        return ensureWorkspace(projectId, record.developmentId);
+        if ((directOrigin(record.workspace!.workspaceId) ?? "original") !== draftId) return;
+        // directForTask already owns the selection lock and retires the source.
+        return prepareWorkspace(projectId, record.developmentId);
       }
     ),
     async createForTask(taskId: string, input: DevelopmentCreate) {
@@ -424,14 +451,34 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return nextStep(found.projectId, developmentId);
     },
 
-    async workingDirectoryForTask(projectId: string, taskId: string) {
-      const direct = directDirectory(ports, projectId, taskId);
-      if (await directoryExists(direct)) return { directory: direct };
+    async workingDirectoryForTask(projectId: string, taskId: string, requested?: unknown) {
+      if (
+        requested !== undefined &&
+        (typeof requested !== "string" || !/^(original|[a-f0-9]{16})$/.test(requested))
+      )
+        throw new ProjectDataInvalidError("Direct 草稿 ID 无效");
+      const store = directDrafts(ports, projectId, taskId);
+      const { drafts, selected } = await store.read();
+      const source = requested ?? selected;
+      const active = drafts.find((d) => d.draftId === source);
+      if (active && active.draftId === selected && (await directoryExists(store.directory(active))))
+        return { ...active, directory: store.directory(active), drafts };
       const records = await (await gateway()).queryDevelopments(projectId, ports.backendId);
       const current = records.find(
-        (r) => r.taskId === taskId && r.status === "active" && r.workspace?.state === "ready"
+        (r) =>
+          r.taskId === taskId &&
+          r.status === "active" &&
+          r.workspace?.state === "ready" &&
+          (!source || directOrigin(r.workspace.workspaceId) === source)
       );
-      return current ? { developmentId: current.developmentId, directory: current.workspace?.directory } : {};
+      if (!current?.workspace) return source ? { draftId: source, unavailable: true, drafts } : { drafts };
+      if (source && active) await store.retire(source);
+      return {
+        developmentId: current.developmentId,
+        originDraftId: directOrigin(current.workspace.workspaceId),
+        directory: current.workspace.directory,
+        drafts: drafts.filter((d) => d.draftId !== source)
+      };
     },
 
     async contextHandoffForTask(taskId: string): Promise<WindowDevelopment | undefined> {

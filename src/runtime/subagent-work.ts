@@ -65,6 +65,8 @@ export async function hasUnfinishedSubagentWork(input: {
 }
 
 export interface SubagentWorkPayload {
+  draftId?: string;
+  developmentId?: string;
   task?: string;
   projectDirectory?: string;
   workItemSite?: WorkItemSite;
@@ -72,7 +74,7 @@ export interface SubagentWorkPayload {
   reviewSite?: unknown;
   /** The review that froze it; the Reviewer's conclusion is imported into it when the item finishes. */
   reviewId?: string;
-  delegation?: { role?: string };
+  delegation?: { role?: string; projectDirectory?: string };
   dependsOn?: string[];
   /** The Executor session this item appends to; absent for a fresh call. */
   continuation?: { fromCallId: string; sessionCallId?: string };

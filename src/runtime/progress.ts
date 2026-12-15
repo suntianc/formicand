@@ -292,6 +292,7 @@ export async function findSubagentCall(input: {
 
 /** One delegated work item as the Task's durable queue holds it. */
 export interface SubagentWorkItem {
+  draftId?: string;
   executor?: { agentId: string; state: string };
   callId: string;
   /** The requirement development it was bound to, when it ran in that development's checkout. */
@@ -322,18 +323,30 @@ export async function subagentWorkItems(input: {
         agentId: string;
         status: WorkStatus;
         attempts: number;
-        payload?: { developmentId?: string; delegation?: { role?: string } };
+        payload?: { draftId?: string; developmentId?: string; delegation?: { role?: string } };
       }>
     >(join(runsRoot, entry.name, "queue.json"), []);
-    for (const item of queue)
+    for (const item of queue) {
+      let finished = isTerminalWorkStatus(item.status);
+      // Cancellation is written to the queue before the process is stopped.
+      // Never move a draft while its own process may still be writing to it.
+      if (finished && item.payload?.draftId && item.attempts > 0) {
+        const process = await readJson<{ callId?: string; settledAt?: string } | undefined>(
+          agentProcessRecordPath(input.workspaceRoot, input.taskId, entry.name, "executor", item.agentId),
+          undefined
+        );
+        if (process?.callId === item.stepId && !process.settledAt) finished = false;
+      }
       items.push({
         callId: item.stepId,
         ...(item.payload?.developmentId ? { developmentId: item.payload.developmentId } : {}),
+        ...(item.payload?.draftId ? { draftId: item.payload.draftId } : {}),
         ...(item.payload?.delegation?.role === "executor" && item.attempts > 0
           ? { executor: { agentId: item.agentId, state: item.status } }
           : {}),
-        finished: isTerminalWorkStatus(item.status)
+        finished
       });
+    }
   }
   return items;
 }

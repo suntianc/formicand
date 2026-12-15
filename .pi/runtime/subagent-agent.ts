@@ -39,7 +39,7 @@ import { registerContextWindows } from "./context-windows.ts";
 import { registerSessionContext } from "./session-context.ts";
 import { SESSION_HISTORY_TOOLS } from "./tools/session-history.ts";
 import { registerSubagentInbox } from "./subagent-inbox.ts";
-import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
+import { checkoutWriteRefusal, blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
 import { shellTools } from "../../dist/src/kit/shell-tools.js";
 import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
@@ -224,7 +224,16 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   pi.on("tool_call", async (event) => {
     const refused =
       processKillRefusal(event.toolName, event.input) ??
-      blockedToolCall(event.toolName, event.input, guard, workingDirectory);
+      blockedToolCall(event.toolName, event.input, guard, workingDirectory) ??
+      (process.env.FORMICAND_DIRECT_DRAFT
+        ? await checkoutWriteRefusal(
+            event.toolName,
+            event.input,
+            workingDirectory,
+            true,
+            process.env.FORMICAND_DIRECT_SOURCE
+          )
+        : undefined);
     if (!refused) return undefined;
     void appendGuardEvent(refused.path, refused.pattern, event.toolName);
     return { block: true, reason: refused.reason };
@@ -302,8 +311,8 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     )
   }));
 
-  registerSessionContext(pi);
-  registerContextWindows(pi, { workspaceRoot, taskId, runId, callId });
+  const folding = registerSessionContext(pi);
+  registerContextWindows(pi, { workspaceRoot, taskId, runId, callId }, { folding });
 
   registerSubagentTools(pi, {
     role,
