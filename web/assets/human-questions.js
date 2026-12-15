@@ -281,7 +281,9 @@ export function createHumanQuestions(
     displayedKey = key;
     displayedTaskId = taskId;
     root.hidden = !visible;
-    root.classList.toggle("is-expanded", expanded === key && !countdown && !stop);
+    // Keep the editor's place for a retry without reopening it between countdown and acknowledgement.
+    const sending = request && busy.has(key) && !isProposal(request);
+    root.classList.toggle("is-expanded", expanded === key && !countdown && !sending && !stop);
     onVisibility?.(visible, pending.length);
     if (leaving) composer()?.focus({ preventScroll: true });
     if (!visible) {
@@ -303,6 +305,13 @@ export function createHumanQuestions(
     if (!request) {
       root.innerHTML = ui`<div class="human-bar"><span class="human-summary">回答已保存</span><p class="human-error" role="status">${esc(error)}</p><button class="human-submit" data-human-resume ${busy.has(key) ? "disabled" : ""}>${busy.has(key) ? ui("正在继续…") : ui("继续运行")}</button></div>`;
       root.querySelector("[data-human-resume]").addEventListener("click", () => void send(taskId, key));
+      return;
+    }
+    if (sending) {
+      root.innerHTML = ui`<div class="human-bar" role="status">${icon("send")}
+        <span class="human-summary">${esc(humanAnswer(request, draft))}</span>
+        <button class="human-link is-action" type="button" disabled>正在提交…</button></div>`;
+      restoreFocus(key, ownedFocus);
       return;
     }
     if (countdown) {

@@ -312,6 +312,8 @@ html[data-theme] #human-questions.is-expanded + .composer :is(#composer-input, .
   min-width: 0;
   color: var(--color-text-2);
   font-size: 13px;
+  /* Live messages preserve whitespace. Only the question and answer need their line breaks. */
+  white-space: normal;
 }
 .question-receipt > summary {
   display: flex;

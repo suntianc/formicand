@@ -51,6 +51,32 @@ async function scenario(page, questions, exercise, { defaultProject = true } = {
 
 const capture = (page, name) => page.screenshot({ path: test.info().outputPath(name + ".png") });
 
+test("opening an answered question while Main is still working only adds the question and reply", async ({
+  page
+}) => {
+  await scenario(
+    page,
+    [{ label: "临时文件", question, options: ["保留文件", "自动删除"] }],
+    async ({ panel }) => {
+      await panel.locator("[data-human-expand]").click();
+      await panel.getByRole("radio").first().check();
+      await panel.locator(".human-submit").click();
+      await panel.locator("[data-human-now]").click();
+      await expect(panel).toBeHidden();
+      await expect(page.locator("#run-control")).toHaveAttribute("data-state", "working");
+      const receipt = page.locator(".question-receipt");
+      await receipt.locator("summary").click();
+      await expect(receipt.locator(".human-answer-question")).toHaveText(question);
+      await expect(receipt.locator(".human-answer-value")).toHaveText("保留文件");
+      const whitespace = await receipt.evaluate((node) => {
+        const rows = node.querySelectorAll("summary, .human-answer-question, .human-answer-value");
+        return node.offsetHeight - [...rows].reduce((height, row) => height + row.offsetHeight, 0);
+      });
+      expect(whitespace).toBeLessThan(30);
+    }
+  );
+});
+
 test("a question leaves Main working and the composer editable through selection, undo, collapse and delivery", async ({
   page
 }) => {

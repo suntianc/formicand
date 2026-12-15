@@ -255,6 +255,29 @@ test("replacing an answer moves the radio selection with the mouse or number key
   }
 });
 
+test("the undo deadline keeps the answer on one line until submission is acknowledged", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await questionFixture(page, dashboard.base);
+    const panel = page.locator("#human-questions");
+    await panel.getByRole("radio", { name: "PDF", exact: true }).check();
+    await panel.locator(".human-submit").click();
+    await expect(panel.locator("[data-human-undo-send]")).toBeVisible();
+    const height = await panel.evaluate((node) => node.offsetHeight);
+    await expect.poll(() => page.evaluate(() => window.humanFixture.submissions.length)).toBe(1);
+    expect(await panel.evaluate((node) => node.offsetHeight)).toBeLessThanOrEqual(height);
+    await expect(panel.locator("[data-human-undo-send]")).toHaveCount(0);
+    await page.evaluate(() => window.humanFixture.refreshed());
+    await expect(panel.locator("form")).toHaveCount(0);
+    await expect(panel).toContainText("PDF");
+    await page.evaluate(() => window.humanFixture.answered());
+    await expect(panel).toBeHidden();
+    await expect(page.locator("#composer-input")).toBeFocused();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("human drafts keep focus through a refresh and failed submission without replaying an answer", async ({
   page
 }) => {
@@ -272,6 +295,7 @@ test("human drafts keep focus through a refresh and failed submission without re
     await submit.click();
     await page.locator("[data-human-now]").click();
     await expect(page.getByRole("button", { name: "正在提交…" })).toBeDisabled();
+    await expect(page.locator("#human-questions form")).toHaveCount(0);
     await page.evaluate(() => window.humanFixture.fail());
     await expect(page.locator(".human-error")).toContainText("合成保存失败");
     await expect(answer).toHaveValue("保留原回答和插入位置");
