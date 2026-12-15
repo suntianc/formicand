@@ -317,7 +317,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   }
   pi.on("context_with_system", async (event, ctx) => {
     const prompt = promptSources.head;
-    let messages = prompt
+    const messages = prompt
       ? withSystemLayout(event.messages, (current) => {
           const projectContext = promptSources.projectContext(current.project_context);
           return mainPromptSections(promptSettings(prompt), {
@@ -327,18 +327,18 @@ export async function registerMainExtension(pi: ExtensionAPI) {
           });
         })
       : event.messages;
+    let runtime = emptyMainContextState();
     if (persistence.paths) {
-      let runtime;
       try {
         await persistence.pendingWrites;
         runtime = await readMainContextState(persistence.paths);
       } catch (error) {
         ctx.ui.notify(`Maestro current context refresh failed: ${errorMessage(error)}`, "warning");
-        runtime = emptyMainContextState();
       }
-      messages = withMainRuntimeContext(messages, { runtime, cwd: files.cwd(), work: files.context() });
     }
-    return { messages };
+    return {
+      messages: withMainRuntimeContext(messages, { runtime, cwd: files.cwd(), work: files.context() })
+    };
   });
 
   // Keep a bounded copy of the user-facing Main transcript. It is passed to

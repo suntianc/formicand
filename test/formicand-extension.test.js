@@ -15,6 +15,7 @@ import { SubagentQuestionStore } from "../dist/src/runtime/subagent-questions.js
 import { queuedUserTurn } from "../dist/src/runtime/queued-user-turn.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
+import { mainWorkingDirectory } from "./fixtures/main-state.mjs";
 import { startSubagentBackend } from "./fixtures/subagent-backend-fixture.mjs";
 import { providerConfig } from "./model-provider-fixture.mjs";
 
@@ -171,6 +172,11 @@ test("a CLI conversation started in a project's folder joins that project", asyn
     await (
       await loadExtension()
     )(pi);
+    const early = await pi.handlers.get("context_with_system")(
+      { messages: [{ role: "user", content: "Where am I?" }] },
+      TURN_CONTEXT
+    );
+    assert.equal(mainWorkingDirectory(early), folder, "the request carries its cwd before session_start");
     await assert.rejects(
       pi.handlers.get("session_start")(
         { reason: "startup" },
