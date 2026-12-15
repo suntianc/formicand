@@ -1,7 +1,8 @@
 import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
-import { createHttpTransport, proxyEnvironment } from "../model/http-transport.js";
+import type { Dispatcher } from "undici";
+import { createProxyDispatcher, proxyFor } from "../model/http-transport.js";
 import type { WebPage } from "./search-provider.js";
-import { isPrivateHost, validatePublicUrl } from "./public-url.js";
+import { isPrivateHost, PRIVATE_ADDRESS, RefusedAddressError, validatePublicUrl } from "./public-url.js";
 
 /**
  * Read a page on this computer and keep only its main text.
@@ -48,12 +49,9 @@ export async function readPageLocally(
   signal: AbortSignal,
   options: PageReadOptions
 ): Promise<WebPage> {
-  const env = proxyEnvironment({}, process.env);
-  const proxied = Boolean(env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy);
-  const transport =
-    proxied || options.allowPrivateAddresses ? createHttpTransport() : await guardedTransport();
+  const transport = await pageTransport(options.allowPrivateAddresses === true);
   try {
-    const { response, finalUrl } = await fetchFollowing(transport.fetch, url, signal, options, proxied);
+    const { response, finalUrl } = await fetchFollowing(transport.fetch, url, signal, options);
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     if (!response.ok) {
       await response.body?.cancel();
@@ -97,17 +95,11 @@ async function fetchFollowing(
   fetch: PageFetch,
   start: string,
   signal: AbortSignal,
-  options: PageReadOptions,
-  proxied: boolean
+  options: PageReadOptions
 ): Promise<{ response: Response; finalUrl: string }> {
   let url = start;
   for (let hop = 0; ; hop++) {
-    if (!options.allowPrivateAddresses) {
-      validatePublicUrl(url);
-      // Behind a proxy the proxy connects, so check the name here; a name this
-      // computer cannot resolve is left to the proxy.
-      if (proxied) await refusePrivateName(new URL(url).hostname);
-    }
+    if (!options.allowPrivateAddresses) validatePublicUrl(url);
     let response = await fetch(url, { headers: HEADERS, redirect: "manual", signal });
     // Cloudflare turns away browser-looking clients it cannot verify; a plain name often passes.
     if (response.status === 403 && response.headers.get("cf-mitigated") === "challenge") {
@@ -126,15 +118,61 @@ async function fetchFollowing(
   }
 }
 
-/** A direct connection that refuses, after resolving, any address on a private network. */
-async function guardedTransport() {
+/**
+ * The connections of one page read. Each request goes through the proxy the
+ * settings name for its address, or connects directly; this function picks,
+ * so no request leaves on a connection whose address went unchecked.
+ *
+ * A direct connection checks every address it resolves, at connect time.
+ * Through a proxy the proxy resolves the name, so it is checked here first and
+ * a name this computer cannot resolve is left to the proxy. That check cannot
+ * see a name re-pointed between the two lookups, nor a proxy that hands out
+ * made-up addresses (a TUN or fake-ip mode); a proxy that reaches this
+ * network is trusted as far as it is configured.
+ */
+async function pageTransport(allowPrivate: boolean) {
   const { Agent, fetch } = await import("undici");
-  const agent = new Agent({ connect: { lookup: publicLookup } });
-  const guarded: PageFetch = (input, init) =>
-    fetch(input, { ...init, dispatcher: agent } as Parameters<
-      typeof fetch
-    >[1]) as unknown as Promise<Response>;
-  return { fetch: guarded, close: () => agent.close() };
+  const direct = new Agent(allowPrivate ? {} : { connect: { lookup: publicLookup } });
+  const proxies = new Map<string, Promise<Dispatcher>>();
+  const through = (proxy: string) => {
+    let agent = proxies.get(proxy);
+    if (!agent) {
+      agent = createProxyDispatcher(proxy);
+      proxies.set(proxy, agent);
+    }
+    return agent;
+  };
+  const request: PageFetch = async (url, init) => {
+    const proxy = proxyFor(new URL(url));
+    if (proxy && !allowPrivate) await refusePrivateName(new URL(url).hostname);
+    const dispatcher = proxy ? await through(proxy) : direct;
+    try {
+      return (await fetch(url, { ...init, dispatcher } as Parameters<
+        typeof fetch
+      >[1])) as unknown as Response;
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      // The connect-time check refused the address the name resolved to.
+      if (
+        !proxy &&
+        error instanceof TypeError &&
+        (error.cause as { code?: unknown } | undefined)?.code === "EPRIVATE"
+      )
+        throw new RefusedAddressError(PRIVATE_ADDRESS);
+      // A proxy URL may carry credentials; its errors never travel.
+      if (proxy) throw new TypeError("HTTP proxy fetch failed");
+      throw error;
+    }
+  };
+  return {
+    fetch: request,
+    close: async () => {
+      await Promise.all([
+        direct.destroy(),
+        ...[...proxies.values()].map(async (agent) => (await agent).destroy())
+      ]);
+    }
+  };
 }
 
 type LookupCallback = (
@@ -148,10 +186,7 @@ function publicLookup(hostname: string, options: LookupOptions, callback: Lookup
     if (error) return callback(error, []);
     const refused = addresses.find((entry) => isPrivateHost(entry.address));
     if (refused || !addresses.length)
-      return callback(
-        Object.assign(new Error("visit refuses localhost/private-network URLs"), { code: "EPRIVATE" }),
-        []
-      );
+      return callback(Object.assign(new Error(PRIVATE_ADDRESS), { code: "EPRIVATE" }), []);
     if (options.all) return callback(null, addresses);
     callback(null, addresses[0].address, addresses[0].family);
   });
@@ -161,8 +196,7 @@ async function refusePrivateName(hostname: string): Promise<void> {
   const addresses = await new Promise<LookupAddress[]>((resolve) =>
     lookup(hostname.replace(/^\[|\]$/g, ""), { all: true }, (error, found) => resolve(error ? [] : found))
   );
-  if (addresses.some((entry) => isPrivateHost(entry.address)))
-    throw new Error("visit refuses localhost/private-network URLs");
+  if (addresses.some((entry) => isPrivateHost(entry.address))) throw new RefusedAddressError(PRIVATE_ADDRESS);
 }
 
 async function readBounded(

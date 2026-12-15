@@ -2,7 +2,7 @@ import type { RuntimeTool } from "../tool.js";
 import { sanitizeRecording } from "../redact.js";
 import { createExaSearchProvider } from "./exa-search-provider.js";
 import { PageAnswerError, PageFormatError, readableAddress, readPageLocally } from "./page-reader.js";
-import { validatePublicUrl } from "./public-url.js";
+import { RefusedAddressError, validatePublicUrl } from "./public-url.js";
 import { createRestSearchProvider } from "./rest-search-providers.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
 import {
@@ -222,7 +222,8 @@ function merged(answered: { id: SearchServiceId; sources: WebSource[] }[], num: 
   return [...byKey.values()].slice(0, num);
 }
 
-const TRACKING = /^(?:utm_\w+|spm|from|fbclid|gclid|ref|ref_src)$/i;
+// Only parameters that never change the page; `ref` and `from` often do (a branch, a list).
+const TRACKING = /^(?:utm_\w+|spm|fbclid|gclid|msclkid|ref_src)$/i;
 
 function sourceKey(url: string): string {
   const parsed = new URL(url);
@@ -283,8 +284,7 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
       signal.throwIfAborted();
       // The site's own answer, or an address that must never be read, is not worth a service's request.
       if (error instanceof PageAnswerError) throw new Error(`${error.message}未读到正文。`);
-      if (error instanceof Error && /private-network|credentials|http and https/.test(error.message))
-        throw error;
+      if (error instanceof RefusedAddressError) throw error;
       failures.push({
         service: "local",
         message:
@@ -332,12 +332,17 @@ function remember(
   reader: string,
   failures: { service: string; message: string }[] = []
 ): WebToolResult {
+  // Keep only what a reader is shown; a long page would otherwise hold its whole text here.
+  const kept =
+    page.content.length > config.maxContentChars
+      ? { ...page, content: page.content.slice(0, config.maxContentChars), truncated: true }
+      : page;
   config.pages.delete(key);
-  config.pages.set(key, { page, reader, at: Date.now() });
+  config.pages.set(key, { page: kept, reader, at: Date.now() });
   while (config.pages.size > CACHE_PAGES) config.pages.delete(config.pages.keys().next().value!);
   return visitResult(
     config,
-    page,
+    kept,
     reader,
     failures.filter((failure) => failure.service !== "local")
   );

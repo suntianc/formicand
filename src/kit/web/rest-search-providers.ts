@@ -250,7 +250,10 @@ function statusFailure(
   const status = response.status;
   const said = serviceMessage(body);
   const detail = said ? `（${clip(said)}）` : "";
-  const daily = /daily|quota|per day|today|credit/i.test(said);
+  // A spent allowance lasts the day; a per-minute limit that calls itself a quota does not.
+  const daily =
+    /daily|per day|today|monthly|credit|exhausted|used up/i.test(said) ||
+    (/quota/i.test(said) && !/minute|second|rate/i.test(said));
   const rest = (reason: ServiceRestReason, until: number) => ({ reason, until });
   if (status === 402 || (status === 429 && daily))
     return new SearchServiceError(

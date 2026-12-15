@@ -56,8 +56,8 @@ test("Web search settings persist choices privately without changing the model c
   assert.equal(saved.model, "fixture-model");
   assert.deepEqual(
     saved.webSearch,
-    { enabled: true, services: {} },
-    "the first version's page saves the new shape"
+    { enabled: true, provider: "exa", services: {} },
+    "the first version's page saves the new shape, still readable by the first version"
   );
   await assertPrivateFile(paths.configPath);
   active = true;

@@ -26,11 +26,28 @@ export interface RestBook {
   clear(ids: readonly SearchServiceId[]): void;
 }
 
-/** The book kept in `file`; without one, only this book remembers. */
+/**
+ * The book kept in `file`; without one, only this book remembers. A file this
+ * process cannot read or write is logged and the book carries on in memory:
+ * a search that has its results does not fail over a hint.
+ */
 export function restBook(file?: string): RestBook {
   let memory: ServiceRests = {};
+  let shared = file;
+  const fallBack = (action: string, error: unknown) => {
+    console.warn(
+      `[Formicand] 搜索服务休息记录${action}失败，改为只在本进程记录：${error instanceof Error ? error.message : String(error)}`
+    );
+    shared = undefined;
+  };
   const read = (now = Date.now()): ServiceRests => {
-    const stored = file ? readFile(file) : memory;
+    let stored = memory;
+    if (shared)
+      try {
+        stored = readFile(shared);
+      } catch (error) {
+        fallBack("读取", error);
+      }
     const current: ServiceRests = {};
     for (const [id, rest] of Object.entries(stored) as [SearchServiceId, ServiceRest][])
       if (rest.until > now) current[id] = rest;
@@ -38,14 +55,16 @@ export function restBook(file?: string): RestBook {
   };
   const update = (change: (rests: ServiceRests) => ServiceRests) => {
     const next = change(read());
-    if (!file) {
-      memory = next;
-      return;
+    memory = next;
+    if (!shared) return;
+    try {
+      mkdirSync(dirname(shared), { recursive: true });
+      const temporary = `${shared}.${process.pid}.tmp`;
+      writeFileSync(temporary, `${JSON.stringify({ version: VERSION, services: next })}\n`, { mode: 0o600 });
+      renameSync(temporary, shared);
+    } catch (error) {
+      fallBack("写入", error);
     }
-    mkdirSync(dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify({ version: VERSION, services: next })}\n`, { mode: 0o600 });
-    renameSync(temporary, file);
   };
   return {
     read,

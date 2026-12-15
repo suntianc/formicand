@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { createServer } from "node:http";
+import dns from "node:dns";
+import { syncBuiltinESMExports } from "node:module";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { createWebTools } from "../dist/src/kit/web/web-tools.js";
 import { charsetOf, readableAddress, withoutTrailingLinks } from "../dist/src/kit/web/page-reader.js";
+import { isPrivateHost } from "../dist/src/kit/web/public-url.js";
+import { proxyFor } from "../dist/src/kit/model/http-transport.js";
 
 const PROXY_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 const ARTICLE = `<p>${"Formicand reads the main text of this article on this computer. ".repeat(12)}</p>`;
@@ -189,6 +193,90 @@ test("without the test switch, a private address is refused before anything is f
     /private-network/
   );
   assert.equal(fixture.hits.length, 0);
+});
+
+/**
+ * `name` looks public to a lookup made before connecting and resolves to this
+ * computer when a socket connects, as a name re-pointed between the two would.
+ * A connecting socket asks with `hints`; a check made ahead of it does not.
+ */
+function reboundName(t, name) {
+  const original = dns.lookup;
+  mock.method(dns, "lookup", (hostname, options, callback) => {
+    if (hostname !== name) return original(hostname, options, callback);
+    const connecting = "hints" in options;
+    const address = { address: connecting ? "127.0.0.1" : "93.184.216.34", family: 4 };
+    process.nextTick(() =>
+      options.all ? callback(null, [address]) : callback(null, address.address, address.family)
+    );
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+}
+
+test("a direct connection checks the address it connects to, also when a proxy is set for other requests", async (t) => {
+  const fixture = await site(t, { "/article": () => ({ body: ARTICLE }) });
+  reboundName(t, "rebound.example");
+  const port = new URL(fixture.base).port;
+  const tools = fixture.tools({ allowPrivateAddresses: false });
+  // Only https has a proxy, so this http request connects directly.
+  process.env.HTTPS_PROXY = "http://127.0.0.1:9";
+  await assert.rejects(
+    tools.get("visit").execute({ url: `http://rebound.example:${port}/article` }),
+    /private-network/
+  );
+  // A name the proxy settings leave out connects directly too.
+  process.env.HTTP_PROXY = "http://127.0.0.1:9";
+  process.env.NO_PROXY = "rebound.example";
+  await assert.rejects(
+    tools.get("visit").execute({ url: `http://rebound.example:${port}/other` }),
+    /private-network/
+  );
+  assert.equal(fixture.hits.length, 0);
+  assert.deepEqual(fixture.scrapes, [], "a refused address is not handed to a service");
+});
+
+test("each request takes the proxy undici would give it", () => {
+  const at = (url, env) => proxyFor(new URL(url), env);
+  const proxy = "http://127.0.0.1:7890";
+  assert.equal(at("http://a.example/", { HTTPS_PROXY: proxy }), undefined);
+  assert.equal(at("https://a.example/", { HTTPS_PROXY: proxy }), proxy);
+  assert.equal(at("https://a.example/", { HTTP_PROXY: proxy }), proxy, "https falls back to the http proxy");
+  assert.equal(at("https://localhost/", { HTTPS_PROXY: proxy }), undefined);
+  const env = (noProxy) => ({ HTTPS_PROXY: proxy, NO_PROXY: noProxy });
+  assert.equal(at("https://example.com/", env(".example.com")), undefined);
+  assert.equal(at("https://a.example.com./", env("example.com")), undefined);
+  assert.equal(at("https://example.com/", env("*.example.com")), proxy);
+  assert.equal(at("https://a.example.com/", env("*.example.com")), undefined);
+  assert.equal(at("https://example.com/", env("example.com:8443")), proxy);
+  assert.equal(at("https://example.com:8443/", env("example.com:8443")), undefined);
+  assert.equal(at("https://[2001:db8::1]/", env("2001:db8::1")), undefined);
+  assert.equal(at("https://anything.example/", env("*")), undefined);
+});
+
+test("IPv4 carried inside IPv6 is judged by the IPv4 address", () => {
+  for (const host of [
+    "::7f00:1",
+    "::127.0.0.1",
+    "::ffff:10.0.0.1",
+    "64:ff9b::7f00:1",
+    "64:ff9b:1::1",
+    "2002:c0a8:101::1",
+    "fec0::1",
+    "[fe80::1]"
+  ])
+    assert.equal(isPrivateHost(host), true, host);
+  for (const host of [
+    "::8.8.8.8",
+    "::ffff:8.8.8.8",
+    "64:ff9b::808:808",
+    "2002:808:808::1",
+    "2606:4700::1111"
+  ])
+    assert.equal(isPrivateHost(host), false, host);
 });
 
 test("link lists after the article go, the article's own links stay", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
 import {
+  changedKeyServices,
   configuredWebTools,
   deepseekModelKey,
   publicWebSearchStatus,
@@ -41,7 +42,12 @@ test("the first version's settings keep meaning what they meant", () => {
   assert.throws(() => configuredWebTools({ webSearch: { provider: "invalid" } }, {}), /provider/);
   // Saving rewrites it in the new shape.
   const saved = saveWebSearchConfig({ webSearch: { provider: "off", exaApiKey: "exa-secret" } }, {});
-  assert.deepEqual(saved.webSearch, { exaApiKey: "exa-secret", enabled: false, services: {} });
+  assert.deepEqual(saved.webSearch, {
+    exaApiKey: "exa-secret",
+    enabled: false,
+    provider: "off",
+    services: {}
+  });
 });
 
 test("DeepSeek joins only with a key, its own or the model connection's", () => {
@@ -157,6 +163,7 @@ test("a save changes only what it names and validates every field", () => {
   });
   assert.deepEqual(next.webSearch, {
     enabled: true,
+    provider: "exa",
     tavilyApiKey: "new-key",
     services: {
       exa: { enabled: false },
@@ -168,7 +175,19 @@ test("a save changes only what it names and validates every field", () => {
     saveWebSearchConfig(next, { services: { tavily: { clearApiKey: true } } }).webSearch.tavilyApiKey,
     undefined
   );
+  // Versions before the service list read only `provider`, and stop at a file without it.
   assert.equal(saveWebSearchConfig(next, { enabled: false }).webSearch.enabled, false);
+  assert.equal(saveWebSearchConfig(next, { enabled: false }).webSearch.provider, "off");
+  // A later version's service is kept and left alone.
+  const later = { webSearch: { services: { bing: { enabled: true } } } };
+  assert.deepEqual(ids(configuredWebTools(later, HOME)), ["exa", "tavily", "firecrawl", "anysearch"]);
+  assert.deepEqual(saveWebSearchConfig(later, { enabled: true }).webSearch.services, {
+    bing: { enabled: true }
+  });
+  assert.deepEqual(changedKeyServices({ provider: "exa", exaApiKey: "" }), []);
+  assert.deepEqual(changedKeyServices({ services: { tavily: { apiKey: "k" }, exa: { enabled: false } } }), [
+    "tavily"
+  ]);
   // The first version's page sends this shape.
   const legacy = saveWebSearchConfig(config, { provider: "exa", exaApiKey: "exa-key" });
   assert.equal(legacy.webSearch.exaApiKey, "exa-key");

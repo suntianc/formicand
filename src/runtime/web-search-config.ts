@@ -81,7 +81,8 @@ export function validateWebSearchConfig(config: WebSearchConfig): void {
   if (!services || typeof services !== "object" || Array.isArray(services))
     throw new Error("webSearch.services must be an object");
   for (const [id, choice] of Object.entries(services)) {
-    if (!isSearchServiceId(id)) throw new Error(`webSearch.services.${id} is not a known search service`);
+    // A later version may know more services; this one leaves their choices alone.
+    if (!isSearchServiceId(id)) continue;
     if (!choice || typeof choice !== "object" || Array.isArray(choice))
       throw new Error(`webSearch.services.${id} must be an object`);
     for (const field of ["enabled", "reuseModelKey"] as const) {
@@ -240,10 +241,13 @@ export function saveWebSearchConfig(
   const changes: unknown = input.services ?? {};
   if (!changes || typeof changes !== "object" || Array.isArray(changes))
     throw new RequestInputError("services 必须为对象");
-  const { provider: _legacy, ...previous } = config.webSearch ?? {};
+  const previous = config.webSearch ?? {};
+  const enabled = input.enabled ?? searchEnabled(config);
   const next: NonNullable<WebSearchConfig["webSearch"]> = {
     ...previous,
-    enabled: input.enabled ?? searchEnabled(config),
+    enabled,
+    // Versions before the service list read only this, and refuse a file without it.
+    provider: enabled ? "exa" : "off",
     services: { ...previous.services }
   };
   for (const [id, rawChange] of Object.entries(changes)) {
@@ -306,7 +310,7 @@ export function changedKeyServices(input: Record<string, unknown>): SearchServic
     .filter(
       ([id, change]) =>
         isSearchServiceId(id) &&
-        (change?.apiKey !== undefined ||
+        ((typeof change?.apiKey === "string" && change.apiKey.trim() !== "") ||
           change?.clearApiKey === true ||
           change?.enabled === true ||
           change?.reuseModelKey !== undefined)
