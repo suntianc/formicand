@@ -84,36 +84,29 @@ export function plainUserText(entry: SessionEntry): string | undefined {
   return content.flatMap((block) => (block.type === "text" ? [block.text] : ["[image]"])).join("\n");
 }
 
-/**
- * The user's messages, newest first and each whole, as many as fit. Older
- * ones are counted, not cut, so the recent sequence reads intact. A newest
- * message too long for the page is named by its entry instead.
- */
-function userMessages(
-  entries: readonly SessionEntry[],
-  userText: (entry: SessionEntry) => string | undefined,
-  budget: number
-): string {
-  const users = entries.flatMap((entry) => {
-    const text = userText(entry);
-    return text === undefined ? [] : [{ id: entry.id, text }];
-  });
+/** Pick a contiguous suffix of whole messages, keeping their original reading order. */
+export function userMessages(users: readonly { id: string; text: string }[], budget: number): string {
   const lines: string[] = [];
-  let remaining = budget - 60;
-  let shown = 0;
   for (let i = users.length - 1; i >= 0; i--) {
-    const { id, text } = users[i];
-    let line = `User #${i + 1}\n${text}`;
-    if (line.length + 2 > remaining && !lines.length)
-      line = `User #${i + 1} (entry ${id}, ${text.length} characters) is too long to show here.`;
-    if (line.length + 2 > remaining) break;
-    lines.unshift(line);
-    remaining -= line.length + 2;
-    shown++;
+    const line = `User #${i + 1}\n${users[i].text}`;
+    const size = line.length + (lines.length ? 2 : 0);
+    if (size > budget) break;
+    lines.push(line);
+    budget -= size;
   }
-  const hidden = users.length - shown;
-  if (hidden) lines.unshift(`${hidden} earlier user message${hidden === 1 ? " is" : "s are"} not shown.`);
-  return lines.join("\n\n");
+  // Make room for the range without splitting a retained message or an ID.
+  while (lines.length < users.length) {
+    const hidden = users.length - lines.length;
+    const range = `${hidden} omitted (oldest ${users[0].id}, newest ${users[hidden - 1].id})`;
+    if (range.length + (lines.length ? 2 : 0) <= budget) {
+      lines.push(range);
+      break;
+    }
+    const removed = lines.pop();
+    if (removed === undefined) return "";
+    budget += removed.length + (lines.length ? 2 : 0);
+  }
+  return lines.reverse().join("\n\n");
 }
 
 function section(heading: string, text: HandoffSection["text"], limit: number): string {
@@ -129,8 +122,10 @@ export interface HandoffSection {
   heading: string;
   /** Source references and quotes must fit whole, even on a small window. */
   text: string | ((budget: number) => string);
-  /** The most of the page it may take; what it leaves goes to the user's messages. */
+  /** Its initial share of the page. What it leaves goes to the user's messages. */
   share: number;
+  /** Can use space left after the summary, records and user messages all fit. */
+  expand?: boolean;
   /** A cap in characters, whatever the share. */
   maxChars?: number;
 }
@@ -161,21 +156,50 @@ export function sessionHandoff(input: {
     ? ""
     : (summary ??
       "No summary could be written for this window; rely on the records below and the session history.");
-  const sections = [
-    section("Summary", summaryText, Math.floor(available * SUMMARY_SHARE)),
-    ...input.sections.map(({ heading, text, share, maxChars }) =>
-      section(heading, text, Math.min(maxChars ?? Infinity, Math.floor(available * share)))
-    )
-  ].join("");
+  const records = input.sections.map(({ heading, text, share, maxChars }) =>
+    section(heading, text, Math.min(maxChars ?? Infinity, Math.floor(available * share)))
+  );
+  const remaining = available - records.reduce((size, record) => size + record.length, 0);
+  const overview = section(
+    "Summary",
+    summaryText,
+    Math.min(remaining, Math.floor(available * SUMMARY_SHARE))
+  );
+  const userText = input.userText ?? plainUserText;
+  const messages = entries.flatMap((entry) => {
+    const text = userText(entry);
+    return text === undefined ? [] : [{ id: entry.id, text }];
+  });
   const users = section(
     "User messages",
-    userMessages(entries, input.userText ?? plainUserText, available - sections.length),
-    Infinity
+    (limit) => {
+      // An overflow on the first input has no summary or recent tail to recover from.
+      if (messages.length === 1 && messages[0].text.length > limit) {
+        const { id, text } = messages[0];
+        const hint = `User #1 (entry ${id}, ${text.length} characters) is too long to show here.`;
+        if (hint.length <= limit) return hint;
+      }
+      return userMessages(messages, limit);
+    },
+    remaining - overview.length
   );
+  let spare = remaining - overview.length - users.length;
+  for (const [i, record] of input.sections.entries()) {
+    if (!record.expand || spare <= 0) continue;
+    const limit = Math.min(record.maxChars ?? Infinity, records[i].length + spare);
+    const expanded = section(record.heading, record.text, limit);
+    spare -= expanded.length - records[i].length;
+    records[i] = expanded;
+  }
   const details: WindowDetails = {
     kind: "formicand-context-window",
     reason,
     ...(requestId && { requestId })
   };
-  return { type: "compaction", summary: title + sections + users, firstKeptEntryId, details };
+  return {
+    type: "compaction",
+    summary: title + overview + records.join("") + users,
+    firstKeptEntryId,
+    details
+  };
 }

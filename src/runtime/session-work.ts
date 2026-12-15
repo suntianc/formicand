@@ -45,6 +45,7 @@ export function sessionTopic(entries: readonly SessionEntry[], taskId: string) {
  * a question does not open a checkout or consume an authorization. */
 export function workHistory(entries: readonly SessionEntry[], taskId: string) {
   const requests = new Map<string, Source[]>();
+  const names = new Map<string, string>();
   const owners = new Map<string, string>();
   const evidence = new Map<string, string>();
   const delegations = new Map<string, string>();
@@ -68,6 +69,8 @@ export function workHistory(entries: readonly SessionEntry[], taskId: string) {
     if (!pending) return;
     const sources = requests.get(key) ?? [];
     sources.push(pending);
+    // Moving a revisited work item to the end keeps the index in last-request order.
+    requests.delete(key);
     requests.set(key, sources);
     owners.set(pending.id, key);
     pending = undefined;
@@ -96,9 +99,11 @@ export function workHistory(entries: readonly SessionEntry[], taskId: string) {
         if (!data.current) flush();
         site = data.current;
         key = site ? checkoutKey(site) : (topic?.id ?? "");
+        if (site?.title) names.set(key, site.title);
         if (site?.developmentId) developmentOwners.set(site.developmentId, key);
       } else if (entry.customType === TOPIC_MARKER) {
         topic = data.topic;
+        if (topic) names.set(topic.id, topic.title);
         if (!site) key = topic?.id ?? "";
       } else if (entry.customType === WORK_MARKER && data.workId === key && typeof data.state === "string") {
         evidence.set(key, data.state);
@@ -143,7 +148,17 @@ export function workHistory(entries: readonly SessionEntry[], taskId: string) {
   ]
     .filter(Boolean)
     .join("\n");
-  return { key, site, topic, sources, owners, delegations, evidence: state };
+  const otherWork = [...requests]
+    .reverse()
+    .filter(([id]) => id && id !== key)
+    .map(([id, items]) => ({
+      name: names.get(id) ?? id,
+      count: items.length,
+      latest: items[items.length - 1].id
+    }));
+  // With no active work the normal user-message section already contains these.
+  const unscoped = key ? (requests.get("") ?? []) : [];
+  return { key, site, topic, sources, owners, delegations, evidence: state, unscoped, otherWork };
 }
 
 export function workSourceText(work: ReturnType<typeof workHistory>, budget: number) {
