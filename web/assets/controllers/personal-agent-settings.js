@@ -10,6 +10,7 @@ import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-
 import {
   bindServiceList,
   expandWaiting,
+  listMatches,
   restoreKeys,
   searchSummary,
   serviceListMarkup,
@@ -110,6 +111,8 @@ export function installPersonalAgentSettings({
   /** Keys typed on the search page and not yet saved, by service; a repaint puts them back. */
   let searchTyped = {};
   let searchSaving = false;
+  /** Counts reads and saves of the search settings; an answer older than the last is dropped. */
+  let searchReading = 0;
   /** The search page has opened the rows of services waiting for a key once since it was read. */
   let searchOpened = false;
   /** The memory page: the search, the memory open in the editor and what is typed into it. */
@@ -257,11 +260,16 @@ export function installPersonalAgentSettings({
     return `${detailHead("search", servicesHeading(search), master)}${note}<div class="pa-search" data-pa-search>${serviceListMarkup(search.services, "pa-search")}</div>`;
   }
 
-  /** Put the saved state and the typed keys into a freshly drawn search page. */
+  /** Put the saved state and the typed keys into the search page, drawn now or before. */
   function showSearch() {
     const list = panel.querySelector("[data-pa-search]");
     if (!list || !search) return;
-    showServices(list, search, { locked: searchSaving || search.managedByEnvironment });
+    const locked = searchSaving || search.managedByEnvironment;
+    showServices(list, search, { locked });
+    const master = panel.querySelector("[data-pa-search-enabled]");
+    master.setAttribute("aria-checked", String(search.enabled));
+    master.disabled = locked;
+    panel.querySelector("[data-pa-detail] .pa-detail-head small").textContent = servicesHeading(search);
     restoreKeys(list, searchTyped);
     if (!searchOpened) {
       searchOpened = true;
@@ -429,20 +437,49 @@ export function installPersonalAgentSettings({
   }
 
   async function loadSearch() {
+    const mine = ++searchReading;
     search = undefined;
     searchOpened = false;
     try {
-      search = await client.request("/search");
+      const read = await client.request("/search");
+      if (mine === searchReading) search = read;
     } catch (error) {
+      if (mine !== searchReading) return;
       search = null;
       throw error;
     }
+  }
+
+  /** Show the search settings as they are now, as the page opens again: a service may be resting. */
+  async function refreshSearch() {
+    if (searchSaving) return;
+    const mine = ++searchReading;
+    try {
+      const read = await client.request("/search");
+      if (mine !== searchReading) return;
+      search = read;
+    } catch (error) {
+      if (mine === searchReading) showToast(error.message);
+      return;
+    }
+    repaintSearch();
+  }
+
+  /** The menu's line, and the page in place when its rows are already there, so open rows stay open. */
+  function repaintSearch() {
+    paintMenu();
+    if (current().id !== "search") return;
+    const list = panel.querySelector("[data-pa-search]");
+    if (list && search && listMatches(list, search.services)) showSearch();
+    else paintDetail();
   }
 
   /** One change from the search page; it lands when the brain starts its next turn. */
   async function saveSearch(input, done) {
     if (searchSaving || !search || search.managedByEnvironment) return;
     searchSaving = true;
+    // A read already on its way may answer from before this save.
+    searchReading++;
     const mine = generation;
     showSearch();
     try {
@@ -459,8 +496,7 @@ export function installPersonalAgentSettings({
     } finally {
       if (mine === generation) {
         searchSaving = false;
-        paintMenu();
-        if (current().id === "search") paintDetail();
+        repaintSearch();
       }
     }
   }
@@ -478,6 +514,8 @@ export function installPersonalAgentSettings({
 
   async function render() {
     const mine = ++generation;
+    // A save still on its way belongs to the page drawn before; this one reads anew.
+    searchSaving = false;
     modelReading++;
     model = undefined;
     if (panel.querySelector("[data-pa-model]")) paintDetail();
@@ -664,6 +702,7 @@ export function installPersonalAgentSettings({
     if (page) {
       section = page.dataset.paSection;
       if (section === "model") void loadModel({ repaint: true });
+      if (section === "search" && search !== undefined) void refreshSearch();
       selectListRow(page.closest("[data-pa-menu]"), page);
       paintDetail();
       return;

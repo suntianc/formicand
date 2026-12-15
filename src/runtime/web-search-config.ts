@@ -110,15 +110,19 @@ export function deepseekModelKey(config: {
   return isDeepSeekApi(config.baseUrl ?? config.apiBase) ? config.apiKey : undefined;
 }
 
+/** The service's own key: from the launch environment, else saved; blank counts as none. */
+function ownKey(config: WebSearchConfig, id: SearchServiceId, env: NodeJS.ProcessEnv): string | undefined {
+  const fromEnv = ENV_KEYS[id].map((name) => env[name]?.trim()).find(Boolean);
+  return fromEnv || config.webSearch?.[keyField(id)]?.trim() || undefined;
+}
+
 function serviceKey(
   config: WebSearchConfig & Parameters<typeof deepseekModelKey>[0],
   id: SearchServiceId,
   env: NodeJS.ProcessEnv
 ): string | undefined {
-  const fromEnv = ENV_KEYS[id].map((name) => env[name]).find((value) => value?.trim());
-  if (fromEnv) return fromEnv.trim();
-  const saved = config.webSearch?.[keyField(id)];
-  if (saved) return saved;
+  const own = ownKey(config, id, env);
+  if (own) return own;
   if (id === "deepseek" && config.webSearch?.services?.deepseek?.reuseModelKey)
     return deepseekModelKey(config);
   return undefined;
@@ -174,7 +178,7 @@ export function publicWebSearchStatus(
     managedByEnvironment: MANAGING_ENV.some((key) => env[key] !== undefined),
     services: serviceStatusList({
       chosen,
-      hasKey: (id) => Boolean(config.webSearch?.[keyField(id)] ?? ENV_KEYS[id].some((name) => env[name])),
+      hasKey: (id) => ownKey(config, id, env) !== undefined,
       reuseModelKey: config.webSearch?.services?.deepseek?.reuseModelKey === true,
       modelKeyAvailable: Boolean(deepseekModelKey(config)),
       active: web?.services ?? [],

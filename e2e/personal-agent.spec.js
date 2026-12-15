@@ -785,6 +785,29 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await searchRow("tavily").getByRole("switch").click();
     await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 1 家");
     await expect(menu.getByRole("button", { name: /^搜索/ })).toHaveAccessibleName(/Exa/);
+    // Coming back reads again: a service that ran out meanwhile says so, and the page still saves.
+    const rests = join(home, "search-rests.json");
+    await writeFile(
+      rests,
+      JSON.stringify({
+        version: 1,
+        services: {
+          anysearch: { reason: "quota", until: Date.now() + 3_600_000 },
+          deepseek: { reason: "quota", until: Date.now() + 3_600_000 }
+        }
+      })
+    );
+    await menu.getByRole("button", { name: /^设备/ }).click();
+    await menu.getByRole("button", { name: /^搜索/ }).click();
+    await expect(searchRow("anysearch").locator("[data-service-state]")).toHaveText("今日免费次数已用完");
+    // DeepSeek always searches with an account, so its own credit is what ran out.
+    await expect(searchRow("deepseek").locator("[data-service-state]")).toHaveText("账户额度已用完");
+    await rm(rests);
+    await searchRow("firecrawl").getByRole("switch").click();
+    await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 2 家");
+    await expect(searchRow("firecrawl").getByRole("switch")).toBeEnabled();
+    await searchRow("firecrawl").getByRole("switch").click();
+    await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 1 家");
 
     // Memories: one is written here, read back by the Agent, and deleted again.
     await menu.getByRole("button", { name: /^记忆/ }).click();

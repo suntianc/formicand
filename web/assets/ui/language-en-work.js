@@ -369,6 +369,7 @@ export default {
   需要密钥: "Needs a key",
   沿用模型密钥: "Uses the model's key",
   今日免费次数已用完: "Today's free quota is used up",
+  账户额度已用完: "Account credit is used up",
   "请求太频繁，稍后再试": "Too many requests; try again later",
   联网搜索已关闭: "Web search is off",
   " 的密钥已保存": " key saved",

@@ -398,6 +398,13 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   let currentSupportsImages = supportsImages;
   let currentSupportsReasoningEffort = supportsReasoningEffort;
   let currentModelId = modelId;
+  // The model request recorder keeps this list and takes out every key in it;
+  // a model's key and search keys saved later join it as they come into use.
+  const recordedSecrets: string[] = [];
+  const recordSecrets = (secrets: readonly (string | undefined)[]) => {
+    for (const secret of secrets)
+      if (secret && !recordedSecrets.includes(secret)) recordedSecrets.push(secret);
+  };
   if (baseUrl && apiKey) {
     const model = process.env.FORMICAND_MAIN_RETRY_MODEL
       ? parseMainRequestModel(process.env.FORMICAND_MAIN_RETRY_MODEL)
@@ -431,16 +438,19 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       }
     );
     const retry = requestRetry;
+    recordSecrets([apiKey, ...webToolSecrets(promptSources.web)]);
     const recorder = new ModelRequestRecorder(
       join(taskWorkspace, "sessions", "main", `${mainRunId}-requests.jsonl`),
       { taskId, runId: mainRunId, agentId: "main" },
-      [apiKey, ...webToolSecrets(promptSources.web)].filter((secret): secret is string => Boolean(secret))
+      recordedSecrets
     );
     const publishModel = (
       next: ReturnType<typeof createFormicandModel>,
       key: string,
       supportsPromptCacheKey: boolean
-    ) =>
+    ) => {
+      // A model switched to mid-run brings its own key.
+      recordSecrets([key]);
       registerFormicandProvider(pi, {
         model: next,
         apiKey: key,
@@ -448,6 +458,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
         supportsPromptCacheKey,
         wrap: (streams) => recordModelRequests(streams, recorder, retry)
       });
+    };
     publishModel(model, apiKey, currentCacheKey);
     currentModel = model;
 
@@ -538,7 +549,9 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     taskWorkspace,
     updateRuntime,
     get web() {
-      return promptSources.web;
+      const web = promptSources.web;
+      recordSecrets(webToolSecrets(web));
+      return web;
     },
     workspaceRoot
   };

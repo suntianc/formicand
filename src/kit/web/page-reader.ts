@@ -212,7 +212,8 @@ async function readBounded(
     if (done) return { bytes: Buffer.concat(chunks), cut: false };
     chunks.push(value);
     size += value.byteLength;
-    if (size >= maxBytes) {
+    // A body of exactly the limit is whole; only a byte past it shows there is more.
+    if (size > maxBytes) {
       await reader.cancel();
       return { bytes: Buffer.concat(chunks).subarray(0, maxBytes), cut: true };
     }

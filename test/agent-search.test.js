@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -138,4 +138,29 @@ test("a later version's service is left alone, and a damaged file names itself",
   });
   await writeFile(join(home, "search.json"), "{");
   await assert.rejects(agentSearchStatus(home, store, OPENAI, "k", {}), /搜索设置文件损坏：.*search\.json/);
+});
+
+test("saves from two devices at once both land, and a status reads each key once", async (t) => {
+  const { home, store } = await queen(t);
+  await Promise.all([
+    saveAgentSearch(home, store, { services: { tavily: { enabled: false } } }, {}),
+    saveAgentSearch(home, store, { services: { firecrawl: { apiKey: "fc-key" } } }, {}),
+    saveAgentSearch(home, store, { services: { anysearch: { enabled: false } } }, {})
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(join(home, "search.json"), "utf8")).services, {
+    tavily: { enabled: false },
+    anysearch: { enabled: false }
+  });
+  assert.equal(await store.get("search-firecrawl-key"), "fc-key");
+  assert.deepEqual(await readdir(home).then((names) => names.filter((name) => name.endsWith(".tmp"))), []);
+  // A save that fails is its own caller's error; the one queued after it still runs.
+  t.mock.method(store, "set", () => Promise.reject(new Error("钥匙串拒绝写入")), { times: 1 });
+  const failed = saveAgentSearch(home, store, { services: { tavily: { apiKey: "tv-key" } } }, {});
+  const next = saveAgentSearch(home, store, { services: { exa: { enabled: false } } }, {});
+  await assert.rejects(failed, /钥匙串拒绝写入/);
+  await next;
+  assert.equal(JSON.parse(await readFile(join(home, "search.json"), "utf8")).services.exa.enabled, false);
+  const get = t.mock.method(store, "get");
+  await agentSearchStatus(home, store, OPENAI, "k", {});
+  assert.equal(get.mock.callCount(), 5);
 });

@@ -15,7 +15,12 @@ export const usable = (service) =>
   service.keyless || service.hasKey || Boolean(service.reuseModelKey && service.modelKeyAvailable);
 
 export function serviceState(service) {
-  if (service.resting?.reason === "quota") return { text: ui("今日免费次数已用完"), warn: true };
+  // With a key it is the owner's account that ran out, tried again within the hour; without one, the day's free use.
+  if (service.resting?.reason === "quota")
+    return {
+      text: service.hasKey || !service.keyless ? ui("账户额度已用完") : ui("今日免费次数已用完"),
+      warn: true
+    };
   if (service.resting) return { text: ui("请求太频繁，稍后再试"), warn: true };
   if (service.hasKey) return { text: ui("已填密钥") };
   if (service.reuseModelKey && service.modelKeyAvailable) return { text: ui("沿用模型密钥") };
