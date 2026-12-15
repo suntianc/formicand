@@ -326,8 +326,29 @@ const EDIT_START_TOKENS = 100_000;
 const EDIT_START_WINDOW_SHARE = 0.5;
 const MINIMUM_SAVINGS_SHARE = 0.5;
 const RECENT_RESULTS = 5;
-/** What stands in for an old result; the call that produced it stays visible. */
-const CLEARED_RESULT = "[Old tool result content cleared]";
+/**
+ * What stands in for an old result. The call that produced it stays visible,
+ * so this only adds the way back: the entry read_history restores it from.
+ */
+const clearedResult = (id: string) => `[Old tool result content cleared; read_history id ${id}]`;
+/**
+ * Tools whose result the agent has again by calling them again: a file, a
+ * search, a page, the screen. Their old results go before those that are gone
+ * once cleared, such as a command's output, which only read_history restores.
+ */
+export const REFETCHABLE_TOOLS = [
+  "read",
+  "grep",
+  "find",
+  "ls",
+  "search",
+  "visit",
+  "search_history",
+  "read_history",
+  "computer_observe",
+  "computer_status",
+  "computer_discover"
+] as const;
 
 type ToolResultMessage = Extract<
   TurnEndEvent["context"]["contextEntries"][number]["messages"][number],
@@ -339,12 +360,15 @@ export interface ToolResultTrimOptions {
   keep?: (results: readonly ToolResultMessage[]) => ReadonlySet<ToolResultMessage>;
   /** Read at each turn's end; clearing is on when absent. */
   enabled?: () => boolean;
+  /** The app's own tools to add to REFETCHABLE_TOOLS. */
+  refetchable?: readonly string[];
 }
 
 function editsForTurn(
   event: TurnEndEvent,
   ctx: ExtensionContext,
-  keep: ToolResultTrimOptions["keep"]
+  keep: ToolResultTrimOptions["keep"],
+  refetchable: ReadonlySet<string>
 ): ContextEditEntryDraft[] {
   const usage = ctx.getContextUsage();
   if (!usage || usage.tokens === null) return [];
@@ -357,11 +381,33 @@ function editsForTurn(
     messages.flatMap((message) => (message.role === "toolResult" ? [{ id: sourceEntry.id, message }] : []))
   );
   const kept = keep?.(results.map(({ message }) => message)) ?? new Set();
+  // A result that a later call with the same arguments showed again loses nothing when cleared.
+  const calls = new Map<string, string>();
+  for (const { messages } of event.context.contextEntries)
+    for (const message of messages)
+      if (message.role === "assistant")
+        for (const part of message.content)
+          if (part.type === "toolCall")
+            calls.set(part.id, `${part.name}\u0000${JSON.stringify(part.arguments)}`);
+  const shownAgain = new Set<ToolResultMessage>();
+  const seen = new Set<string>();
+  for (const { message } of [...results].reverse()) {
+    const call = calls.get(message.toolCallId);
+    if (call === undefined) continue;
+    if (seen.has(call)) shownAgain.add(message);
+    seen.add(call);
+  }
+  const loss = (message: ToolResultMessage) =>
+    shownAgain.has(message) ? 0 : refetchable.has(message.toolName) ? 1 : 2;
+  // What clearing loses least goes first, the oldest first within each kind.
+  const candidates = results
+    .slice(0, -RECENT_RESULTS)
+    .filter(({ id, message }) => !edited.has(id) && !kept.has(message))
+    .sort((a, b) => loss(a.message) - loss(b.message));
   const entries: ContextEditEntryDraft[] = [];
   let saved = 0;
-  for (const { id, message } of results.slice(0, -RECENT_RESULTS)) {
-    if (edited.has(id) || kept.has(message)) continue;
-    const content = [{ type: "text" as const, text: CLEARED_RESULT }];
+  for (const { id, message } of candidates) {
+    const content = [{ type: "text" as const, text: clearedResult(id) }];
     const savings = estimateTokens(message) - estimateTokens({ ...message, content });
     if (savings <= 0) continue;
     saved += savings;
@@ -378,6 +424,7 @@ function editsForTurn(
  * fills, old results are cleared in one batch.
  */
 export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrimOptions = {}): void {
+  const refetchable = new Set<string>([...REFETCHABLE_TOOLS, ...(options.refetchable ?? [])]);
   pi.on("tool_result", async (event, ctx) => {
     // Nested tool calls feed script execution. Their outer result is sized separately.
     if (event.parentToolCallId) return;
@@ -411,7 +458,7 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
   });
   pi.on("turn_end", (event, ctx) => {
     if (options.enabled && !options.enabled()) return;
-    const entries = editsForTurn(event, ctx, options.keep);
+    const entries = editsForTurn(event, ctx, options.keep, refetchable);
     if (entries.length) return { entries };
   });
 }

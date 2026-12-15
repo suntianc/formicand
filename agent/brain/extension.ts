@@ -4,6 +4,7 @@ import { createFormicandModel } from "../../src/kit/model/model-profile.js";
 import { createModelStreams } from "../../src/kit/model/model-provider.js";
 import { sessionHandoff } from "../../src/kit/session/context-handoff.js";
 import { registerContextWindows, registerToolResultTrim } from "../../src/kit/session/context-windows.js";
+import { HISTORY_TOOLS, registerHistoryTools } from "../../src/kit/session/history-tools.js";
 import { summaryInstructions } from "../../src/kit/session/handoff-summary.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { shellTools } from "../../src/kit/shell-tools.js";
@@ -34,8 +35,8 @@ import { brainSkills, registerSkillTool } from "./skills.js";
 const BRAIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find"];
 /**
  * The extension's tools: they reach the web, the memory folder, the installed
- * skills, the desktop, the owner's browser or the service by themselves,
- * never a path in the data home the model names; the service checks the
+ * skills, the desktop, the owner's browser, the brain's own session or the
+ * service by themselves, never a path in the data home the model names; the service checks the
  * folders proposed for install, and browser uploads read only the working folder.
  */
 const OWN_TOOLS = [
@@ -48,6 +49,7 @@ const OWN_TOOLS = [
   "remove_skill",
   "add_mcp_server",
   "remove_mcp_server",
+  ...HISTORY_TOOLS,
   ...COMPUTER_TOOLS,
   "browser_handoff"
 ];
@@ -56,7 +58,7 @@ const MCP_TOOL = /^(mcp__|tool_search$|list_mcp_resources$|list_mcp_resource_tem
 
 /** The first paragraph of a new context window. */
 const HANDOFF_INTRO =
-  "This conversation continues from an earlier context window. The summary below covers what came before; the messages you received follow it verbatim. Carry on from where it stopped without repeating what is done.";
+  "This conversation continues from an earlier context window. The summary below covers what came before; the messages you received follow it verbatim, and search_history and read_history reach everything else it held. Carry on from where it stopped without repeating what is done.";
 
 /**
  * The brain's Pi extension: it declares the one model the service chose,
@@ -108,6 +110,8 @@ export default async function brainExtension(pi: ExtensionAPI) {
   // The services the owner chose in settings; none means the brain has no search tools.
   if (search) registerWebSearchTools(pi, search);
   registerMemoryTool(pi, memories);
+  // Its own session only: the way back to results cleared or archived and to windows left behind.
+  registerHistoryTools(pi);
   registerAttachmentTool(pi, home, settings.images);
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
@@ -164,7 +168,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
     ];
     return sections.length ? { systemPrompt: [event.systemPrompt, ...sections].join("\n\n") } : undefined;
   });
-  registerToolResultTrim(pi);
+  registerToolResultTrim(pi, { refetchable: ["read_attachment"] });
   registerContextWindows(pi, {
     summaryInstructions: summaryInstructions("every message it received, verbatim and with its source"),
     handoff: async ({ ctx, ...rest }) => {

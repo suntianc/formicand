@@ -1308,8 +1308,10 @@
           "url": {
             "type": "string"
           },
-          "goal": {
-            "type": "string"
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where to read on in a long page, as the previous part gave it."
           }
         }
       }
