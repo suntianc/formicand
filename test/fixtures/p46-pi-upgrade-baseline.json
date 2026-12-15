@@ -578,146 +578,6 @@
       }
     },
     {
-      "name": "manage_agent",
-      "parameters": {
-        "type": "object",
-        "required": ["action"],
-        "properties": {
-          "action": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "list"
-              },
-              {
-                "type": "string",
-                "const": "create"
-              },
-              {
-                "type": "string",
-                "const": "update"
-              },
-              {
-                "type": "string",
-                "const": "disable"
-              },
-              {
-                "type": "string",
-                "const": "enable"
-              }
-            ]
-          },
-          "scope": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "global"
-              },
-              {
-                "type": "string",
-                "const": "project"
-              }
-            ],
-            "description": "global (~/.formicand/agents, every project) or project (this project's .formicand/agents). Default global."
-          },
-          "name": {
-            "type": "string",
-            "description": "The Agent to switch off or on."
-          },
-          "definition": {
-            "type": "object",
-            "required": ["name", "description", "permission"],
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "Letters, digits and hyphens."
-              },
-              "description": {
-                "type": "string",
-                "description": "When Maestro should delegate to this Agent."
-              },
-              "permission": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "const": "write"
-                  },
-                  {
-                    "type": "string",
-                    "const": "read"
-                  }
-                ]
-              },
-              "model": {
-                "type": "string",
-                "description": "Omit to use the role's model."
-              },
-              "thinking": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "const": "off"
-                  },
-                  {
-                    "type": "string",
-                    "const": "minimal"
-                  },
-                  {
-                    "type": "string",
-                    "const": "low"
-                  },
-                  {
-                    "type": "string",
-                    "const": "medium"
-                  },
-                  {
-                    "type": "string",
-                    "const": "high"
-                  },
-                  {
-                    "type": "string",
-                    "const": "xhigh"
-                  },
-                  {
-                    "type": "string",
-                    "const": "max"
-                  }
-                ],
-                "description": "Reasoning effort. Omit to use the role's."
-              },
-              "tools": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "From read, bash, edit, write, grep, find, ls, browse_workspace, search, visit; read Agents cannot have edit or write."
-              },
-              "skills": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Omit to see every skill."
-              },
-              "mcp": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Configured MCP server names."
-              },
-              "prompt": {
-                "type": "string",
-                "description": "Extra instructions after the role's prompt."
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "grant_capabilities",
       "parameters": {
         "type": "object",
@@ -735,302 +595,6 @@
             "description": "What the user authorized this for, in their terms."
           }
         }
-      }
-    },
-    {
-      "name": "project_ledger",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "lookup",
-              "context",
-              "query",
-              "get",
-              "create",
-              "update",
-              "tidy",
-              "merge_requirements",
-              "finish_tidy",
-              "board",
-              "claim_board",
-              "pause_board",
-              "release_board",
-              "cancel_board"
-            ]
-          },
-          "request": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "lookup: the user's request in their own words. The result says whether one feature is likely, several look alike or none fits, with the whole catalog when it is not sure or the ledger is small. A candidate marked retired is a feature the user dropped before, with why: tell the user it was dropped and why, and ask whether this is the same work before picking it up."
-          },
-          "paths": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string"
-            },
-            "description": "lookup: exact repository-relative file paths with / separators. Returns candidates ranked by the number of earlier merges touching any of these files, with matched paths. When supplied, paths take precedence over request."
-          },
-          "q": {
-            "type": "string",
-            "description": "query: match requirement title, summary or aliases."
-          },
-          "status": {
-            "type": "string",
-            "enum": ["active", "retired"]
-          },
-          "requirementId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "context/get/update target. context returns the summary, recent history with up to 20 changedPaths and changedPathsTotal per entry, past developments, decisions and frequently changed directories."
-          },
-          "from": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "merge_requirements: the duplicate folded away; its developments, cards, history and aliases move to into and it is deleted. Only for two features that are truly one recorded twice."
-          },
-          "into": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "merge_requirements: the requirement that stays."
-          },
-          "boardId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "claim_board/pause_board/release_board/cancel_board target."
-          },
-          "requestId": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Optional retry identity for a board write; a repeat returns the committed result."
-          },
-          "expectedRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "update/merge_requirements: the revision returned by the last read (merge_requirements: of into); a stale value is refused. update appends a revision."
-          },
-          "fromRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "merge_requirements: the revision of from last read; a stale value is refused."
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "create (required)/update: what the feature is, in a sentence or two, without its rules or history; update it when the feature changed a lot. create records a feature, never a board item."
-          },
-          "summary": {
-            "type": "string",
-            "maxLength": 20000,
-            "description": "How the feature behaves now and the rules it keeps; update and merge_requirements replace it whole (merge_requirements: keep every rule of both)."
-          },
-          "aliases": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "type": "string",
-              "maxLength": 100
-            },
-            "description": "Other names of the feature, not the user's request text. Update replaces the whole list."
-          },
-          "history": {
-            "type": "string",
-            "maxLength": 1000,
-            "description": "update: one history line, dated today."
-          },
-          "documents": {
-            "type": "object",
-            "description": "finish_tidy: the documents that fell behind the code since the last tidy, judged from tidy's changes and the registry in AGENTS.md (read only those the changes touch): update lists each path and why, unchanged says why none did.",
-            "properties": {
-              "update": {
-                "type": "array",
-                "maxItems": 30,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "path": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["path", "reason"]
-                }
-              },
-              "unchanged": {
-                "type": "string",
-                "maxLength": 1000
-              }
-            }
-          },
-          "readAt": {
-            "type": "string",
-            "description": "finish_tidy: copy the opaque readAt token returned by tidy."
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "Why this revision happened."
-          },
-          "sourceKind": {
-            "type": "string",
-            "enum": ["internal", "external", "legacy"]
-          },
-          "sourceReference": {
-            "type": "string",
-            "maxLength": 300,
-            "description": "Opaque external label."
-          }
-        },
-        "required": ["action"],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "project_development",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "direct",
-              "preview_direct",
-              "promote_direct",
-              "create",
-              "get",
-              "query",
-              "update",
-              "pause",
-              "resume",
-              "withdraw",
-              "freeze_candidate",
-              "attach_reviewer",
-              "complete_review",
-              "request_merge",
-              "apply_merge"
-            ]
-          },
-          "requirementId": {
-            "type": "string"
-          },
-          "developmentId": {
-            "type": "string"
-          },
-          "full": {
-            "type": "boolean"
-          },
-          "goal": {
-            "type": "string"
-          },
-          "completionCriteria": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "continues": {
-            "type": "string"
-          },
-          "expectedRevision": {
-            "type": "integer"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "selfCheck": {
-            "type": "boolean"
-          },
-          "basis": {
-            "type": "string"
-          },
-          "checks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "command": {
-                  "type": "string"
-                },
-                "exitCode": {
-                  "type": "integer"
-                },
-                "output": {
-                  "type": "string"
-                }
-              },
-              "required": ["name", "exitCode"]
-            }
-          },
-          "previousReviewId": {
-            "type": "string"
-          },
-          "reviewId": {
-            "type": "string"
-          },
-          "callId": {
-            "type": "string"
-          },
-          "verdict": {
-            "type": "string",
-            "enum": ["passed", "failed"]
-          },
-          "summary": {
-            "type": "string"
-          },
-          "mergeChecks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "command": {
-                  "type": "string"
-                }
-              },
-              "required": ["name", "command"]
-            }
-          },
-          "ledger": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string"
-              },
-              "summaryUnchanged": {
-                "type": "string"
-              },
-              "history": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "descriptionUnchanged": {
-                "type": "boolean"
-              }
-            }
-          }
-        },
-        "required": ["action"],
-        "additionalProperties": false
       }
     },
     {
@@ -1080,6 +644,22 @@
           "name": {
             "type": "string",
             "description": "Exact skill name from the available skill catalog."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "read"
+              },
+              {
+                "type": "string",
+                "const": "preview"
+              },
+              {
+                "type": "string",
+                "const": "development"
+              }
+            ]
           }
         }
       }
@@ -1129,160 +709,6 @@
       }
     },
     {
-      "name": "read_image",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": ["string", "null"],
-            "description": "Single image file path, relative or absolute inside the selected root. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-          },
-          "imageRef": {
-            "type": ["string", "null"],
-            "description": "Historical imageRef from this Task. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-          },
-          "scope": {
-            "type": "string",
-            "enum": ["project", "task"]
-          },
-          "paths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 0,
-            "maxItems": 4,
-            "description": "Use 1–4 non-empty relative image paths, or absolute paths inside the selected root. An empty list is ignored when another source is set."
-          },
-          "goal": {
-            "type": "string",
-            "maxLength": 4000,
-            "description": "Accepted for compatibility and unused; the images are returned to the current model."
-          },
-          "review": {
-            "type": "boolean",
-            "description": "Accepted for compatibility; true still requires a single image."
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "read_images",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "images": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 4,
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": ["string", "null"],
-                  "description": "Single image file path, relative or absolute inside the selected root. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-                },
-                "imageRef": {
-                  "type": ["string", "null"],
-                  "description": "Historical imageRef from this Task. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-                },
-                "scope": {
-                  "type": "string",
-                  "enum": ["project", "task"]
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "goal": {
-            "type": "string",
-            "maxLength": 4000,
-            "description": "Accepted for compatibility and unused; the images are returned to the current model."
-          },
-          "review": {
-            "type": "boolean",
-            "description": "Accepted for compatibility; true still requires a single image."
-          }
-        },
-        "required": ["images"],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "crop_image",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": ["string", "null"],
-            "description": "Single image file path, relative or absolute inside the selected root. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-          },
-          "imageRef": {
-            "type": ["string", "null"],
-            "description": "Historical imageRef from this Task. Specify exactly one non-empty path or imageRef; omit this field or set null/\"\" when using the other source."
-          },
-          "scope": {
-            "type": "string",
-            "enum": ["project", "task"]
-          },
-          "region": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "y": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "width": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "height": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "required": ["x", "y", "width", "height"],
-            "additionalProperties": false
-          },
-          "scale": {
-            "type": "number",
-            "minimum": 0.25,
-            "maximum": 8
-          },
-          "goal": {
-            "type": "string",
-            "maxLength": 4000,
-            "description": "Accepted for compatibility and unused; the images are returned to the current model."
-          },
-          "review": {
-            "type": "boolean",
-            "description": "Accepted for compatibility; true still requires a single image."
-          }
-        },
-        "required": ["region"],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "list_images",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "search",
       "parameters": {
         "type": "object",
@@ -1327,6 +753,14 @@
               "anyOf": [
                 {
                   "type": "string",
+                  "const": "agents"
+                },
+                {
+                  "type": "string",
+                  "const": "images"
+                },
+                {
+                  "type": "string",
                   "const": "attachments"
                 },
                 {
@@ -1356,6 +790,26 @@
                 {
                   "type": "string",
                   "const": "setup"
+                },
+                {
+                  "type": "string",
+                  "const": "project_read"
+                },
+                {
+                  "type": "string",
+                  "const": "project_preview"
+                },
+                {
+                  "type": "string",
+                  "const": "project_development"
+                },
+                {
+                  "type": "string",
+                  "const": "project_create"
+                },
+                {
+                  "type": "string",
+                  "const": "project_admin"
                 }
               ]
             }

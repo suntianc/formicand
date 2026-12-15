@@ -39,6 +39,7 @@ interface MainLifecycleOptions {
   runtimeEnv: NodeJS.ProcessEnv;
   windows: Pick<ReturnType<typeof registerContextWindows>, "fromComposer">;
   pollJobs(): Promise<number>;
+  userInterjection(text: string): void;
   isReplaying(): boolean;
   replayWithoutNewContext(): boolean;
   persistSession(ctx: ExtensionContext): Promise<void>;
@@ -56,6 +57,7 @@ export function registerMainLifecycle(
     runtimeEnv,
     windows,
     pollJobs,
+    userInterjection,
     isReplaying,
     replayWithoutNewContext,
     persistSession,
@@ -180,6 +182,8 @@ export function registerMainLifecycle(
         // A person's insertion that arrives while a turn is running joins that
         // turn. If the turn has already ended, the person is still waiting for
         // an answer, so the message opens one — it is never appended silently.
+        if (message.customType === "formicand-user-message" && typeof message.details.message === "string")
+          userInterjection(message.details.message);
         if (
           (awaitingInitialPrompt || openingPromptSubmitted) &&
           message.customType === "formicand-user-message" &&

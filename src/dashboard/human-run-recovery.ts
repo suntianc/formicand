@@ -1,6 +1,5 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
-import { humanAnswerTurn } from "../runtime/human-answer-turn.js";
 import { HumanRequestStore, missingAnswerMessages, type HumanRequest } from "../runtime/human.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import {
@@ -105,41 +104,16 @@ export function createHumanRunRecovery({
       // The prior Dashboard process has stopped. Its unacknowledged answer
       // leases must be available to the resumed session immediately.
       for (const message of answers) if (message.state === "leased") await inbox.release(message.messageId);
-      // Resume an asynchronous decision with its original Inbox envelope.
-      // Rebuilding a user message would drop the request id, skipped steps
-      // and the result of an approved write. Only old blocking tools used a
-      // synthetic answer turn and a separate receipt.
-      const legacy = answers.filter(
-        (message) => (message.payload as { delivery?: string }).delivery !== "inbox"
-      );
-      const prompt = legacy
-        .map((message) => {
-          const payload = message.payload as { question: string; answer: string };
-          return humanAnswerTurn(payload.question, payload.answer);
-        })
-        .join("\n\n");
-      // A full external budget keeps the submitted answers in the durable
-      // Inbox and queues this resume; the program starts it when a slot frees.
-      const resumed = await startMainRun(taskId, prompt, runId, true, undefined, undefined, {
+      // Only the wake is queued. Keep every answer, including old blocking
+      // questions, in the Inbox until a saved Pi turn acknowledges its ID.
+      // Consuming it on admission lets the resident exit while waiting for
+      // a slot and leaves a second, undeliverable copy of the same input.
+      const resumed = await startMainRun(taskId, "", runId, true, undefined, undefined, {
         source: "human",
         origin: "internal",
         queueWhenFull: true
       });
       if (resumed.status === "failed") return { status: "error", error: resumed.error };
-      // The answers are this demand's own input. Their Inbox copies are the
-      // delivery receipt for a waiting tool, not a second instruction the next
-      // turn must read again, so they are consumed with the accepted demand.
-      for (const message of legacy) {
-        try {
-          const lease = await inbox.leaseMessage("main", message.messageId, 60_000, "run-service");
-          if (lease?.state === "leased" && lease.lease?.consumerId === "run-service")
-            await inbox.consume(message.messageId);
-        } catch (error) {
-          console.error(
-            `[formicand] consuming a durable answer failed: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-      }
       return { status: resumed.status === "queued" ? "queued" : "running" };
     })()
       .catch((error) => ({ status: "error", error: error instanceof Error ? error.message : String(error) }))

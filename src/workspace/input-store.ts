@@ -231,10 +231,33 @@ export async function readTaskInput(taskRoot: string, uploadId: string) {
     await handle.close();
   }
 }
+const uploadStart = "\n\n<formicand_uploaded_files>\n";
+const uploadEnd = "\n</formicand_uploaded_files>";
+
+/** A hint for tool discovery on this prompt only. It never authorizes file access. */
+export function promptHasImage(prompt: string) {
+  const index = prompt.lastIndexOf(uploadStart);
+  if (index < 0 || !prompt.endsWith(uploadEnd)) return false;
+  try {
+    const block = JSON.parse(prompt.slice(index + uploadStart.length, -uploadEnd.length)) as {
+      version?: unknown;
+      files?: unknown;
+    } | null;
+    return (
+      block?.version === 1 &&
+      Array.isArray(block.files) &&
+      block.files.some((file) => file?.kind === "image" && typeof file.uploadId === "string")
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
 export function inputPrompt(taskRoot: string, files: InputFile[]) {
   if (!files.length) return "";
   return (
-    "\n\n<formicand_uploaded_files>\n" +
+    uploadStart +
     JSON.stringify({
       version: 1,
       files: files.map((f) => ({
@@ -242,6 +265,6 @@ export function inputPrompt(taskRoot: string, files: InputFile[]) {
         path: f.reference ?? join(taskRoot, "inputs", f.uploadId, f.relativePath)
       }))
     }) +
-    "\n</formicand_uploaded_files>"
+    uploadEnd
   );
 }

@@ -622,6 +622,9 @@ test("Direct preview shows validation and a real diff without claiming success f
   };
   const shown = presentToolCall(call);
   assert.equal(shown.title, "改动预览");
+  const scoped = presentToolCall({ ...call, name: "project_preview" });
+  assert.equal(scoped.title, shown.title);
+  assert.deepEqual(scoped.detailSections, shown.detailSections);
   assert.equal(shown.summary, "自查失败");
   assert.equal(shown.subject, "a");
   assert.equal(shown.detailSections.find((s) => s.diff).text, patch);

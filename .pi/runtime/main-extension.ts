@@ -6,6 +6,7 @@ import { savedTurnModel, turnModelChanged } from "./main-turn-model.ts";
 import { createMainJobs } from "./main-jobs.ts";
 import { registerMainLifecycle } from "./main-lifecycle.ts";
 import { readQueuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
+import { promptHasImage } from "../../dist/src/workspace/input-store.js";
 import { stripReferencesBlock } from "../../dist/src/runtime/composer-references.js";
 import { webToolSecrets } from "../../dist/src/runtime/web-search-config.js";
 import type {
@@ -173,6 +174,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   };
 
   const jobs = createMainJobs(workspaceRoot, taskId, mainRunId, taskWorkspace, projectDirectory);
+  let interjectionImages: boolean | undefined;
   const lifecycle = registerMainLifecycle(pi, {
     workspaceRoot,
     taskId,
@@ -180,6 +182,9 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     runtimeEnv,
     windows,
     pollJobs: jobs.pollJobs,
+    userInterjection(text) {
+      interjectionImages = interjectionImages || promptHasImage(text);
+    },
     isReplaying: () => requestRetry?.isReplaying === true,
     replayWithoutNewContext: () => Boolean(process.env.FORMICAND_MAIN_RETRY_REQUEST_ID) && !freshRetryContext,
     async persistSession(ctx) {
@@ -271,10 +276,23 @@ export async function registerMainExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     beforeTurnEvent = event;
+    // A retry is the same step, even when a custom message wakes a fresh Pi.
+    if (!requestRetry?.isReplaying) {
+      const user = event.messageType === "user";
+      const hasImage = user && (Boolean(event.images?.length) || promptHasImage(event.prompt));
+      capabilityTools.begin(
+        user || interjectionImages !== undefined ? "user" : "resume",
+        hasImage || interjectionImages
+      );
+      interjectionImages = undefined;
+    }
     const update = await prepareMainTurn(
       notifyOnce((problem) => ctx.ui.notify(problem, "warning")),
       ctx.sessionManager.buildContextEntries()
     );
+    // RPC resumes can enter here without running the continuation command.
+    // Restoring only at the provider boundary is too late for Pi's executor.
+    if (requestRetry?.isReplaying) await requestRetry.restore();
     // Settings saved since the prompt was written follow the turn's input, and the prompt stays as it was.
     return update ? { message: update } : undefined;
   });
@@ -380,7 +398,31 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     };
   });
 
+  async function resetWindowTools() {
+    capabilityTools.begin("resume");
+    await capabilityTools.refresh();
+  }
+  pi.on("turn_end", async (event) => {
+    // An Inbox instruction can join a running turn without starting a new one.
+    if (interjectionImages !== undefined) {
+      capabilityTools.begin("user", interjectionImages);
+      interjectionImages = undefined;
+      await capabilityTools.refresh();
+      return;
+    }
+    // clear_context appends its handoff to this boundary without invoking
+    // session_compact. A native compaction uses the separate hook below.
+    if (event.entries.some((entry) => entry.type === "compaction")) return resetWindowTools();
+    await capabilityTools.finishStep(
+      event.toolResults.some((result) => result.toolName === "project_create" && !result.isError),
+      event.toolResults.some((result) => result.content.some((part) => part.type === "image"))
+    );
+  });
+  pi.on("agent_before_settle", async (event) => {
+    if (event.entries.some((entry) => entry.type === "compaction")) await resetWindowTools();
+  });
   pi.on("session_compact", async (_event, ctx) => {
+    await resetWindowTools();
     await persistSessionContext(ctx, { force: true });
   });
 
@@ -510,7 +552,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
 
   const toolContext = {
     capabilityProvider: capabilityProviders,
-    refreshCapabilities: () => capabilityTools.refresh(),
+    refreshCapabilities: (groups?: string[]) => capabilityTools.refresh(groups),
     apiKey,
     baseUrl,
     coordinator,
@@ -580,6 +622,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   });
   const capabilityTools = registerCapabilityTools(pi, {
     additionalGroups: toolGroups,
+    phase: files.phase,
     workspaceRoot,
     taskId,
     // Read per refresh: a resident Main can move to a text-only connection
@@ -589,6 +632,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     }
   });
   pi.on("session_start", async (event, ctx) => {
+    capabilityTools.begin("resume");
     lifecycle.setSession(ctx);
     if (event.reason !== "startup") {
       await cuaScripts.reset();

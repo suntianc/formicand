@@ -6,6 +6,7 @@ import { readInputDocument } from "../../../dist/src/workspace/input-reader.js";
 import { publishTaskArtifact } from "../../../dist/src/workspace/artifact-store.js";
 import { browseWorkspace } from "../../../dist/src/tools/workspace-browse.js";
 import { createLoadSkillTool, type SkillMetadata } from "../../../dist/src/kit/skills/skill-catalog.js";
+import { bundledSkillRoot } from "../../../dist/src/runtime/skill-registry.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
 import { browseWorkspaceParameters } from "./browse-workspace.ts";
@@ -17,23 +18,54 @@ import { browseWorkspaceParameters } from "./browse-workspace.ts";
  * Subagent to load itself resolves the same instructions and the same bundled
  * script paths Main would get.
  */
-export function registerLoadSkillTool(pi: ExtensionAPI, skillCatalogNow: () => Promise<SkillMetadata[]>) {
+export function registerLoadSkillTool(
+  pi: ExtensionAPI,
+  skillCatalogNow: () => Promise<SkillMetadata[]>,
+  project?: Pick<FormicandToolContext, "harnessRoot" | "refreshCapabilities">
+) {
   pi.registerTool({
     name: "load_skill",
+    executionMode: "sequential",
     label: "Load Skill",
     description:
-      "Load a matching skill by its catalog name. Returns its full instructions, actual absolute directory and existing bundled script paths.",
+      "Load a matching skill by catalog name, with instructions, directory and script paths." +
+      (project
+        ? " For built-in requirement-delivery select read (default), preview (Direct draft) or development (delivery). The corresponding tools load with the instructions."
+        : ""),
     promptSnippet: "Load specialized instructions and resolve their bundled script paths",
     promptGuidelines: [
       "Prefer load_skill for any skill in the catalog. Use the returned directory and scripts paths verbatim; do not infer a skill location from a home directory, another machine or an old conversation.",
       "Resolve referenced relative paths against the returned directory. If a skill command reports MODULE_NOT_FOUND or ENOENT, reload the skill and verify its returned paths before retrying."
     ],
     parameters: Type.Object({
-      name: Type.String({ description: "Exact skill name from the available skill catalog." })
+      name: Type.String({ description: "Exact skill name from the available skill catalog." }),
+      ...(project
+        ? {
+            mode: Type.Optional(
+              Type.Union([Type.Literal("read"), Type.Literal("preview"), Type.Literal("development")])
+            )
+          }
+        : {})
     }),
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
       const tool = createLoadSkillTool(await skillCatalogNow());
       const result = await tool.execute(params);
+      if (
+        project &&
+        result.name === "requirement-delivery" &&
+        result.path === join(bundledSkillRoot(project.harnessRoot), result.name, "SKILL.md")
+      ) {
+        const mode = params.mode ?? "read";
+        const sections = result.content.split(/\n(?=## )/);
+        if (mode !== "development") {
+          const heading = mode === "preview" ? "## Direct preview" : "## Reading the project";
+          result.content = sections
+            .filter((section, index) => index === 0 || section.startsWith(heading))
+            .join("\n")
+            .trim();
+        }
+        await project.refreshCapabilities([`project_${mode}`]);
+      }
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
     }
   });
@@ -126,7 +158,11 @@ export function registerWorkspaceTools(pi: ExtensionAPI, context: FormicandToolC
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
     }
   });
-  registerLoadSkillTool(pi, context.skillCatalogNow);
+  registerLoadSkillTool(
+    pi,
+    context.skillCatalogNow,
+    process.env.FORMICAND_DASHBOARD_URL ? context : undefined
+  );
   pi.registerTool({
     name: "browse_workspace",
     label: "Browse Workspace",

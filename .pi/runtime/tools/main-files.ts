@@ -155,5 +155,9 @@ export function registerMainFiles(
     })
   );
   registerSearchTools(pi, project, cwd);
-  return { cwd, changed };
+  return {
+    cwd,
+    changed,
+    phase: () => current && (current.developmentId ? "project_development" : "project_preview")
+  };
 }

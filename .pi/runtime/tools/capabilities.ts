@@ -16,10 +16,6 @@ import { whenMissing } from "../../../dist/src/platform/missing-file.js";
 
 export const CORE_TOOLS = [
   "load_skill",
-  "read_image",
-  "read_images",
-  "crop_image",
-  "list_images",
   "browse_workspace",
   "call_subagent",
   "send_subagent_message",
@@ -29,7 +25,6 @@ export const CORE_TOOLS = [
   "get_task_status",
   "finish_task",
   "askhuman",
-  "manage_agent",
   "clear_context",
   ...SESSION_HISTORY_TOOLS,
   "sleep_until",
@@ -37,6 +32,14 @@ export const CORE_TOOLS = [
   "enable_tools"
 ];
 const GROUPS = {
+  agents: {
+    description: "List or manage reusable Agent definitions. Delegate with call_subagent.",
+    tools: ["manage_agent"]
+  },
+  images: {
+    description: "Inspect, compare, crop or recall images and screenshots.",
+    tools: ["read_image", "read_images", "crop_image", "list_images"]
+  },
   attachments: {
     description: "Read Task uploads as text or actual page/image pixels.",
     tools: ["read_attachment"]
@@ -79,7 +82,16 @@ const GROUPS = {
     ]
   }
 } as const;
-type Group = string;
+const temporary = new Set([
+  "agents",
+  "images",
+  "project_read",
+  "project_preview",
+  "project_development",
+  "project_create",
+  "project_admin"
+]);
+const purpose = new Set(["project_read", "project_preview", "project_development"]);
 
 /** Availability is shared policy; presence of a UI never grants resource or desktop access. */
 export function registerCapabilityTools(
@@ -89,23 +101,57 @@ export function registerCapabilityTools(
     taskId: string;
     /** Desktop, browser and CUA tools deliver screenshots, so a text-only Main never sees them. */
     supportsImages: boolean;
+    phase?: () => string | undefined;
     additionalGroups?: Record<string, { description: string; tools: readonly string[] }>;
   }
 ) {
   const groups = { ...GROUPS, ...input.additionalGroups };
-  const requested = new Set<Group>();
+  const requested = new Set<string>();
   const optional = new Set<string>(Object.values(groups).flatMap((group) => [...group.tools]));
+  optional.add("project_ledger");
+  // Older requests always carried the ledger, delivery, Agent and image
+  // tools. Replaying those defaults must not make them current selections.
+  let legacyGroups: Set<string> | undefined;
+  let checkout: string | undefined;
+  function clearProject() {
+    for (const name of temporary) if (name.startsWith("project_")) requested.delete(name);
+  }
+  function select(names: readonly string[]) {
+    if (names.some((name) => purpose.has(name))) clearProject();
+    for (const name of names) {
+      if (!Object.hasOwn(groups, name)) throw new Error(`Unknown capability group: ${name}`);
+      requested.add(name);
+      if (name === "project_development") requested.add("project_read");
+    }
+  }
+  function begin(source: "user" | "resume", hasImages = false) {
+    for (const group of temporary) requested.delete(group);
+    legacyGroups = undefined;
+    checkout = input.phase?.();
+    // A new question can inspect an existing checkout without resuming delivery.
+    if (checkout) select([source === "user" ? "project_read" : checkout]);
+    if (hasImages) requested.add("images");
+  }
   const taskDirectory = join(input.workspaceRoot, input.taskId);
   let loaded = false;
   let available: Record<string, { enabled: boolean; tools: string[]; reason?: string }> = {};
   // Pi action methods are available only after session_start, never during extension loading.
   async function refresh(additions: string[] = []) {
-    if (!loaded || additions.length) {
-      for (const name of await selectTaskToolGroups(taskDirectory, additions)) {
-        if (Object.hasOwn(groups, name)) requested.add(name);
+    const phase = input.phase?.();
+    if (phase !== checkout) {
+      checkout = phase;
+      if (phase) select([phase]);
+      else clearProject();
+    }
+    const durable = additions.filter((name) => !temporary.has(name));
+    if (!loaded || durable.length) {
+      for (const name of await selectTaskToolGroups(taskDirectory, durable)) {
+        if (Object.hasOwn(groups, name) && !temporary.has(name)) requested.add(name);
       }
       loaded = true;
     }
+    select(additions);
+    if (!input.supportsImages) requested.delete("images");
     // Only a Task with no record falls back to the default grants; a record
     // that cannot be read must not widen what this Task was given.
     const task = await new LocalWorkspaceStore(input.workspaceRoot)
@@ -173,8 +219,9 @@ export function registerCapabilityTools(
     const chromeWanted =
       requested.has("chrome") || connected || requested.has("computer") || requested.has("browser");
     for (const [name, group] of Object.entries(groups)) {
-      const imageOnly = name === "computer" || name === "browser" || name === "cua";
+      const imageOnly = name === "images" || name === "computer" || name === "browser" || name === "cua";
       const wanted =
+        legacyGroups?.has(name) === true ||
         requested.has(name) ||
         (name === "attachments" &&
           uploads.some((entry) => entry.isDirectory() && entry.name.startsWith("upload-"))) ||
@@ -255,6 +302,7 @@ export function registerCapabilityTools(
                   : {})
       };
     }
+    if (legacyGroups) desired.push("project_ledger");
     pi.setActiveTools([
       ...new Set([...pi.getActiveTools().filter((name) => !optional.has(name)), ...CORE_TOOLS, ...desired])
     ]);
@@ -262,9 +310,10 @@ export function registerCapabilityTools(
   }
   pi.registerTool({
     name: "enable_tools",
+    executionMode: "sequential",
     label: "Load Task Tools",
     description:
-      "Discover and enable optional tool groups for the current task. Omit groups to list availability. Use chrome first for a signed-in site, an existing tab or personal favourites on macOS. On Windows use attached_browser for signed-in Chrome or Edge. browser uses isolated Chromium; computer operates native windows; setup installs or removes skills and MCP servers for the user. chrome returns text and works without image input. Enabling is not authorization: job grants and desktop grants remain enforced. Scripts need their underlying browser/computer tools enabled. CLI and App share all non-host-specific groups.",
+      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. Use chrome first for signed-in tabs and favourites on macOS (text supported), attached_browser on Windows. browser uses isolated Chromium, computer native windows, setup manages skills and MCP. Scripts require their underlying tools. Job and desktop grants still apply.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),
@@ -277,16 +326,44 @@ export function registerCapabilityTools(
           Object.entries(groups).map(([name, group]) => [name, group.description])
         )
       };
-      return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], details: payload };
+      // Keep the state of related groups (e.g. browser vs native desktop)
+      // without repeating the whole discovery catalogue on every activation.
+      const selected = new Set<string>(params.groups);
+      const visible = selected.size
+        ? {
+            groups: Object.fromEntries(
+              Object.entries(payload.groups).map(([name, state]) => [
+                name,
+                selected.has(name) ? state : { enabled: state.enabled }
+              ])
+            )
+          }
+        : payload;
+      return { content: [{ type: "text" as const, text: JSON.stringify(visible) }], details: payload };
     }
   });
   return {
     refresh,
+    begin,
+    async finishStep(created: boolean, images: boolean) {
+      const addImages = images && input.supportsImages && !requested.has("images");
+      if (!created && !legacyGroups && !addImages && checkout === input.phase?.()) return;
+      legacyGroups = undefined;
+      if (created) requested.delete("project_create");
+      if (addImages) requested.add("images");
+      // Pi snapshots tools before the context hook. Update on the boundary
+      // so the very next request sees a completed registration or handoff.
+      await refresh();
+    },
     async restoreSelection(names: string[]) {
       const selected = Object.entries(groups)
         .filter(([, group]) => group.tools.some((tool) => names.includes(tool)))
         .map(([name]) => name);
-      await refresh(selected);
+      legacyGroups =
+        names.includes("project_ledger") && Object.hasOwn(groups, "project_development")
+          ? new Set(selected.filter((name) => temporary.has(name)))
+          : undefined;
+      await refresh(selected.filter((name) => !legacyGroups?.has(name)));
       const active = new Set(pi.getActiveTools());
       const missing = names.filter((name) => !active.has(name));
       if (missing.length)

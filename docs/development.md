@@ -79,7 +79,7 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 新增一个 Maestro 工具      | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                                                                            |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                                                                                     |
-| 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                          |
+| 需求台账、开发、审查、合入 | [查询、登记与台账维护](../.pi/runtime/tools/project-ledger.ts)、[试改和正式开发](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                         |
 | 模型连接和请求重试         | 连接测试 [connection-test](../src/kit/model/connection-test.ts)、后端直连 [role-completion](../src/runtime/role-completion.ts)、[model-profile](../src/kit/model/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/kit/model/model-levels.ts)（[models.dev 资料](../src/kit/model/models-dev.ts)） |
 | 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)、Maestro 的回合控制 [main-lifecycle](../.pi/runtime/main-lifecycle.ts)                                                                                                                               |
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                                                                                    |
@@ -234,7 +234,7 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 **会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。会话笔记和历史查询按会话隔离。
 
-**异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题仍走原有恢复路径。
+**异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题恢复时仍按旧版回答文本展示。等候运行名额时只排队唤醒请求，新旧回答都保留在收件箱，待会话持久化后按消息 ID 确认送达。
 
 ## 需求交付流程
 
@@ -242,14 +242,24 @@ Maestro 根据用户想拿到的结果选流程。问答、排查和只读审查
 
 | 用户目标              | 工作方式                                                     | 结果在哪里看                               |
 | --------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| 解释、排查或查历史    | 读取证据，需要时用 `project_read` 查记录                     | 对话中的结论与依据                         |
+| 只登记功能            | 先查归属，确实缺少独立功能时再登记，到此结束                 | 项目需求台账                               |
 | Direct 试改或连续微调 | 同一会话复用独立工作树，按影响范围验证                       | 对话中的文件、差异和自查结果               |
 | 交付功能或修复        | Maestro 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
 
 Maestro 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前会话切换目录。打开或接续开发、恢复开发、开始 Direct 和移交草稿后，相对路径指向对应的工作树。此时 `edit` 和 `write` 拒绝写回原项目，仍可读取。合入完成、暂停或撤回后回到项目目录。
 
+### 按需加载工具
+
+[工具组](../.pi/runtime/tools/capabilities.ts)决定本次请求携带哪些工具说明和参数。用 `enable_tools` 查看可用组或按组启用。普通委派直接使用 `call_subagent`，管理可复用 Agent 时才启用 `agents`。支持图片输入的模型在本轮收到图片附件或工具返回的图像后自动获得 `images`，也可以主动启用。任务授权、执行主机和模型能力仍由程序检查。
+
+Maestro 根据当前请求、已有成果和之前的约束选择[内置交付技能](../.pi/skills/requirement-delivery/SKILL.md)的 `mode`。默认 `read` 只开 `project_read`，包括 `development_get` 与 `development_query`。试改用 `preview`，只开 `project_preview`。正式交付用 `development`，同时开 `project_read` 和 `project_development`。同名的外部技能不触发切换。新增长期功能要单独启用 `project_create`，写入前按标题核对当前项目中的同名功能和别名，返回匹配记录供核对。操作成功后立即收回。整理台账或操作看板单独启用 `project_admin`。
+
+用户发来新请求时收回临时选择，保留现有工作目录。回调、换窗和恢复时按当前工作树重算。在原请求重试时先恢复对应工具，再重放原请求。旧版 `project_ledger` 仅为原请求重试保留。修改工具集合时用 [Pi 请求测试](../test/main-system-prompt-pi.test.js) 和 [重试测试](../test/main-request-retry-pi.test.js) 同时核对实际请求和写入结果。
+
 ### Direct 连续调整
 
-Maestro 用 `project_development` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
+Maestro 用 `project_preview` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
 
 `preview_direct` 以起始提交为基准，用独立的临时索引收集已提交、工作区和未忽略的新文件差异，保留实际暂存区。折叠后显示最近一次成功的预览。对话预览最多列出 100 个文件和 24,000 个字符，审查规则检查完整路径列表。自查结果由 Maestro 提供。Direct 无需登记需求，也不会生成交付进度。
 
@@ -257,11 +267,11 @@ Maestro 用 `project_development` 的 `direct` 打开当前项目和会话专用
 
 通过「设置 → 通用 → 管理草稿」可查看和删除已保留的工作树。列表按需读取 `direct/saved-*/` 归档和当前工作区有 `.saved` 标记的原位草稿。标记与目录身份绑定。仍有会话的工作树和旧版未标记的原位目录不会列出。原仓库失联时显示目录里的文件名。后端的[草稿服务](../src/dashboard/direct-drafts.ts)在 `GET /api/direct-drafts` 返回本机列表，`GET /api/direct-drafts/:id` 返回预览，`DELETE /api/direct-drafts/:id` 删除单份草稿。使用列表返回的标识，后端在持锁时再次核对会话归属和目录身份。原仓库失联期间删除或归档的工作树会在 Git 里留下登记和分支。仓库恢复后，新开 Direct、删除会话或删除草稿时，后端移除指向已不存在的 `direct/<hash>` 目录的登记，仍有归档副本或已锁定的登记保留。分支没有新提交时一并删除，在设置里删除的草稿连同提交一起删除。
 
-用户要求交付时，先用 `project_ledger` 定位所属需求，再用 `promote_direct` 携带需求 ID、目标和完成条件。程序把原工作树移交给开发记录，保留起始提交和现有修改。移交失败时按错误提示重试或用 `create` 接续。正式验收以最终候选为准。
+用户要求合入草稿时，先用 `project_read` 定位所属功能，再用 `project_development` 的 `promote_direct` 携带需求 ID、目标和完成条件。程序把原工作树移交给开发记录，保留起始提交、已提交内容和未提交的修改。已有未结开发或移交中断时，先核对开发记录与两边的工作树。正式验收以最终候选为准。
 
 ### 正式交付
 
-1. Maestro 先按用户原话查询台账，再只读调查。确定改动文件后，用 `project_ledger lookup` 的 `paths` 按仓库相对路径精确查找。按命中的合入次数降序排列，一次合入只计一次。选定功能后读 `context`，最近十条历史各列出前 20 个文件和总数。别名是功能的其他叫法，仅由台账创建或更新时显式填写。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。Maestro 的文件和命令工具自动使用当前开发或 Direct 工作树，暂停、撤回或合入后回到项目目录。
+1. Maestro 先按用户原话查询台账，再只读调查。确定改动文件后，用 `project_read lookup` 的 `paths` 按仓库相对路径精确查找。按命中的合入次数降序排列，一次合入只计一次。选定功能后读 `context`，最近十条历史各列出前 20 个文件和总数。别名是功能的其他叫法，仅由台账创建或更新时显式填写。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。Maestro 的文件和命令工具自动使用当前开发或 Direct 工作树，暂停、撤回或合入后回到项目目录。
 2. Maestro 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
 3. `freeze_candidate` 冻结提交。程序从基线读取受保护路径和原因，列入 Reviewer 的任务说明。采用文档登记表的项目在冻结前检查登记。Reviewer 用 `submit_review` 提交结论、发现和报告。Maestro 修正后用 `previousReviewId` 送复审，合入以最新审查通过的候选为准。仅自定义 Reviewer 用文字答复时，Maestro 用 `complete_review` 记录结论。
 4. 合入服务在临时工作树组合候选和目标。本机的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Maestro 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。验收命令可生成未跟踪文件。保持 HEAD、暂存区和已跟踪文件不变，安装依赖时用锁定版本的命令，格式化工具使用检查模式。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
@@ -313,7 +323,7 @@ Maestro 用 `project_development` 的 `direct` 打开当前项目和会话专用
 ```
 
 - 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Maestro 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
-- `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
+- `sessions/main/tool-capabilities.json` 保留会话选过的持久工具组。项目操作、看图和管理 Agent 的选择不从该文件恢复。恢复时重新检查当前工具、模型输入能力和有效授权。
 - `sessions/main/request-retry.json` 保存最近一次 Maestro 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
 - 开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
 

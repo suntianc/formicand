@@ -98,6 +98,7 @@ const footer = "draft";
       status: "active",
       workspace: { state: "ready", directory: checkout }
     };
+    cases.push(["enable_tools", { groups: ["project_development"] }]);
     const start = cases.length;
     const open = {
       action: "create",
@@ -127,8 +128,10 @@ const footer = "draft";
         }
       ],
       ["write", { path: "merged.txt", content: "PROJECT" }],
-      ["project_development", { action: "direct" }],
+      ["enable_tools", { groups: ["project_preview"] }],
+      ["project_preview", { action: "direct" }],
       ["write", { path: "direct.txt", content: "DIRECT" }],
+      ["enable_tools", { groups: ["project_development"] }],
       [
         "project_development",
         {
@@ -143,6 +146,7 @@ const footer = "draft";
         { action: "pause", developmentId: "dev2", expectedRevision: 1, reason: "hold" }
       ],
       ["write", { path: "paused.txt", content: "PROJECT" }],
+      ["enable_tools", { groups: ["project_development"] }],
       ["project_development", { ...open, requirementId: "req2" }],
       ["read", { path: "direct.txt" }],
       [
@@ -232,6 +236,10 @@ const footer = "draft";
         }
         if (index < cases.length) {
           const [name, args] = cases[index];
+          assert.ok(
+            body.tools.some((tool) => tool.function.name === name),
+            `missing ${name} at step ${index}`
+          );
           send({
             tool_calls: [
               {
@@ -344,7 +352,7 @@ const footer = "draft";
     for (const i of [5, 6, 7]) assert.match(answer(i), /checkout-only.txt/);
     for (const i of [8, 9]) assert.ok(answer(i).includes(checkout), answer(i));
     assert.match(answer(10), /PROJECT_AFTER_EDIT/);
-    assert.equal(answer(19), "DIRECT");
+    assert.equal(answer(22), "DIRECT");
     for (const name of ["merged", "paused", "withdrawn"])
       assert.equal(await readFile(join(project, name + ".txt"), "utf8"), "PROJECT");
     assert.match(resultText(results[1].result), /PROJECT_BEFORE_EDIT/);

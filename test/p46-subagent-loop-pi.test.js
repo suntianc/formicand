@@ -263,6 +263,8 @@ test(
       handle: async (body) => {
         try {
           const role = identityOf(body);
+          if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+            return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
           const step = role === "main" ? mainSteps.length : (subagentSteps.get(role) ?? 0);
           if (role === "main") mainSteps.push(lastToolText(body));
           else subagentSteps.set(role, step + 1);
@@ -570,6 +572,8 @@ test(
       handle: async (body) => {
         try {
           const role = identityOf(body);
+          if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+            return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
           const step = role === "main" ? mainSteps.length : (subagentSteps.get(role) ?? 0);
           if (role === "main") mainSteps.push(lastToolText(body));
           else subagentSteps.set(role, step + 1);
@@ -721,6 +725,8 @@ test(
       handle: async (body) => {
         try {
           const role = identityOf(body);
+          if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+            return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
           const promptKey = userText(body).includes("OTHER_DEMAND") ? "other" : "loop";
           if (role === "main" && promptKey === "other") return { text: "另一个需求已完成。" };
           const step = role === "main" ? (mainSteps.get("loop") ?? 0) : (subagentSteps.get(role) ?? 0);
@@ -851,6 +857,8 @@ test("closing the session stops the delegated process it started", { timeout: 18
     handle: async (body) => {
       try {
         const role = identityOf(body);
+        if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+          return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
         if (role === "main") {
           const step = mainSteps.length;
           mainSteps.push(lastToolText(body));
@@ -967,6 +975,8 @@ test("a dependent item the backend owns is never recovered in-process", { timeou
     handle: async (body) => {
       try {
         const role = identityOf(body);
+        if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+          return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
         const step = role === "main" ? mainSteps.length : (subagentSteps.get(role) ?? 0);
         if (role === "main") mainSteps.push(lastToolText(body));
         else subagentSteps.set(role, step + 1);

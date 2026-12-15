@@ -73,7 +73,9 @@ for (const main of [true])
       await writeFile(join(main ? project : task, "frame.png"), data);
       const sequence = replySequence(main ? "project" : "task");
       const provider = await modelProtocolFixture("openai-completions", (body, requests) =>
-        sequence.handle(body, requests)
+        requests.length === 1
+          ? { name: "enable_tools", arguments: { groups: ["images"] } }
+          : sequence.handle(body, requests.slice(1))
       );
       t.after(() => provider.close());
       const connection = {
@@ -122,12 +124,12 @@ for (const main of [true])
         const { stdout, stderr } = await pending;
         assert.ok(stdout.includes("visual comparison completed."), stderr);
       }
-      const names = provider.requests[0].body.tools.map((tool) => tool.function.name);
+      const names = provider.requests[1].body.tools.map((tool) => tool.function.name);
       for (const name of ["read_image", "crop_image", "read_images", "list_images"])
         assert.ok(names.includes(name), `${name} was not discoverable`);
-      assert.equal(provider.requests.length, 5);
+      assert.equal(provider.requests.length, 6);
       const expected = cropPng({ data, region: { x: 1, y: 1, width: 2, height: 2 }, scale: 2 });
-      const wire = JSON.stringify(provider.requests[3].body.messages);
+      const wire = JSON.stringify(provider.requests[4].body.messages);
       assert.ok(wire.includes(expected.data.toString("base64")), "Cropped pixels did not reach the model");
       assert.ok(wire.includes(data.toString("base64")), "Full screenshot did not reach the model");
       const archive = createImageArchive({ taskDirectory: task });
@@ -161,9 +163,10 @@ for (const main of [true])
       const results = [];
       let cropRef;
       const provider = await modelProtocolFixture("openai-completions", (body, requests) => {
+        if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["images"] } };
         const last = body.messages.findLast((message) => message.role === "tool");
-        if (last) results.push(last.content);
-        if (requests.length === 2)
+        if (requests.length > 2) results.push(last.content);
+        if (requests.length === 3)
           cropRef = [...last.content.matchAll(/"imageRef":"(img_[0-9a-f-]+)"/g)].at(-1)?.[1];
         const imageRef = cropRef ?? source.imageRef;
         const replies = [
@@ -197,7 +200,7 @@ for (const main of [true])
           },
           { name: "read_image", arguments: { path: "", imageRef: "" } }
         ];
-        return replies[requests.length - 1] ?? { text: "IMAGE_SOURCE_COMPATIBILITY_VERIFIED" };
+        return replies[requests.length - 2] ?? { text: "IMAGE_SOURCE_COMPATIBILITY_VERIFIED" };
       });
       t.after(() => provider.close());
       const connection = {
@@ -246,7 +249,7 @@ for (const main of [true])
         const { stdout, stderr } = await pending;
         assert.ok(stdout.includes("IMAGE_SOURCE_COMPATIBILITY_VERIFIED"), stderr);
       }
-      assert.equal(provider.requests.length, 10);
+      assert.equal(provider.requests.length, 11);
       assert.match(results[0], /Image loaded/, "empty path + valid imageRef failed to crop");
       assert.ok(cropRef && cropRef !== source.imageRef);
       assert.match(results[1], /Image loaded/);
@@ -257,7 +260,7 @@ for (const main of [true])
       const cropped = cropPng({ data, region, scale: 2 }).data;
       assert.deepEqual((await archive.read(cropRef)).data, cropped);
       const expectedImages = [[cropped], [cropped], [data, cropped], [cropped], [data]];
-      for (const [index, request] of provider.requests.slice(1).entries()) {
+      for (const [index, request] of provider.requests.slice(2).entries()) {
         const lastTool = request.body.messages.findLastIndex((message) => message.role === "tool");
         const delivered = request.body.messages
           .slice(lastTool + 1)
@@ -271,7 +274,7 @@ for (const main of [true])
         );
       }
       const tools = new Map(
-        provider.requests[0].body.tools.map((tool) => [tool.function.name, tool.function])
+        provider.requests[1].body.tools.map((tool) => [tool.function.name, tool.function])
       );
       for (const name of ["read_image", "crop_image", "read_images"]) {
         const fields =

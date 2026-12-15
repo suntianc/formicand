@@ -54,7 +54,7 @@ export function skillCatalogPrompt(skills: SkillMetadata[]): string {
   ].join("\n");
 }
 
-export function createLoadSkillTool(skills: SkillMetadata[]): RuntimeTool {
+export function createLoadSkillTool(skills: SkillMetadata[]) {
   const byName = new Map(skills.map((skill) => [skill.name, skill]));
   return {
     description:
@@ -95,7 +95,7 @@ export function createLoadSkillTool(skills: SkillMetadata[]): RuntimeTool {
         content: body
       };
     }
-  };
+  } satisfies RuntimeTool;
 }
 
 /**

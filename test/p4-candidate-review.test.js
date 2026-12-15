@@ -181,6 +181,8 @@ test(
     const provider = await modelProtocolFixture("openai-completions", async (body) => {
       try {
         const role = identity(body);
+        if (role === "main" && !body.messages.some((message) => message.role === "tool"))
+          return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
         if (role === "main" && awaitedCall) {
           const waited = toolJson(body);
           const item = waited.calls.find((entry) => entry.callId === awaitedCall);

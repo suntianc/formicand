@@ -1,4 +1,5 @@
 import { createProjectLedgerClient } from "./project-ledger-client.js";
+import type { RequirementSummary } from "../domain/project-ledger.js";
 
 export interface ProjectLedgerToolOptions {
   dashboardUrl: string;
@@ -22,7 +23,7 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
   // tool rather than abort every later registration in the extension.
   let client: ReturnType<typeof createProjectLedgerClient> | undefined;
   const bridge = () => (client ??= createProjectLedgerClient(options));
-  return {
+  const tool = {
     name: "project_ledger",
     label: "Project Ledger",
     description:
@@ -220,4 +221,39 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
       throw new Error(`未知的台账操作：${String(action)}`);
     }
   };
+
+  // Check the current Task's project immediately before a registration, also
+  // on replay. A ranked lookup can omit an exact match in a large ledger.
+  async function registerFeature(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (typeof input.title !== "string" || !input.title.trim()) throw new Error("登记功能需要名称");
+    const title = input.title.trim();
+    const key = title.toLowerCase();
+    const matches: RequirementSummary[] = [];
+    let after = "";
+    const limit = 100;
+    for (;;) {
+      const result = await bridge().request({ action: "query", q: title, after, limit });
+      const page = result.requirements as RequirementSummary[];
+      for (const row of page) {
+        if (row.title.toLowerCase() === key || row.aliases.some(({ alias }) => alias.toLowerCase() === key))
+          matches.push(row);
+      }
+      if (page.length < limit) break;
+      after = page[page.length - 1].requirementId;
+    }
+    if (matches.length) {
+      return {
+        created: false,
+        matches: matches.map(({ requirementId, title, status, description }) => ({
+          requirementId,
+          title,
+          status,
+          description
+        })),
+        note: "A feature already has this name or alias. Read its context and reuse it if it owns the work. Check retired work with the user. Use a distinct name for a distinct feature."
+      };
+    }
+    return { ...(await tool.execute({ ...input, title, action: "create" })), created: true };
+  }
+  return { ...tool, registerFeature };
 }

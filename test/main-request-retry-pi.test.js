@@ -16,7 +16,7 @@ import { MainRequestStore, mainRequestPath } from "../dist/src/storage/main-requ
 import { providerConfig } from "./model-provider-fixture.mjs";
 const readSnapshot = (path) => new MainRequestStore(path, "retry-task").read();
 
-async function fixture(t, api, handle) {
+async function fixture(t, api, handle, { bindProject = false } = {}) {
   const received = [];
   let dashboard;
   const provider = createServer(async (request, response) => {
@@ -75,7 +75,11 @@ async function fixture(t, api, handle) {
   await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ taskId: "retry-task", goal: "你好！" })
+    body: JSON.stringify({
+      taskId: "retry-task",
+      goal: "你好！",
+      ...(bindProject ? { projectId: dashboard.projectId } : {})
+    })
   });
   return { dashboard, received, call, detail, settle };
 }
@@ -98,6 +102,56 @@ function assertPreserved(first, next) {
   assert.equal(next.snapshot.sessionId, first.snapshot.sessionId);
   assert.equal(next.snapshot.retryOf, first.snapshot.retryOf ?? first.snapshot.requestId);
 }
+
+test(
+  "a registration survives failure before and after the tool call without a second write",
+  { timeout: 90_000 },
+  async (t) => {
+    const api = "openai-completions";
+    const f = await fixture(
+      t,
+      api,
+      ({ response, received }) => {
+        switch (received.length) {
+          case 1:
+            return answer(response, api, { name: "enable_tools", arguments: { groups: ["project_create"] } });
+          case 2:
+          case 4:
+            return reject(response);
+          case 3:
+            return answer(response, api, {
+              name: "project_create",
+              arguments: { title: "报表导出", description: "导出筛选后的报表" }
+            });
+          default:
+            return answer(response, api, { text: "已登记。" });
+        }
+      },
+      { bindProject: true }
+    );
+    await f.call({ prompt: "只登记报表导出功能。" });
+    for (const failedStep of [1, 3]) {
+      const failed = await f.settle("failed");
+      const tools = getCurrentTools(f.received[failedStep].snapshot.context.messages);
+      assert.equal(
+        tools.some((tool) => tool.name === "project_create"),
+        failedStep === 1,
+        JSON.stringify(f.received[failedStep].body.messages.at(-1))
+      );
+      await f.dashboard.restart();
+      await f.call({ resume: true, retryRequestId: failed.retryRequest.requestId });
+    }
+    const complete = await f.settle("completed");
+    for (const step of [1, 3]) assertPreserved(f.received[step], f.received[step + 1]);
+    const calls = complete.runtimeEvents.filter(
+      (entry) => entry.payload.type === "tool_execution_end" && entry.payload.toolName === "project_create"
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].payload.isError, false);
+    const result = await fixtureFetch(`${f.dashboard.base}/api/projects/${f.dashboard.projectId}/ledger`);
+    assert.equal((await result.json()).requirements.filter((item) => item.title === "报表导出").length, 1);
+  }
+);
 
 function assertPublicRetryDetail(detail, request) {
   assert.deepEqual(detail.retryRequest, {
@@ -380,6 +434,10 @@ for (const api of ["openai-completions", "openai-responses"])
       assert.equal(upload.status, 201);
       await f.call({ prompt: "读取原图，然后回答。", attachmentIds: [imageId] });
       const failed = await f.settle("failed");
+      assert.ok(
+        getCurrentTools(f.received[0].snapshot.context.messages).some((tool) => tool.name === "read_image"),
+        "activate image tools on the upload turn"
+      );
       assert.ok(
         f.received[1].raw.includes(pixels),
         "the real image tool must supply native pixels to the failed request"

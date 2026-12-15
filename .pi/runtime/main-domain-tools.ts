@@ -4,8 +4,7 @@ import { registerAgentTools } from "./tools/agents.ts";
 import { registerSkillTools } from "./tools/skill-tools.ts";
 import { registerMcpTools } from "./tools/mcp-tools.ts";
 import { registerJobsTools } from "./tools/jobs.ts";
-import { registerProjectLedgerTool } from "./tools/project-ledger.ts";
-import { registerProjectDevelopmentTool } from "./tools/project-development.ts";
+import { registerProjectTools } from "./tools/project-ledger.ts";
 import { registerMemoryTool } from "./tools/memory.ts";
 import { registerWorkspaceTools } from "./tools/workspace.ts";
 import { registerComputerTools } from "./tools/computer-use.ts";
@@ -31,8 +30,7 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
       }
     : {};
   registerJobsTools(pi, toolContext);
-  registerProjectLedgerTool(pi, toolContext);
-  registerProjectDevelopmentTool(pi, toolContext);
+  const projectGroups = registerProjectTools(pi, toolContext);
   const memoryTool = registerMemoryTool(pi, toolContext);
   registerWorkspaceTools(pi, toolContext);
   const cuaBridge = createCuaDispatcher(pi);
@@ -53,5 +51,10 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
     await browserTools.releaseHandoff();
   });
   const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);
-  return { memoryTool, toolGroups: { ...handoffGroups, ...setupGroups }, browserTools, cuaScripts };
+  return {
+    memoryTool,
+    toolGroups: { ...handoffGroups, ...setupGroups, ...projectGroups },
+    browserTools,
+    cuaScripts
+  };
 }

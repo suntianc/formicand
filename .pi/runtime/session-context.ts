@@ -16,9 +16,17 @@ export function registerSessionContext(
 ): void {
   registerToolResultTrim(pi, {
     enabled,
-    refetchable: ["browse_workspace", "get_task_status", "get_subagent_status", "read_attachment"],
+    refetchable: [
+      "browse_workspace",
+      "get_task_status",
+      "get_subagent_status",
+      "read_attachment",
+      "project_read"
+    ],
     keep: (results) => {
-      const development = results.findLast((message) => message.toolName === "project_development");
+      const development = results.findLast(
+        (message) => message.toolName === "project_development" || message.toolName === "project_preview"
+      );
       return new Set(
         results.filter((message) => PROTECTED_TOOLS.has(message.toolName) || message === development)
       );

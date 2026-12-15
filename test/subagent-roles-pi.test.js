@@ -54,7 +54,12 @@ const MAIN_ONLY_TOOLS = [
   "sleep_until",
   "grant_capabilities",
   "enable_tools",
+  "manage_agent",
   "project_ledger",
+  "project_read",
+  "project_preview",
+  "project_create",
+  "project_admin",
   "project_development",
   "memory",
   "publish_artifact"

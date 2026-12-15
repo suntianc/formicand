@@ -35,11 +35,12 @@ for (const api of ["openai-completions", "openai-responses"])
         { path: taskImage, paths: [""], scope: "task", review: false },
         { path: "", paths: [taskImage], scope: "task", review: false }
       ];
-      const main = await modelProtocolFixture(api, (_body, requests) =>
-        requests.length <= imageCalls.length
-          ? { name: "read_image", arguments: imageCalls[requests.length - 1] }
-          : { text: "Visual evidence accepted." }
-      );
+      const main = await modelProtocolFixture(api, (_body, requests) => {
+        if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["images"] } };
+        return requests.length <= imageCalls.length + 1
+          ? { name: "read_image", arguments: imageCalls[requests.length - 2] }
+          : { text: "Visual evidence accepted." };
+      });
       t.after(() => main.close());
       const config = {
         baseUrl: main.baseUrl,
@@ -97,23 +98,24 @@ for (const api of ["openai-completions", "openai-responses"])
       pending.child.stdin.end();
       const { stdout, stderr } = await pending;
       assert.ok(stdout.includes("Visual evidence accepted."), stderr);
-      assert.equal(main.requests.length, imageCalls.length + 1, "each image read succeeds without retries");
+      assert.equal(main.requests.length, imageCalls.length + 2, "each image read succeeds without retries");
       assert.doesNotMatch(stdout, /Provide exactly one of path or paths/);
-      const tools = main.requests[0].body.tools.map((tool) =>
+      assert.ok(!main.requests[0].body.tools.some((tool) => (tool.function ?? tool).name === "read_image"));
+      const tools = main.requests[1].body.tools.map((tool) =>
         api === "openai-responses" ? tool : tool.function
       );
       const imageTool = tools.find((tool) => tool.name === "read_image");
-      assert.ok(imageTool, "register read_image before the first Main request");
+      assert.ok(imageTool, "expose read_image after enabling images");
       assert.match(imageTool.parameters.properties.path.description, /one|single/i);
       assert.match(imageTool.description, /Use paths:/);
       assert.match(imageTool.parameters.properties.paths.description, /relative image paths/i);
       for (let index = 0; index < imageCalls.length; index++) {
-        const request = main.requests[index + 1].body;
+        const request = main.requests[index + 2].body;
         const messages = api === "openai-responses" ? request.input : request.messages;
         const results = messages.filter(
           (message) => message.role === "tool" || message.type === "function_call_output"
         );
-        assert.equal(results.length, index + 1);
+        assert.equal(results.length, index + 2);
         const evidence = JSON.stringify(results.at(-1));
         assert.doesNotMatch(evidence, /Provide exactly one|Error|error/i);
         if (index > 0) assert.ok(evidence.includes(taskImage), "keep the Task image path in evidence");

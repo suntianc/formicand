@@ -911,6 +911,13 @@ for (const delivery of ["legacy", "inbox"])
       const waiting = await taskDetail(request, answerSession.taskId);
       assert.equal(waiting.body.runtime.active, false);
       assert.equal(waiting.body.task.status, "completed");
+      const answerState = async () =>
+        JSON.parse(await readFile(join(inbox, "inbox-store.json"), "utf8")).find(
+          (item) => item.messageId === "human-answer-1"
+        ).state;
+      // Admission is not delivery. The resident may reach its idle deadline
+      // before another turn releases the only slot.
+      assert.equal(await answerState(), "ready");
 
       // Freeing the slot resumes the durable answer through the program's queue.
       local.release("blocker");
@@ -928,13 +935,17 @@ for (const delivery of ["legacy", "inbox"])
       );
       await settle(request, answerSession.taskId, "completed");
       assert.deepEqual((await capacity(request)).body.queued, []);
+      assert.equal(await answerState(), "consumed");
+      const answers = local.requests.filter((entry) => entry.tag === "answer-turn");
+      assert.equal(answers.length, 1);
+      const content = JSON.stringify(answers[0].body.messages);
+      assert.equal(content.split("[tag:answer-turn]").length - 1, 1);
       if (delivery === "inbox") {
-        const answers = local.requests.filter((entry) => entry.tag === "answer-turn");
-        assert.equal(answers.length, 1);
-        assert.match(JSON.stringify(answers[0].body.messages), /human-1/);
+        assert.match(content, /human-1/);
         assert.deepEqual(local.failures, []);
         return;
       }
+      assert.match(content, /关于“部署到哪个环境？”[，,]我的回答是/);
 
       // A watch wake is a durable demand too: with the budget full it waits in
       // the same queue and starts when a slot frees. Wait for the completed Run

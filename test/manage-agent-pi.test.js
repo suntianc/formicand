@@ -58,8 +58,9 @@ async function mainTurn(t, { calls, answer }) {
   const provider = await startLocalProvider({
     model: MODEL,
     handle: (body, requests) => {
-      if (requests.length > 1) results.push(lastToolText(body));
-      const call = calls[requests.length - 1];
+      if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["agents"] } };
+      if (requests.length > 2) results.push(lastToolText(body));
+      const call = calls[requests.length - 2];
       return call ? { name: "manage_agent", arguments: call } : { text: "AGENT_TURN_DONE" };
     }
   });

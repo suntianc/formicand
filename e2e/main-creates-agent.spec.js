@@ -29,7 +29,8 @@ function provider() {
       (body) => {
         if (isSubagent(body)) return { text: "SUBAGENT_DONE" };
         mainStep += 1;
-        if (mainStep === 1) return { name: "manage_agent", arguments: { action: "create", definition } };
+        if (mainStep === 1) return { name: "enable_tools", arguments: { groups: ["agents"] } };
+        if (mainStep === 2) return { name: "manage_agent", arguments: { action: "create", definition } };
         const last = body.messages.findLast((message) => message.role === "tool");
         const result = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content ?? "");
         const context = body.messages

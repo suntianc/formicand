@@ -14,6 +14,12 @@ const { createJiti } = requirePi("jiti");
 const path = resolve(".pi/runtime/tools/capabilities.ts");
 const { registerCapabilityTools, CORE_TOOLS } = await createJiti(pathToFileURL(path).href).import(path);
 const optional = [
+  "read_image",
+  "read_images",
+  "list_images",
+  "crop_image",
+  "manage_agent",
+  "project_ledger",
   "read_attachment",
   "publish_artifact",
   "start_job",
@@ -57,7 +63,7 @@ async function fixture(t) {
     }
     await rm(root, { recursive: true, force: true });
   });
-  const start = (supportsImages = true, taskId = "task") => {
+  const start = (supportsImages = true, taskId = "task", options = {}) => {
     const tools = new Map();
     let active = ["read", "write", "edit", "bash", ...CORE_TOOLS, ...optional];
     const pi = {
@@ -70,7 +76,8 @@ async function fixture(t) {
     const controller = registerCapabilityTools(pi, {
       workspaceRoot: root,
       taskId,
-      supportsImages
+      supportsImages,
+      ...options
     });
     return { controller, pi, enable: (groups) => tools.get("enable_tools").execute("load", { groups }) };
   };
@@ -107,7 +114,7 @@ test("a new run restores this conversation's choices and checks current permissi
   const f = await fixture(t);
   const saved = join(f.root, "task", "sessions", "main");
   await mkdir(saved, { recursive: true });
-  const groups = ["delivery", "removed_group", "browser", "jobs"];
+  const groups = ["delivery", "removed_group", "browser", "jobs", "images", "agents"];
   await writeFile(join(saved, "tool-capabilities.json"), JSON.stringify({ version: 1, groups }));
   await f.store.createRun("task", "resumed");
   const main = f.start(false);
@@ -118,6 +125,7 @@ test("a new run restores this conversation's choices and checks current permissi
     assert.ok(!main.pi.getActiveTools().includes(name));
   const upgraded = f.start(true);
   await upgraded.controller.refresh();
+  for (const name of ["read_image", "manage_agent"]) assert.ok(!upgraded.pi.getActiveTools().includes(name));
   for (const name of ["publish_artifact", "browser_open", "cua_script"])
     assert.ok(upgraded.pi.getActiveTools().includes(name));
   assert.ok(!upgraded.pi.getActiveTools().includes("start_job"));
@@ -126,6 +134,55 @@ test("a new run restores this conversation's choices and checks current permissi
   const other = f.start(true, "other-task");
   await other.controller.refresh();
   assert.ok(!other.pi.getActiveTools().includes("publish_artifact"));
+});
+
+test("project and image choices are scoped to the current step, with the old ledger only on replay", async (t) => {
+  const f = await fixture(t);
+  let phase;
+  const options = {
+    phase: () => phase,
+    additionalGroups: Object.fromEntries(
+      ["project_read", "project_development", "project_create", "project_preview"].map((name) => [
+        name,
+        { description: name, tools: [name] }
+      ])
+    )
+  };
+  const main = f.start(true, "task", options);
+  const active = (name) => main.pi.getActiveTools().includes(name);
+  await main.enable(["agents", "images", "project_create"]);
+  for (const name of ["read_image", "manage_agent", "project_create"]) assert.ok(active(name));
+  const cold = f.start(true, "task", options);
+  await cold.controller.refresh();
+  for (const name of ["read_image", "manage_agent", "project_create", "project_ledger"])
+    assert.ok(!cold.pi.getActiveTools().includes(name));
+  await main.controller.finishStep(true, false);
+  assert.ok(!active("project_create"));
+  phase = "project_preview";
+  main.controller.begin("resume");
+  await main.controller.refresh();
+  assert.ok(active("project_preview") && !active("manage_agent") && !active("read_image"));
+  phase = "project_development";
+  await main.controller.finishStep(false, true);
+  assert.ok(
+    active("project_read") &&
+      active("project_development") &&
+      active("read_image") &&
+      !active("project_preview")
+  );
+  phase = undefined;
+  await main.controller.refresh();
+  assert.ok(!active("project_development"));
+  main.controller.begin("resume");
+  const archived = ["project_ledger", "project_development", "manage_agent", "read_image"];
+  await main.controller.restoreSelection(archived);
+  for (const name of archived) assert.ok(active(name), name);
+  await main.controller.finishStep(false, false);
+  for (const name of archived) assert.ok(!active(name), name);
+  const text = f.start(false);
+  const discovery = await text.enable(["images"]);
+  assert.match(discovery.details.groups.images.reason, /image input/);
+  await assert.rejects(text.controller.restoreSelection(["read_image"]), /read_image/);
 });
 
 test("concurrent selections from two runs retain both groups on resume", async (t) => {

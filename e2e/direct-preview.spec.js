@@ -24,17 +24,19 @@ test("Direct keeps its inline preview and self-check after refresh without start
         : (last?.content ?? []).map((part) => part.text).join("");
     switch (step++) {
       case 0:
-        return { name: "project_development", arguments: { action: "direct" } };
-      case 1: {
+        return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "preview" } };
+      case 1:
+        return { name: "project_preview", arguments: { action: "direct" } };
+      case 2: {
         directory = JSON.parse(withoutMainState(text)).direct.directory;
         return {
           name: "write",
           arguments: { path: join(directory, "preview.txt"), content: "green preview\n" }
         };
       }
-      case 2:
+      case 3:
         return {
-          name: "project_development",
+          name: "project_preview",
           arguments: {
             action: "preview_direct",
             checks: [{ name: "preview", exitCode: 0, output: "green ".repeat(250) }]

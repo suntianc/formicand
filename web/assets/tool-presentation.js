@@ -18,6 +18,12 @@ const titles = {
   askhuman: ui("询问你的意见"),
   clear_context: ui("整理工作上下文"),
   enable_tools: ui("启用所需工具"),
+  manage_agent: ui("管理 Agent"),
+  project_read: ui("查询项目记录"),
+  project_preview: ui("准备临时工作树"),
+  project_create: ui("登记功能"),
+  project_admin: ui("维护项目台账"),
+  project_development: ui("处理项目开发"),
   grant_capabilities: ui("授权执行能力"),
   sleep_until: ui("等待新的进展"),
   browse_workspace: ui("查看任务文件"),
@@ -298,7 +304,9 @@ export function presentToolCall(call = {}, options = {}) {
             : call.statusLabel || ui("调用中"));
   const description = command && typeof args.command === "string" ? describeCommand(args) : undefined;
   const direct =
-    name === "project_development" && record(result.data.direct) ? result.data.direct : undefined;
+    (name === "project_development" || name === "project_preview") && record(result.data.direct)
+      ? result.data.direct
+      : undefined;
   const preview =
     status === "completed" && direct && Array.isArray(direct.files)
       ? directPreview(direct, includeDetails)

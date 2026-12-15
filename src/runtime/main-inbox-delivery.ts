@@ -1,4 +1,5 @@
 import { readQueuedUserTurn } from "./queued-user-turn.js";
+import { humanAnswerTurn } from "./human-answer-turn.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -460,7 +461,18 @@ export class MainInboxDelivery {
           // The first message of a Run starts that Run's turn as the person's
           // own request, not as an aside to work already in flight. Later
           // user messages keep the "supplement while working" framing.
-          const initialTurn = isUserMessage && payload.initial === true && !followUp;
+          // Keep the legacy transcript marker when recovering an old blocking
+          // question. This turn acknowledges the original answer's receipt.
+          const recoveredAnswer =
+            isHumanAnswer &&
+            payload.delivery !== "inbox" &&
+            trigger?.messageId === message.messageId &&
+            typeof payload.question === "string" &&
+            typeof payload.answer === "string"
+              ? humanAnswerTurn(payload.question, payload.answer)
+              : undefined;
+          const initialTurn =
+            recoveredAnswer !== undefined || (isUserMessage && payload.initial === true && !followUp);
           await send(
             {
               customType: initialTurn
@@ -480,7 +492,7 @@ export class MainInboxDelivery {
               // rather than wrapped in the Inbox envelope the machinery uses. The
               // envelope reads as a system notice, and Main treated it as one.
               content: initialTurn
-                ? String(payload.message ?? "")
+                ? (recoveredAnswer ?? String(payload.message ?? ""))
                 : isUserMessage
                   ? followUp
                     ? `用户排队的下一条请求（当前工作结束后处理）：\n${String(payload.message ?? "")}`

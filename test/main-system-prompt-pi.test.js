@@ -1,11 +1,14 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
+import { withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
  * The system prompt a real Main sends: Formicand's own prompt first, then the
@@ -51,8 +54,11 @@ async function mainWith(t, script) {
   let step = 0;
   const provider = await startLocalProvider({
     model: MODEL,
-    handle: (body) =>
-      body.tools?.length ? (script[step++] ?? { text: "DONE" }) : { text: "Window summary." }
+    handle: (body) => {
+      if (!body.tools?.length) return { text: "Window summary." };
+      const reply = script[step++];
+      return typeof reply === "function" ? reply(body) : (reply ?? { text: "DONE" });
+    }
   });
   t.after(() => provider.close());
   const dashboard = await startDashboard({
@@ -73,11 +79,235 @@ async function mainWith(t, script) {
   const { project } = await api(dashboard, "/api/projects", { projectName: "P", projectDirectory });
   await api(dashboard, "/api/tasks", { taskId: TASK_ID, goal: "prompt", projectId: project.projectId });
   const requests = () => provider.requests.filter((request) => request.tools?.length);
-  return { dashboard, requests };
+  return { dashboard, requests, projectDirectory, projectId: project.projectId };
 }
 
 const system = (request) => request.messages[0].content;
 const sectionTags = (text) => [...text.matchAll(/^<([a-z_]+)>$/gm)].map((match) => match[1]);
+
+test(
+  "Maestro preserves a draft through discussion and commit, registers once and hands off the same work",
+  { timeout: 180_000 },
+  async (t) => {
+    const script = [];
+    const { dashboard, requests, projectDirectory, projectId } = await mainWith(t, script);
+    const git = async (cwd, ...args) => (await promisify(execFile)("git", args, { cwd })).stdout.trim();
+    await git(projectDirectory, "init", "-b", "main");
+    await git(projectDirectory, "config", "user.name", "Fixture");
+    await git(projectDirectory, "config", "user.email", "fixture@example.test");
+    await git(projectDirectory, "add", ".");
+    await git(projectDirectory, "commit", "-m", "base");
+    const base = await git(projectDirectory, "rev-parse", "HEAD");
+    const ledger = () =>
+      api(dashboard, `/api/projects/${projectId}/ledger`, { action: "query" }).then((r) => r.requirements);
+    const records = (action, args) =>
+      api(dashboard, `/api/tasks/${TASK_ID}/developments`, { action, ...args });
+    const initial = await ledger();
+    const tool = (name, args) => ({ name, arguments: args });
+    const load = (mode) => tool("load_skill", { name: "requirement-delivery", mode });
+    const read = tool("project_read", { action: "lookup", request: "搜索" });
+    const ask = async (prompt, ...steps) => {
+      script.push(...steps, { text: "DONE" });
+      await turn(dashboard, prompt);
+      assert.equal(requests().length, script.length, prompt);
+      return requests().at(-1);
+    };
+    await ask("这个搜索框为什么丢焦点？仅分析", load("read"), read);
+    const preview = await ask(
+      "调小圆角看看",
+      load("preview"),
+      tool("project_preview", { action: "direct" }),
+      tool("write", { path: "radius.txt", content: "8" }),
+      tool("project_preview", { action: "preview_direct", checks: [{ name: "radius", exitCode: 0 }] })
+    );
+    assert.doesNotMatch(JSON.stringify(preview.messages), /diff --git/);
+    const { directory } = await records("context_handoff", { directoryOnly: true });
+    assert.ok(directory && directory !== projectDirectory, JSON.stringify(preview.messages.at(-1)));
+    assert.equal(await readFile(join(directory, "radius.txt"), "utf8"), "8");
+    await ask(
+      "再小一点",
+      load("preview"),
+      tool("project_preview", { action: "direct" }),
+      tool("write", { path: "radius.txt", content: "6" })
+    );
+    assert.equal(await readFile(join(directory, "radius.txt"), "utf8"), "6");
+    const paused = await ask("先停一下，只解释");
+    assert.ok(
+      !paused.tools.some((entry) =>
+        ["project_development", "project_create", "project_preview"].includes(entry.function.name)
+      )
+    );
+    await ask("提交吧", tool("bash", { command: "git add radius.txt && git commit -m rounded" }));
+    const commit = await git(directory, "rev-parse", "HEAD");
+    assert.notEqual(commit, base);
+    assert.equal(await git(projectDirectory, "rev-parse", "HEAD"), base);
+    assert.deepEqual(await ledger(), initial);
+    assert.deepEqual((await records("query")).developments, []);
+
+    const register = async (title) =>
+      ask(
+        "只登记功能，不要开发",
+        load("read"),
+        read,
+        tool("enable_tools", { groups: ["project_create"] }),
+        tool("project_create", { title, description: "搜索框和搜索结果", aliases: ["查询框"] })
+      );
+    const registered = await register("搜索");
+    assert.ok(
+      !registered.tools.some((entry) => entry.function.name === "project_create"),
+      JSON.stringify(registered.messages.at(-1))
+    );
+    const feature = (await ledger()).find((item) => item.title === "搜索");
+    assert.ok(feature, JSON.stringify(registered.messages.at(-1)));
+    await register("搜索");
+    await register("查询框");
+    assert.equal((await ledger()).length, initial.length + 1);
+    assert.deepEqual((await records("query")).developments, []);
+    const goal = {
+      requirementId: feature.requirementId,
+      goal: "调整圆角",
+      completionCriteria: ["radius.txt is 6"]
+    };
+    const promoted = await ask(
+      "把草稿转入搜索功能开发",
+      load("development"),
+      read,
+      tool("project_development", { action: "promote_direct", ...goal })
+    );
+    assert.ok(!promoted.tools.some((entry) => entry.function.name === "project_create"));
+    const [opened] = (await records("query")).developments;
+    assert.equal(opened.requirementId, feature.requirementId);
+    const current = await records("context_handoff", { directoryOnly: true });
+    assert.equal(await git(current.directory, "rev-parse", "HEAD"), commit);
+    assert.equal(await git(current.directory, "rev-parse", "HEAD^"), base);
+    assert.equal(await readFile(join(current.directory, "radius.txt"), "utf8"), "6");
+    await ask(
+      "继续刚才的开发",
+      load("development"),
+      tool("project_development", { action: "create", ...goal })
+    );
+    assert.deepEqual(
+      (await records("query")).developments.map((item) => item.developmentId),
+      [opened.developmentId]
+    );
+    const status = await ask(
+      "只看刚才的开发进度",
+      load("read"),
+      tool("project_read", { action: "development_query" }),
+      tool("project_read", { action: "development_get", developmentId: opened.developmentId })
+    );
+    assert.ok(!status.tools.some((entry) => entry.function.name === "project_development"));
+    const response = (request) => JSON.parse(withoutMainState(request.messages.at(-1).content));
+    assert.equal(response(requests().at(-2)).developments[0].developmentId, opened.developmentId);
+    assert.equal(response(status).development.developmentId, opened.developmentId);
+    assert.equal((await ledger()).length, initial.length + 1);
+  }
+);
+
+test(
+  "Maestro sends only the project tools for the current purpose, then forgets temporary choices",
+  { timeout: 180_000 },
+  async (t) => {
+    const skill = (mode) => ({ name: "load_skill", arguments: { name: "requirement-delivery", mode } });
+    const enable = (...groups) => ({ name: "enable_tools", arguments: { groups } });
+    const { dashboard, requests } = await mainWith(t, [
+      skill(),
+      skill("preview"),
+      skill("development"),
+      enable("project_create"),
+      { text: "FIRST_DONE" },
+      enable("agents", "project_admin"),
+      { text: "SECOND_DONE" },
+      { text: "THIRD_DONE" }
+    ]);
+    await turn(dashboard, "查看历史，先预览，再准备交付。");
+    await turn(dashboard, "管理 Agent 和台账");
+    await turn(dashboard, "解释一下原因，先不改。");
+    const sent = requests();
+    const names = (request) => request.tools.map((tool) => tool.function.name);
+    const selected = (request) =>
+      names(request)
+        .filter((name) => name.startsWith("project_") || name === "manage_agent")
+        .sort();
+    assert.deepEqual(sent.map(selected), [
+      [],
+      ["project_read"],
+      ["project_preview"],
+      ["project_development", "project_read"],
+      ["project_create", "project_development", "project_read"],
+      [],
+      ["manage_agent", "project_admin"],
+      []
+    ]);
+    const actions = (index, name) =>
+      sent[index].tools.find((tool) => tool.function.name === name).function.parameters.properties.action
+        .enum;
+    assert.deepEqual(actions(1, "project_read"), [
+      "lookup",
+      "context",
+      "query",
+      "get",
+      "board",
+      "development_get",
+      "development_query"
+    ]);
+    assert.deepEqual(actions(2, "project_preview"), ["direct", "preview_direct"]);
+    assert.ok(!actions(6, "project_admin").includes("create"));
+    for (const request of sent) {
+      assert.ok(names(request).includes("call_subagent"));
+      assert.ok(names(request).includes("grant_capabilities"));
+      assert.ok(!names(request).includes("read_image"));
+    }
+    assert.deepEqual(sent[0].tools, sent.at(-1).tools);
+    assert.equal(system(sent[0]), system(sent[4]));
+    const instructions = (step) => JSON.parse(withoutMainState(sent[step].messages.at(-1).content)).content;
+    assert.match(instructions(1), /## Reading the project/);
+    assert.doesNotMatch(instructions(1), /## Direct preview|request_merge/);
+    assert.match(instructions(2), /## Direct preview/);
+    assert.doesNotMatch(instructions(2), /project_create|request_merge/);
+    assert.match(instructions(3), /## Independent review/);
+  }
+);
+
+test(
+  "a user skill named requirement-delivery gets its own content without activating project tools",
+  { timeout: 60_000 },
+  async (t) => {
+    const { dashboard, requests } = await mainWith(t, [
+      { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } },
+      { text: "DONE" }
+    ]);
+    const custom = join(dashboard.root, "home", "skills", "requirement-delivery");
+    await mkdir(custom, { recursive: true });
+    await writeFile(
+      join(custom, "SKILL.md"),
+      "---\nname: requirement-delivery\ndescription: My local skill\n---\n\nUSER_SKILL\n"
+    );
+    await turn(dashboard, "打开我的同名技能");
+    assert.match(requests()[1].messages.at(-1).content, /USER_SKILL/);
+    assert.ok(!requests()[1].tools.some((tool) => tool.function.name.startsWith("project_")));
+  }
+);
+
+test(
+  "a new instruction arriving mid-run clears pending registration without waiting for an idle turn",
+  { timeout: 60_000 },
+  async (t) => {
+    const { dashboard, requests } = await mainWith(t, [
+      { name: "enable_tools", arguments: { groups: ["project_create", "agents"] } },
+      async () => {
+        await api(dashboard, `/api/tasks/${TASK_ID}/interject`, { message: "改成只解释已有功能" });
+        return { name: "get_task_status", arguments: {} };
+      },
+      { text: "DONE" }
+    ]);
+    await turn(dashboard, "准备登记新功能");
+    assert.ok(requests()[1].tools.some((item) => item.function.name === "project_create"));
+    const updated = requests().find((body) => JSON.stringify(body.messages).includes("改成只解释已有功能"));
+    assert.ok(updated, "the user instruction reached Maestro");
+    assert.ok(!updated.tools.some((item) => ["project_create", "manage_agent"].includes(item.function.name)));
+  }
+);
 
 test(
   "Main's system prompt is Formicand's own, in a fixed order, and enabling tools leaves it as it was",
@@ -132,6 +362,7 @@ test(
           body: "The user asked for tables."
         }
       },
+      { name: "enable_tools", arguments: { groups: ["project_create", "agents"] } },
       { name: "clear_context", arguments: { reason: "next phase" } },
       { text: "FIRST_DONE" },
       { text: "SECOND_DONE" }
@@ -139,18 +370,25 @@ test(
     await turn(dashboard, "记住我喜欢表格");
     await turn(dashboard, "继续");
     const sent = requests();
-    assert.equal(sent.length, 4);
+    assert.equal(sent.length, 5);
     const before = system(sent[0]);
     assert.doesNotMatch(before, /MEMORY_LINE/);
     // The request right after the window changed, still inside the same turn.
-    const after = system(sent[2]);
+    for (const name of ["project_create", "manage_agent"]) {
+      assert.ok(sent[2].tools.some((tool) => tool.function.name === name));
+      assert.ok(
+        !sent[3].tools.some((tool) => tool.function.name === name),
+        `${name} persisted across compaction`
+      );
+    }
+    const after = system(sent[3]);
     assert.match(after, /<memory>\n[^]*MEMORY_LINE[^]*<\/memory>$/);
     assert.equal(
       after.slice(0, after.indexOf("<memory>")),
       before.slice(0, before.indexOf("<memory>")),
       "only the changed section differs"
     );
-    assert.equal(system(sent[3]), after, "the next turn keeps the window's prompt");
+    assert.equal(system(sent[4]), after, "the next turn keeps the window's prompt");
     for (const request of sent)
       assert.doesNotMatch(JSON.stringify(request.messages), /<settings_update>/, "no update was needed");
   }

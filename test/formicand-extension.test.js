@@ -376,6 +376,10 @@ test("a delegated workspace without the run credential still registers the exten
   for (const name of [
     "call_subagent",
     "project_ledger",
+    "project_read",
+    "project_preview",
+    "project_create",
+    "project_admin",
     "read_attachment",
     "computer_status",
     "enable_tools"
@@ -404,6 +408,11 @@ test("the registered ledger tool reaches the configured backend with the run cre
         token: request.headers["x-formicand-token"],
         body: JSON.parse(Buffer.concat(chunks).toString("utf8"))
       });
+      if (requests.at(-1).body.q === "unavailable") {
+        response.writeHead(503);
+        response.end();
+        return;
+      }
       response.writeHead(200, { "content-type": "application/json" });
       response.end(
         JSON.stringify({
@@ -441,7 +450,16 @@ test("the registered ledger tool reaches the configured backend with the run cre
     await loadExtension()
   )(pi);
   assert.equal(typeof pi.handlers.get("session_start"), "function");
-  const result = await pi.tools.get("project_ledger").execute("ledger-call", {
+  for (const [name, action] of [
+    ["project_read", "create"],
+    ["project_read", "request_merge"],
+    ["project_preview", "promote_direct"],
+    ["project_admin", "create"]
+  ]) {
+    await assert.rejects(pi.tools.get(name).execute("invalid-action", { action }), /仅允许/);
+  }
+  assert.equal(requests.length, 0);
+  const result = await pi.tools.get("project_read").execute("ledger-call", {
     action: "query",
     q: "台账"
   });
@@ -453,6 +471,17 @@ test("the registered ledger tool reaches the configured backend with the run cre
     projectId: "project_a",
     requirements: [{ requirementId: "requirement_a", title: "来自后端的台账" }]
   });
+  await assert.rejects(
+    pi.tools.get("project_create").execute("new-feature", {
+      title: "unavailable",
+      description: "A failed ownership check must not create a feature."
+    }),
+    /HTTP 503/
+  );
+  assert.deepEqual(
+    requests.map(({ body }) => body.action),
+    ["query", "query"]
+  );
 });
 
 test("a turn takes the level of the message that opened it, not of a newer accepted message", async (t) => {

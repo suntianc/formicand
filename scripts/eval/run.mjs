@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "../../test/dashboard-fixture.mjs";
 import { tasks } from "./tasks.mjs";
-import { ledgerTitles, recordEarlierMerges, seedLedger } from "./history.mjs";
+import { addedTitles, ledgerCall, ledgerFeatures, recordEarlierMerges, seedLedger } from "./history.mjs";
 
 const run = promisify(execFile);
 const here = resolve(new URL(".", import.meta.url).pathname);
@@ -186,7 +186,7 @@ async function runTask(dashboard, task, attempt, out) {
       project.projectId,
       task.mergedBefore
     );
-  const seeded = await ledgerTitles(ledgerPost);
+  const seeded = await ledgerFeatures(ledgerPost);
   // The first conversation takes the prompt and its follow-ups; each later
   // session is a new conversation in the same project.
   const conversations = [{ prompt: task.prompt, followUps: task.followUps ?? [] }].concat(
@@ -195,6 +195,8 @@ async function runTask(dashboard, task, attempt, out) {
   const started = Date.now();
   const counts = { questions: [], confirmations: 0, nudges: 0 };
   const taskIds = [];
+  const tools = {};
+  const ledger = [];
   let detail;
   let timedOut = false;
   for (const conversation of conversations) {
@@ -210,24 +212,28 @@ async function runTask(dashboard, task, attempt, out) {
       timedOut ||= driven.timedOut;
       if (timedOut) break;
     }
+    // Count each conversation's final snapshot once, including its follow-ups.
+    for (const event of detail.runtimeEvents ?? []) {
+      const payload = event.payload ?? event;
+      if (payload.type !== "tool_execution_start") continue;
+      tools[payload.toolName] = (tools[payload.toolName] ?? 0) + 1;
+      const call = ledgerCall(payload);
+      if (call) ledger.push(call);
+    }
     if (timedOut) break;
   }
   const taskId = taskIds.at(-1);
 
-  const developments = await api(dashboard.base, `/api/tasks/${taskId}/developments`);
-  const records = developments.developments;
+  const developments = new Map();
+  for (const id of taskIds) {
+    const list = await api(dashboard.base, `/api/tasks/${id}/developments`);
+    for (const record of list.developments) developments.set(record.developmentId, record);
+  }
+  const records = [...developments.values()];
   const reviews = (await api(dashboard.base, `/api/tasks/${taskId}/reviews`)).reviews;
   const changed = (await git(repo, "status", "--porcelain")).split("\n").filter(Boolean);
   const committed = (await git(repo, "diff", "--name-only", base, "HEAD")).split("\n").filter(Boolean);
-  const tools = {};
-  const ledger = [];
-  for (const event of detail.runtimeEvents ?? []) {
-    const payload = event.payload ?? event;
-    if (payload.type !== "tool_execution_start") continue;
-    tools[payload.toolName] = (tools[payload.toolName] ?? 0) + 1;
-    if (payload.toolName === "project_ledger") ledger.push(payload.args ?? {});
-  }
-  const titles = await ledgerTitles(ledgerPost);
+  const features = await ledgerFeatures(ledgerPost);
   const calls = detail.coordination.calls ?? [];
   const final = detail.messages.findLast((message) => message.role === "assistant");
   const result = {
@@ -256,7 +262,10 @@ async function runTask(dashboard, task, attempt, out) {
     questions: counts.questions,
     confirmations: counts.confirmations,
     nudges: counts.nudges,
-    developments: records.map((record) => ({ criteria: record.completionCriteria })),
+    developments: records.map((record) => ({
+      developmentId: record.developmentId,
+      criteria: record.completionCriteria
+    })),
     reviews: reviews.map((review) => ({
       reviewId: review.reviewId,
       state: review.state,
@@ -265,12 +274,9 @@ async function runTask(dashboard, task, attempt, out) {
     })),
     tools,
     // Requirements the run added to the ledger, and the seeded ones it removed (a tidy's merge).
-    requirementsCreated: titles.filter((title) => !seeded.includes(title)),
-    requirementsRemoved: seeded.filter((title) => !titles.includes(title)),
-    // How Main searched the ledger: each call's action and its query or target.
-    ledger: ledger.map((args) =>
-      [args.action, args.q ?? args.requirementId ?? args.status ?? ""].join(" ").trim()
-    ),
+    requirementsCreated: addedTitles(seeded, features),
+    requirementsRemoved: addedTitles(features, seeded),
+    ledger,
     // Compaction entries in the Main sessions, counted the same way for the
     // summary compaction before P4.9 and the handoff after it.
     windows: await windowChanges(dashboard.env.FORMICAND_WORKSPACE, taskIds),
@@ -409,19 +415,19 @@ function report(rows, model) {
   const lines = [
     `模型：${model?.connectionName ?? "?"} / ${model?.model ?? "?"}，上下文窗口 ${model?.contextWindow ?? "?"}`,
     "",
-    "| 任务 | 次 | 结果 | 分钟 | tokens | 不含缓存 | 换窗 | 记在 | 查台账 | 新建需求 | 派单 | 提问 | 审查 | 改动文件 |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    "| 任务 | 次 | 结果 | 分钟 | tokens | 不含缓存 | 换窗 | 记在 | 台账调用 | 新建需求 | 开发记录 | 派单 | 提问 | 审查 | 改动文件 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   ];
   for (const { task, result, verdict } of rows)
     lines.push(
-      `| ${task.title} | ${result.attempt} | ${verdict} | ${result.minutes} | ${result.tokens ?? "—"} | ${result.freshTokens ?? "—"} | ${result.windows} | ${remembered(result)} | ${result.ledger.length} | ${result.requirementsCreated.join("、") || "—"} | ${result.delegations.length} | ${result.questions.length} | ${result.reviews.length} | ${result.changedFiles.length} |`
+      `| ${task.title} | ${result.attempt} | ${verdict} | ${result.minutes} | ${result.tokens ?? "—"} | ${result.freshTokens ?? "—"} | ${result.windows} | ${remembered(result)} | ${result.ledger.length} | ${result.requirementsCreated.join("、") || "—"} | ${result.developments.length} | ${result.delegations.length} | ${result.questions.length} | ${result.reviews.length} | ${result.changedFiles.length} |`
     );
   lines.push("", "## 最终汇报", "");
   for (const { task, result } of rows) {
     lines.push(`### ${task.title} #${result.attempt}`, "");
     if (result.hidden.output.includes("not ok"))
       lines.push("检查未过：", "", "```", result.hidden.output, "```", "");
-    if (result.ledger.length) lines.push(`查台账：${result.ledger.join("；")}`, "");
+    if (result.ledger.length) lines.push(`台账调用记录：${result.ledger.join("；")}`, "");
     lines.push(result.finalReply, "");
   }
   return lines.join("\n");

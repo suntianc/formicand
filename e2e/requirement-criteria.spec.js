@@ -32,16 +32,21 @@ test("a saved change to the completion criteria stays with the reply after refre
     const result = text ? JSON.parse(withoutMainState(text)) : {};
     switch (step++) {
       case 0:
+        return { name: "load_skill", arguments: { name: "requirement-delivery", mode: "development" } };
+      case 1:
+        return { name: "project_read", arguments: { action: "lookup", request: "CSV 批量流式导出" } };
+      case 2:
+        return { name: "enable_tools", arguments: { groups: ["project_create"] } };
+      case 3:
         return {
           callId: "criteria-" + step,
-          name: "project_ledger",
+          name: "project_create",
           arguments: {
-            action: "create",
             title: "CSV 批量流式导出",
             description: "按行导出并在取消后清理临时文件"
           }
         };
-      case 1:
+      case 4:
         return {
           callId: "criteria-" + step,
           name: "project_development",
@@ -52,7 +57,7 @@ test("a saved change to the completion criteria stays with the reply after refre
             completionCriteria: criteria.slice(0, 2)
           }
         };
-      case 2: {
+      case 5: {
         const development = result.development;
         const update = {
           action: "update",

@@ -220,10 +220,37 @@ export async function seedLedger(post, entries = history) {
   }
 }
 
-/** The ledger's titles, to tell what a run created or merged. */
-export async function ledgerTitles(post) {
-  const { requirements } = await post({ action: "query", limit: 200 });
-  return requirements.map((requirement) => requirement.title);
+/** Snapshot IDs in stable order. A rename is not a new feature. */
+export async function ledgerFeatures(post) {
+  const features = new Map();
+  const limit = 200;
+  let after = "";
+  for (;;) {
+    const { requirements } = await post({ action: "query", after, limit });
+    for (const row of requirements) features.set(row.requirementId, row.title);
+    if (requirements.length < limit) return features;
+    after = requirements.at(-1).requirementId;
+  }
+}
+
+export function addedTitles(before, after) {
+  return [...after].filter(([id]) => !before.has(id)).map(([, title]) => title);
+}
+
+/** Calls measure model choices. Actual writes are counted from the ledger. */
+export function ledgerCall({ toolName, args = {} }) {
+  if (!["project_ledger", "project_read", "project_create", "project_admin"].includes(toolName)) return;
+  const action = toolName === "project_create" ? "create" : args.action;
+  const target =
+    args.paths?.join(",") ??
+    args.request ??
+    args.q ??
+    args.requirementId ??
+    args.developmentId ??
+    args.boardId ??
+    args.title ??
+    args.status;
+  return [action, target].join(" ").trim();
 }
 
 /**

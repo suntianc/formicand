@@ -62,7 +62,7 @@ function shortGoal(goal: string): string {
   const characters = [...goal];
   return characters.length <= GOAL_LENGTH
     ? goal
-    : `${characters.slice(0, GOAL_LENGTH).join("")}…（共 ${characters.length} 字，全文用 project_development get）`;
+    : `${characters.slice(0, GOAL_LENGTH).join("")}…（共 ${characters.length} 字，全文用 project_read development_get 并传 full=true）`;
 }
 
 /** Paths under docs/adr/ the text names; a trailing full stop is punctuation, not part of the name. */
