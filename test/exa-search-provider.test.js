@@ -154,6 +154,14 @@ test("MCP isError, invalid results and explicit empty results stay distinct", as
   );
   assert.deepEqual((await service.tools().get("search").execute({ query: "empty" })).details.sources, []);
   await assert.rejects(service.tools().get("search").execute({ query: "error" }), /HTTP 402/);
+  // A page Exa could not read says so, not that a search failed.
+  const unread = await service
+    .tools()
+    .get("visit")
+    .execute({ url: "https://example.org/page" })
+    .catch((error) => error);
+  assert.match(unread.message, /^没有读到这个网页：Exa HTTP 402：.*未读到网页。$/);
+  assert.doesNotMatch(unread.message, /未获得搜索结果|。；/);
   assert.throws(
     () => normalizeExaSources({ content: [{ type: "text", text: "bad format" }] }, 500),
     /来源格式/

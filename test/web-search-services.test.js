@@ -254,6 +254,8 @@ test("a stalled service times out alone and the others still answer", { timeout:
 });
 
 test("services read a page this computer is not asked to read, Firecrawl first", async (t) => {
+  // Enough text to count as a page someone would read.
+  const filler = " It goes on long enough to be the article itself.".repeat(6);
   const fixture = await services(t, {
     firecrawl: ({ path, body }) => {
       assert.equal(path, "/v2/scrape");
@@ -265,7 +267,7 @@ test("services read a page this computer is not asked to read, Firecrawl first",
             body: {
               success: true,
               data: {
-                markdown: "# Paper\n\nRendered body.",
+                markdown: `# Paper\n\nRendered body.${filler}`,
                 metadata: { title: "Paper", statusCode: 200, url: body.url }
               }
             }
@@ -274,16 +276,21 @@ test("services read a page this computer is not asked to read, Firecrawl first",
     tavily: ({ path, body }) => {
       assert.equal(path, "/extract");
       return {
-        body: { results: [{ url: body.urls[0], raw_content: "Tavily extracted body." }], failed_results: [] }
+        body: {
+          results: [{ url: body.urls[0], raw_content: `Tavily extracted body.${filler}` }],
+          failed_results: []
+        }
       };
     },
     anysearch: ({ path, body }) => {
       assert.equal(path, "/v1/extract");
-      return { body: { code: 0, data: { url: body.url, title: "Any", content: "AnySearch body." } } };
+      return {
+        body: { code: 0, data: { url: body.url, title: "Any", content: `AnySearch body.${filler}` } }
+      };
     },
     deepseek: ({ path }) => {
       assert.equal(path, "/v1/tools/fetch");
-      return { body: { title: "DS", content: "DeepSeek body." } };
+      return { body: { title: "DS", content: `DeepSeek body.${filler}` } };
     }
   });
   const tools = fixture.tools(["tavily", "firecrawl", "anysearch", { id: "deepseek", apiKey: "k" }]);
@@ -388,4 +395,51 @@ test("a rest file that fails once is tried again, and no staging file is left", 
   // Written, the book follows the file again: a clear by another process holds.
   restBook(file).clear(["tavily"]);
   assert.deepEqual(Object.keys(book.read()).sort(), ["anysearch", "firecrawl"]);
+});
+
+test("a sign-in wall from one service sends the page on, and the fullest short page is the last resort", async (t) => {
+  const article = "The article itself, at the length a person reads. ".repeat(8);
+  const wall =
+    "![](https://example.org/account/unhuman?need_login=true) ![logo](https://example.org/logo.png) 安全验证：请完成验证后继续访问";
+  const fixture = await services(t, {
+    firecrawl: ({ body }) =>
+      body.url.endsWith("/denied")
+        ? { status: 403, body: { error: "We do not support this site." } }
+        : {
+            body: {
+              success: true,
+              data: { markdown: wall, metadata: { title: "安全验证", statusCode: 200 } }
+            }
+          },
+    tavily: ({ body }) =>
+      body.urls[0].endsWith("/denied")
+        ? { status: 500, body: { detail: "broken" } }
+        : {
+            body: {
+              results: [
+                { url: body.urls[0], raw_content: body.urls[0].endsWith("/wall") ? article : "载入中 ..." }
+              ],
+              failed_results: []
+            }
+          }
+  });
+  const tools = fixture.tools(["tavily", "firecrawl"]);
+  const read = await tools.get("visit").execute({ url: "https://example.org/wall" });
+  assert.equal(read.details.reader, "tavily");
+  assert.match(read.text, /Note: Firecrawl 读到的正文很短，可能是验证页/);
+  const thin = await tools.get("visit").execute({ url: "https://example.org/thin" });
+  assert.equal(thin.details.reader, "firecrawl");
+  assert.match(thin.text, /Note: Firecrawl 读到的正文很短/);
+  assert.match(thin.text, /Note: Tavily 读到的正文很短/);
+  // Read again within minutes, the same answer comes back without asking.
+  const asked = fixture.requests.length;
+  await tools.get("visit").execute({ url: "https://example.org/thin" });
+  assert.equal(fixture.requests.length, asked);
+  // Several reasons read as one sentence.
+  const denied = await tools
+    .get("visit")
+    .execute({ url: "https://example.org/denied" })
+    .catch((error) => error);
+  assert.match(denied.message, /^没有读到这个网页：Firecrawl HTTP 403.*；Tavily HTTP 500.*。$/);
+  assert.doesNotMatch(denied.message, /。；/);
 });
