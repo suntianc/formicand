@@ -60,6 +60,8 @@ test("desktop references follow an original, independent of a copy of the same f
     await page.locator("#add-project-name").fill("附件验收");
     await page.locator("#add-project-directory").fill(fixture);
     await page.locator("#add-project-submit").click();
+    await expect(page.locator("#add-project-modal")).toBeHidden();
+    await expect(page.locator("#composer-project")).toContainText("附件验收");
     await page.locator("#composer-input").fill("核对所选原件");
     // The native OS dialog is the only stub. The actual bridge, host identity, store, preview and Pi tool all run.
     await native.evaluate(
