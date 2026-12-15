@@ -238,7 +238,10 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
             content: [
               {
                 type: "text",
-                text: "已标记 " + ids.length + " 条，约 " + tokens + " token，空间不够时优先释放"
+                text:
+                  ids.length === 1
+                    ? `Marked 1 result (~${tokens} tokens). It will be released first when space is needed.`
+                    : `Marked ${ids.length} results (~${tokens} tokens). They will be released first when space is needed.`
               }
             ],
             details: { marked: ids, tokens }

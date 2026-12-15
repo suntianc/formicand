@@ -49,7 +49,10 @@ test(
         return contextTool("fold", { ids: [marked.id] });
       }
       if (step === 15) {
-        assert.equal(last.trim(), "已标记 1 条，约 " + marked.tokens + " token，空间不够时优先释放");
+        assert.equal(
+          last.trim(),
+          "Marked 1 result (~" + marked.tokens + " tokens). It will be released first when space is needed."
+        );
         assert.deepEqual(body.messages.slice(0, prefix.length), prefix);
         assert.doesNotMatch(providerText(body), /formicand-context-mark|Old tool result content cleared/);
         return { text: "Continue after restart." };
@@ -108,7 +111,10 @@ test(
         return contextTool("fold", { ids });
       }
       assert.equal(step, 20);
-      assert.equal(lastResult(body).trim(), "已标记 2 条，约 " + tokens + " token，空间不够时优先释放");
+      assert.equal(
+        lastResult(body).trim(),
+        "Marked 2 results (~" + tokens + " tokens). They will be released first when space is needed."
+      );
       return { text: "Marked both." };
     });
     await writeFile(join(fixture.project, "sample.txt"), "line\n".repeat(200));
@@ -230,7 +236,7 @@ test(
         }
         assert.equal(step, 12);
         const text = providerText(body);
-        assert.match(lastResult(body), /已标记 1 条/);
+        assert.match(lastResult(body), /Marked 1 result/);
         assert.doesNotMatch(text, /CHUNK_[0-3]_MARKER/);
         assert.match(text, /CHUNK_4_MARKER/);
         return { text: "Freed a full batch." };
@@ -261,7 +267,7 @@ test("marking one small batch still waits for 82 percent pressure", { timeout: 6
       return contextTool("fold", { ids: [id], summary: "One result." }, 36000);
     }
     if (step === 9) {
-      assert.match(lastResult(body), /已标记 1 条/);
+      assert.match(lastResult(body), /Marked 1 result/);
       assert.match(providerText(body), /CHUNK_0_MARKER/);
       return read("small.txt", 51000);
     }
