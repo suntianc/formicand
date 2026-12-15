@@ -18,7 +18,7 @@ import type {
 import { readPersistedSessionReceiptKeys } from "../../dist/src/runtime/main-inbox-delivery.js";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { readMainContextState } from "../../dist/src/runtime/main-context.js";
+import { emptyMainContextState, readMainContextState } from "../../dist/src/runtime/main-context.js";
 import {
   MAIN_CONTINUATION_TYPE,
   isMainContinuationMessage,
@@ -256,15 +256,14 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     }
   };
 
-  const workspaceSection = () =>
-    [
-      `Current working directory: ${files.cwd()}`,
-      `Project directory: ${projectDirectory}`,
-      `Task workspace: ${taskWorkspace}`,
-      `work/: ${join(taskWorkspace, "agents", "main", "work")}`,
-      `artifacts/: ${join(taskWorkspace, "artifacts")}`,
-      "read, edit, write, bash, grep, find and ls resolve relative paths from the current working directory; browse_workspace and a collaborator's outputFiles resolve them from the Task workspace, so use absolute paths for Task files. An older path in the history may predate a change of project directory: the directory above is current."
-    ].join("\n");
+  // Only fixed roots belong in the system prefix. A checkout can change on any tool call.
+  const workspaceSection = [
+    `Project directory: ${projectDirectory}`,
+    `Task workspace: ${taskWorkspace}`,
+    `work/: ${join(taskWorkspace, "agents", "main", "work")}`,
+    `artifacts/: ${join(taskWorkspace, "artifacts")}`,
+    "read, edit, write, bash, grep, find and ls resolve relative paths from the current working directory in the latest runtime state. It takes precedence over older paths in the history. browse_workspace and a collaborator's outputFiles resolve paths from the Task workspace, so use absolute paths for Task files."
+  ].join("\n");
   let mcpProblem: string | undefined;
 
   const prepareMainTurn = async (notify: (problem: string) => void, context: readonly SessionEntry[]) => {
@@ -318,26 +317,28 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   }
   pi.on("context_with_system", async (event, ctx) => {
     const prompt = promptSources.head;
-    let messages = prompt
+    const messages = prompt
       ? withSystemLayout(event.messages, (current) => {
           const projectContext = promptSources.projectContext(current.project_context);
           return mainPromptSections(promptSettings(prompt), {
             preamble: current.preamble ?? "",
-            workspace: workspaceSection(),
+            workspace: workspaceSection,
             ...(projectContext ? { projectContext } : {})
           });
         })
       : event.messages;
+    let runtime = emptyMainContextState();
     if (persistence.paths) {
       try {
         await persistence.pendingWrites;
-        const runtime = await readMainContextState(persistence.paths);
-        messages = withMainRuntimeContext(messages, { runtime, work: files.context() });
+        runtime = await readMainContextState(persistence.paths);
       } catch (error) {
         ctx.ui.notify(`Maestro current context refresh failed: ${errorMessage(error)}`, "warning");
       }
     }
-    return { messages };
+    return {
+      messages: withMainRuntimeContext(messages, { runtime, cwd: files.cwd(), work: files.context() })
+    };
   });
 
   // Keep a bounded copy of the user-facing Main transcript. It is passed to

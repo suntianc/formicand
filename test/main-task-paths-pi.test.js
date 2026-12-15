@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
-import { withoutMainState } from "./fixtures/main-state.mjs";
+import { mainWorkingDirectory, withoutMainState } from "./fixtures/main-state.mjs";
 
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 const resultText = (result) =>
@@ -201,7 +201,8 @@ const footer = "draft";
             .join("\n");
           assert.ok(system.includes(`Project directory: ${project}`));
           assert.ok(system.includes(`Task workspace: ${taskRoot}`));
-          assert.ok(system.includes(`Current working directory: ${project}`));
+          assert.doesNotMatch(system, /Current working directory:/);
+          assert.equal(mainWorkingDirectory(body), project);
           assert.ok(system.includes(scriptPath.slice(0, -scriptName.length - 1)));
           assert.equal(
             (await stat(dirname(scriptPath))).isDirectory(),

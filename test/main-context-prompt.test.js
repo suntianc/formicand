@@ -11,7 +11,7 @@ const runtime = (patch = {}) => ({
   runtimePendingDelegations: 0,
   ...patch
 });
-const state = (patch = {}) => ({ runtime: runtime(), ...patch });
+const state = (patch = {}) => ({ runtime: runtime(), cwd: "/project", ...patch });
 const effectivePrompt = (messages) =>
   getCurrentSystemPrompt(normalizeContext({ messages: convertToLlm(messages) }).messages);
 
@@ -72,6 +72,7 @@ test("Main state rides in the newest message, so a change leaves every earlier m
   assert.equal(waiting[1].role, "user");
   assert.equal(waiting[1].content[0].text, "Inspect the current source.", "the user's words come first");
   assert.ok(lastText(waiting).includes("Runtime state: phase=waiting; pending delegations=3."));
+  assert.match(lastText(waiting), /^Current working directory: \/project$/m);
   assert.ok(lastText(waiting).includes("the user did not write it"));
   assert.ok(!effectivePrompt(waiting).includes("formicand_main_context"));
 
@@ -95,12 +96,13 @@ test("Main state rides in the newest message, so a change leaves every earlier m
   const loopBefore = structuredClone(loop);
   const completed = withMainRuntimeContext(
     loop,
-    state({ runtime: runtime({ runtimePhase: "completed", runtimePendingDelegations: 0 }) })
+    state({ runtime: runtime({ runtimePhase: "completed", runtimePendingDelegations: 0 }), cwd: "/draft" })
   );
   assert.deepEqual(completed.slice(0, -1), loopBefore.slice(0, -1), "the cached prefix survives the change");
   assert.equal(completed.at(-1).role, "toolResult");
   assert.equal(completed.at(-1).content[0].text, "FILE");
   assert.ok(lastText(completed).includes("phase=completed; pending delegations=0."));
+  assert.match(lastText(completed), /^Current working directory: \/draft$/m);
   assert.equal(
     completed.filter((message) => JSON.stringify(message).includes("formicand_main_context")).length,
     1
