@@ -35,42 +35,56 @@ export interface RestBook {
  */
 export function restBook(file?: string): RestBook {
   let memory: ServiceRests = {};
-  /** The file failed last time; it is logged once until it works again. */
-  let failing = false;
+  /**
+   * What this book changed that the file does not hold yet: a rest, or null
+   * for one cleared. Every read lays it over the file; only a write that
+   * lands empties it, so a rest learnt or cleared while the file failed is
+   * neither lost nor brought back once the file works again.
+   */
+  const pending = new Map<SearchServiceId, ServiceRest | null>();
+  /** A failure is logged once, until the file works again. */
+  let warned = false;
   const failed = (action: string, error: unknown) => {
-    if (!failing)
+    if (!warned)
       console.warn(
         `[Formicand] 搜索服务休息记录${action}失败，暂时只在本进程记录：${error instanceof Error ? error.message : String(error)}`
       );
-    failing = true;
+    warned = true;
   };
   const read = (now = Date.now()): ServiceRests => {
-    let stored = memory;
+    let base = memory;
     if (file)
       try {
-        // Back from a failure, what this process learnt meanwhile joins the file at the next write.
-        stored = failing ? { ...readFile(file), ...memory } : readFile(file);
-        memory = stored;
-        failing = false;
+        base = readFile(file);
+        if (!pending.size) warned = false;
       } catch (error) {
         failed("读取", error);
       }
+    const next = { ...base };
+    for (const [id, rest] of pending)
+      if (rest) next[id] = rest;
+      else delete next[id];
+    memory = next;
     const current: ServiceRests = {};
-    for (const [id, rest] of Object.entries(stored) as [SearchServiceId, ServiceRest][])
+    for (const [id, rest] of Object.entries(next) as [SearchServiceId, ServiceRest][])
       if (rest.until > now) current[id] = rest;
     return current;
   };
-  const update = (change: (rests: ServiceRests) => ServiceRests) => {
-    const next = change(read());
-    memory = next;
-    if (!file) return;
+  const update = (changes: [SearchServiceId, ServiceRest | null][]) => {
+    for (const [id, rest] of changes) pending.set(id, rest);
+    const next = read();
+    if (!file) {
+      pending.clear();
+      return;
+    }
     // Each write has its own staging file, so two processes never share one.
     const temporary = `${file}.${randomUUID()}.tmp`;
     try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(temporary, `${JSON.stringify({ version: VERSION, services: next })}\n`, { mode: 0o600 });
       renameSync(temporary, file);
-      failing = false;
+      pending.clear();
+      warned = false;
     } catch (error) {
       failed("写入", error);
       try {
@@ -82,12 +96,9 @@ export function restBook(file?: string): RestBook {
   };
   return {
     read,
-    record: (id, rest) => update((rests) => ({ ...rests, [id]: rest })),
+    record: (id, rest) => update([[id, rest]]),
     clear(ids) {
-      if (ids.length)
-        update((rests) =>
-          Object.fromEntries(Object.entries(rests).filter(([id]) => !ids.includes(id as SearchServiceId)))
-        );
+      if (ids.length) update(ids.map((id) => [id, null]));
     }
   };
 }

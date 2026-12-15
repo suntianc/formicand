@@ -371,9 +371,21 @@ test("a rest file that fails once is tried again, and no staging file is left", 
   book.record("exa", { reason: "rate", until: Date.now() + 60_000 });
   assert.deepEqual(Object.keys(book.read()).sort(), ["exa", "tavily"]);
   assert.equal(warn.mock.callCount(), 1);
+  // Cleared while the file fails: it stays cleared, whatever the file says later.
+  book.clear(["exa"]);
   await rm(file, { recursive: true });
+  // Meanwhile another process writes the file, with its own rests and the old one.
+  const other = restBook(file);
+  other.record("anysearch", { reason: "rate", until: Date.now() + 60_000 });
+  other.record("exa", { reason: "rate", until: Date.now() + 60_000 });
+  // Reads alone, before any write, keep what this book still owes the file.
+  assert.deepEqual(Object.keys(book.read()).sort(), ["anysearch", "tavily"]);
+  assert.deepEqual(Object.keys(book.read()).sort(), ["anysearch", "tavily"]);
   book.record("firecrawl", { reason: "quota", until: Date.now() + 60_000 });
   // Another process now sees what this one knew.
-  assert.deepEqual(Object.keys(restBook(file).read()).sort(), ["exa", "firecrawl", "tavily"]);
+  assert.deepEqual(Object.keys(restBook(file).read()).sort(), ["anysearch", "firecrawl", "tavily"]);
   assert.deepEqual(await readdir(root), ["rests.json"]);
+  // Written, the book follows the file again: a clear by another process holds.
+  restBook(file).clear(["tavily"]);
+  assert.deepEqual(Object.keys(book.read()).sort(), ["anysearch", "firecrawl"]);
 });
