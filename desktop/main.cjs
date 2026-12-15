@@ -333,6 +333,31 @@ function applicationIcon() {
 function refreshApplicationIcon() {
   if (process.platform === "darwin" && !background) refreshDockIcon(profile.appRoot, app.dock);
 }
+ipcMain.handle("formicand:choose-attachment-references", async (event, kind) => {
+  trust(event);
+  if (kind !== "file" && kind !== "directory") throw new Error("引用类型不合法");
+  const choice = await dialog.showOpenDialog(mainWindow, {
+    properties: [kind === "directory" ? "openDirectory" : "openFile", "multiSelections"]
+  });
+  trust(event);
+  return choice.canceled ? [] : choice.filePaths;
+});
+ipcMain.handle("formicand:attachment-reference", async (event, backendId, reference) => {
+  trust(event);
+  const selected = selectedBackend;
+  if (!selected || !backendAuthorization || backendId !== selected.backendId)
+    throw new Error("请先连接本机后端");
+  if (
+    typeof reference !== "string" ||
+    !path.isAbsolute(reference) ||
+    reference.length > 4096 ||
+    reference.includes("\0")
+  )
+    throw new Error("无效的本机文件路径");
+  const file = await backendAuthorization.reference(selected, reference);
+  trust(event);
+  return file;
+});
 ipcMain.handle("formicand:choose-project", async (event) => {
   trust(event);
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -510,6 +535,7 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
     });
   }
   if (action === "local") return personalAgent.local();
+  if (action === "reference") return personalAgent.reference(input);
   if (action === "pair-local") return personalAgent.pairLocal();
   if (action === "cancel-pairing") return personalAgent.cancelPairing();
   if (action === "forget") return personalAgent.forget();

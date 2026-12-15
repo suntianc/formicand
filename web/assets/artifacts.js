@@ -1,3 +1,4 @@
+import { ui } from "./ui/language.js";
 import { escapeHtml } from "./ui/html.js";
 import { isDrivePath, normalizeDrivePath } from "./ui/file-path.js";
 
@@ -127,7 +128,17 @@ export function resolveArtifactLink(detail, absolutePath) {
 }
 
 export function normalizeArtifactPreview(result = {}) {
-  const previewKind = ["text", "office", "pdf", "image", "download"].includes(result.previewKind)
+  const previewKind = [
+    "text",
+    "office",
+    "pdf",
+    "image",
+    "download",
+    "notebook",
+    "archive",
+    "audio",
+    "video"
+  ].includes(result.previewKind)
     ? result.previewKind
     : "download";
   // Only text, or the text extracted from an Office file, reaches the editor
@@ -149,5 +160,5 @@ export function renderArtifactMedia(preview, { name, typeLabel, rawUrl, download
     return `<div class="drawer-state"><strong>${escapeHtml(name)}</strong><p>无法预览这个 PDF。</p></div>`;
   if (preview.previewKind === "image")
     return `<div class="artifact-image"><img src="${escapeHtml(rawUrl)}" alt="${escapeHtml(name)}" /></div>`;
-  return `<div class="drawer-state artifact-download-card"><span class="artifact-format-badge">${escapeHtml(typeLabel)}</span><strong>${escapeHtml(name)}</strong><p>此格式可下载后用系统应用打开。</p><a class="drawer-action is-primary" href="${escapeHtml(downloadUrl)}" download="${escapeHtml(name)}">下载文件 · ${escapeHtml(formatArtifactSize(preview.size))}</a></div>`;
+  return `<div class="drawer-state artifact-download-card"><span class="artifact-format-badge">${escapeHtml(typeLabel)}</span><strong>${escapeHtml(name)}</strong><p>${escapeHtml(preview.notice || ui("此格式可下载后用系统应用打开。"))}</p><a class="drawer-action is-primary" href="${escapeHtml(downloadUrl)}" download="${escapeHtml(name)}">${ui("下载文件")} · ${escapeHtml(formatArtifactSize(preview.size))}</a></div>`;
 }

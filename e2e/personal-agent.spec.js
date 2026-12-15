@@ -1,6 +1,6 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -214,6 +214,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       ) {
         return { name: "visit", arguments: { url: `https://${sites.shift()}.example.org/paper` } };
       }
+      if (last.role === "tool" && JSON.stringify(last.content).includes("queen-source-42"))
+        return { text: "已读取设备文件" };
       if (last.role === "tool")
         return {
           text: /Fetched source evidence/.test(JSON.stringify(last.content)) ? "资料读完了" : "目录看完了"
@@ -241,6 +243,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       if (/从中断的地方接着/.test(text)) return { text: "接着做完了" };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
       if (/查一下资料/.test(text)) return { name: "visit", arguments: { url: "https://example.org/paper" } };
+      if (/检查引用/.test(text)) return { name: "read_attachment", arguments: { path: "work/report.md" } };
       if (/看附件/.test(text))
         return {
           text: /<file path="uploads\/[0-9a-f]{8}-notes\.txt" size="1572864" \/>/.test(text)
@@ -510,7 +513,91 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // The program's note to the brain is not shown as the owner's words.
     await expect(conversation.locator(".chat-message.user")).toHaveCount(5);
 
-    // A file the Agent refuses leaves the composer, saying why.
+    // A Queen's @ completion reads only the Agent's working folder. This runs over the device link.
+    await writeFile(join(home, "brain", "work", "report.md"), "queen-source-42");
+    const options = page.locator("#queen-attachment-paths");
+    const nested = join(home, "brain", "work", "My Docs @2026");
+    await mkdir(nested);
+    await writeFile(join(nested, "Plan v2.md"), "nested");
+    await input.fill("看看 @My");
+    await expect(options).toContainText("My Docs @2026");
+    await input.press("Tab");
+    await expect(options).toContainText("Plan v2.md");
+    await input.press("Enter");
+    await expect(input).toHaveValue("看看 ");
+    await page.locator("[data-pa-files] [data-pa-file-remove]").click();
+    await input.fill("检查引用 @rep");
+    await expect(options).toContainText("report.md");
+    await input.press("Enter");
+    await expect(input).toHaveValue("检查引用 ");
+    const pendingFiles = page.locator("[data-pa-files]");
+    await expect(pendingFiles).toContainText("Queen 引用");
+    await pendingFiles.locator("[data-queen-preview]").click();
+    await expect(page.locator(".att-modal")).toContainText("queen-source-42");
+    await page.keyboard.press("Escape");
+    await input.press("Enter");
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
+      "已读取设备文件",
+      { timeout: 30_000 }
+    );
+    await expect(conversation.locator(".chat-message.user").last()).toContainText("Queen 引用");
+    // A modified drop never uploads to a Queen with no proof of co-location.
+    const incoming = [];
+    const track = (reference) => {
+      if (reference.url().includes("/personal-agent/brain/files?")) incoming.push(reference);
+    };
+    page.on("request", track);
+    // Give Chromium a real directory, including an inner file that must never be uploaded.
+    const drag = await page.context().newCDPSession(page);
+    const bounds = await input.boundingBox();
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await drag.send("Input.dispatchDragEvent", {
+        type,
+        x: bounds.x + 10,
+        y: bounds.y + 10,
+        data: { items: [], files: [nested], dragOperationsMask: 1 }
+      });
+    }
+    await drag.detach();
+    await expect(pendingFiles.locator("[data-resolve-file]")).toHaveText("选择文件");
+    await expect(page.locator("[data-pa-send]")).toBeDisabled();
+    await pendingFiles.locator("[data-dismiss-file]").click();
+    await expect(pendingFiles).toBeHidden();
+    expect(incoming).toHaveLength(0);
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["local content"], "notes-local.txt", { type: "text/plain" }));
+      document
+        .querySelector("#personal-agent-input")
+        .dispatchEvent(
+          new DragEvent("drop", { dataTransfer: data, altKey: true, bubbles: true, cancelable: true })
+        );
+    });
+    await expect(pendingFiles.locator("[data-resolve-file]")).toHaveText("上传副本");
+    await expect(page.locator("[data-pa-send]")).toBeDisabled();
+    await page
+      .locator("#personal-agent-pane")
+      .screenshot({ path: test.info().outputPath("queen-confirm.png") });
+    expect(incoming).toHaveLength(0);
+    await pendingFiles.locator("[data-resolve-file]").click();
+    await expect(pendingFiles.locator("[data-queen-preview]")).toHaveCount(1);
+    expect(incoming).toHaveLength(1);
+    expect(new URL(incoming[0].url()).searchParams.get("name")).toBe("notes-local.txt");
+    expect(incoming[0].postDataBuffer().toString()).toBe("local content");
+    page.off("request", track);
+    await pendingFiles.locator("[data-queen-preview]").click();
+    await expect(page.locator(".att-modal")).toContainText("local content");
+    await page.keyboard.press("Escape");
+    await input.fill("Queen 草稿");
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.locator(".pa-heading").click();
+    await expect(page.locator("[data-pa-attach]")).toBeVisible();
+    await expect(input).toHaveValue("Queen 草稿");
+    await expect(pendingFiles).toContainText("已上传副本");
+    await pendingFiles.locator("[data-pa-file-remove]").click();
+    await input.fill("");
+    // A failed item stays available for retry until removed.
     await page.route("**/personal-agent/brain/files**", (route) =>
       route.fulfill({
         status: 400,
@@ -523,7 +610,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       mimeType: "text/plain",
       buffer: Buffer.from("x")
     });
-    await expect(page.locator("#toast")).toContainText("refused.txt 没有传上去");
+    await expect(page.locator("#toast")).toContainText("refused.txt：磁盘满了");
+    await expect(page.locator("[data-pa-files] [data-upload-retry]")).toBeVisible();
+    await page.locator("[data-pa-files] [data-upload-cancel]").click();
     await expect(page.locator("[data-pa-files]")).toBeHidden();
     await page.unroute("**/personal-agent/brain/files**");
     // A file goes to the Agent in pieces as soon as it is picked, and the message names where it is kept.
@@ -537,9 +626,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await input.fill("看附件");
     await input.press("Enter");
     await expect(strip).toBeHidden();
-    await expect(conversation.locator(".chat-message.user").last().locator(".upload-card")).toHaveText(
-      "notes.txt"
-    );
+    await expect(
+      conversation.locator(".chat-message.user").last().locator(".upload-card .attachment-name")
+    ).toHaveText("notes.txt");
     await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("收到文件", {
       timeout: 30_000
     });
@@ -856,6 +945,137 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await model.close();
     await exa.close();
     releases.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Queen drafts follow the paired device, including local originals and remote copies", async ({
+  page
+}) => {
+  test.skip(process.platform === "win32", "the control socket fixture uses Unix sockets");
+  test.setTimeout(90000);
+  const root = await mkdtemp("/tmp/fpa-files-");
+  const dashboard = await startConfiguredDashboard();
+  const hosts = [];
+  const services = [];
+  const provider = await modelProtocolFixture("openai-completions", () => ({ text: "done" }));
+  let active = 0;
+  let bridge;
+  let nonce;
+  try {
+    await writeFile(join(root, "tailscale"), '#!/bin/sh\necho \'{"BackendState":"NeedsLogin"}\'\n');
+    await chmod(join(root, "tailscale"), 0o755);
+    for (const device of ["home", "office"]) {
+      const agentHome = join(root, device);
+      const env = {
+        ...process.env,
+        PATH: root + ":/usr/bin:/bin",
+        FORMICAND_AGENT_HOME: agentHome,
+        FORMICAND_AGENT_SECRET_STORE: "file",
+        FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+        FORMICAND_AGENT_LINK_PORT: "0",
+        FORMICAND_AGENT_RELEASES_URL: "http://127.0.0.1:1"
+      };
+      services.push(await startService(env));
+      await control(agentHome, "/model", "PUT", {
+        api: "openai-completions",
+        baseUrl: provider.baseUrl,
+        model: "protocol-fixture",
+        apiKey: "sk-agent"
+      });
+      const host = createPersonalAgentHost({
+        userData: join(root, "client-" + device),
+        appRoot: process.cwd(),
+        storage,
+        hostname: () => "Test desktop",
+        agentHome
+      });
+      hosts.push(host);
+      await waitFor(async () => (await host.local()).running);
+      await host.pairLocal();
+    }
+    const original = join(root, "My plans");
+    await mkdir(original);
+    await writeFile(join(original, "draft.md"), "local-only");
+    const registration = [];
+    bridge = await hostServer({ forward: (...args) => hosts[active].forward(...args) }, () => nonce);
+    await page.context().grantPermissions(["local-network-access"]);
+    await page.route("**/personal-agent/**", async (route) => {
+      const url = new URL(route.request().url());
+      await route.continue({ url: "http://127.0.0.1:" + bridge.port + url.pathname + url.search });
+    });
+    await page.exposeFunction("__queenTarget", async () => {
+      const status = await hosts[active].status();
+      // Both services run on loopback. Report the second as remote to exercise the UI policy.
+      if (active === 1) status.agent = { ...status.agent, localReferences: false, host: "Office Server" };
+      return status;
+    });
+    await page.exposeFunction("__register", async (fingerprint, path) => {
+      registration.push(active);
+      return hosts[active].reference({ fingerprint, path });
+    });
+    await page.addInitScript((directory) => {
+      window.formicandDesktop = {
+        personalAgent: {
+          status: () => window.__queenTarget(),
+          onPairing: () => () => {},
+          reference: (fingerprint, path) => window.__register(fingerprint, path)
+        },
+        chooseAttachmentReferences: async () => [directory]
+      };
+    }, original);
+    const files = page.locator("[data-pa-files]");
+    const input = page.locator("#personal-agent-input");
+    async function openOn(target) {
+      active = target;
+      await page.goto(dashboard.base);
+      nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+      await page.locator("#personal-agent-sidebar .pa-heading").click();
+      await expect(page.locator("[data-pa-attach]")).toBeVisible();
+    }
+    await openOn(0);
+    await input.fill("本机草稿");
+    await page.locator("[data-pa-attach]").click();
+    await page.locator('#personal-agent-pane [data-att-pick="directory"]').click();
+    await expect(files).toContainText("本机引用");
+    await files.locator("[data-queen-preview]").click();
+    await expect(page.locator(".att-modal")).toContainText("draft.md");
+    await page.keyboard.press("Escape");
+    const draft = await page.evaluate(() =>
+      JSON.stringify(Object.entries(localStorage).filter(([name]) => name.startsWith("formicand.queen.")))
+    );
+    expect(draft).not.toContain(root);
+    expect(draft).toContain("references/");
+    await openOn(1);
+    await expect(files).toBeHidden();
+    await expect(input).toHaveValue("");
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.locator("[data-pa-attach]").click()
+    ]);
+    await chooser.setFiles({ name: "copy.txt", mimeType: "text/plain", buffer: Buffer.from("office-only") });
+    await expect(files).toContainText("已上传副本");
+    await input.fill("远程草稿");
+    await openOn(0);
+    await expect(input).toHaveValue("本机草稿");
+    await expect(files).toContainText("本机引用");
+    await expect(files).not.toContainText("copy.txt");
+    await openOn(1);
+    await expect(input).toHaveValue("远程草稿");
+    await expect(files).toContainText("已上传副本");
+    await expect(files).not.toContainText("My plans");
+    await files.locator("[data-queen-preview]").click();
+    await expect(page.locator(".att-modal")).toContainText("office-only");
+    expect(registration).toEqual([0]);
+  } finally {
+    for (const host of hosts) host.close();
+    bridge?.close();
+    for (const service of services) {
+      service.child.kill("SIGTERM");
+      await service.exited;
+    }
+    await provider.close();
+    await dashboard.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

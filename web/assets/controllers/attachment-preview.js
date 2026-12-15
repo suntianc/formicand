@@ -13,6 +13,29 @@ export function installAttachmentPreview({ openUpload, mediaUrl }) {
   const body = panel.querySelector("[data-preview-content]");
   let sequence = 0;
   const viewer = createImageViewer(panel);
+  let gallery = [];
+  let position = 0;
+  const nav = document.createElement("div");
+  nav.className = "att-nav";
+  nav.hidden = true;
+  nav.innerHTML = ui`<button type="button" data-step="-1" aria-label="上一张">${icon("chevron-left")}</button><span></span><button type="button" data-step="1" aria-label="下一张">${icon("chevron-right")}</button>`;
+  panel.querySelector("[data-preview-tools]").prepend(nav);
+  function step(delta) {
+    position = (position + delta + gallery.length) % gallery.length;
+    openImage(gallery[position], gallery);
+    nav.querySelector("span").textContent = position + 1 + " / " + gallery.length;
+  }
+  nav.addEventListener("click", (event) => {
+    const value = event.target.closest("[data-step]")?.dataset.step;
+    if (value) step(Number(value));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (panel.hidden || !gallery.length || event.isComposing) return;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      step(event.key === "ArrowRight" ? 1 : -1);
+    }
+  });
   const coversCaption = (kind) => kind === "image" || kind === "loading";
   function setKind(kind) {
     const previous = panel.dataset.kind;
@@ -38,6 +61,7 @@ export function installAttachmentPreview({ openUpload, mediaUrl }) {
     animateCard: false,
     onClose() {
       sequence++;
+      gallery = [];
       body.replaceChildren();
       setKind();
     }
@@ -53,7 +77,9 @@ export function installAttachmentPreview({ openUpload, mediaUrl }) {
       ?.addEventListener("error", () => showFailure(current, ui("图片预览失败")), { once: true });
   }
   /** Enlarge the current reader image with the native zoom and pan controls. */
-  function openImage({ name, source, download }) {
+  function openImage({ name, source, download }, group = []) {
+    gallery = group;
+    nav.hidden = !group.length;
     const current = ++sequence;
     panel.querySelector("#attachment-preview-title").textContent = name;
     const link = panel.querySelector("[data-preview-download]");
@@ -79,14 +105,34 @@ export function installAttachmentPreview({ openUpload, mediaUrl }) {
   // The whole attachment chip opens it, not only its name; its remove key
   // stays a remove key. The name remains the button keyboards reach.
   document.addEventListener("click", (event) => {
+    const toggle = event.target.closest?.(".att-toggle");
+    if (toggle) {
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!expanded));
+      if (expanded) toggle.previousElementSibling.scrollTop = 0;
+      return;
+    }
     const chip = event.target.closest?.(".attachment-chip");
     const button =
       event.target.closest?.("[data-upload-preview]") ??
       (chip && !event.target.closest("[data-remove-attachment]")
         ? chip.querySelector("[data-upload-preview]")
         : null);
-    if (button && /^upload-[a-f0-9-]{36}$/.test(button.dataset.uploadPreview))
-      openUpload(button.dataset.uploadPreview, button.title);
+    if (!button || !/^upload-[a-f0-9-]{36}$/.test(button.dataset.uploadPreview)) return;
+    const group = button.closest(".att-pictures");
+    const buttons = group ? [...group.querySelectorAll("[data-upload-preview]")] : [];
+    if (buttons.length > 1) {
+      position = buttons.indexOf(button);
+      gallery = buttons.map((item) => {
+        const url = "/api/uploads/" + encodeURIComponent(item.dataset.uploadPreview);
+        return {
+          name: item.title,
+          source: url + (/\.(?:heic|heif|avif)$/i.test(item.title) ? "?display=1" : ""),
+          download: url
+        };
+      });
+      step(0);
+    } else openUpload(button.dataset.uploadPreview, button.title);
   });
   return { close: modal.close, openImage };
 }

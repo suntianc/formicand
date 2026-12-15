@@ -168,7 +168,11 @@ export function createDashboardHandler(
   return async (request, response) => {
     try {
       const url = localRequestUrl(request, dashboardUrl);
-      if (request.url === "/api/host/computer" || request.url === "/api/host/computer/connect") {
+      if (
+        request.url === "/api/host/attachment-reference" ||
+        request.url === "/api/host/computer" ||
+        request.url === "/api/host/computer/connect"
+      ) {
         if (request.method !== "POST") throw new HttpError(405, "method not allowed");
         if (
           request.headers.origin !== undefined ||
@@ -179,7 +183,6 @@ export function createDashboardHandler(
         )
           throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
         const principal = ports.access.principalOf(request);
-        if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
         const body = await readJsonBody(request, 16 * 1024);
         const identity = ports.backendInfo();
         if (
@@ -188,6 +191,13 @@ export function createDashboardHandler(
           body.startedAt !== identity.startedAt
         )
           throw new HttpError(409, "后端身份已改变，请重新连接", "backend_identity_changed");
+        if (request.url === "/api/host/attachment-reference") {
+          if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
+          if (!ports.uploads) throw new HttpError(404, "附件服务不可用");
+          sendJson(response, 201, await ports.uploads.reference(body.path));
+          return;
+        }
+        if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
         if (request.url === "/api/host/computer/connect") {
           if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
           if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))

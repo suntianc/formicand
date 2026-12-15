@@ -145,7 +145,7 @@ test("trusted keyboard paste keeps mixed text, selections and per-session drafts
   }
 });
 
-test("the same screenshot pasted twice becomes two numbered one-line attachments", async ({
+test("the same screenshot pasted twice becomes two numbered attachments with thumbnails", async ({
   page,
   context
 }, testInfo) => {
@@ -163,12 +163,12 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
       "image-1.png",
       "image-2.png"
     ]);
-    // Each attachment is one line: an icon, its name and its size, with no thumbnail or status.
+    // Keep both screenshots visible, each with its number and size.
     const chips = page.locator("#attachment-strip .attachment-chip");
     for (const chip of await chips.all()) {
-      expect((await chip.boundingBox()).height).toBeLessThanOrEqual(32);
-      await expect(chip.locator("img")).toHaveCount(0);
-      await expect(chip.locator("small")).toHaveText(/^\d+(\.\d+)? (B|KB|MB)$/);
+      expect((await chip.boundingBox()).height).toBeLessThanOrEqual(66);
+      await expect(chip.locator("img")).toHaveAttribute("src", /^blob:/);
+      await expect(chip.locator("small")).toHaveText(/^PNG · \d+(\.\d+)? (B|KB|MB)$/);
     }
     // Hovering the name lights nothing up: the chip is one control.
     const name = chips.first().locator(".attachment-name");

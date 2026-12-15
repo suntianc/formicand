@@ -26,6 +26,12 @@ const TYPES: Record<string, string> = {
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".doc": "application/msword",
+  ".xls": "application/vnd.ms-excel",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".odt": "application/vnd.oasis.opendocument.text",
+  ".rtf": "application/rtf",
   ".zip": "application/zip",
   ".mp4": "video/mp4",
   ".mp3": "audio/mpeg",
@@ -67,7 +73,9 @@ const TEXTUAL = new Set([
   "application/xml",
   "application/javascript"
 ]);
-const OFFICE = new Set([TYPES[".docx"], TYPES[".pptx"], TYPES[".xlsx"]]);
+const OFFICE = new Set(
+  [".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls", ".rtf", ".ods", ".odt"].map((ext) => TYPES[ext])
+);
 
 /** The media type a file's name implies; an unknown name is `application/octet-stream`. */
 export function mimeTypeOf(path: string): string {

@@ -1616,6 +1616,45 @@ test("a rejected upload keeps its retry when its own draft is activated again", 
   );
 });
 
+test("retrying an earlier failure does not reattach a cancelled upload", async () => {
+  let files = [];
+  let items = [];
+  let tries = 0;
+  let second;
+  let signal;
+  const started = Promise.withResolvers();
+  const uploader = createFileUpload({
+    getDraftIdentity: () => "one",
+    getFiles: () => files,
+    setFiles: (value) => (files = value),
+    onItems: (value) => (items = value),
+    onError() {},
+    async upload(file, options) {
+      if (file.name === "a.txt" && tries++ === 0) throw new Error("one failure");
+      if (file.name === "b.txt") {
+        signal = options.signal;
+        second = Promise.withResolvers();
+        started.resolve();
+        // A native picker registration may resolve even after it was cancelled.
+        await second.promise;
+      }
+      return { name: file.name, uploadId: file.name };
+    }
+  });
+  const finished = uploader.add([new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
+  await started.promise;
+  await uploader.retry(items[0].key);
+  uploader.cancel(items[1].key);
+  second.resolve();
+  await finished;
+  assert.deepEqual(
+    files.map((file) => file.name),
+    ["a.txt"]
+  );
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(items, []);
+});
+
 test("an upload without a draft identity is retired instead of following an activation", async () => {
   let context;
   let files = [];

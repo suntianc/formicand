@@ -2,32 +2,22 @@ import { RequestInputError } from "../kit/request-input-error.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, rename, rm, realpath } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, join } from "node:path";
 import type { Readable } from "node:stream";
+import { attachmentFormat, validateSignature } from "../kit/attachments/formats.js";
+import { localReference, readLocalReference } from "../kit/attachments/reference.js";
 import { withFileLock } from "../storage/file-lock.js";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_MESSAGE_FILES = 10;
-const formats: Record<string, [string, string] | undefined> = {
-  png: ["image", "image/png"],
-  jpg: ["image", "image/jpeg"],
-  jpeg: ["image", "image/jpeg"],
-  webp: ["image", "image/webp"],
-  gif: ["image", "image/gif"],
-  pdf: ["pdf", "application/pdf"],
-  docx: ["office", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-  pptx: ["office", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
-  xlsx: ["office", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
-};
-const textExtensions =
-  /^(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|xml|html|htm|mmd|mermaid|css|js|mjs|cjs|ts|tsx|jsx|py|sh|sql|log|ini|toml|tex|svg)$/;
 export interface InputFile {
   uploadId: string;
   name: string;
   size: number;
   mimeType: string;
   kind: string;
-  sha256: string;
+  sha256?: string;
+  reference?: string;
   createdAt: string;
   relativePath: string;
 }
@@ -60,9 +50,13 @@ async function metadata(root: string, uploadId: string): Promise<InputFile> {
     if (
       !file.name ||
       file.size < 0 ||
-      !/^[a-f0-9]{64}$/.test(file.sha256) ||
+      (file.reference === undefined
+        ? !/^[a-f0-9]{64}$/.test(file.sha256 ?? "") ||
+          !/^original\.(?:[a-z0-9]+|tar\.gz)$/.test(file.relativePath)
+        : typeof file.reference !== "string" ||
+          file.relativePath !== "reference" ||
+          file.name !== basename(file.reference)) ||
       file.uploadId !== uploadId ||
-      !/^original\.[a-z]+$/.test(file.relativePath) ||
       !Number.isSafeInteger(file.size) ||
       file.size > MAX_UPLOAD_BYTES
     )
@@ -72,33 +66,41 @@ async function metadata(root: string, uploadId: string): Promise<InputFile> {
     await handle.close();
   }
 }
-function validateSignature(extension: string, head: Buffer) {
-  const valid =
-    extension === "png"
-      ? head.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      : /jpe?g/.test(extension)
-        ? head[0] === 255 && head[1] === 216 && head[2] === 255
-        : extension === "gif"
-          ? /^GIF8[79]a/.test(head.toString("ascii", 0, 6))
-          : extension === "webp"
-            ? head.toString("ascii", 0, 4) === "RIFF" && head.toString("ascii", 8, 12) === "WEBP"
-            : extension === "pdf"
-              ? head.toString("ascii", 0, 5) === "%PDF-"
-              : /^(docx|pptx|xlsx)$/.test(extension)
-                ? head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4
-                : true;
-  if (!valid) throw new RequestInputError("文件内容与扩展名不一致，未添加");
+async function readReference(file: InputFile, path: string) {
+  const bytes = await readLocalReference(path, file.kind, MAX_UPLOAD_BYTES);
+  return { file: { ...file, size: file.kind === "directory" ? 0 : bytes.length }, bytes, absolutePath: path };
 }
+
 export class InputStore {
   constructor(private readonly root: string) {}
+  /** Only the desktop host can register an original. Never copy its contents into staging. */
+  async reference(path: unknown): Promise<InputFile> {
+    const target = await localReference(path, MAX_UPLOAD_BYTES);
+    const uploadId = "upload-" + randomUUID();
+    const { path: reference, ...details } = target;
+    const file: InputFile = {
+      ...details,
+      uploadId,
+      reference,
+      createdAt: new Date().toISOString(),
+      relativePath: "reference"
+    };
+    await directory(this.root);
+    const folder = await directory(join(this.root, uploadId));
+    const meta = await open(join(folder, "metadata.json"), "wx", 0o600);
+    try {
+      await meta.writeFile(JSON.stringify(file));
+    } finally {
+      await meta.close();
+    }
+    return file;
+  }
   async receive(name: string, stream: Readable): Promise<InputFile> {
     if (!name || name.length > 240 || name !== basename(name) || /[\\/\0\r\n]/.test(name))
       throw new RequestInputError("文件名不合法");
-    const extension = extname(name).slice(1).toLowerCase();
-    const format =
-      formats[extension] ??
-      (textExtensions.test(extension) ? ["text", "text/plain; charset=utf-8"] : undefined);
-    if (!format) throw new RequestInputError("暂不支持此格式，请添加图片、PDF、DOCX、PPTX、XLSX或文本文件");
+    const format = attachmentFormat(name);
+    if (!format) throw new RequestInputError("暂不支持此文件格式，未添加");
+    const { extension, kind, mimeType } = format;
     await directory(this.root);
     const uploadId = `upload-${randomUUID()}`;
     const folder = await directory(join(this.root, uploadId));
@@ -107,7 +109,7 @@ export class InputStore {
     let size = 0,
       head = Buffer.alloc(0);
     const hash = createHash("sha256");
-    const decoder = format[0] === "text" ? new TextDecoder("utf-8", { fatal: true }) : undefined;
+    const decoder = kind === "text" ? new TextDecoder("utf-8", { fatal: true }) : undefined;
     try {
       for await (const value of stream) {
         const chunk = Buffer.from(value);
@@ -127,8 +129,8 @@ export class InputStore {
         uploadId,
         name,
         size,
-        mimeType: format[1],
-        kind: format[0],
+        mimeType,
+        kind,
         sha256: hash.digest("hex"),
         createdAt: new Date().toISOString(),
         relativePath
@@ -151,6 +153,7 @@ export class InputStore {
   }
   async read(uploadId: string) {
     const file = await metadata(this.root, uploadId);
+    if (file.reference !== undefined) return readReference(file, file.reference);
     const handle = await regular(join(this.root, file.uploadId, file.relativePath));
     try {
       const bytes = await handle.readFile();
@@ -177,20 +180,22 @@ export class InputStore {
       let total = 0;
       for (const id of [...new Set(ids as string[])]) {
         const source = await this.read(id);
-        total += source.bytes.length;
+        total += source.file.size;
         if (total > 100 * 1024 * 1024) throw new RequestInputError("附件合计超过100 MB");
         sources.push(source);
       }
       for (const { file, bytes } of sources) {
         const folder = await directory(join(root, file.uploadId));
-        const temporary = join(folder, `.upload-${randomUUID()}`);
-        const writer = await open(temporary, "wx", 0o600);
-        try {
-          await writer.writeFile(bytes);
-        } finally {
-          await writer.close();
+        if (!file.reference) {
+          const temporary = join(folder, `.upload-${randomUUID()}`);
+          const writer = await open(temporary, "wx", 0o600);
+          try {
+            await writer.writeFile(bytes);
+          } finally {
+            await writer.close();
+          }
+          await rename(temporary, join(folder, file.relativePath));
         }
-        await rename(temporary, join(folder, file.relativePath));
         const meta = await open(
           join(folder, "metadata.json"),
           constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
@@ -214,6 +219,7 @@ export async function readTaskInput(taskRoot: string, uploadId: string) {
   const dir = await lstat(root);
   if (!dir.isDirectory() || dir.isSymbolicLink()) throw new Error("附件目录不安全");
   const file = await metadata(root, uploadId);
+  if (file.reference !== undefined) return readReference(file, file.reference);
   const absolutePath = join(root, file.uploadId, file.relativePath);
   const handle = await regular(absolutePath);
   try {
@@ -231,7 +237,10 @@ export function inputPrompt(taskRoot: string, files: InputFile[]) {
     "\n\n<formicand_uploaded_files>\n" +
     JSON.stringify({
       version: 1,
-      files: files.map((f) => ({ ...f, path: join(taskRoot, "inputs", f.uploadId, f.relativePath) }))
+      files: files.map((f) => ({
+        ...f,
+        path: f.reference ?? join(taskRoot, "inputs", f.uploadId, f.relativePath)
+      }))
     }) +
     "\n</formicand_uploaded_files>"
   );

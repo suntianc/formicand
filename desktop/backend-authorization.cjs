@@ -91,6 +91,26 @@ function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }
         throw new Error("后端身份已改变，请重新连接");
       return publicIdentity(instance);
     },
+    async reference(expected, path) {
+      const selection = selected;
+      if (!matches(selection, expected) || !activeSession || activeSession.selection !== selection)
+        throw new Error("后端已切换，请重新添加附件");
+      const instance = await inspect(selection.home);
+      if (selection !== selected || !matches(instance, selection))
+        throw new Error("后端身份已改变，请重新连接");
+      const { backendId, pid, startedAt } = instance;
+      const result = await fetchImpl(instance.url + "/api/host/attachment-reference", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-formicand-token": instance.token },
+        body: JSON.stringify({ backendId, pid, startedAt, path }),
+        redirect: "error",
+        signal: AbortSignal.timeout(10000)
+      });
+      const value = await result.json();
+      if (!result.ok) throw new Error(value.error || "无法引用文件，请检查后端版本");
+      if (selection !== selected) throw new Error("后端已切换，请重新添加附件");
+      return value;
+    },
     computerBackend(expected) {
       const selection = selected;
       if (!matches(selection, expected)) throw new Error("后端身份已改变，请重新连接");

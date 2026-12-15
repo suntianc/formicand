@@ -1083,14 +1083,6 @@ html[data-theme] .composer.pa-composer .pa-model-menu {
 .pa-model-menu .provider-logo {
   flex: 0 0 auto;
 }
-.pa-composer .attachment-chip.is-uploading small {
-  font-variant-numeric: tabular-nums;
-}
-/* A file the Agent keeps has no preview here; its card only names it. */
-html[data-theme] .pa-files .upload-card {
-  cursor: default;
-}
-
 /* The pages a reply read, at the end of its bar: a stack of marks whose tail
    fades, the count, and a bubble listing them over the conversation. */
 .pa-sources {

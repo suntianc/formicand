@@ -40,6 +40,13 @@ function localTime(date: Date): string {
  */
 export function envelope(text: string, source: MessageSource, at: Date, files: MessageFile[] = []): string {
   const body = text.replace(/<\/message/gi, "<\\/message");
-  const attached = files.map((file) => `\n<file path="${file.path}" size="${String(file.size)}" />`).join("");
+  const xml = (value: string) =>
+    value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const attached = files
+    .map(
+      (file) =>
+        `\n<file path="${xml(file.path)}" size="${String(file.size)}"${file.reference ? ' name="' + xml(file.name) + '" reference="true"' : ""} />`
+    )
+    .join("");
   return `<message from="${source.from}" via="${source.via}" at="${localTime(at)}">\n${body}${attached}\n</message>`;
 }

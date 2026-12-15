@@ -40,89 +40,125 @@ export function defaultUpload(file, { name = file.name, signal, onProgress: prog
     xhr.send(file);
   });
 }
+/** One ordered queue per draft. Each failed or in-flight item owns its own retry and cancellation. */
 export function createFileUpload({
   getDraftIdentity,
   getFiles,
   setFiles,
-  onStatus,
-  onBusy,
+  onStatus = () => {},
+  onItems = () => {},
+  onBusy = () => {},
   onError,
-  upload = defaultUpload
+  upload = defaultUpload,
+  maxBytes = MAX_FILE_BYTES,
+  maxTotal = 100 * 1024 * 1024
 }) {
-  let controller,
-    uploadDraftIdentity,
-    retryFiles = [];
-  async function add(files) {
-    if (!files.length) return;
-    if (controller) throw new Error(ui("请等待当前上传完成，或先取消上传"));
-    if (files.length + getFiles().length > MAX_FILES) throw new Error(ui("每条消息最多添加10个文件"));
-    if (files.some((file) => file.size > MAX_FILE_BYTES)) throw new Error(ui("单个文件不能超过25 MB"));
-    if ([...files, ...getFiles()].reduce((size, file) => size + (file.size || 0), 0) > 100 * 1024 * 1024)
-      throw new Error(ui("附件合计不能超过100 MB"));
-    const draftIdentity = getDraftIdentity();
-    const active = new AbortController();
-    controller = active;
-    uploadDraftIdentity = draftIdentity;
-    retryFiles = [];
-    onBusy(true);
-    const current = () => getDraftIdentity() === draftIdentity && !active.signal.aborted;
+  let queue = [];
+  let nextKey = 0;
+  let active;
+  let draft;
+  let busy = false;
+  const changed = () => {
+    const running = queue.some((item) => !item.error);
+    if (running !== busy) {
+      busy = running;
+      onBusy(running);
+    }
+    const failed = queue.filter((item) => item.error).length;
+    if (!running) onStatus(failed ? { failed } : null);
+    onItems(
+      queue.map(({ key, file, error, progress }) => ({
+        key,
+        name: file.name,
+        error,
+        progress: error ? undefined : progress
+      }))
+    );
+  };
+  async function run() {
+    if (active) return;
+    const item = queue.find((entry) => !entry.error);
+    if (!item) return;
+    const { file } = item;
+    const controller = new AbortController();
+    active = { item, controller };
+    const current = () =>
+      active?.controller === controller && draft === getDraftIdentity() && queue.includes(item);
+    const update = (progress) => {
+      if (!current()) return;
+      item.progress = progress;
+      onStatus({ name: file.name, progress, index: 1, total: queue.length });
+      changed();
+    };
+    update(0);
     try {
-      for (let index = 0; index < files.length; index++) {
-        if (!current()) break;
-        const file = files[index];
-        onStatus({ name: file.name, progress: 0, index: index + 1, total: files.length });
-        try {
-          const result = await upload(file, {
-            name: file.name,
-            signal: active.signal,
-            onProgress: (progress) => {
-              if (current()) onStatus({ name: file.name, progress, index: index + 1, total: files.length });
-            }
-          });
-          if (!current()) break;
-          if (
-            !getFiles().some((previous) => previous.name === result.name && previous.sha256 === result.sha256)
-          )
-            setFiles([...getFiles(), result]);
-        } catch (error) {
-          if (current()) {
-            retryFiles.push(file);
-            onError(`${file.name}：${error.message}`);
-          }
-        }
+      const result = await upload(file, { name: file.name, signal: controller.signal, onProgress: update });
+      if (!current()) return;
+      if (
+        !getFiles().some(
+          (previous) =>
+            result.uploadId &&
+            previous.name === result.name &&
+            (result.reference
+              ? previous.reference === result.reference
+              : result.sha256 && previous.sha256 === result.sha256)
+        )
+      ) {
+        const next = [...getFiles(), result];
+        if (next.reduce((total, f) => total + (f.size || 0), 0) > maxTotal)
+          throw new Error(ui("附件合计不能超过100 MB"));
+        setFiles(next);
       }
+      queue = queue.filter((entry) => entry !== item);
+    } catch (error) {
+      if (!current()) return;
+      item.error = error.message || ui("附件上传失败");
+      onError(file.name + "：" + item.error);
     } finally {
-      if (controller === active) {
-        controller = undefined;
-        onBusy(false);
-        onStatus(
-          retryFiles.length && getDraftIdentity() === draftIdentity ? { failed: retryFiles.length } : null
-        );
+      if (active?.controller === controller) {
+        active = undefined;
+        if (draft !== getDraftIdentity()) queue = [];
+        changed();
       }
     }
+    if (draft === getDraftIdentity()) await run();
   }
-  function cancel() {
-    const previous = controller;
-    controller = undefined;
-    previous?.abort();
-    retryFiles = [];
-    if (previous) onBusy(false);
-    onStatus(null);
+  async function add(files, { reserved = 0, onAccepted } = {}) {
+    if (!files.length) return;
+    if (queue.length && draft !== getDraftIdentity()) cancel();
+    const all = [...getFiles(), ...queue.map((item) => item.file), ...files];
+    if (all.length + reserved > MAX_FILES) throw new Error(ui("每条消息最多添加10个文件"));
+    if (files.some((file) => file.size > maxBytes))
+      throw new Error(ui`单个文件不能超过 ${maxBytes / 1024 / 1024} MB`);
+    if (all.reduce((size, file) => size + (file.size || 0), 0) > maxTotal)
+      throw new Error(ui("附件合计不能超过100 MB"));
+    draft = getDraftIdentity();
+    onAccepted?.();
+    queue.push(...files.map((file) => ({ key: String(++nextKey), file, progress: 0 })));
+    changed();
+    await run();
   }
-  /**
-   * The composer showed a draft. Re-activating the draft an upload belongs to
-   * (a repeated or late activation, such as the first backend bind or the first
-   * project taking over the unbound draft) leaves it running and keeps its
-   * failure and retry on screen; any other draft retires it with the draft it
-   * came from. An upload without a draft identity cannot be attributed, so it
-   * is retired too. Returns whether an in-flight upload was retired, so only
-   * that case releases the busy state.
-   */
+  function cancel(key) {
+    if (!queue.length) return;
+    if (active && (key === undefined || active.item.key === key)) {
+      const { controller } = active;
+      active = undefined;
+      controller.abort();
+    }
+    queue = key === undefined ? [] : queue.filter((item) => item.key !== key);
+    changed();
+    if (queue.length) void run();
+  }
+  async function retry(key) {
+    for (const item of queue) if (key === undefined || item.key === key) item.error = undefined;
+    changed();
+    await run();
+  }
   function retireUnlessShownDraft() {
-    if (uploadDraftIdentity !== undefined && getDraftIdentity() === uploadDraftIdentity) return false;
-    const retired = Boolean(controller);
+    if (draft !== undefined && getDraftIdentity() === draft) return false;
+    const retired = Boolean(active);
     cancel();
     return retired;
   }
-  return { add, retry: () => add([...retryFiles]), cancel, retireUnlessShownDraft };
+  return { add, cancel, retry, retireUnlessShownDraft };
 }

@@ -128,6 +128,16 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 
 **会话提问。** [提问工具](../.pi/runtime/tools/coordination.ts) 在发布前保存上下文，返回问题编号。[回答控制器](../web/assets/human-questions.js) 管理分题草稿、跳过、收起和发送倒计时。[问题视图](../web/assets/human-question-view.js) 绘制输入框上方的纵向选项和对话里的回答摘要。[提案处理](../src/dashboard/proposal-answer.ts) 和 [MCP 确认](../src/dashboard/mcp-answer.ts) 只在明确确认后执行写入。
 
+### 附件读取
+
+Main 和 Queen 共用[文件卡片](../web/assets/ui/attachment-cards.js)、[选择与拖放](../web/assets/controllers/attachment-picker.js)、[分项上传队列](../web/assets/controllers/file-upload.js)以及[分段预览](../web/assets/controllers/attachment-inspector.js)。添加文件默认保存副本。按住 `Option` / `Alt` 拖入文件或显式选择引用时读取原件。目录引用列出第一层，最多 500 项。
+
+- **Main**。[输入存储](../src/workspace/input-store.ts)将副本按上传 ID 和 SHA-256 保存。桌面[预加载桥](../desktop/preload.cjs)只接受用户选择或拖入的本机路径，[宿主授权](../desktop/backend-authorization.cjs)向绑定的后端注册引用。引用的元数据含规范路径和文件类型，读取时重新检查原件。[预览路由](../src/dashboard/upload-routes.ts)区分原件下载和 `display=1` 的图片转换。
+- **Queen**。[桌面连接](../desktop/personal-agent.cjs)比对配对记录、本机控制通道、公钥和端口。只有确认同机并支持 `local-references` 时，才通过本机控制口 `POST /brain/local-reference` 注册原件。配对通道只拿到 `references/<id>`。远端不接收本机路径，普通文件副本经 `/brain/files` 分块上传。[设备草稿](../web/assets/controllers/queen-attachments.js)按指纹分开，切换时取消在途请求。支持 `attachment-reader` 的设备通过 `GET /brain/paths?q=…` 补全 `work/`，通过 `GET /brain/preview?path=…` 预览。[Queen 附件服务](../agent/brain/attachments.ts)负责解析引用和检查边界。
+- **解析**。[格式和文件头](../src/kit/attachments/formats.ts)、[引用校验](../src/kit/attachments/reference.ts)与[读取器](../src/kit/attachments/reader.ts)由两个应用共用。`read_attachment` 在 Main 用 `id`，在 Queen 用 `path`。文本用 `offset` 续读，PDF、幻灯片和笔记本用 `page`。压缩包用 `entryStart` 分页、`entry` 选成员。音视频用秒数 `time` 定位，`render` 抽帧，`transcribe` 逐段转写。外部解析器读取已校验的临时文件，结束后删除。
+
+执行端使用 Python 3.11，设置 `FORMICAND_PYTHON` 指向装有 [document-requirements.txt](../scripts/document-requirements.txt) 依赖的解释器，默认查找 `python3`。旧版 DOC、XLS 和 PPT 需 LibreOffice，音视频需 `ffmpeg` 和 `ffprobe`。离线转写还要把 `FORMICAND_WHISPER_MODEL` 设为本地 Whisper GGML 模型绝对路径。让运行后端或 Queen 的进程继承这些环境变量和工具路径。应用随包提供[解析入口](../scripts/read-attachment.py)和[格式处理模块](../scripts/attachment_formats.py)，不附带解释器、第三方转换工具或语音模型。
+
 ### 跨平台行为
 
 三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper 和 Cua Driver；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
@@ -283,7 +293,7 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 ```text
 <taskId>/
 ├── task_events.jsonl             任务事件（状态在本机索引里）
-├── inputs/<uploadId>/             用户上传的原始附件
+├── inputs/<uploadId>/             附件副本和元数据，引用只保存元数据
 ├── artifacts/                     最终交付的文件
 ├── visual/images/、downloads/     截图和读过的图片、浏览器下载
 ├── agents/main/work/              Main 的草稿和中间材料
@@ -318,7 +328,8 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 | `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Main 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST                                                                                                                                                                |
 | `/api/project-clones`                            | Git 克隆：开始、列表、进度、取消、重试（`POST /:id/retry`）和移除（`DELETE /:id`）                                                                                                                                                                                                                                           |
 | `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定（`DELETE` 解除本后端的绑定，最后一个后端解除时删除该项目的共享记录）                                                                                                                                                                                                                  |
-| `/api/composer`、`/api/uploads`                  | 草稿和附件上传                                                                                                                                                                                                                                                                                                               |
+| `/api/composer`、`/api/uploads`                  | 草稿、附件上传、预览与下载                                                                                                                                                                                                                                                                                                   |
+| `POST /api/host/attachment-reference`            | 桌面宿主向选定的本机后端注册文件或文件夹引用                                                                                                                                                                                                                                                                                 |
 | `/api/model-settings`、`/api/models`             | 模型供应商和模型                                                                                                                                                                                                                                                                                                             |
 | `/api/agents`、`/api/skills`、`/api/mcp`         | 自定义 Agent、技能、MCP 服务                                                                                                                                                                                                                                                                                                 |
 | `/api/memory`                                    | 记忆；Main 经 `/api/tasks/:id/memory` 读写，经 `/api/tasks/:id/history` 搜、读本项目的其他会话                                                                                                                                                                                                                               |

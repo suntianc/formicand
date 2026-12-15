@@ -169,5 +169,12 @@ export default {
   一条消息最多带: "One message carries at most",
   "太大，最多": "is too large; the limit is",
   没有传上去: "did not upload",
-  文件还在上传: "Files are still uploading"
+  文件还在上传: "Files are still uploading",
+  "Queen 引用": "Queen reference",
+  "Queen 草稿暂时无法保存，请保留当前窗口": "Couldn’t save the Queen draft. Keep this window open.",
+  "Queen 草稿格式不正确": "Invalid Queen draft",
+  "当前 Queen 无法引用本机文件": "This Queen can’t reference local files",
+  "Queen 工作目录": "Queen’s working folder",
+  "当前 Queen 不支持附件预览，请升级后重试": "Update Queen to preview attachments",
+  "Queen 已切换，请重新选择文件": "Queen has changed. Select the files again."
 };

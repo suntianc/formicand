@@ -18,6 +18,8 @@ export interface MessageFile {
   /** Relative to the working folder, e.g. `uploads/k3x9a2-report.pdf`. */
   path: string;
   size: number;
+  kind?: string;
+  reference?: boolean;
 }
 
 /** The file's own name, without folders, characters a path cannot hold, or quotes that would end the brain's `<file>` line. */

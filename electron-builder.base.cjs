@@ -36,6 +36,7 @@ module.exports = {
     "scripts/file-search.mjs",
     "scripts/search-tool-adapter.mjs",
     "scripts/read-attachment.py",
+    "scripts/attachment_formats.py",
     "scripts/main-session.mjs",
     "scripts/main-capacity-gate.mjs",
     "package.json",

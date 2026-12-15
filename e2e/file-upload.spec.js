@@ -18,7 +18,7 @@ for (const width of [1440, 900, 640])
         .locator("#file-input")
         .setInputFiles({ name: "示例.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
       await expect(page.locator("#attachment-strip").locator("[data-upload-preview]").first()).toBeVisible();
-      // A short name shows whole; the one-line chip is as wide as it needs.
+      // Short file names remain intact.
       expect(
         await page
           .locator("#attachment-strip .attachment-name")
@@ -44,7 +44,7 @@ for (const width of [1440, 900, 640])
       await page
         .locator("#file-input")
         .setInputFiles({ name: "截图.png", mimeType: "image/png", buffer: image });
-      await expect(page.locator("#attachment-strip .attachment-chip")).toHaveCount(2);
+      await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(2);
       await page.reload();
       await expect(page.locator("#attachment-strip")).toContainText("截图.png");
       await expect(page.locator("#attachment-strip")).toContainText("示例.txt");
@@ -309,7 +309,10 @@ test("drop, paste, retry, cancel and navigation keep files with their own draft"
       },
       [...bytes]
     );
-    await expect(page.locator("#attachment-strip")).toContainText("paste.png");
+    await page.locator("#attachment-strip .att-more").click();
+    await expect(page.locator("#attachment-strip .att-all [data-upload-preview]")).toHaveCount(3);
+    await expect(page.locator("#attachment-strip .att-all")).toContainText("paste.png");
+    await page.keyboard.press("Escape");
     await page.route("**/api/uploads?name=pending.txt", async (route) => {
       received = true;
       await gate;
@@ -328,7 +331,10 @@ test("drop, paste, retry, cancel and navigation keep files with their own draft"
       .locator("#file-input")
       .setInputFiles({ name: "invalid.png", mimeType: "image/png", buffer: Buffer.from("not PNG") });
     await expect(page.locator("[data-upload-retry]")).toBeVisible();
-    await expect(page.locator("#attachment-strip")).not.toContainText("invalid.png");
+    await expect(page.locator("#attachment-strip .att-failed")).toContainText("invalid.png");
+    await expect(page.locator("#send-button")).toBeDisabled();
+    await page.locator("[data-upload-cancel]").click();
+    await expect(page.locator("#send-button")).toBeEnabled();
   } finally {
     release();
     await dashboard.stop();

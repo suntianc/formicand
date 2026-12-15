@@ -915,62 +915,6 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .message-copy {
 html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bubble {
   max-width: 100%;
 }
-/* Many uploads wrap inside the message's width, newest row to the right;
-   right-aligned in a column, the row otherwise kept its full width and ran
-   off the conversation's left edge. */
-html[data-theme] .message-uploads {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  max-width: 100%;
-  margin: 0 0 8px;
-}
-html[data-theme] .message-uploads .upload-card {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 56px;
-  max-width: 240px;
-  padding: 0 14px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 14px;
-  background: var(--color-surface);
-  color: var(--color-text-2);
-  font-size: 13px;
-  cursor: pointer;
-}
-html[data-theme] .message-uploads .upload-card > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html[data-theme] .message-uploads .upload-card:hover {
-  border-color: var(--color-text-3);
-}
-/* An image is its own thumbnail; its name stays for the reader and the preview. */
-html[data-theme] .message-uploads .upload-card.is-image {
-  width: 96px;
-  height: 96px;
-  padding: 0;
-  overflow: hidden;
-  background: var(--color-surface-3);
-}
-html[data-theme] .message-uploads .upload-card.is-image img {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  object-fit: cover;
-}
-html[data-theme] .message-uploads .upload-card.is-image > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 .conversation-earlier {
   position: absolute;
   top: 4px;

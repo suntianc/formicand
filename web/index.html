@@ -1139,7 +1139,6 @@
                 ></section>
                 <div class="composer">
                   <!-- Attachments sit above the draft, as they do above a sent message. -->
-                  <div id="upload-status" class="upload-status" role="status" hidden></div>
                   <div id="attachment-strip" class="attachment-strip" hidden></div>
                   <textarea
                     id="composer-input"
@@ -1151,11 +1150,7 @@
                   ></textarea>
                   <div class="composer-bar">
                     <div class="composer-left">
-                      <button
-                        class="attach-button"
-                        title="添加文件 · 支持图片、PDF、Office，也可拖拽或粘贴截图"
-                        aria-label="添加文件"
-                      >
+                      <button class="attach-button" title="添加附件 · 支持拖放或粘贴" aria-label="添加文件">
                         <svg class="ui-icon"><use href="#i-plus" /></svg>
                       </button>
                       <button
@@ -1366,13 +1361,7 @@
       </div>
     </div>
     <div id="connection-state" role="status" hidden></div>
-    <input
-      id="file-input"
-      type="file"
-      accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.htm,.mmd,.mermaid,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.sh,.sql,.log,.ini,.toml,.tex,.svg"
-      multiple
-      hidden
-    />
+    <input id="file-input" type="file" multiple hidden />
     <section class="settings-entry" id="settings-entry" aria-label="设置" hidden>
       <button class="settings-back" type="button" id="settings-back" aria-label="返回设置入口">
         <svg class="ui-icon" aria-hidden="true"><use href="#i-arrow-left" /></svg

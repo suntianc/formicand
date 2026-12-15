@@ -1,3 +1,4 @@
+import { mountInspector } from "./attachment-inspector.js";
 import { createDrawerInteractions } from "./artifact-drawer-interactions.js";
 import {
   createArtifactPreviewContent,
@@ -49,6 +50,8 @@ export function createArtifactController({
   let drawerOpen = false;
   let browsing = false;
   let navigation = 0;
+  let unmountInspector;
+  let referenceVersion = 0;
   const uploads = new Map();
   const uploadCache = new Map();
   let drawerTab, drawerFile, drawerLine, drawerTrigger;
@@ -386,7 +389,8 @@ export function createArtifactController({
   function loadMedia(cache, key, urls) {
     const entry = cache.get(key);
     if (!mediaUrl || !entry || entry.status !== "ready") return;
-    if (entry.previewKind !== "image" || entry.mediaPending || entry.mediaError) return;
+    if (!["image", "audio", "video"].includes(entry.previewKind) || entry.mediaPending || entry.mediaError)
+      return;
     if (entry.mediaHref && (!hasMedia || hasMedia(urls.rawUrl))) return;
     entry.mediaHref = undefined;
     entry.mediaPending = true;
@@ -411,7 +415,8 @@ export function createArtifactController({
     const file = sessionUploads(state).get(id);
     if (!file) return;
     drawerLine = null;
-    uploads.set(id, { ...file, name: file.name || name });
+    if (file.reference) uploadCache.delete(id);
+    uploads.set(id, { ...file, name: file.name || name, revision: file.reference ? ++referenceVersion : 0 });
     showTab("upload:" + id);
   }
 
@@ -527,13 +532,17 @@ export function createArtifactController({
   /** The preview entry behind a file tab, with the URLs its source serves it from. */
   function fileEntry(tab) {
     if (tab.kind === "upload") {
-      const rawUrl = `/api/uploads/${encodeURIComponent(tab.path)}`;
+      const upload = uploads.get(tab.path);
+      const base = `/api/uploads/${encodeURIComponent(tab.path)}`;
+      const version = upload?.revision ? "?v=" + upload.revision : "";
+      const convert = /\.(heic|heif|avif)$/i.test(upload?.name);
+      const rawUrl = base + version + (convert ? (version ? "&" : "?") + "display=1" : "");
       return {
         cache: uploadCache,
         key: tab.path,
         cached: uploadCache.get(tab.path),
-        size: uploads.get(tab.path)?.size,
-        urls: { rawUrl, downloadUrl: rawUrl, previewUrl: rawUrl + "/preview" }
+        size: upload?.kind === "directory" ? undefined : (uploadCache.get(tab.path)?.size ?? upload?.size),
+        urls: { rawUrl, downloadUrl: base, previewUrl: base + "/preview" + version }
       };
     }
     if (tab.kind === "attachment") {
@@ -623,6 +632,10 @@ export function createArtifactController({
     const attachments = state.detail?.artifacts || [];
     const tabs = drawerTabs();
     const tab = currentTab(tabs);
+    if (!drawerOpen || browsing || !tab) {
+      unmountInspector?.();
+      unmountInspector = undefined;
+    }
     if (drawerOpen && browsing) {
       requests.cancel();
       reader.leave();
@@ -756,8 +769,16 @@ export function createArtifactController({
           : tab.kind === "choose"
             ? ui`${choosing.matches.length} 个同名文件`
             : [
-                tab.kind === "project" ? tab.path : tab.kind === "upload" ? ui("我的上传") : ui("交付物"),
-                fileLanguage(path),
+                tab.kind === "project"
+                  ? tab.path
+                  : tab.kind === "upload"
+                    ? uploads.get(tab.path)?.reference
+                      ? ui("本机引用")
+                      : ui("我的上传")
+                    : ui("交付物"),
+                tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory"
+                  ? ui("文件夹")
+                  : fileLanguage(path),
                 file.size != null ? formatArtifactSize(file.size) : ""
               ]
                 .filter(Boolean)
@@ -775,7 +796,7 @@ export function createArtifactController({
       ? `<button type="button" class="drawer-action is-icon" data-download-diff aria-label="${ui(
           "下载"
         )}" title="${ui("下载")}">${icon("download")}</button>`
-      : isFile
+      : isFile && !(tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory")
         ? `<a class="drawer-action is-icon" href="${esc(downloadHref)}" download="${esc(
             fileBaseName(path)
           )}" aria-label="${ui("下载")}" title="${ui("下载")}">${icon("download")}</a>`
@@ -792,6 +813,8 @@ export function createArtifactController({
       content = `<div class="drawer-state is-error" role="alert"><strong>${ui("文件读取失败")}</strong><p>${esc(
         cached.mediaError || cached.error || ui("未知错误")
       )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
+    else if (["archive", "video", "audio", "notebook"].includes(cached.previewKind))
+      content = "<div data-attachment-inspector></div>";
     else if (pdf) content = renderPdf(pdfState, info.position.page + 1, title);
     else
       content = renderArtifactDocument(
@@ -807,6 +830,8 @@ export function createArtifactController({
       : cached?.truncated && !drawOffice;
     const previewNote = partial ? previewNotice(isChange && view !== "content") : "";
     const tools = reader.toolbar(info, cached);
+    unmountInspector?.();
+    unmountInspector = undefined;
     drawer.innerHTML = `<header class="artifact-drawer-head">${controls.lead}<div class="artifact-drawer-title"><strong>${esc(title)}</strong><span>${esc(
       meta
     )}</span></div><span class="rp-spacer"></span><div class="drawer-actions">${controls.find}${controls.expand}${openWith.markup(
@@ -841,6 +866,18 @@ export function createArtifactController({
     bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);
     attachResize(drawer);
+    const inspector = drawer.querySelector("[data-attachment-inspector]");
+    if (inspector)
+      unmountInspector = mountInspector(inspector, {
+        kind: cached.previewKind,
+        initial: cached,
+        source: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl),
+        read: (params, signal) =>
+          api(urls.previewUrl + (urls.previewUrl.includes("?") ? "&" : "?") + new URLSearchParams(params), {
+            signal,
+            cache: "no-store"
+          })
+      });
     const officeSlot = drawer.querySelector("[data-office-view]");
     const officeDraw = officeSlot ? office?.mount(officeSlot, { key: urls.rawUrl, path }) : undefined;
     reader.mount(info, { preview: cached, officeDraw, download: downloadHref });

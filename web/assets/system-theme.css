@@ -211,8 +211,7 @@ html[data-theme] {
     color: var(--ui-reading);
   }
   .workspace-button,
-  .workspace-button.has-workspace,
-  .attachment-chip {
+  .workspace-button.has-workspace {
     color: var(--ui-secondary);
     background: var(--ui-panel);
     border-color: var(--ui-border);

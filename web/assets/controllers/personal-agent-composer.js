@@ -2,14 +2,11 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
-import { formatArtifactSize } from "../artifacts.js";
-import { agentOffers, MAX_UPLOAD_BYTES } from "./personal-agent-client.js";
+import { createQueenAttachments } from "./queen-attachments.js";
+import { agentOffers } from "./personal-agent-client.js";
 import { providerLogo } from "./model-provider-display.js";
 import { createModelPicker, LEVEL_LABELS } from "./model-picker.js";
 import { presetFor } from "./personal-agent-model.js";
-
-/** How many files one message carries; equal to the Agent's `MAX_MESSAGE_FILES`. */
-const MAX_FILES = 10;
 
 /**
  * What the personal Agent's composer adds to typing, as Formicand's own
@@ -43,7 +40,7 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
   const panel = form.querySelector("[data-pa-model-menu]");
   const menu = createMenu(chip, panel, { toggleOnClick: false, closeOnSelect: false, tabWithin: true });
 
-  let offers = { files: false, model: false, list: false, thinking: false };
+  let offers = { model: false, list: false, thinking: false };
   /** The saved connection: `{ baseUrl, api, model }`. */
   let model = null;
   /** The model's reasoning: `{ levels, chosen, fallback, thinking }`, null until read or when not offered. */
@@ -53,9 +50,17 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
   // A new pairing, a settings change or another opening supersedes earlier answers.
   let revision = 0;
   let switching = false;
-  /** Files picked for the next message: `{ key, name, size, sent, kept, failed }`. */
-  let files = [];
-  let nextKey = 0;
+  const attachments = createQueenAttachments({
+    form,
+    input,
+    pane,
+    client,
+    strip,
+    attach,
+    picker,
+    onChange,
+    showToast
+  });
 
   /* ---------------------------------------------------------------- model */
 
@@ -214,120 +219,25 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
 
   chip.addEventListener("click", openMenu);
 
-  /* ---------------------------------------------------------------- files */
-
-  function paintFiles() {
-    strip.hidden = files.length === 0;
-    strip.innerHTML = files
-      .map((file) => {
-        const state = file.kept
-          ? formatArtifactSize(file.size)
-          : ui`上传中 ${Math.floor((file.sent / Math.max(file.size, 1)) * 100)}%`;
-        return `<span class="attachment-chip${file.kept ? "" : " is-uploading"}"><span class="attachment-chip-icon">${icon(file.type?.startsWith("image/") ? "image" : "paperclip")}</span><span class="attachment-name" title="${esc(file.name)}">${esc(file.name)}</span><small>${esc(state)}</small><button type="button" data-pa-file-remove="${file.key}" aria-label="${esc(ui`移除 ${file.name}`)}">${icon("close")}</button></span>`;
-      })
-      .join("");
-    onChange();
-  }
-
-  async function addFiles(list) {
-    for (const picked of list) {
-      if (files.length >= MAX_FILES) {
-        showToast(ui`一条消息最多带 ${MAX_FILES} 个文件`);
-        break;
-      }
-      if (picked.size > MAX_UPLOAD_BYTES) {
-        showToast(ui`${picked.name} 太大，最多 ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`);
-        continue;
-      }
-      const entry = {
-        key: String(++nextKey),
-        name: picked.name,
-        type: picked.type,
-        size: picked.size,
-        sent: 0
-      };
-      files.push(entry);
-      paintFiles();
-      void client
-        .upload(picked, {
-          onProgress: (sent) => {
-            entry.sent = sent;
-            if (files.includes(entry)) paintFiles();
-          }
-        })
-        .then(
-          (kept) => {
-            entry.kept = kept;
-            if (files.includes(entry)) paintFiles();
-          },
-          (error) => {
-            files = files.filter((file) => file !== entry);
-            paintFiles();
-            showToast(ui`${entry.name} 没有传上去`, { tone: "warn", detail: error.message });
-          }
-        );
-    }
-  }
-
-  attach.addEventListener("click", () => picker.click());
-  picker.addEventListener("change", () => {
-    void addFiles([...picker.files]);
-    picker.value = "";
-  });
-  strip.addEventListener("click", (event) => {
-    const remove = event.target.closest("[data-pa-file-remove]");
-    if (!remove) return;
-    files = files.filter((file) => file.key !== remove.dataset.paFileRemove);
-    paintFiles();
-    input.focus({ preventScroll: true });
-  });
-  input.addEventListener("paste", (event) => {
-    const pasted = [...(event.clipboardData?.files ?? [])];
-    if (!offers.files || !pasted.length) return;
-    event.preventDefault();
-    void addFiles(pasted);
-  });
-  pane.addEventListener("dragover", (event) => {
-    if (!offers.files || !event.dataTransfer?.types.includes("Files")) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  });
-  pane.addEventListener("drop", (event) => {
-    if (!offers.files || !event.dataTransfer?.files.length) return;
-    event.preventDefault();
-    void addFiles([...event.dataTransfer.files]);
-  });
-
   return {
+    ...attachments,
     /** Show what this Agent offers; its model is read again. */
     setAgent(agentStatus) {
       offers = {
-        files: agentOffers(agentStatus, "files"),
         model: agentOffers(agentStatus, "model"),
         list: agentOffers(agentStatus, "model-list"),
         thinking: agentOffers(agentStatus, "thinking")
       };
-      attach.hidden = !offers.files;
+      attachments.setAgent(agentStatus);
       void loadModel();
-      if (!offers.files && files.length) {
-        files = [];
-        paintFiles();
-      }
     },
     /** The model may have changed elsewhere (the settings page). */
     reloadModel() {
       void loadModel();
     },
-    /** Files still on their way to the Agent hold the message back. */
-    uploading: () => files.some((file) => !file.kept),
-    hasFiles: () => files.length > 0,
-    /** The files kept on the Agent, for the message being sent. */
-    files: () => files.filter((file) => file.kept).map((file) => file.kept),
-    /** Drop the files a sent message carried. */
-    sent(kept) {
-      files = files.filter((file) => !kept.includes(file.kept));
-      paintFiles();
-    },
-    close: () => menu.close()
+    close() {
+      menu.close();
+      attachments.close();
+    }
   };
 }

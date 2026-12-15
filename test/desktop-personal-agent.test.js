@@ -294,6 +294,50 @@ test("the desktop finds the Agent on this machine and joins it without a code", 
     assert.equal((await stat(join(home, "local-join.json"))).mode & 0o777, 0o600);
     const status = await desktop.status();
     assert.equal(status.agent.host, null);
+    assert.equal(status.agent.localReferences, true);
+    const note = join(root, "selection.txt");
+    await writeFile(note, "initial");
+    await assert.rejects(desktop.reference({ fingerprint: "stale", path: note }), /无法引用/);
+    const original = await desktop.reference({ fingerprint: result.fingerprint, path: note });
+    assert.match(original.path, /^references\/[0-9a-f-]{36}$/);
+    assert.equal(original.reference, true);
+    assert.ok(!JSON.stringify(original).includes(root));
+    await writeFile(note, "new text");
+    const preview = await desktop.forward(
+      ...page("/brain/preview?" + new URLSearchParams({ path: original.path }), {
+        headers: { "x-formicand-agent": result.fingerprint }
+      })
+    );
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).text, "new text");
+    for (const endpoint of ["/brain/paths?q=missing%2F", "/brain/preview?path=work%2Fmissing.md"]) {
+      const absent = await desktop.forward(...page(endpoint));
+      assert.equal(absent.status, 400);
+      const body = await absent.text();
+      assert.ok(!body.includes(home));
+      assert.match(body, /重新选择/);
+    }
+    const rejected = await desktop.forward(
+      ...page("/brain/local-reference", {
+        method: "POST",
+        body: JSON.stringify({ path: note, publicKey: written.publicKey })
+      })
+    );
+    assert.equal(rejected.status, 404);
+    const stale = await desktop.forward(
+      ...page("/brain/files?name=wrong.txt", {
+        method: "POST",
+        headers: { "x-formicand-agent": "old" },
+        body: "not sent"
+      })
+    );
+    assert.equal(stale.status, 409);
+    const copy = await (
+      await desktop.forward(...page("/brain/files?name=Dockerfile", { method: "POST", body: "FROM scratch" }))
+    ).json();
+    assert.match(copy.path, /^uploads\//);
+    const read = await desktop.forward(...page("/brain/preview?" + new URLSearchParams({ path: copy.path })));
+    assert.equal((await read.json()).text, "FROM scratch");
     assert.equal(status.agent.connected, true);
     assert.equal((await desktop.forward(...page("/status"))).status, 200);
     // A device cannot add another one over its link.

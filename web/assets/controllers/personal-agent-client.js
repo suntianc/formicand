@@ -75,7 +75,12 @@ export function createPersonalAgentClient({
   nonce = window.formicandDesktop?.transportNonce,
   fetchImpl = (...args) => fetch(...args)
 } = {}) {
-  const headers = (extra = {}) => ({ "x-formicand-desktop-nonce": nonce, ...extra });
+  let fingerprint;
+  const headers = (extra = {}, target = fingerprint) => ({
+    "x-formicand-desktop-nonce": nonce,
+    ...(target ? { "x-formicand-agent": target } : {}),
+    ...extra
+  });
 
   async function request(path, { method = "GET", body, signal } = {}) {
     const response = await fetchImpl(`${PERSONAL_AGENT_PREFIX}${path}`, {
@@ -95,19 +100,24 @@ export function createPersonalAgentClient({
    * answers where it was kept. `onProgress` hears the bytes sent so far.
    */
   async function upload(file, { signal, onProgress = () => {} } = {}) {
+    const target = fingerprint;
     let kept = null;
     for (let offset = 0; offset === 0 || offset < file.size; offset += UPLOAD_CHUNK_BYTES) {
+      signal?.throwIfAborted();
+      if (target !== fingerprint) throw new PersonalAgentError("Queen 已切换，请重新选择文件");
       const query = kept
         ? `path=${encodeURIComponent(kept.path)}&offset=${offset}`
         : `name=${encodeURIComponent(file.name)}`;
       const response = await fetchImpl(`${PERSONAL_AGENT_PREFIX}/brain/files?${query}`, {
         method: "POST",
-        headers: headers({ "content-type": "application/octet-stream" }),
+        headers: headers({ "content-type": "application/octet-stream" }, target),
         body: file.slice(offset, offset + UPLOAD_CHUNK_BYTES),
         signal
       });
       if (!response.ok) await refused(response);
       kept = await response.json();
+      signal?.throwIfAborted();
+      if (target !== fingerprint) throw new PersonalAgentError("Queen 已切换，请重新选择文件");
       onProgress(kept.size);
     }
     return kept;
@@ -144,6 +154,19 @@ export function createPersonalAgentClient({
   return {
     /** The desktop host can pair; a plain browser page cannot. */
     available: Boolean(bridge),
+    async media(path, signal) {
+      const query = new URLSearchParams({ path, raw: "1" });
+      const response = await fetchImpl(PERSONAL_AGENT_PREFIX + "/brain/preview?" + query, {
+        headers: headers(),
+        signal
+      });
+      if (!response.ok) await refused(response);
+      return response.blob();
+    },
+    bindAgent: (next) => {
+      fingerprint = next;
+    },
+    reference: bridge?.reference ? (path) => host(() => bridge.reference(fingerprint, path)) : undefined,
     status: () => host(() => bridge.status()),
     identity: () => host(() => bridge.identity()),
     pair: (code) => host(() => bridge.pair(code)),

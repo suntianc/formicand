@@ -246,6 +246,8 @@ const composerAttachments = createComposerAttachments({
   openUpload: (id, name) => artifacts.openUpload(id, name),
   onFilesChanged: () => artifacts.updateUploads(),
   upload: (file, options) => management.upload(file, options),
+  hydrate: (root) => backendFiles.hydrateImages(root),
+  getBackendId: () => management.state().backendId,
   mediaUrl: (path) => backendFiles.mediaUrl(path),
   session: () => composerSession,
   beginNextDraft: () => delivery.beginNextDraft(),
@@ -841,7 +843,7 @@ void bootBackend().catch((error) => showToast(requestErrorMessage(error)));
 bindWorkRefresh({ state, connection, requirementPanel, refresh, loadDetail, catalogIsStreaming });
 
 async function prepareInterfaceClose() {
-  if (composerAttachments.busy) {
+  if (composerAttachments.reading) {
     showToast(ui("附件仍在读取，请稍候再关闭窗口或更新模型连接"));
     return false;
   }
