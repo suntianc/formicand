@@ -26,7 +26,6 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
   let topic: Topic | undefined;
   let state: CheckoutState | undefined;
   let inspected: string | undefined;
-  let edited = false;
   let saved = false;
   let problem: string | undefined;
   const workId = () => {
@@ -41,7 +40,7 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
     drafts = [];
     inspected = undefined;
     state = undefined;
-    saved = edited = false;
+    saved = false;
   }
   function focus(id: string, name?: string) {
     if (id === "list") return { active: workId(), topics: [...topics].map(([id, title]) => ({ id, title })) };
@@ -63,7 +62,7 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
     const { head, branch, version, changed, paths, partial } = state;
     return `HEAD ${head.slice(0, 12)} on ${title(branch)}, ${changed} pending path(s) ${JSON.stringify(paths)}, observation ${version}${partial ? " (partial, recheck files)" : ""}.`;
   }
-  async function inspect(initial: boolean) {
+  async function inspect() {
     const site = current();
     if (!site) {
       inspected = state = problem = undefined;
@@ -75,7 +74,6 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
       inspected = site.directory;
       problem = undefined;
       const changed = before?.version !== state.version;
-      if (!initial && before && changed) edited = true;
       if (changed)
         pi.appendEntry(WORK_MARKER, { taskId, workId: workId(), state: snapshot(), version: state.version });
     } catch (error) {
@@ -108,8 +106,7 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
         ].includes(r.toolName)
       )
     )
-      await inspect(false);
-    if (wrote) edited = true;
+      await inspect();
     if (state && !state.partial) {
       const refs = event.toolResults.flatMap((result, n) => {
         if (
@@ -178,7 +175,7 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
     },
     selected(next?: Checkout) {
       if (next?.originDraftId) drafts = drafts.filter((d) => d.draftId !== next.originDraftId);
-      saved = edited = false;
+      saved = false;
       if (inspected !== next?.directory) state = problem = inspected = undefined;
       pi.appendEntry(DIRECTORY_MARKER, { taskId, current: next });
     },
@@ -188,11 +185,6 @@ export function registerWorkContext(pi: ExtensionAPI, taskId: string, current: (
     inspect,
     wrote() {
       saved = true;
-    },
-    takeEdit() {
-      const result = edited;
-      edited = false;
-      return result;
     }
   };
 }

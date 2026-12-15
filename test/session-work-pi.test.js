@@ -40,6 +40,7 @@ const check = (body) => ({
   next: msg(body).includes("核对列表预览"),
   handoff: msg(body).includes("Context window handoff"),
   projectTools: tools(body),
+  hasAgentManager: body.tools.some((tool) => tool.function.name === "manage_agent"),
   currentGoal: msg(body).includes("改为 6 条")
 });
 for (const strategy of ["manual", "threshold", "overflow", "offline", "revised20"]) {
@@ -160,13 +161,15 @@ for (const strategy of ["manual", "threshold", "overflow", "offline", "revised20
       sharedRequest,
       askTool("session_notes", { action: "append", text: sharedNote })
     );
-    await turn(
+    const opened = await turn(
       "open",
       original,
       commands.initial,
       commands.open,
+      askTool("enable_tools", { groups: ["agents"] }),
       askTool("write", { path: file, content: "8" })
     );
+    assert.ok(opened.last.hasAgentManager);
     const revised = strategy === "revised20";
     const a = await cwd();
     assert(a && a !== project);
@@ -262,11 +265,13 @@ for (const strategy of ["manual", "threshold", "overflow", "offline", "revised20
       crossing.last.handoff && crossing.last.initialQuote && crossing.last.constraint && crossing.last.next
     );
     assert.ok(crossing.last.shared);
-    if (!offline) assert.ok(crossing.last.projectTools.includes("project_preview"));
+    if (!offline) assert.ok(crossing.first.hasAgentManager, "temporary tools survive follow-up turns");
+    assert.ok(!crossing.last.hasAgentManager, "temporary tools are reselected on handoff");
+    assert.deepEqual(crossing.last.projectTools, ["project_preview"]);
     assert.ok(resume.first.currentGoal && resume.first.constraint);
     if (revised) assert.ok(resume.first.revision);
-    assert.deepEqual(readOnly.first.projectTools, ["project_read"]);
-    assert.deepEqual(resume.first.projectTools, ["project_read"]);
+    assert.deepEqual(readOnly.first.projectTools, ["project_preview"]);
+    assert.deepEqual(resume.first.projectTools, ["project_preview"]);
     assert.deepEqual(afterWrite.projectTools, ["project_preview"]);
     assert.ok(previewRequested);
     assert.ok(preview?.message.details.direct.patch.includes("+6"));

@@ -133,7 +133,7 @@ export function createMainFiles(
   // Recheck the selected record on a resumed turn and while a merge can finish asynchronously.
   pi.on("before_agent_start", async () => {
     await refresh();
-    await work.inspect(true);
+    await work.inspect();
   });
   pi.on("context_with_system", async () => {
     if (merging) await refresh();
@@ -203,7 +203,6 @@ export function createMainFiles(
     workId: work.workId,
     draftId: () => current?.draftId,
     draftStatus: work.draftStatus,
-    takeEdit: work.takeEdit,
     phase: () => current && (current.developmentId ? "project_development" : "project_preview")
   };
 }
