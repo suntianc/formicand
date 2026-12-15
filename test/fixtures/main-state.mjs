@@ -6,6 +6,14 @@
 export const withoutMainState = (text) =>
   text.replace(/\n?<formicand_main_context>\n[\s\S]*\n<\/formicand_main_context>$/, "");
 
+/** Completions sends user content as blocks and tool output as a string. */
+export function mainWorkingDirectory(request) {
+  const { content } = request.messages.at(-1);
+  const text = typeof content === "string" ? content : content.at(-1).text;
+  const tail = text.match(/<formicand_main_context>\n([\s\S]*)\n<\/formicand_main_context>$/);
+  return tail?.[1].match(/^Current working directory: (.+)$/m)?.[1];
+}
+
 /** Read a real Inbox decision from the model context, after the tool's pending receipt. */
 export function humanDecision(requests, requestId) {
   for (const request of requests) {

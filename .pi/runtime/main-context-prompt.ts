@@ -8,6 +8,7 @@ import { limitToolContent } from "../../dist/src/kit/tool-output.js";
 
 interface MainPromptState {
   runtime: MainContextState;
+  cwd: string;
   goalAlreadyVisible?: boolean;
   work?: string;
 }
@@ -20,6 +21,7 @@ export function mainRuntimeContext(state: MainPromptState): string {
   const parts = [
     "Current persisted Task context, added by the runtime to this request; the user did not write it. This snapshot does not establish that work or verification completed. Later user messages and explicit execution evidence update historical records.",
     `Runtime state: phase=${runtime.runtimePhase ?? "unknown"}; pending delegations=${runtime.runtimePendingDelegations ?? 0}.`,
+    `Current working directory: ${state.cwd}`,
     ...(state.work ? [state.work] : []),
     ...(runtime.runtimeGoal && !state.goalAlreadyVisible && !state.work
       ? ["Task goal record (may be incomplete):", excerpt(runtime.runtimeGoal, 6_000)]

@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
-import { withoutMainState } from "./fixtures/main-state.mjs";
+import { mainWorkingDirectory, withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
  * The system prompt a real Main sends: Formicand's own prompt first, then the
@@ -191,12 +191,26 @@ test(
         action: "context_handoff",
         directoryOnly: true
       });
-    await ask("Alpha must retain columns", load, select("new"), write("A"), note("ALPHA-115"));
+    const alpha = await ask("Alpha must retain columns", load, select("new"), write("A"), note("ALPHA-115"));
     const a = await selected();
-    await ask("Bravo reverses columns", load, select("new"), write("B"), note("BRAVO-228"));
+    const bravo = await ask("Bravo reverses columns", load, select("new"), write("B"), note("BRAVO-228"));
     const b = await selected();
     await dashboard.restart();
     const restored = await ask("Return to Alpha", load, select(a.draftId));
+    const initial = requests()[0];
+    const prefix = Buffer.from(system(initial));
+    assert.notEqual(a.directory, b.directory);
+    for (const [i, request] of requests().entries()) {
+      assert.ok(prefix.equals(Buffer.from(system(request))), "system bytes changed on request " + (i + 1));
+      assert.doesNotMatch(JSON.stringify(request.messages.slice(0, -1)), /Current working directory:/);
+      assert.ok(mainWorkingDirectory(request), "missing directory on request " + (i + 1));
+    }
+    assert.deepEqual([initial, alpha, bravo, restored].map(mainWorkingDirectory), [
+      projectDirectory,
+      a.directory,
+      b.directory,
+      a.directory
+    ]);
     const last = JSON.stringify(restored.messages.at(-1));
     assert.match(last, /Alpha must retain columns/);
     assert.match(last, /ALPHA-115/);
