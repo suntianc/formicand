@@ -353,8 +353,6 @@ export default {
   搜索服务: "Search services",
   "搜索服务 · 开启 ": "Search services · ",
   " 家": " on",
-  "搜索词会同时发给开着的服务。读网页先在本机读，读不到再交给它们。":
-    "Search terms go to every service that is on. Pages are read on this computer first and handed to a service only when that fails.",
   "设置 ": "Set ",
   " 的密钥": " key",
   "启用 ": "Turn on ",
@@ -371,7 +369,6 @@ export default {
   今日免费次数已用完: "Today's free quota is used up",
   账户额度已用完: "Account credit is used up",
   "请求太频繁，稍后再试": "Too many requests; try again later",
-  联网搜索已关闭: "Web search is off",
   " 的密钥已保存": " key saved",
   "搜索设置暂时不可用，请稍后重试": "Search settings are unavailable. Try again later.",
   暂时读不到状态: "Status unavailable",

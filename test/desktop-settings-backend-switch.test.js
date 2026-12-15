@@ -151,7 +151,7 @@ test("a key-only service waits for its key, and a failed switch returns to the s
   const deepseek = f.panel.querySelector('[data-service="deepseek"]');
   assert.equal(deepseek.querySelector("[data-service-state]").textContent, "需要密钥");
   assert.equal(deepseek.querySelector("[data-service-enabled]").disabled, true);
-  assert.equal(deepseek.querySelector(".search-service-key").hidden, false, "its key field is open");
+  assert.equal(deepseek.querySelector(".search-service-key").hidden, true, "its key field stays folded");
   assert.equal(f.panel.querySelector('[data-service="exa"] .search-service-key').hidden, true);
   assert.equal(f.panel.querySelector("[data-search-count]").textContent, "搜索服务 · 开启 4 家");
   await f.toggle();

@@ -24,11 +24,9 @@ test("search starts with the four services that need no key, turns off, takes an
     );
     await expect(row("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
     await expect(row("deepseek").locator("[data-service-enabled]")).toBeDisabled();
-    await expect(row("deepseek").locator('[name="deepseekApiKey"]')).toBeVisible();
-    await expect(row("deepseek").getByRole("link", { name: "获取密钥" })).toHaveAttribute(
-      "href",
-      "https://platform.deepseek.com/api_keys"
-    );
+    // A service waiting for its key stays folded like the others.
+    await expect(row("deepseek").locator('[name="deepseekApiKey"]')).toBeHidden();
+    await expect(dialog.getByRole("img", { name: /搜索词/ })).toHaveCount(0);
     await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 4 家");
 
     const master = dialog.locator("[data-search-enabled]");
@@ -39,8 +37,16 @@ test("search starts with the four services that need no key, turns off, takes an
       (await (await fixtureRequest(page, "get", `${dashboard.base}/api/web-search-settings`)).json()).enabled
     ).toBe(false);
     await expect(page.locator("[data-search-status]")).toHaveText("已关闭");
+    // Off greys the whole list: no notice, every control in it disabled, each switch keeping its choice.
+    await expect(dialog.locator("[data-search-state]")).toHaveText("");
+    for (const id of ["exa", "deepseek"]) await expect(row(id)).toHaveClass(/\bis-off\b/);
+    await expect(row("exa").locator("[data-service-enabled]")).toBeDisabled();
+    await expect(row("exa").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "true");
+    await expect(row("exa").locator("[data-service-expand]")).toBeDisabled();
     await master.click();
     await expect(master).toHaveAttribute("aria-checked", "true");
+    await expect(row("exa").locator("[data-service-enabled]")).toBeEnabled();
+    await expect(row("exa")).not.toHaveClass(/\bis-off\b/);
 
     await row("firecrawl").locator("[data-service-enabled]").click();
     await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 3 家");
@@ -48,6 +54,11 @@ test("search starts with the four services that need no key, turns off, takes an
     await row("tavily").locator('[name="tavilyApiKey"]').fill("optional-synthetic-secret");
     await row("tavily").getByRole("button", { name: "保存", exact: true }).click();
     await expect(row("tavily").locator("[data-service-state]")).toHaveText("已填密钥");
+    await row("deepseek").getByRole("button", { name: "设置 DeepSeek 的密钥", exact: true }).click();
+    await expect(row("deepseek").getByRole("link", { name: "获取密钥" })).toHaveAttribute(
+      "href",
+      "https://platform.deepseek.com/api_keys"
+    );
     await row("deepseek").locator('[name="deepseekApiKey"]').fill("deepseek-synthetic-secret");
     await row("deepseek").getByRole("button", { name: "保存", exact: true }).click();
     await expect(row("deepseek").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "true");

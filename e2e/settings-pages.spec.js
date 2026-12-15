@@ -254,7 +254,7 @@ test("node connections, tools and members show only the information each section
     await expect(tools).toContainText("窗口访问");
     await tools.getByRole("button", { name: "管理联网搜索" }).click();
     await expect(page.getByRole("dialog", { name: "联网搜索" })).toBeVisible();
-    await page.getByRole("button", { name: "返回设置", exact: true }).click();
+    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.locator("#settings-entry")).toBeVisible();
 
     await navItem(page, "members").click();

@@ -9,7 +9,6 @@ import { canUpgrade, updateNote } from "./personal-agent-update.js";
 import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
 import {
   bindServiceList,
-  expandWaiting,
   listMatches,
   restoreKeys,
   searchSummary,
@@ -113,8 +112,6 @@ export function installPersonalAgentSettings({
   let searchSaving = false;
   /** Counts reads and saves of the search settings; an answer older than the last is dropped. */
   let searchReading = 0;
-  /** The search page has opened the rows of services waiting for a key once since it was read. */
-  let searchOpened = false;
   /** The memory page: the search, the memory open in the editor and what is typed into it. */
   const memoryView = { query: "", editing: null };
 
@@ -271,10 +268,6 @@ export function installPersonalAgentSettings({
     master.disabled = locked;
     panel.querySelector("[data-pa-detail] .pa-detail-head small").textContent = servicesHeading(search);
     restoreKeys(list, searchTyped);
-    if (!searchOpened) {
-      searchOpened = true;
-      expandWaiting(list, search);
-    }
   }
 
   function profileMarkup() {
@@ -439,7 +432,6 @@ export function installPersonalAgentSettings({
   async function loadSearch() {
     const mine = ++searchReading;
     search = undefined;
-    searchOpened = false;
     try {
       const read = await client.request("/search");
       if (mine === searchReading) search = read;

@@ -1,9 +1,4 @@
 /* Web search settings: one row per search service, a key area under it on request. */
-.search-settings-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .settings-card [data-search-state]:empty {
   display: none;
 }
@@ -40,9 +35,15 @@
 .search-service-copy small.is-warn {
   color: var(--color-warn);
 }
-/* With search off, every service reads as paused; the switches still show each choice. */
-.search-service.is-off :is(.provider-logo, .search-service-copy) {
+/* With search off the whole list is greyed; a switch keeps its position to show the choice. */
+.search-service.is-off {
   opacity: 0.5;
+}
+.search-service.is-off .ui-switch[aria-checked="true"] {
+  background: var(--color-text-3);
+}
+.search-service.is-off :is(.ui-switch, .settings-icon-button) {
+  cursor: default;
 }
 .search-service-key {
   display: grid;
