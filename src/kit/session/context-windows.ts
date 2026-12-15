@@ -10,7 +10,7 @@ import {
   type SessionEntry,
   type TurnEndEvent
 } from "@earendil-works/pi-coding-agent";
-import { isContextOverflow } from "@earendil-works/pi-ai";
+import { isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import {
   CONTEXT_CAPACITY_NOTICE,
@@ -55,6 +55,7 @@ export interface ContextWindowOptions {
   capacityNotice?: (remainingTokens: number) => string;
   /** The description of a `clear_context` tool the agent can call; no tool when absent. */
   clearContextTool?: string;
+  folding?: ReturnType<typeof registerToolResultTrim>;
   /** Told each step of a window change; the application keeps its own failures to itself. */
   onProgress?: (progress: WindowProgress) => void;
 }
@@ -195,10 +196,51 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
       name: "clear_context",
       label: "Start a new context window",
       description: options.clearContextTool,
+      executionMode: "sequential",
       parameters: Type.Object({
+        action: Type.Optional(
+          Type.Union([Type.Literal("inspect"), Type.Literal("fold"), Type.Literal("window")])
+        ),
+        ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 12 })),
+        summary: Type.Optional(Type.String({ minLength: 1, maxLength: 600 })),
         reason: Type.Optional(Type.String({ description: "Why a fresh window is useful now." }))
       }),
-      async execute(_id, params) {
+      async execute(_id, params, _signal, _update, ctx) {
+        if (
+          params.action === "inspect" ||
+          params.action === "fold" ||
+          params.ids ||
+          params.summary !== undefined
+        ) {
+          if (!options.folding) throw new Error("Selective folding is unavailable in this session.");
+          const candidates = options.folding.candidates(ctx);
+          if (params.action === "inspect") {
+            const usage = ctx.getContextUsage();
+            const remaining =
+              usage && usage.tokens !== null ? Math.max(0, usage.contextWindow - usage.tokens) : undefined;
+            const view = { remaining, candidates };
+            return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
+          }
+          const ids = [...new Set(params.ids)];
+          if (
+            params.action !== "fold" ||
+            !ids.length ||
+            !params.summary?.trim() ||
+            !ids.every((id) => candidates.some((item) => item.id === id))
+          )
+            throw new Error("Fold requires a summary and eligible result IDs from inspect. Nothing changed.");
+          // Keep model notes in the new message. The replacement of a past
+          // result can contain only its verified history reference.
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Fold requested for " + ids.join(", ") + ". Agent note: " + params.summary
+              }
+            ],
+            details: { fold: ids, summary: params.summary }
+          };
+        }
         toolRequested = true;
         progress("requested", "manual");
         return {
@@ -360,59 +402,136 @@ export interface ToolResultTrimOptions {
   keep?: (results: readonly ToolResultMessage[]) => ReadonlySet<ToolResultMessage>;
   /** Read at each turn's end; clearing is on when absent. */
   enabled?: () => boolean;
+  /** Explicit folding is limited to results since the last change of work. */
+  foldBoundary?: (entry: SessionEntry) => boolean;
   /** The app's own tools to add to REFETCHABLE_TOOLS. */
   refetchable?: readonly string[];
 }
 
-function editsForTurn(
-  event: TurnEndEvent,
+function eligibleResults(
+  contextEntries: TurnEndEvent["context"]["contextEntries"],
   ctx: ExtensionContext,
   keep: ToolResultTrimOptions["keep"],
   refetchable: ReadonlySet<string>
-): ContextEditEntryDraft[] {
-  const usage = ctx.getContextUsage();
-  if (!usage || usage.tokens === null) return [];
-  const start = Math.min(EDIT_START_TOKENS, usage.contextWindow * EDIT_START_WINDOW_SHARE);
-  if (usage.tokens <= start) return [];
+) {
   const edited = new Set(
     ctx.sessionManager.getBranch().flatMap((entry) => (entry.type === "context_edit" ? [entry.targetId] : []))
   );
-  const results = event.context.contextEntries.flatMap(({ sourceEntry, messages }) =>
+  const results = contextEntries.flatMap(({ sourceEntry, messages }) =>
     messages.flatMap((message) => (message.role === "toolResult" ? [{ id: sourceEntry.id, message }] : []))
   );
   const kept = keep?.(results.map(({ message }) => message)) ?? new Set();
   // A result that a later call with the same arguments showed again loses nothing when cleared.
-  const calls = new Map<string, string>();
-  for (const { messages } of event.context.contextEntries)
+  const calls = new Map<string, ToolCall>();
+  for (const { messages } of contextEntries)
     for (const message of messages)
       if (message.role === "assistant")
-        for (const part of message.content)
-          if (part.type === "toolCall")
-            calls.set(part.id, `${part.name}\u0000${JSON.stringify(part.arguments)}`);
+        for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, part);
   const shownAgain = new Set<ToolResultMessage>();
-  const seen = new Set<string>();
+  const seen = new Map<string, ToolResultMessage>();
   for (const { message } of [...results].reverse()) {
     const call = calls.get(message.toolCallId);
-    if (call === undefined) continue;
-    if (seen.has(call)) shownAgain.add(message);
-    seen.add(call);
+    if (!call || call.name !== message.toolName) continue;
+    const signature = `${call.name}\u0000${JSON.stringify(call.arguments)}`;
+    const newer = seen.get(signature);
+    if (
+      newer &&
+      newer.isError === message.isError &&
+      JSON.stringify(newer.content) === JSON.stringify(message.content)
+    )
+      shownAgain.add(message);
+    seen.set(signature, message);
   }
   const loss = (message: ToolResultMessage) =>
     shownAgain.has(message) ? 0 : refetchable.has(message.toolName) ? 1 : 2;
   // What clearing loses least goes first, the oldest first within each kind.
   const candidates = results
     .slice(0, -RECENT_RESULTS)
-    .filter(({ id, message }) => !edited.has(id) && !kept.has(message))
+    .filter(
+      ({ id, message }) =>
+        !edited.has(id) && !kept.has(message) && calls.get(message.toolCallId)?.name === message.toolName
+    )
     .sort((a, b) => loss(a.message) - loss(b.message));
-  const entries: ContextEditEntryDraft[] = [];
-  let saved = 0;
-  for (const { id, message } of candidates) {
+
+  return candidates.flatMap(({ id, message }) => {
     const content = [{ type: "text" as const, text: clearedResult(id) }];
     const savings = estimateTokens(message) - estimateTokens({ ...message, content });
-    if (savings <= 0) continue;
-    saved += savings;
-    entries.push({ type: "context_edit", targetId: id, replacement: { content } });
-    if (saved >= start * MINIMUM_SAVINGS_SHARE) return entries;
+    return savings > 0 ? [{ id, message, savings, content, call: calls.get(message.toolCallId) }] : [];
+  });
+}
+
+type Candidate = ReturnType<typeof eligibleResults>[number];
+function canFold({ message, savings }: Candidate, refetchable: ReadonlySet<string>) {
+  return (
+    savings >= 64 &&
+    !message.isError &&
+    (refetchable.has(message.toolName) || message.toolName === "bash" || message.toolName === "powershell")
+  );
+}
+
+function foldableResults(
+  candidates: Candidate[],
+  ctx: ExtensionContext,
+  options: ToolResultTrimOptions,
+  refetchable: ReadonlySet<string>
+) {
+  const branch = ctx.sessionManager.getBranch();
+  let boundary = -1;
+  if (options.foldBoundary) {
+    for (let i = branch.length - 1; i >= 0; i--)
+      if (options.foldBoundary(branch[i])) {
+        boundary = i;
+        break;
+      }
+  }
+  const active = boundary < 0 ? undefined : new Set(branch.slice(boundary + 1).map((entry) => entry.id));
+  return candidates.filter((item) => (!active || active.has(item.id)) && canFold(item, refetchable));
+}
+
+function editsForTurn(
+  event: TurnEndEvent,
+  ctx: ExtensionContext,
+  options: ToolResultTrimOptions,
+  refetchable: ReadonlySet<string>
+): ContextEditEntryDraft[] {
+  const proposed = new Set(
+    event.toolResults.flatMap((result) => {
+      if (result.toolName !== "clear_context" || result.isError) return [];
+      const data = result.details as { fold?: string[] } | undefined;
+      return data?.fold ?? [];
+    })
+  );
+  const usage = ctx.getContextUsage();
+  const start = usage
+    ? Math.min(EDIT_START_TOKENS, usage.contextWindow * EDIT_START_WINDOW_SHARE)
+    : EDIT_START_TOKENS;
+  const automatic = usage?.tokens != null && usage.tokens > start && (!options.enabled || options.enabled());
+  if (!automatic && !proposed.size) return [];
+  const candidates = eligibleResults(event.context.contextEntries, ctx, options.keep, refetchable);
+  const entries: ContextEditEntryDraft[] = [];
+  const edit = ({ id, content }: Candidate): ContextEditEntryDraft => ({
+    type: "context_edit",
+    targetId: id,
+    replacement: { content }
+  });
+  if (proposed.size) {
+    const valid = foldableResults(candidates, ctx, options, refetchable).filter((item) =>
+      proposed.has(item.id)
+    );
+    if (valid.length === proposed.size) return valid.map(edit);
+    if (!automatic) return [];
+  }
+  // A smaller batch is worthwhile under imminent pressure. Otherwise avoid
+  // breaking the provider's cached prefix for a small one-off saving.
+  const minimum =
+    usage?.tokens != null && usage.tokens > usage.contextWindow * 0.82
+      ? Math.min(start * MINIMUM_SAVINGS_SHARE, Math.max(512, usage.contextWindow * 0.05))
+      : start * MINIMUM_SAVINGS_SHARE;
+  let saved = 0;
+  for (const item of candidates) {
+    entries.push(edit(item));
+    saved += item.savings;
+    if (saved >= minimum) return entries;
   }
   // Too little to clear yet: a small edit would not repay the cache it breaks.
   return [];
@@ -423,7 +542,7 @@ function editsForTurn(
  * beside the session with a preview left in its place, and once the window
  * fills, old results are cleared in one batch.
  */
-export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrimOptions = {}): void {
+export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrimOptions = {}) {
   const refetchable = new Set<string>([...REFETCHABLE_TOOLS, ...(options.refetchable ?? [])]);
   pi.on("tool_result", async (event, ctx) => {
     // Nested tool calls feed script execution. Their outer result is sized separately.
@@ -457,8 +576,32 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
     };
   });
   pi.on("turn_end", (event, ctx) => {
-    if (options.enabled && !options.enabled()) return;
-    const entries = editsForTurn(event, ctx, options.keep, refetchable);
-    if (entries.length) return { entries };
+    if (event.outcome !== "completed") return;
+    const entries = editsForTurn(event, ctx, options, refetchable);
+    if (entries.length) return { entries: [...event.entries, ...entries] };
   });
+  return {
+    candidates(ctx: ExtensionContext) {
+      const candidates = eligibleResults(
+        ctx.sessionManager.buildSessionProjection().entries,
+        ctx,
+        options.keep,
+        refetchable
+      );
+      return foldableResults(candidates, ctx, options, refetchable)
+        .slice(0, 12)
+        .map(({ id, message, savings, call }) => {
+          // Identify reads without fetching the originals or echoing shell arguments.
+          const path: unknown = call?.name === "read" ? call.arguments.path : undefined;
+          const file = typeof path === "string" ? path.split(/[\\/]/).at(-1)?.slice(-100) : undefined;
+          return {
+            id,
+            tool: message.toolName,
+            call: message.toolCallId,
+            ...(file ? { file } : {}),
+            tokens: savings
+          };
+        });
+    }
+  };
 }

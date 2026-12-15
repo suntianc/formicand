@@ -101,7 +101,7 @@ function patternFor(write: ShellWrite, guard: ProtectedPaths, projectDirectory: 
   return guard.match(absolute);
 }
 
-function writeTargets(toolName: string, input: unknown): ShellWrite[] {
+export function writeTargets(toolName: string, input: unknown): ShellWrite[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) return [];
   const value = input as { path?: unknown; file_path?: unknown; command?: unknown };
   if (toolName === "write" || toolName === "edit") {

@@ -4,7 +4,7 @@ import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
-test("each visit to General loads both controls from a single backend response", async ({ page }) => {
+test("General refreshes the utility model without exposing the legacy trim preference", async ({ page }) => {
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     await page.goto(dashboard.base);
@@ -19,7 +19,7 @@ test("each visit to General loads both controls from a single backend response",
     for (let visit = 1; visit <= 2; visit++) {
       await openSettings(page, "general");
       await expect(page.locator("#utility-model-select")).toHaveValue(`model-${visit}`);
-      await expect(page.locator("#context-trim-toggle")).toHaveAttribute("aria-checked", String(visit === 2));
+      await expect(page.locator("#context-trim-toggle")).toHaveCount(0);
       expect(reads).toBe(visit);
       await expect(page.locator("#toast")).not.toContainText("后端已切换");
       await openSettings(page, "nodes");
@@ -62,7 +62,7 @@ test("the general page picks the utility model from the configured models and sa
     await page.goto(dashboard.base);
     let select = await openGeneral();
     await expect(select.locator("option")).toHaveText(["跟随会话模型", "main-model", "cheap-model"]);
-    await expect(page.locator("#context-trim-toggle")).toHaveAttribute("aria-checked", "false");
+    await expect(page.locator("#context-trim-toggle")).toHaveCount(0);
     await expect(page.locator("#toast")).not.toContainText("后端已切换");
     expect(
       await select.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.label))

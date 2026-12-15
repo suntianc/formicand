@@ -305,6 +305,7 @@ export class SubagentProcessService {
       )
     };
     await enqueueMainCallback({
+      work: item.payload as WorkPayload | undefined,
       workspaceRoot: this.workspaceRoot,
       taskId: item.taskId,
       runId: item.runId,
@@ -507,6 +508,8 @@ export class SubagentProcessService {
       ...this.options.env,
       ...(this.options.envFor ? await this.options.envFor(item) : {}),
       FORMICAND_AGENT_ROLE: role,
+      FORMICAND_DIRECT_DRAFT: payload.draftId,
+      FORMICAND_DIRECT_SOURCE: payload.draftId ? payload.delegation?.projectDirectory : undefined,
       // A delegated process has no Dashboard tools; the host credential belongs
       // to the requesting Run and must not let a Subagent act as Main.
       FORMICAND_API_TOKEN: undefined,

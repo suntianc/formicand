@@ -70,6 +70,12 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       type: "object",
       properties: {
         action: { type: "string", enum: [...ACTIONS] },
+        draftId: {
+          type: "string",
+          description:
+            "direct: omit to continue, new for independent work, list to inspect, or an existing draft ID to switch."
+        },
+        title: STRING,
         requirementId: STRING,
         developmentId: STRING,
         full: { type: "boolean" },
@@ -139,11 +145,12 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     input: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const action = typeof input.action === "string" ? input.action : "";
-    if (action === "direct") return request({ action });
-    if (action === "preview_direct") return request({ action, checks: input.checks });
+    if (action === "direct") return request({ action, draftId: input.draftId, title: input.title });
+    if (action === "preview_direct") return request({ action, draftId: input.draftId, checks: input.checks });
     if (action === "promote_direct")
       return request({
         action,
+        draftId: input.draftId,
         requirementId: input.requirementId,
         goal: input.goal,
         completionCriteria: input.completionCriteria,
@@ -320,7 +327,9 @@ function briefDevelopment(value: Row): Row {
       "revision",
       "reason"
     ]),
-    ...(workspace ? { workspace: pick(workspace, ["state", "directory", "branch", "error"]) } : {})
+    ...(workspace
+      ? { workspace: pick(workspace, ["workspaceId", "state", "directory", "branch", "error"]) }
+      : {})
   };
 }
 

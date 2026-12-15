@@ -45,6 +45,7 @@ export interface SubagentDispatchRequest {
   /** A custom Agent by name; its permission decides the role. */
   agent?: string;
   dependsOn?: string[];
+  draftId?: string;
   developmentId?: string;
   continueCallId?: string;
   reviewId?: string;
@@ -66,6 +67,7 @@ export interface SubagentDispatchAccepted {
   role: "executor" | "reviewer";
   /** The custom Agent this item runs as. */
   agent?: string;
+  draftId?: string;
   developmentId?: string;
   workspace?: string;
   continuedFrom?: string;
@@ -217,7 +219,15 @@ export class SubagentDispatchService {
    * reconcile. Once the item is queued, a start failure is that item's own
    * outcome — with its own callback — instead of an error the model interprets.
    */
-  async dispatch(request: SubagentDispatchRequest): Promise<SubagentDispatchAccepted> {
+  async dispatch(
+    request: SubagentDispatchRequest,
+    draftDirectory?: string
+  ): Promise<SubagentDispatchAccepted> {
+    if (
+      !!draftDirectory !== !!request.draftId ||
+      (request.draftId && (request.developmentId || request.reviewId || request.continueCallId))
+    )
+      throw new RequestInputError("Direct 草稿派单必须使用已选草稿，且不能同时指定正式开发、审查或续接。");
     const taskId = request.taskId;
     if (!/^[A-Za-z0-9._-]+$/.test(taskId)) throw new Error("派单的任务 ID 不合法");
     const named = await this.namedAgent(taskId, request);
@@ -266,6 +276,10 @@ export class SubagentDispatchService {
       throw new Error(`工作项 ${request.continueCallId} 不是 Agent ${request.agent} 做的，不能以它续接`);
     if (continued && role !== "executor")
       throw new Error("continueCallId 只能续接 Executor 工作项，Reviewer 不能续接");
+    if (draftDirectory && role === "reviewer")
+      throw new Error(
+        "Reviewer 需要冻结的候选版本。仅预览时请用 Executor 只读核对当前草稿，正式交付时用 promote_direct 和 freeze_candidate。"
+      );
     if (request.reviewId && (role !== "reviewer" || continued)) throw new Error("reviewId 只能用于独立审查");
     const requestedDevelopment =
       request.developmentId?.trim() ||
@@ -288,7 +302,7 @@ export class SubagentDispatchService {
         }
       : undefined;
     const workItemSite = continued?.workItemSite ?? boundWorkspace;
-    const projectDirectory = workItemSite?.directory ?? task.projectDirectory;
+    const projectDirectory = workItemSite?.directory ?? draftDirectory ?? task.projectDirectory;
     if (!projectDirectory) throw new Error("这个对话没有项目目录，也没有需求现场；无法为工作项确定运行位置");
     // The identity and the site are decided together: a Reviewer's checkout is
     // its own process directory, and its candidate is frozen before it exists.
@@ -348,6 +362,7 @@ export class SubagentDispatchService {
       payload: {
         task: [reviewed?.brief, request.task].filter(Boolean).join("\n\n"),
         projectDirectory,
+        ...(request.draftId ? { draftId: request.draftId } : {}),
         ...(workItemSite ? { workItemSite } : {}),
         ...(reviewSite ? { reviewSite } : {}),
         ...(reviewed?.reviewId ? { reviewId: reviewed.reviewId } : {}),
@@ -404,6 +419,7 @@ export class SubagentDispatchService {
       role,
       ...(agentDefinition ? { agent: agentDefinition.name } : {}),
       ...(developmentId ? { developmentId } : {}),
+      ...(request.draftId ? { draftId: request.draftId } : {}),
       ...(workItemSite ? { workspace: workItemSite.directory } : {}),
       ...(request.continueCallId ? { continuedFrom: request.continueCallId } : {}),
       ...(dependsOn.length > 0 ? { dependsOn } : {})

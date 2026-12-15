@@ -1,10 +1,17 @@
+import { dirname, isAbsolute, resolve } from "node:path";
+import { containsFilePath } from "../../dist/src/kit/file-path.js";
+import { resolveFileTarget } from "../../dist/src/tools/file-path.js";
 import {
   formicandInstallRoot,
   protectedInstallRoot,
   configuredProtectedPaths,
   type ProtectedPaths
 } from "../../dist/src/tools/protected-paths.js";
-import { protectedCallRefusal, type ProtectedCallRefusal } from "../../dist/src/tools/protected-call.js";
+import {
+  writeTargets,
+  protectedCallRefusal,
+  type ProtectedCallRefusal
+} from "../../dist/src/tools/protected-call.js";
 import { installRefusal, privateDataRefusal } from "../../dist/src/tools/private-data.js";
 import { installedSkillRootNow } from "../../dist/src/runtime/skill-registry.js";
 
@@ -39,4 +46,38 @@ export function blockedToolCall(
     installRefusal(input, formicandInstallRoot(), projectDirectory) ??
     protectedCallRefusal(toolName, input, guard, projectDirectory)
   );
+}
+
+/** A draft and a development have different depths under developmentRoot.
+ * Use the same static targets as the existing shell guard. Pi's own file
+ * operations recheck the destination after expanding aliases and links. */
+export async function checkoutWriteRefusal(
+  toolName: string,
+  input: unknown,
+  directory: string,
+  draft: boolean,
+  originalProject?: string
+): Promise<ProtectedCallRefusal | undefined> {
+  const root = draft ? dirname(dirname(directory)) : dirname(directory);
+  const rejects = (path: string, base: string, allowed: string, original?: string) =>
+    !containsFilePath(allowed, path) &&
+    (containsFilePath(base, path) || (!!original && containsFilePath(original, path)));
+  for (const write of writeTargets(toolName, input)) {
+    if (write.unresolved && !isAbsolute(write.path)) continue;
+    const target = resolve(directory, write.directory ?? "", write.path);
+    if (
+      rejects(target, root, directory, originalProject) ||
+      rejects(
+        await resolveFileTarget(target),
+        await resolveFileTarget(root),
+        await resolveFileTarget(directory),
+        originalProject && (await resolveFileTarget(originalProject))
+      )
+    )
+      return {
+        path: write.path,
+        pattern: "inactive checkout",
+        reason: "请先切换到要修改的草稿或开发记录。当前写入目录为 " + directory + "。"
+      };
+  }
 }

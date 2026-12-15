@@ -52,7 +52,7 @@ export function registerProjectTools(
     name: "project_read",
     label: "Project History",
     description:
-      "Read project features, history, rules, board or development status. For ownership use lookup with the user's words, then paths and context. development_get takes developmentId and optional full. development_query lists this Task's developments.",
+      "Read formal project history, rules, board and development status. For trial edits and draft selection skip this tool and enable project_preview. For feature ownership use lookup with the user's words, then paths and context. development_get takes developmentId and optional full.",
     ...actions(
       ["lookup", "context", "query", "get", "board", "development_get", "development_query"],
       { request, paths, q, status, requirementId, developmentId, full },
@@ -122,7 +122,28 @@ export function registerProjectTools(
       parameters: Type.Unsafe(tool.parameters as Parameters<typeof Type.Unsafe>[0]),
       async execute(_callId, params): Promise<RuntimeToolResult> {
         const result = await tool.execute(params as Record<string, unknown>);
-        return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+        let visible: Record<string, unknown> = result;
+        if (tool === read) {
+          const direct = context.files.draftStatus();
+          if (direct) {
+            // Return the local drafts beside a listing of formal work. Let
+            // the next call select a draft without a second ledger lookup.
+            const action = (params as { action: string }).action;
+            if (
+              direct.selected &&
+              (action === "query" || action === "development_query") &&
+              !pi.getActiveTools().includes("project_development") &&
+              !pi.getActiveTools().includes("project_preview")
+            )
+              await context.refreshCapabilities(["project_read", "project_preview"]);
+            const enabled = pi.getActiveTools().includes("project_preview");
+            const draftTools =
+              (enabled ? "" : "Enable project_preview via enable_tools. ") +
+              "For drafts stop querying the ledger. Use project_preview action direct with draftId=new and a short title for an independent trial, or a listed ID to resume. preview_direct shows the current diff.";
+            visible = { direct, draftTools, ...result };
+          }
+        }
+        return { content: [{ type: "text", text: JSON.stringify(visible) }], details: result };
       }
     });
   return {

@@ -1,4 +1,4 @@
-import { registerMainFiles } from "./tools/main-files.ts";
+import { createMainFiles } from "./tools/main-files.ts";
 import { createMainPromptSources } from "./main-prompt-sources.ts";
 import { registerMainDomainTools } from "./main-domain-tools.ts";
 import { createMainSessionPersistence } from "./main-session-persistence.ts";
@@ -88,6 +88,15 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   const workspaceRoot = configuredWorkspaceRoot(config);
   const taskId = process.env.FORMICAND_TASK_ID ?? config.taskId ?? `task-${randomUUID()}`;
   const dashboardUrl = process.env.FORMICAND_DASHBOARD_URL;
+  const projectDirectory = resolve(process.env.FORMICAND_PROJECT_DIR ?? process.cwd());
+  const files = createMainFiles(
+    pi,
+    projectDirectory,
+    taskId,
+    dashboardUrl && process.env.FORMICAND_API_TOKEN
+      ? createProjectDevelopmentClient({ dashboardUrl, taskId })
+      : undefined
+  );
   let historyBridge: ReturnType<typeof createProjectLedgerClient> | undefined;
   // The other sessions of this project, through the Dashboard that owns the catalog.
   registerSessionHistoryTools(
@@ -97,9 +106,10 @@ export async function registerMainExtension(pi: ExtensionAPI) {
           (historyBridge ??= createProjectLedgerClient({ dashboardUrl, taskId, label: "历史搜索" })).history(
             input
           )
-      : undefined
+      : undefined,
+    files
   );
-  registerSessionContext(pi, mainContextUsagePath(workspaceRoot, taskId));
+  const folding = registerSessionContext(pi, mainContextUsagePath(workspaceRoot, taskId));
   // A stable task id gives the Main Run a stable Inbox across Pi restarts.
   // Override either value when deliberately starting a fresh run.
   const mainRunId = process.env.FORMICAND_RUN_ID ?? `main-${taskId}`;
@@ -126,6 +136,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
         : {})
     },
     {
+      folding,
       onProgress: ({ phase, ...payload }) => {
         const event = {
           eventId: `window-${randomUUID()}`,
@@ -145,8 +156,9 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       }
     }
   );
+  // Register checkout hooks before compaction and keep the model's tool order stable.
+  files.registerTools();
   const taskWorkspace = resolve(workspaceRoot, taskId);
-  const projectDirectory = resolve(process.env.FORMICAND_PROJECT_DIR ?? process.cwd());
   const harnessRoot = process.env.FORMICAND_HARNESS_ROOT ?? process.cwd();
   const promptSources = await createMainPromptSources(pi, {
     config,
@@ -217,18 +229,14 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     }
   };
   // The guard covers Main as well as Subagents: neither edits this harness.
-  const files = registerMainFiles(
-    pi,
-    projectDirectory,
-    taskId,
-    dashboardUrl && process.env.FORMICAND_API_TOKEN
-      ? createProjectDevelopmentClient({ dashboardUrl, taskId })
-      : undefined
-  );
   const guard = taskProtectedPaths(projectDirectory);
 
   pi.on("tool_call", async (event) => {
-    const refused = blockedToolCall(event.toolName, event.input, guard, files.cwd());
+    const refused =
+      blockedToolCall(event.toolName, event.input, guard, files.cwd()) ??
+      (["bash", "powershell"].includes(event.toolName)
+        ? await files.refuseWrite(event.toolName, event.input)
+        : undefined);
     if (!refused) return undefined;
     void appendGuardEvent(refused.path, refused.pattern, event.toolName);
     return { block: true, reason: refused.reason };
@@ -324,7 +332,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       try {
         await persistence.pendingWrites;
         const runtime = await readMainContextState(persistence.paths);
-        messages = withMainRuntimeContext(messages, { runtime });
+        messages = withMainRuntimeContext(messages, { runtime, work: files.context() });
       } catch (error) {
         ctx.ui.notify(`Maestro current context refresh failed: ${errorMessage(error)}`, "warning");
       }
@@ -403,6 +411,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     await capabilityTools.refresh();
   }
   pi.on("turn_end", async (event) => {
+    const edited = files.takeEdit();
     // An Inbox instruction can join a running turn without starting a new one.
     if (interjectionImages !== undefined) {
       capabilityTools.begin("user", interjectionImages);
@@ -415,7 +424,8 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     if (event.entries.some((entry) => entry.type === "compaction")) return resetWindowTools();
     await capabilityTools.finishStep(
       event.toolResults.some((result) => result.toolName === "project_create" && !result.isError),
-      event.toolResults.some((result) => result.content.some((part) => part.type === "image"))
+      event.toolResults.some((result) => result.content.some((part) => part.type === "image")),
+      edited
     );
   });
   pi.on("agent_before_settle", async (event) => {
@@ -623,6 +633,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   const capabilityTools = registerCapabilityTools(pi, {
     additionalGroups: toolGroups,
     phase: files.phase,
+    workId: files.workId,
     workspaceRoot,
     taskId,
     // Read per refresh: a resident Main can move to a text-only connection

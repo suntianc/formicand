@@ -33,10 +33,17 @@ function utilityModel(): SummaryModel | undefined {
 export function registerContextWindows(
   pi: ExtensionAPI,
   scope: HandoffScope,
-  { onProgress }: { onProgress?: (progress: WindowProgress) => void } = {}
+  {
+    onProgress,
+    folding
+  }: {
+    onProgress?: (progress: WindowProgress) => void;
+    folding?: import("../../dist/src/kit/session/context-windows.js").ContextWindowOptions["folding"];
+  } = {}
 ) {
   return registerKitContextWindows(pi, {
     ...(onProgress ? { onProgress } : {}),
+    folding,
     summaryInstructions: SUMMARY_INSTRUCTIONS,
     summaryModel: utilityModel,
     handoff: ({ ctx, ...rest }) =>
@@ -47,8 +54,8 @@ export function registerContextWindows(
         ...rest
       }),
     capacityNotice: (remaining) =>
-      `Context capacity: about ${remaining} tokens remain. Use session_notes to save constraints, progress and next steps before the window changes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
+      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large completed results. Fold only finished steps or save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
     clearContextTool:
-      "Start a fresh context window after this step. Save working notes first with session_notes. Earlier entries remain available through search_history and read_history."
+      "inspect lists eligible result IDs, file names for reads, savings and remaining tokens. Select IDs directly from inspect. fold with ids and a short summary removes finished outputs from the active context only. Originals remain in read_history. window (default) starts a new window after this step. Save essential working notes first."
   });
 }

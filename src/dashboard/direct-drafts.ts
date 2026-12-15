@@ -7,13 +7,13 @@ import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import { git, gitWorktrees, workingPreview } from "../workspace/development-workspace.js";
 import {
   directAdmin,
-  directDirectory,
   disconnected,
   originalCommit,
   pruneDirectLeftovers,
   removeDirectCheckout,
   savedStamp
 } from "./direct-workspace-service.js";
+import { directDrafts } from "./direct-draft-index.js";
 import { HttpError } from "./http.js";
 
 const hash = /^[a-f0-9]{64}$/;
@@ -36,9 +36,16 @@ export function createDirectDrafts(developmentRoot: string, workspaceRoot: strin
   const store = new LocalWorkspaceStore(workspaceRoot);
   async function active() {
     const owners = await store.projectTaskKeys();
-    return new Set(
-      owners.map(({ projectId, taskId }) => directDirectory({ developmentRoot }, projectId, taskId))
-    );
+    const result = new Set<string>();
+    for (let i = 0; i < owners.length; i += 16) {
+      const paths = await Promise.all(
+        owners
+          .slice(i, i + 16)
+          .map(({ projectId, taskId }) => directDrafts({ developmentRoot }, projectId, taskId).directories())
+      );
+      for (const directory of paths.flat()) result.add(directory);
+    }
+    return result;
   }
 
   async function identify(directory: string) {

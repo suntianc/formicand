@@ -125,8 +125,15 @@
               {
                 "type": "string",
                 "const": "rewrite"
+              },
+              {
+                "type": "string",
+                "const": "focus"
               }
             ]
+          },
+          "topic": {
+            "type": "string"
           },
           "text": {
             "type": "string",
@@ -245,6 +252,36 @@
       "parameters": {
         "type": "object",
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "inspect"
+              },
+              {
+                "type": "string",
+                "const": "fold"
+              },
+              {
+                "type": "string",
+                "const": "window"
+              }
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 12
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
           "reason": {
             "type": "string",
             "description": "Why a fresh window is useful now."

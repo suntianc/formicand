@@ -386,8 +386,6 @@ export default {
   绝对时间: "Absolute",
   辅助模型: "Utility model",
   压缩与标题: "Summaries and titles",
-  上下文管理: "Context management",
-  自动清理旧工具结果: "Clear old tool results automatically",
   跟随会话模型: "Same as the session",
   本机: "This machine",
   工作: "Work",

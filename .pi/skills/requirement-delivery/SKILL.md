@@ -20,7 +20,7 @@ For registration alone, check existing titles, aliases, rules, history and misc 
 
 ## Direct preview
 
-Use `project_preview` with `direct` to open or reuse this Task's isolated draft. Work in its directory. Verify the change and show it with `preview_direct` and the checks you ran. Continue refinements in the same draft. Leave it uncommitted unless asked to commit. Keep the draft and its commits for handoff. For a later request to deliver, load this skill with mode `development`.
+Use `project_preview` with `direct` to open or continue the selected draft. Give it a short `title`. For a separate trial, use `direct` with `draftId` set to `new` before writing. To resume an earlier goal, use `direct` with `draftId` set to `list` to identify the right draft, then call `direct` with that ID. Check the selected checkout before writing or promoting. A question alone leaves the draft unchanged. Work in its directory. Verify the change and show it with `preview_direct` and the checks you ran. Continue refinements in the same draft. Leave it uncommitted unless asked to commit. Keep the draft and its commits for handoff. For a later request to deliver, load this skill with mode `development`.
 
 ## Delivering a requirement
 

@@ -45,6 +45,12 @@ export interface DevelopmentBaseline {
   commit: string;
 }
 
+/** A Direct handoff records its local source as part of the new workspace
+ * identity before Git moves it. Earlier workspace ids have no such suffix. */
+export function directOrigin(workspaceId: string) {
+  return /^workspace_[a-f0-9-]+_direct_(original|[0-9a-f]{16})$/.exec(workspaceId)?.[1];
+}
+
 export interface DevelopmentWorkspace {
   workspaceId: string;
   backendId: string;

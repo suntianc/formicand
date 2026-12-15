@@ -4,6 +4,67 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
 
+test(
+  "an agent can fold completed reads, reject stale IDs and fetch originals without changing windows",
+  { timeout: 60000 },
+  async (t) => {
+    const tool = (action, rest = {}) => ({ name: "clear_context", arguments: { action, ...rest } });
+    let id, otherId;
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step <= 7) return read("chunk-" + (step - 1) + ".txt");
+      if (step === 8) return tool("inspect");
+      const last = withoutMainState(providerText({ messages: body.messages.slice(-1) }));
+      if (step === 9) {
+        const { candidates, remaining } = JSON.parse(last);
+        assert.ok(remaining > 0);
+        assert.deepEqual(
+          candidates.map((item) => item.file),
+          ["chunk-0.txt", "chunk-1.txt"]
+        );
+        assert.doesNotMatch(last, /CHUNK_0_MARKER|CHUNK_1_MARKER/);
+        id = candidates[0].id;
+        otherId = candidates[1].id;
+        return tool("fold", { ids: [id, "unknown"], summary: "Do not keep this suggestion." });
+      }
+      if (step === 10) {
+        assert.match(last, /eligible/);
+        assert.match(providerText(body), /CHUNK_0_MARKER/);
+        return tool("fold", { ids: [id], summary: "First read was the baseline." });
+      }
+      if (step === 11) {
+        const text = providerText(body);
+        assert.match(text, /First read was the baseline/);
+        assert.doesNotMatch(text, /CHUNK_0_MARKER/);
+        assert.match(text, /CHUNK_6_MARKER/);
+        assert.match(text, new RegExp("read_history id " + id));
+        return { name: "read_history", arguments: { id } };
+      }
+      if (step === 12) {
+        assert.match(last, /CHUNK_0_MARKER/);
+        return { name: "session_notes", arguments: { action: "focus", topic: "new", text: "Other topic" } };
+      }
+      if (step === 13) return tool("fold", { ids: [otherId], summary: "Cannot fold an earlier topic." });
+      assert.match(last, /eligible/);
+      assert.match(providerText(body), /CHUNK_1_MARKER/);
+      return { text: "Retrieved the original and protected other work." };
+    });
+    const { chunks } = evidence();
+    for (const [index, chunk] of chunks.entries())
+      await writeFile(join(fixture.project, "chunk-" + index + ".txt"), chunk);
+    await fixture.launch("Read the files and fold the completed part only.");
+    const history = await fixture.history();
+    assert.equal(
+      history.some((entry) => entry.type === "compaction"),
+      false
+    );
+    assert.deepEqual(
+      history.filter((entry) => entry.type === "context_edit").map((e) => e.targetId),
+      [id]
+    );
+    assert.equal(history.find((entry) => entry.id === id).message.toolName, "read");
+  }
+);
+
 const evidence = () => ({
   big: "RESULT_HEAD\n" + "middle ".repeat(1450) + "ORIGINAL_ONLY" + " middle".repeat(1450) + "\nRESULT_TAIL",
   // About 4.5K tokens each: four of them clear the 16K a 64K window asks for.
@@ -67,30 +128,55 @@ test(
 );
 
 test(
-  "with the settings switch off, old results stay however large the context grows",
+  "an imminent threshold can be avoided by clearing a smaller recoverable batch",
   { timeout: 60_000 },
   async (t) => {
-    const { big, chunks } = evidence();
     const fixture = await sessionContextFixture(
       t,
       (body, step) => {
-        if (step === 1) return read("big.txt");
-        if (step < 12) return read(`chunk-${step - 2}.txt`, step >= 9 ? 36000 : 1000);
-        assert.match(
-          providerText({ messages: body.messages.filter((m) => m.role === "tool") }),
-          /CHUNK_0_MARKER/
-        );
-        return { text: "Everything is still here." };
+        if (step === 1) return read("early.txt");
+        if (step <= 6) return read("small.txt", step === 6 ? 57000 : 1000);
+        assert.doesNotMatch(providerText(body), /CHUNK_0_MARKER/);
+        assert.match(providerText(body), /read_history id/);
+        assert.match(providerText(body), /RECENT_MARKER/);
+        return { text: "Continued in the same window." };
       },
-      { config: { contextTrim: false } }
+      { compaction: { enabled: true, reserveTokens: 8000, keepRecentTokens: 1 } }
     );
-    await writeFile(join(fixture.project, "big.txt"), big);
-    for (const [index, chunk] of chunks.entries())
-      await writeFile(join(fixture.project, `chunk-${index}.txt`), chunk);
-    await fixture.launch("Inspect all the evidence files in order.");
-    assert.equal((await fixture.history()).filter((entry) => entry.type === "context_edit").length, 0);
+    await writeFile(join(fixture.project, "early.txt"), evidence().chunks[0]);
+    await writeFile(join(fixture.project, "small.txt"), "RECENT_MARKER");
+    await fixture.launch("Read the evidence and check current progress.");
+    const entries = await fixture.history();
+    assert.equal(entries.filter((e) => e.type === "context_edit").length, 1);
+    assert.equal(fixture.summaries.length, 0);
+    assert.equal(
+      entries.some((e) => e.type === "compaction"),
+      false
+    );
   }
 );
+
+test("an explicit legacy override still disables automatic clearing", { timeout: 60_000 }, async (t) => {
+  const { big, chunks } = evidence();
+  const fixture = await sessionContextFixture(
+    t,
+    (body, step) => {
+      if (step === 1) return read("big.txt");
+      if (step < 12) return read(`chunk-${step - 2}.txt`, step >= 9 ? 36000 : 1000);
+      assert.match(
+        providerText({ messages: body.messages.filter((m) => m.role === "tool") }),
+        /CHUNK_0_MARKER/
+      );
+      return { text: "Everything is still here." };
+    },
+    { config: { contextTrim: false } }
+  );
+  await writeFile(join(fixture.project, "big.txt"), big);
+  for (const [index, chunk] of chunks.entries())
+    await writeFile(join(fixture.project, `chunk-${index}.txt`), chunk);
+  await fixture.launch("Inspect all the evidence files in order.");
+  assert.equal((await fixture.history()).filter((entry) => entry.type === "context_edit").length, 0);
+});
 
 test(
   "a 1M-token window starts clearing at 100K tokens, not at half the window",

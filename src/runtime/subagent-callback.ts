@@ -1,3 +1,4 @@
+import type { SubagentWorkPayload } from "./subagent-work.js";
 import { join } from "node:path";
 import { id, now } from "../domain/types.js";
 import { JsonlEventStore } from "../storage/event-store.js";
@@ -54,6 +55,7 @@ export async function enqueueMainCallback(input: {
   diagnostics: SubagentDiagnostics;
   error?: string;
   callbackMetadata?: Record<string, unknown>;
+  work?: SubagentWorkPayload;
 }): Promise<{ messageId: string; queued: boolean }> {
   const runRoot = join(input.workspaceRoot, input.taskId, "runs", input.runId);
   const inbox = new InboxStore(join(runRoot, "agents", "main", "inbox-store.json"));
@@ -69,6 +71,8 @@ export async function enqueueMainCallback(input: {
     state: "ready",
     payload: {
       ...input.callbackMetadata,
+      ...(input.work?.draftId ? { draftId: input.work.draftId } : {}),
+      ...(input.work?.developmentId ? { developmentId: input.work.developmentId } : {}),
       callId: input.callId,
       agentId: input.agentId,
       name: agentDisplayName(input.agentId),

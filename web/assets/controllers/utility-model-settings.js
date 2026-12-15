@@ -47,46 +47,21 @@ function installUtilityModelSettings({ select, request, refresh, showToast, erro
   return render;
 }
 
-/** Whether Main and Subagents clear old tool results once their context is large. */
-function installContextTrimSettings({ toggle, request, refresh, showToast, errorMessage }) {
-  let busy = false;
-  const render = (snapshot) => toggle.setAttribute("aria-checked", String(snapshot.contextTrim !== false));
-  toggle.addEventListener("click", async () => {
-    if (busy) return;
-    busy = true;
-    toggle.disabled = true;
-    const enabled = toggle.getAttribute("aria-checked") !== "true";
-    try {
-      render(await request("POST", { enabled }, "/api/model-settings/context-trim"));
-    } catch (error) {
-      showToast(errorMessage(error));
-      await refresh();
-    } finally {
-      busy = false;
-      toggle.disabled = false;
-    }
-  });
-  return render;
-}
-
 export function installGeneralModelSettings({ request, status, showToast, errorMessage }) {
   const select = document.querySelector("#utility-model-select");
-  const toggle = document.querySelector("#context-trim-toggle");
   let revision = 0;
   async function refresh() {
-    if (!select && !toggle) return;
+    if (!select) return;
     const read = ++revision;
     try {
       const snapshot = await status();
       if (read !== revision) return;
       renderUtility?.(snapshot);
-      renderTrim?.(snapshot);
     } catch (error) {
       if (read === revision) showToast(errorMessage(error));
     }
   }
   const controls = { request, refresh, showToast, errorMessage };
   const renderUtility = select && installUtilityModelSettings({ select, ...controls });
-  const renderTrim = toggle && installContextTrimSettings({ toggle, ...controls });
   return { refresh };
 }

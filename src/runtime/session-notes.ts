@@ -6,9 +6,14 @@ import { atomicWrite } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { sessionDataDirectory } from "../kit/session/tool-results.js";
 
-export function sessionNotesPath(session: ExtensionContext["sessionManager"]): string | undefined {
+export function sessionNotesPath(
+  session: ExtensionContext["sessionManager"],
+  workId?: string
+): string | undefined {
   if (!session.getSessionFile()) return;
-  const key = createHash("sha256").update(session.getSessionId()).digest("hex");
+  const key = createHash("sha256")
+    .update(session.getSessionId() + (workId ? "\0" + workId : ""))
+    .digest("hex");
   return join(sessionDataDirectory(session), "session-notes", `${key}.md`);
 }
 
