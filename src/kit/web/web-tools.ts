@@ -7,6 +7,7 @@ import { createRestSearchProvider } from "./rest-search-providers.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
 import {
   PAGE_READERS,
+  restWords,
   SearchServiceError,
   searchServiceLabel,
   type SearchServiceId,
@@ -60,8 +61,10 @@ interface WebConfig {
 /** A slow service gets this long; once one has answered, the rest get only the grace below. */
 const SERVICE_MS = 15_000;
 const GRACE_MS = 6_000;
-/** This computer gets this long to read a page before a service is asked. */
+/** This computer gets this long to read a page before a service is asked, and at most half the visit. */
 const LOCAL_READ_MS = 12_000;
+/** A service is not asked to read a page with less time than this left. */
+const SERVICE_READ_MIN_MS = 2_000;
 /** A page read on this computer with less text than this probably needs its scripts run. */
 const SHORT_PAGE_CHARS = 200;
 /** Services asked for one page after this computer could not read it; each request may cost the account. */
@@ -162,7 +165,7 @@ async function searchWeb(config: WebConfig, rawInput: unknown, signal: AbortSign
   });
   if (!asked.length)
     throw new Error(
-      `开着的搜索服务都在休息：${resting.map((rest) => `${searchServiceLabel(rest.service)}${restWords(rest)}`).join("；")}。未获得搜索结果。`
+      `开着的搜索服务都在休息：${resting.map((rest) => `${searchServiceLabel(rest.service)}${restLine(config, rest)}`).join("；")}。未获得搜索结果。`
     );
   const settled = await askAll(
     asked,
@@ -192,7 +195,7 @@ async function searchWeb(config: WebConfig, rawInput: unknown, signal: AbortSign
     ...(resting.length ? { resting } : {})
   };
   return sanitizeRecording(
-    { text: searchText(query, details, failures, resting), details },
+    { text: searchText(config, query, details, failures, resting), details },
     config.secrets
   ) as WebToolResult;
 }
@@ -235,6 +238,7 @@ function sourceKey(url: string): string {
 }
 
 function searchText(
+  config: WebConfig,
   query: string,
   details: { services: SearchServiceId[]; sources: MergedSource[] },
   failures: { service: SearchServiceId; message: string }[],
@@ -245,7 +249,7 @@ function searchText(
   ];
   for (const failure of failures) lines.push(`Not included: ${failure.message}`);
   for (const rest of resting)
-    lines.push(`Not asked: ${searchServiceLabel(rest.service)}${restWords(rest)}。`);
+    lines.push(`Not asked: ${searchServiceLabel(rest.service)}${restLine(config, rest)}。`);
   if (!details.sources.length) lines.push("", "No results.");
   details.sources.forEach((source, index) => {
     lines.push("", `[${index + 1}] ${oneLine(source.title ?? source.url)}`, `URL: ${source.url}`);
@@ -268,9 +272,16 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
   if (cached && Date.now() - cached.at < CACHE_MS) return visitResult(config, cached.page, cached.reader);
   const failures: { service: SearchServiceId | "local"; message: string }[] = [];
   let short: WebPage | undefined;
+  const rests = config.rests.read();
+  const readers = PAGE_READERS.flatMap((id) => {
+    const provider = config.providers.find((candidate) => candidate.id === id);
+    return provider && !rests[id] ? [provider] : [];
+  }).slice(0, SERVICE_READS);
   if (config.options.localRead !== false) {
+    // Half the visit stays for the services, when there are any to ask.
+    const local = readers.length ? Math.min(LOCAL_READ_MS, Math.floor(config.visitMs / 2)) : config.visitMs;
     try {
-      const page = await withWebDeadline(Math.min(LOCAL_READ_MS, config.visitMs), signal, (active) =>
+      const page = await withWebDeadline(local, signal, (active) =>
         readPageLocally(target, active, {
           maxPageBytes: config.maxPageBytes,
           allowPrivateAddresses: config.options.allowPrivateAddresses
@@ -296,17 +307,11 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
       });
     }
   }
-  const rests = config.rests.read();
-  const readers = PAGE_READERS.flatMap((id) => {
-    const provider = config.providers.find((candidate) => candidate.id === id);
-    return provider && !rests[id] ? [provider] : [];
-  }).slice(0, SERVICE_READS);
   for (const [index, provider] of readers.entries()) {
     // Readers still to come share what is left, so a stalled one leaves time for the next.
-    const left = Math.max(
-      1,
-      Math.floor((config.visitMs - (Date.now() - started) - 250) / (readers.length - index))
-    );
+    const remaining = config.visitMs - (Date.now() - started) - 250;
+    if (remaining < SERVICE_READ_MIN_MS) break;
+    const left = Math.max(SERVICE_READ_MIN_MS, Math.floor(remaining / (readers.length - index)));
     try {
       const page = await withWebDeadline(left, signal, (active) => provider.fetch(target, active));
       return remember(config, target, page, provider.id, failures);
@@ -440,8 +445,9 @@ function safe(config: WebConfig, message: string): string {
   return sanitizeRecording(message, config.secrets) as string;
 }
 
-function restWords(rest: ServiceRest): string {
-  return rest.reason === "quota" ? "今天的免费次数已用完" : "请求太频繁，稍后再试";
+function restLine(config: WebConfig, rest: { service: SearchServiceId } & ServiceRest): string {
+  const keyed = Boolean(config.options.services.find((service) => service.id === rest.service)?.apiKey);
+  return restWords(rest.reason, keyed);
 }
 
 function oneLine(value: string): string {

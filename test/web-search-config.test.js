@@ -150,6 +150,22 @@ test("status names every service and never a key", () => {
     publicWebSearchStatus({}, { ...HOME, FORMICAND_TAVILY_API_KEY: "x" }).managedByEnvironment,
     true
   );
+  // A blank key, in the environment or saved by hand, is no key: the page says what search uses.
+  const blank = publicWebSearchStatus(
+    { webSearch: { exaApiKey: "  ", deepseekApiKey: "" } },
+    { ...HOME, FORMICAND_TAVILY_API_KEY: " ", FORMICAND_DEEPSEEK_SEARCH_API_KEY: "" }
+  );
+  assert.deepEqual(
+    blank.services.map((service) => [service.id, service.hasKey]),
+    [
+      ["exa", false],
+      ["tavily", false],
+      ["firecrawl", false],
+      ["anysearch", false],
+      ["deepseek", false]
+    ]
+  );
+  assert.equal(configuredWebTools({ webSearch: { exaApiKey: "  " } }, HOME).services[0].apiKey, undefined);
 });
 
 test("a save changes only what it names and validates every field", () => {

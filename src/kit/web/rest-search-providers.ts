@@ -2,11 +2,10 @@ import { createHttpTransport } from "../model/http-transport.js";
 import { FINAL_STATUSES, PageAnswerError } from "./page-reader.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
 import {
-  nextUtcMidnight,
+  quotaRest,
   SearchServiceError,
   searchServiceLabel,
-  type SearchServiceId,
-  type ServiceRestReason
+  type SearchServiceId
 } from "./search-services.js";
 
 /** Tavily, Firecrawl, AnySearch and DeepSeek: one JSON request per call. Exa speaks MCP (exa-search-provider.ts). */
@@ -205,7 +204,14 @@ async function postJson(
       signal.throwIfAborted();
       throw new SearchServiceError(id, `${label} 网络连接失败；检查网络和代理后重试。`);
     }
-    const text = await boundedText(id, response, maxBytes);
+    let text: string;
+    try {
+      text = await boundedText(id, response, maxBytes);
+    } catch (error) {
+      if (error instanceof SearchServiceError) throw error;
+      signal.throwIfAborted();
+      throw new SearchServiceError(id, `${label} 的响应中途断开；稍后重试。`);
+    }
     let value: unknown;
     try {
       value = JSON.parse(text);
@@ -254,19 +260,19 @@ function statusFailure(
   const daily =
     /daily|per day|today|monthly|credit|exhausted|used up/i.test(said) ||
     (/quota/i.test(said) && !/minute|second|rate/i.test(said));
-  const rest = (reason: ServiceRestReason, until: number) => ({ reason, until });
   if (status === 402 || (status === 429 && daily))
     return new SearchServiceError(
       id,
-      `${label} HTTP ${status}：今天的免费次数或账户额度已用完${detail}。${keyed ? "检查账户额度。" : "可以在联网搜索设置里填写密钥。"}`,
-      rest("quota", nextUtcMidnight())
+      keyed
+        ? `${label} HTTP ${status}：账户额度已用完${detail}。检查账户额度，一小时后会再试。`
+        : `${label} HTTP ${status}：今天的免费次数已用完${detail}。可以在联网搜索设置里填写密钥。`,
+      quotaRest(keyed)
     );
   if (status === 429)
-    return new SearchServiceError(
-      id,
-      `${label} HTTP 429：请求太频繁${detail}，稍后再试。`,
-      rest("rate", Date.now() + retryAfterMs(response, body))
-    );
+    return new SearchServiceError(id, `${label} HTTP 429：请求太频繁${detail}，稍后再试。`, {
+      reason: "rate",
+      until: Date.now() + retryAfterMs(response, body)
+    });
   if (status === 401 || status === 403)
     return new SearchServiceError(
       id,

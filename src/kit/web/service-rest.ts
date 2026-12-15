@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isSearchServiceId, type SearchServiceId, type ServiceRestReason } from "./search-services.js";
 
@@ -27,26 +28,32 @@ export interface RestBook {
 }
 
 /**
- * The book kept in `file`; without one, only this book remembers. A file this
- * process cannot read or write is logged and the book carries on in memory:
- * a search that has its results does not fail over a hint.
+ * The book kept in `file`; without one, only this book remembers. When the
+ * file cannot be read or written, as while another process replaces it on
+ * Windows, the book goes on from what it last knew and tries the file again
+ * next time: a search that has its results does not fail over a hint.
  */
 export function restBook(file?: string): RestBook {
   let memory: ServiceRests = {};
-  let shared = file;
-  const fallBack = (action: string, error: unknown) => {
-    console.warn(
-      `[Formicand] 搜索服务休息记录${action}失败，改为只在本进程记录：${error instanceof Error ? error.message : String(error)}`
-    );
-    shared = undefined;
+  /** The file failed last time; it is logged once until it works again. */
+  let failing = false;
+  const failed = (action: string, error: unknown) => {
+    if (!failing)
+      console.warn(
+        `[Formicand] 搜索服务休息记录${action}失败，暂时只在本进程记录：${error instanceof Error ? error.message : String(error)}`
+      );
+    failing = true;
   };
   const read = (now = Date.now()): ServiceRests => {
     let stored = memory;
-    if (shared)
+    if (file)
       try {
-        stored = readFile(shared);
+        // Back from a failure, what this process learnt meanwhile joins the file at the next write.
+        stored = failing ? { ...readFile(file), ...memory } : readFile(file);
+        memory = stored;
+        failing = false;
       } catch (error) {
-        fallBack("读取", error);
+        failed("读取", error);
       }
     const current: ServiceRests = {};
     for (const [id, rest] of Object.entries(stored) as [SearchServiceId, ServiceRest][])
@@ -56,14 +63,21 @@ export function restBook(file?: string): RestBook {
   const update = (change: (rests: ServiceRests) => ServiceRests) => {
     const next = change(read());
     memory = next;
-    if (!shared) return;
+    if (!file) return;
+    // Each write has its own staging file, so two processes never share one.
+    const temporary = `${file}.${randomUUID()}.tmp`;
     try {
-      mkdirSync(dirname(shared), { recursive: true });
-      const temporary = `${shared}.${process.pid}.tmp`;
+      mkdirSync(dirname(file), { recursive: true });
       writeFileSync(temporary, `${JSON.stringify({ version: VERSION, services: next })}\n`, { mode: 0o600 });
-      renameSync(temporary, shared);
+      renameSync(temporary, file);
+      failing = false;
     } catch (error) {
-      fallBack("写入", error);
+      failed("写入", error);
+      try {
+        rmSync(temporary, { force: true });
+      } catch (cleanup) {
+        console.warn(`[Formicand] 没能删除搜索服务休息记录的临时文件 ${temporary}：${String(cleanup)}`);
+      }
     }
   };
   return {

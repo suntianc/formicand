@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { createHttpTransport } from "../model/http-transport.js";
 import { sanitizeRecording } from "../redact.js";
 import type { SearchProvider, WebSource } from "./search-provider.js";
-import { nextUtcMidnight, SearchServiceError } from "./search-services.js";
+import { quotaRest, SearchServiceError } from "./search-services.js";
 
 export const EXA_MCP_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
 export interface ExaOptions {
@@ -32,6 +32,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
   )
     throw new Error("Exa API key must be a single-line string");
   const secrets = options.exaApiKey ? [options.exaApiKey] : [];
+  const keyed = Boolean(options.exaApiKey);
   const call = async (name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
     signal.throwIfAborted();
     const http = createHttpTransport();
@@ -62,7 +63,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
           !(init?.method === "DELETE" && response.status === 405)
         ) {
           await response.body?.cancel();
-          throw httpFailure(response.status);
+          throw httpFailure(response.status, keyed);
         }
         if (!response.body) return response;
         let bytes = 0;
@@ -94,9 +95,9 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
       signal.throwIfAborted();
       if (result.isError) {
         const message = JSON.stringify(result.content);
-        if (/429|rate.?limit|too many requests/i.test(message)) throw httpFailure(429);
-        if (/quota|credit|402|payment/i.test(message)) throw httpFailure(402);
-        if (/401|403|unauthori|invalid.*key/i.test(message)) throw httpFailure(401);
+        if (/429|rate.?limit|too many requests/i.test(message)) throw httpFailure(429, keyed);
+        if (/quota|credit|402|payment/i.test(message)) throw httpFailure(402, keyed);
+        if (/401|403|unauthori|invalid.*key/i.test(message)) throw httpFailure(401, keyed);
         throw exaFailure("Exa 工具执行失败；稍后重试或在联网搜索设置中检查认证。未获得搜索结果。");
       }
       return sanitizeRecording(result, secrets);
@@ -149,12 +150,14 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
     }
   };
 }
-function httpFailure(status: number): SearchServiceError {
+function httpFailure(status: number, keyed: boolean): SearchServiceError {
   const next =
     status === 429
       ? "请求受到限流；稍后重试，或在联网搜索设置里填写 Exa 的密钥。不填密钥使用有额度限制。"
       : status === 402
-        ? "搜索额度不足；检查自有账户额度，或明天再用不填密钥的方式。"
+        ? keyed
+          ? "账户额度已用完；检查 Exa 账户额度，一小时后会再试。"
+          : "今天的免费次数已用完；明天再用，或在联网搜索设置里填写 Exa 的密钥。"
         : [401, 403].includes(status)
           ? "认证失败；检查联网搜索设置里 Exa 的密钥，或清除密钥改用不填密钥的方式。"
           : "服务暂不可用；稍后重试并检查网络和代理。";
@@ -162,7 +165,7 @@ function httpFailure(status: number): SearchServiceError {
     status === 429
       ? { reason: "rate" as const, until: Date.now() + 60_000 }
       : status === 402
-        ? { reason: "quota" as const, until: nextUtcMidnight() }
+        ? quotaRest(keyed)
         : undefined;
   return new SearchServiceError("exa", `Exa HTTP ${status}：${next} 未获得搜索结果。`, rest);
 }

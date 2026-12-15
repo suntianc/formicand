@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { createWebTools } from "../dist/src/kit/web/web-tools.js";
 import { restBook } from "../dist/src/kit/web/service-rest.js";
-import { nextUtcMidnight } from "../dist/src/kit/web/search-services.js";
+import { ACCOUNT_REST_MS, nextUtcMidnight } from "../dist/src/kit/web/search-services.js";
 
 const PROXY_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 
@@ -37,6 +37,13 @@ async function services(t, handlers) {
     requests.push(request);
     const reply = await handlers[service]?.(request);
     if (reply === "hang") return;
+    if (reply === "break") {
+      // Headers and the start of a body, then the connection drops.
+      res.writeHead(200, { "content-type": "application/json", "content-length": "4096" });
+      res.write('{"query":"q","results":[');
+      setTimeout(() => res.destroy(), 20);
+      return;
+    }
     const { status = 200, body = {}, headers = {} } = reply ?? { status: 404 };
     res.writeHead(status, { "content-type": "application/json", ...headers });
     res.end(typeof body === "string" ? body : JSON.stringify(body));
@@ -198,7 +205,7 @@ test("a spent daily quota rests the service until midnight UTC, shared through t
     .tools(["tavily", "firecrawl", "anysearch"])
     .get("search")
     .execute({ query: "q" });
-  assert.match(result.text, /AnySearch HTTP 402：今天的免费次数或账户额度已用完/);
+  assert.match(result.text, /AnySearch HTTP 402：今天的免费次数已用完/);
   const rests = restBook(fixture.restFile).read();
   assert.equal(rests.anysearch.reason, "quota");
   assert.equal(rests.anysearch.until, nextUtcMidnight());
@@ -316,4 +323,57 @@ test("visit refuses private addresses before any reader is asked", async (t) => 
       url
     );
   assert.equal(fixture.requests.length, 0);
+});
+
+test("an account with its own key that runs out of credit rests an hour, and says so", async (t) => {
+  let calls = 0;
+  const fixture = await services(t, {
+    firecrawl: () => {
+      calls++;
+      return { status: 402, body: { success: false, error: "Insufficient credits" } };
+    },
+    anysearch: () => anysearchResults([{ url: "https://example.org/a", title: "A" }])
+  });
+  const before = Date.now();
+  const tools = () => fixture.tools([{ id: "firecrawl", apiKey: "fc-key" }, "anysearch"]).get("search");
+  const result = await tools().execute({ query: "q" });
+  assert.match(
+    result.text,
+    /Firecrawl HTTP 402：账户额度已用完（Insufficient credits）。检查账户额度，一小时后会再试。/
+  );
+  assert.doesNotMatch(result.text, /免费次数/);
+  const rest = restBook(fixture.restFile).read().firecrawl;
+  assert.equal(rest.reason, "quota");
+  assert.ok(rest.until >= before + ACCOUNT_REST_MS && rest.until <= Date.now() + ACCOUNT_REST_MS);
+  assert.match((await tools().execute({ query: "q" })).text, /Not asked: Firecrawl账户额度已用完。/);
+  assert.equal(calls, 1);
+});
+
+test("a body that breaks off midway is that service's failure, in its own words", async (t) => {
+  const fixture = await services(t, {
+    tavily: () => "break",
+    anysearch: () => anysearchResults([{ url: "https://example.org/a", title: "A" }])
+  });
+  const result = await fixture.tools(["tavily", "anysearch"]).get("search").execute({ query: "q" });
+  assert.deepEqual(result.details.services, ["anysearch"]);
+  assert.match(result.text, /Not included: Tavily 的响应中途断开；稍后重试。/);
+});
+
+test("a rest file that fails once is tried again, and no staging file is left", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-rest-book-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const warn = t.mock.method(console, "warn", () => {});
+  const file = join(root, "rests.json");
+  // A folder where the file should be: neither reading nor replacing it works.
+  await mkdir(file);
+  const book = restBook(file);
+  book.record("tavily", { reason: "rate", until: Date.now() + 60_000 });
+  book.record("exa", { reason: "rate", until: Date.now() + 60_000 });
+  assert.deepEqual(Object.keys(book.read()).sort(), ["exa", "tavily"]);
+  assert.equal(warn.mock.callCount(), 1);
+  await rm(file, { recursive: true });
+  book.record("firecrawl", { reason: "quota", until: Date.now() + 60_000 });
+  // Another process now sees what this one knew.
+  assert.deepEqual(Object.keys(restBook(file).read()).sort(), ["exa", "firecrawl", "tavily"]);
+  assert.deepEqual(await readdir(root), ["rests.json"]);
 });

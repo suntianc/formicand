@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { SEARCH_SERVICES, type SearchServiceId } from "../src/kit/web/search-services.js";
@@ -13,6 +14,7 @@ import {
   usableServices,
   validateServiceChoices,
   withServiceChanges,
+  type SearchServiceChanges,
   type SearchServiceChoices
 } from "../src/kit/web/search-settings.js";
 import { restBook } from "../src/kit/web/service-rest.js";
@@ -85,6 +87,17 @@ function reusedKey(saved: SavedSearch, model: AgentModel | undefined, modelKey: 
     : undefined;
 }
 
+/** What has been read once for a request: the settings file and the saved keys. */
+interface SearchState {
+  saved: SavedSearch;
+  keys: Partial<Record<SearchServiceId, string>>;
+}
+
+async function readState(home: string, store: SecretStore): Promise<SearchState> {
+  const [saved, keys] = await Promise.all([readAgentSearch(home), searchKeys(store)]);
+  return { saved, keys };
+}
+
 /**
  * What the brain's search tools are given, keys included; null when search
  * is off or no service it chose can run.
@@ -98,7 +111,17 @@ export async function brainSearch(
 ): Promise<WebToolOptions | null> {
   const saved = await readAgentSearch(home);
   if (saved.enabled === false) return null;
-  const keys = await searchKeys(store);
+  return searchFrom(home, { saved, keys: await searchKeys(store) }, model, modelKey, env);
+}
+
+function searchFrom(
+  home: string,
+  { saved, keys }: SearchState,
+  model: AgentModel | undefined,
+  modelKey: string | undefined,
+  env: NodeJS.ProcessEnv
+): WebToolOptions | null {
+  if (saved.enabled === false) return null;
   const reused = reusedKey(saved, model, modelKey);
   const services = usableServices(
     chosen(saved, env),
@@ -121,9 +144,9 @@ export async function agentSearchStatus(
   modelKey: string | undefined,
   env: NodeJS.ProcessEnv = process.env
 ) {
-  const saved = await readAgentSearch(home);
-  const keys = await searchKeys(store);
-  const active = (await brainSearch(home, store, model, modelKey, env))?.services ?? [];
+  const state = await readState(home, store);
+  const { saved, keys } = state;
+  const active = searchFrom(home, state, model, modelKey, env)?.services ?? [];
   return {
     enabled: saved.enabled !== false,
     managedByEnvironment: env[SERVICES_ENV] !== undefined,
@@ -138,10 +161,13 @@ export async function agentSearchStatus(
   };
 }
 
+/** Saves waiting on the one before them, by home: each reads what the last one wrote. */
+const saving = new Map<string, Promise<void>>();
+
 /**
  * One save from the settings page: `enabled`, and per service
  * `{ enabled?, apiKey?, clearApiKey?, reuseModelKey? }` under `services`.
- * A blank key keeps the saved one.
+ * A blank key keeps the saved one. Saves from several devices go one at a time.
  */
 export async function saveAgentSearch(
   home: string,
@@ -154,6 +180,27 @@ export async function saveAgentSearch(
   if (input.enabled !== undefined && typeof input.enabled !== "boolean")
     throw new RequestInputError("enabled 必须为布尔值");
   const changes = parseServiceChanges(input.services);
+  const before = saving.get(home) ?? Promise.resolve();
+  // A failed save is its own caller's error; the next one still runs.
+  const run = before.then(() => writeSearch(home, store, input, changes));
+  const settled = run.then(
+    () => undefined,
+    () => undefined
+  );
+  saving.set(home, settled);
+  try {
+    await run;
+  } finally {
+    if (saving.get(home) === settled) saving.delete(home);
+  }
+}
+
+async function writeSearch(
+  home: string,
+  store: SecretStore,
+  input: Record<string, unknown>,
+  changes: SearchServiceChanges
+): Promise<void> {
   const saved = await readAgentSearch(home);
   const next: SavedSearch = {
     ...saved,
@@ -169,8 +216,13 @@ export async function saveAgentSearch(
     else if (key) await store.set(searchKeyName(id), key);
   }
   await mkdir(home, { recursive: true, mode: 0o700 });
-  const staged = `${searchFile(home)}.${String(process.pid)}.tmp`;
-  await writeFile(staged, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-  await rename(staged, searchFile(home));
+  const staged = `${searchFile(home)}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(staged, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+    await rename(staged, searchFile(home));
+  } catch (error) {
+    await rm(staged, { force: true });
+    throw error;
+  }
   restBook(searchRestFile(home)).clear(freshTryServices(changes));
 }

@@ -47,7 +47,9 @@ async function site(t, pages) {
       res.writeHead(404, { "content-type": "text/html" });
       return res.end("<h1>Not found</h1>");
     }
-    const { status = 200, type = "text/html; charset=utf-8", body = "", headers = {} } = page(req);
+    const reply = page(req);
+    if (reply === "hang") return;
+    const { status = 200, type = "text/html; charset=utf-8", body = "", headers = {} } = reply;
     res.writeHead(status, { "content-type": type, ...headers });
     res.end(body);
   });
@@ -306,4 +308,22 @@ test("GitHub file pages are read as raw text", () => {
     "https://raw.githubusercontent.com/nodejs/node/main/README.md"
   );
   assert.equal(readableAddress("https://github.com/nodejs/node"), "https://github.com/nodejs/node");
+});
+
+test("a slow page leaves half the visit for a service, and a short visit asks none in vain", async (t) => {
+  const web = await site(t, { "/slow": () => "hang", "/slower": () => "hang" });
+  const read = await web
+    .tools({ timeoutMs: 6_000 })
+    .get("visit")
+    .execute({ url: `${web.base}/slow` });
+  assert.equal(read.details.reader, "firecrawl");
+  assert.equal(web.scrapes.length, 1);
+  await assert.rejects(
+    web
+      .tools({ timeoutMs: 3_000 })
+      .get("visit")
+      .execute({ url: `${web.base}/slower` }),
+    /没有读到这个网页：本机读取超时。/
+  );
+  assert.equal(web.scrapes.length, 1);
 });
