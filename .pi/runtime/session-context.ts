@@ -1,24 +1,14 @@
 import { estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DIRECTORY_MARKER, TOPIC_MARKER } from "../../dist/src/runtime/session-work.js";
 import { basename } from "node:path";
 import { registerToolResultTrim } from "../../dist/src/kit/session/context-windows.js";
 import type { SessionContextUsage } from "../../dist/src/runtime/session-context-usage.js";
 import { atomicWrite } from "../../dist/src/storage/atomic-file.js";
-import { loadConfig } from "./helpers.ts";
 
 /** Results an agent still reads from: skills it loaded, answers it was given, the latest development record. */
 const PROTECTED_TOOLS = new Set(["load_skill", "askhuman"]);
 
-/** `enabled` is read at every turn's end; legacy configurations may still opt out of automatic pruning. */
-export function registerSessionContext(
-  pi: ExtensionAPI,
-  usagePath?: string,
-  enabled: () => boolean = () => loadConfig().contextTrim !== false
-) {
+export function registerSessionContext(pi: ExtensionAPI, usagePath?: string) {
   const folding = registerToolResultTrim(pi, {
-    enabled,
-    foldBoundary: (entry) =>
-      entry.type === "custom" && [DIRECTORY_MARKER, TOPIC_MARKER].includes(entry.customType),
     refetchable: [
       "browse_workspace",
       "get_task_status",
@@ -26,12 +16,23 @@ export function registerSessionContext(
       "read_attachment",
       "project_read"
     ],
-    keep: (results) => {
+    keep: (results, branch) => {
+      const returned = new Set<string>();
+      for (const entry of branch) {
+        if (entry.type !== "custom_message" || entry.customType !== "formicand-callback") continue;
+        const callback = entry.details as { callId?: string } | undefined;
+        if (callback?.callId) returned.add(callback.callId);
+      }
       const development = results.findLast(
         (message) => message.toolName === "project_development" || message.toolName === "project_preview"
       );
       return new Set(
-        results.filter((message) => PROTECTED_TOOLS.has(message.toolName) || message === development)
+        results.filter((message) => {
+          if (message.toolName !== "call_subagent" || message.isError)
+            return PROTECTED_TOOLS.has(message.toolName) || message === development;
+          const dispatch = message.details as { callId?: string } | undefined;
+          return !dispatch?.callId || !returned.has(dispatch.callId);
+        })
       );
     }
   });

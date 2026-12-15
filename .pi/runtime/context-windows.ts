@@ -54,8 +54,8 @@ export function registerContextWindows(
         ...rest
       }),
     capacityNotice: (remaining) =>
-      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large completed results. Fold only finished steps or save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
+      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large results. Mark finished ones with fold for priority cleanup. Save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
     clearContextTool:
-      "inspect lists eligible result IDs, file names for reads, savings and remaining tokens. Select IDs directly from inspect. fold with ids and a short summary removes finished outputs from the active context only. Originals remain in read_history. window (default) starts a new window after this step. Save essential working notes first."
+      "inspect lists eligible result IDs, file or command previews, estimated savings and remaining tokens. fold marks completed results by ids from inspect for priority cleanup when space is needed. An optional summary is saved with the mark. Originals remain in read_history. window (default) starts a new window after this step. Save essential working notes first."
   });
 }

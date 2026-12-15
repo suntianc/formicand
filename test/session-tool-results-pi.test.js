@@ -2,66 +2,129 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
 
+const contextTool = (action, rest = {}, usage) => ({
+  name: "clear_context",
+  arguments: { action, ...rest },
+  usage
+});
+const lastResult = (body) => withoutMainState(providerText({ messages: body.messages.slice(-1) }));
+const markedEntries = (history) =>
+  history.filter((entry) => entry.type === "custom" && entry.customType === "formicand-context-mark");
+const editedIds = (history) =>
+  history.filter((entry) => entry.type === "context_edit").map((entry) => entry.targetId);
+
 test(
-  "an agent can fold completed reads, reject stale IDs and fetch originals without changing windows",
+  "marks survive work changes and restart, precede duplicate results and leave the cached prefix alone",
   { timeout: 60000 },
   async (t) => {
-    const tool = (action, rest = {}) => ({ name: "clear_context", arguments: { action, ...rest } });
-    let id, otherId;
+    let marked, prefix;
     const fixture = await sessionContextFixture(t, (body, step) => {
-      if (step <= 7) return read("chunk-" + (step - 1) + ".txt");
-      if (step === 8) return tool("inspect");
-      const last = withoutMainState(providerText({ messages: body.messages.slice(-1) }));
-      if (step === 9) {
+      if (step === 1 || step === 4) return read("chunk-0.txt");
+      if (step === 2 || step === 3)
+        return { name: "bash", arguments: { command: "cat chunk-" + (step - 1) + ".txt" } };
+      if (step <= 9) return read("chunk-" + (step - 2) + ".txt");
+      if (step === 10)
+        return { name: "session_notes", arguments: { action: "focus", topic: "new", text: "Other topic" } };
+      if (step === 11 || step === 16) return contextTool("inspect");
+      const last = lastResult(body);
+      if (step === 12) {
         const { candidates, remaining } = JSON.parse(last);
         assert.ok(remaining > 0);
-        assert.deepEqual(
-          candidates.map((item) => item.file),
-          ["chunk-0.txt", "chunk-1.txt"]
-        );
-        assert.doesNotMatch(last, /CHUNK_0_MARKER|CHUNK_1_MARKER/);
-        id = candidates[0].id;
-        otherId = candidates[1].id;
-        return tool("fold", { ids: [id, "unknown"], summary: "Do not keep this suggestion." });
+        assert.doesNotMatch(last, /CHUNK_\d_MARKER/);
+        marked = candidates.find((item) => item.call === "call_3");
+        assert.equal(marked?.command, "cat chunk-2.txt");
+        assert.equal(candidates[0].file, "chunk-0.txt");
+        return contextTool("fold", { ids: [marked.id, "unknown"], summary: "Invalid batch." });
       }
-      if (step === 10) {
+      if (step === 13) {
         assert.match(last, /eligible/);
-        assert.match(providerText(body), /CHUNK_0_MARKER/);
-        return tool("fold", { ids: [id], summary: "First read was the baseline." });
+        return contextTool("inspect");
       }
-      if (step === 11) {
-        const text = providerText(body);
-        assert.match(text, /First read was the baseline/);
-        assert.doesNotMatch(text, /CHUNK_0_MARKER/);
-        assert.match(text, /CHUNK_6_MARKER/);
-        assert.match(text, new RegExp("read_history id " + id));
-        return { name: "read_history", arguments: { id } };
+      if (step === 14) {
+        assert.ok(JSON.parse(last).candidates.some((item) => item.id === marked.id));
+        prefix = body.messages.slice(0, -1);
+        return contextTool("fold", { ids: [marked.id] });
       }
-      if (step === 12) {
-        assert.match(last, /CHUNK_0_MARKER/);
-        return { name: "session_notes", arguments: { action: "focus", topic: "new", text: "Other topic" } };
+      if (step === 15) {
+        assert.equal(
+          last.trim(),
+          "Marked 1 result (~" + marked.tokens + " tokens). It will be released first when space is needed."
+        );
+        assert.deepEqual(body.messages.slice(0, prefix.length), prefix);
+        assert.doesNotMatch(providerText(body), /formicand-context-mark|Old tool result content cleared/);
+        return { text: "Continue after restart." };
       }
-      if (step === 13) return tool("fold", { ids: [otherId], summary: "Cannot fold an earlier topic." });
-      assert.match(last, /eligible/);
-      assert.match(providerText(body), /CHUNK_1_MARKER/);
-      return { text: "Retrieved the original and protected other work." };
+      if (step === 17) {
+        assert.ok(!JSON.parse(last).candidates.some((item) => item.id === marked.id));
+        assert.match(providerText(body), /CHUNK_2_MARKER/);
+        return read("chunk-8.txt", 36000);
+      }
+      if (step === 18) {
+        assert.doesNotMatch(providerText(body), /CHUNK_2_MARKER/);
+        assert.match(providerText(body), /CHUNK_1_MARKER/);
+        return { name: "read_history", arguments: { id: marked.id } };
+      }
+      assert.equal(step, 19);
+      assert.match(last, /CHUNK_2_MARKER/);
+      return { text: "Retrieved the original." };
     });
-    const { chunks } = evidence();
-    for (const [index, chunk] of chunks.entries())
+    for (const [index, chunk] of evidence().chunks.entries())
       await writeFile(join(fixture.project, "chunk-" + index + ".txt"), chunk);
-    await fixture.launch("Read the files and fold the completed part only.");
+    await fixture.launch("Mark one completed command from the previous topic.");
+    const before = await fixture.history();
+    assert.deepEqual(
+      markedEntries(before).map((entry) => entry.data),
+      [{ ids: [marked.id] }]
+    );
+    assert.deepEqual(editedIds(before), []);
+    await fixture.launch("Continue working.", { resume: true });
     const history = await fixture.history();
+    const results = before.filter((entry) => entry.message?.role === "toolResult");
+    assert.equal(markedEntries(history).length, 1);
+    assert.deepEqual(editedIds(history), [marked.id, results[0].id, results[3].id, results[4].id]);
     assert.equal(
       history.some((entry) => entry.type === "compaction"),
       false
     );
+    assert.deepEqual(history.slice(0, before.length), before);
+  }
+);
+
+test(
+  "a whole batch from inspect stays valid when another result leaves the protected five",
+  { timeout: 60000 },
+  async (t) => {
+    let ids, tokens;
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step === 1) return { name: "bash", arguments: { command: "cat sample.txt" } };
+      if (step <= 17) return read("sample.txt");
+      if (step === 18) return contextTool("inspect");
+      if (step === 19) {
+        const { candidates } = JSON.parse(lastResult(body));
+        assert.equal(candidates.length, 12);
+        assert.equal(candidates[11].command, "cat sample.txt");
+        ids = [candidates[0].id, candidates[11].id];
+        tokens = candidates[0].tokens + candidates[11].tokens;
+        return contextTool("fold", { ids });
+      }
+      assert.equal(step, 20);
+      assert.equal(
+        lastResult(body).trim(),
+        "Marked 2 results (~" + tokens + " tokens). They will be released first when space is needed."
+      );
+      return { text: "Marked both." };
+    });
+    await writeFile(join(fixture.project, "sample.txt"), "line\n".repeat(200));
+    await fixture.launch("Mark the command and one repeated read.");
+    const history = await fixture.history();
     assert.deepEqual(
-      history.filter((entry) => entry.type === "context_edit").map((e) => e.targetId),
-      [id]
+      markedEntries(history).map((entry) => entry.data),
+      [{ ids }]
     );
-    assert.equal(history.find((entry) => entry.id === id).message.toolName, "read");
+    assert.deepEqual(editedIds(history), []);
   }
 );
 
@@ -156,27 +219,145 @@ test(
   }
 );
 
-test("an explicit legacy override still disables automatic clearing", { timeout: 60_000 }, async (t) => {
-  const { big, chunks } = evidence();
-  const fixture = await sessionContextFixture(
-    t,
-    (body, step) => {
-      if (step === 1) return read("big.txt");
-      if (step < 12) return read(`chunk-${step - 2}.txt`, step >= 9 ? 36000 : 1000);
-      assert.match(
-        providerText({ messages: body.messages.filter((m) => m.role === "tool") }),
-        /CHUNK_0_MARKER/
-      );
-      return { text: "Everything is still here." };
-    },
-    { config: { contextTrim: false } }
-  );
-  await writeFile(join(fixture.project, "big.txt"), big);
-  for (const [index, chunk] of chunks.entries())
-    await writeFile(join(fixture.project, `chunk-${index}.txt`), chunk);
-  await fixture.launch("Inspect all the evidence files in order.");
-  assert.equal((await fixture.history()).filter((entry) => entry.type === "context_edit").length, 0);
+test(
+  "a mark and automatic trimming share the same batch even with a retired override",
+  { timeout: 60000 },
+  async (t) => {
+    let id;
+    const fixture = await sessionContextFixture(
+      t,
+      (body, step) => {
+        if (step <= 9) return read("chunk-" + (step - 1) + ".txt");
+        if (step === 10) return contextTool("inspect");
+        if (step === 11) {
+          const { candidates } = JSON.parse(lastResult(body));
+          id = candidates.find((item) => item.file === "chunk-3.txt").id;
+          return contextTool("fold", { ids: [id], summary: "Checked file 3." }, 36000);
+        }
+        assert.equal(step, 12);
+        const text = providerText(body);
+        assert.match(lastResult(body), /Marked 1 result/);
+        assert.doesNotMatch(text, /CHUNK_[0-3]_MARKER/);
+        assert.match(text, /CHUNK_4_MARKER/);
+        return { text: "Freed a full batch." };
+      },
+      { config: { contextTrim: false } }
+    );
+    for (const [index, chunk] of evidence().chunks.entries())
+      await writeFile(join(fixture.project, "chunk-" + index + ".txt"), chunk);
+    await fixture.launch("Mark and keep working.");
+    const entries = await fixture.history();
+    const results = entries.filter((entry) => entry.message?.role === "toolResult");
+    assert.deepEqual(
+      markedEntries(entries).map((entry) => entry.data),
+      [{ ids: [id], summary: "Checked file 3." }]
+    );
+    assert.deepEqual(editedIds(entries), [id, ...results.slice(0, 3).map((e) => e.id)]);
+  }
+);
+
+test("marking one small batch still waits for 82 percent pressure", { timeout: 60000 }, async (t) => {
+  let id;
+  const fixture = await sessionContextFixture(t, (body, step) => {
+    if (step === 1) return read("early.txt");
+    if (step <= 6) return read("small.txt");
+    if (step === 7) return contextTool("inspect");
+    if (step === 8) {
+      id = JSON.parse(lastResult(body)).candidates[0].id;
+      return contextTool("fold", { ids: [id], summary: "One result." }, 36000);
+    }
+    if (step === 9) {
+      assert.match(lastResult(body), /Marked 1 result/);
+      assert.match(providerText(body), /CHUNK_0_MARKER/);
+      return read("small.txt", 51000);
+    }
+    if (step === 10) {
+      assert.match(providerText(body), /CHUNK_0_MARKER/);
+      assert.match(providerText(body), /clear_context inspect/);
+      return read("small.txt", 53000);
+    }
+    assert.equal(step, 11);
+    assert.doesNotMatch(providerText(body), /CHUNK_0_MARKER/);
+    return { text: "Released under pressure." };
+  });
+  await writeFile(join(fixture.project, "early.txt"), evidence().chunks[0]);
+  await writeFile(join(fixture.project, "small.txt"), "RECENT_MARKER");
+  await fixture.launch("Check one file.");
+  assert.deepEqual(editedIds(await fixture.history()), [id]);
 });
+
+test(
+  "inspect limits shell previews, and only a delivered callback releases its dispatch",
+  { timeout: 60000 },
+  async (t) => {
+    const commands = [
+      "echo hello # plain " + "x".repeat(100),
+      "cat a.txt\nNEXT_LINE",
+      "curl -H 'Authorization: Bearer NOT_FOR_PREVIEW_1'",
+      "ENV_TOKEN='NOT_FOR_PREVIEW_2 with spaces' node report.js",
+      "demo --key NOT_FOR_PREVIEW_3",
+      'demo --data \'{"client_secret":"NOT_FOR_PREVIEW_4"}\'',
+      'run -Password "NOT_FOR_PREVIEW_5"'
+    ];
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step === 1) return read("tiny.txt");
+      if (step === 2) return { text: "Ready." };
+      if (step === 3) return contextTool("inspect");
+      if (step === 4) {
+        const last = lastResult(body);
+        const { candidates } = JSON.parse(last);
+        assert.doesNotMatch(last, /NOT_FOR_PREVIEW|NEXT_LINE|SECRET_RESULT/);
+        assert.ok(!candidates.some((item) => item.call.startsWith("recent")));
+        const shells = candidates.filter((item) => ["bash", "powershell"].includes(item.tool));
+        assert.equal(shells.length, commands.length);
+        assert.equal(shells[0].command.length, 80);
+        assert.equal(shells[1].command, "cat a.txt");
+        for (const item of shells) {
+          assert.ok(item.command.length <= 80);
+          assert.doesNotMatch(item.command, /[\r\n]/);
+        }
+        for (const item of shells.slice(2)) assert.match(item.command, /\[REDACTED\]/);
+        return read("tiny.txt", 53000);
+      }
+      assert.equal(step, 5);
+      const text = providerText(body);
+      for (const name of ["waiting", "skill", "answer", "recent"])
+        assert.ok(text.includes("SECRET_RESULT_" + name));
+      assert.doesNotMatch(text, /SECRET_RESULT_finished/);
+      return { text: "Kept the open call." };
+    });
+    await writeFile(join(fixture.project, "tiny.txt"), "OK");
+    await fixture.launch("Open a session.");
+    // Replay both platforms' command records without running the sample commands.
+    const session = SessionManager.open(await fixture.sessionFile());
+    const assistant = session.getBranch().find((e) => e.message?.stopReason === "toolUse").message;
+    function add(id, name, args = {}, details = {}, size = 18000) {
+      session.appendMessage({ ...assistant, content: [{ type: "toolCall", id, name, arguments: args }] });
+      return session.appendMessage({
+        role: "toolResult",
+        toolCallId: id,
+        toolName: name,
+        details,
+        content: [{ type: "text", text: "SECRET_RESULT_" + id + " " + "a".repeat(size) }],
+        isError: false,
+        timestamp: Date.now()
+      });
+    }
+    add("waiting", "call_subagent", {}, { callId: "pending" });
+    add("skill", "load_skill");
+    add("answer", "askhuman");
+    const finished = add("finished", "call_subagent", {}, { callId: "done" });
+    session.appendCustomMessageEntry("formicand-callback", "Done", true, {
+      callId: "done",
+      status: "succeeded"
+    });
+    for (const [i, command] of commands.entries())
+      add("cmd" + i, i === commands.length - 1 ? "powershell" : "bash", { command }, {}, 500);
+    for (let i = 0; i < 5; i++) add("recent" + i, "read", { path: "recent-" + i }, {}, i < 2 ? 5 : 1000);
+    await fixture.launch("Check eligible results.", { resume: true });
+    assert.deepEqual(editedIds(await fixture.history()), [finished]);
+  }
+);
 
 test(
   "a 1M-token window starts clearing at 100K tokens, not at half the window",

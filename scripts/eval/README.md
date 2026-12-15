@@ -2,6 +2,22 @@
 
 用同一组真实任务比较提示词和开发流程的改动。2026-11-20 与 2026-11-23 的实测记录随设计文档一起归档，原文见 [架构决定历史](../../docs/adr-history.md)。
 
+## 上下文标记与自动清理
+
+[标记场景](../../test/context-marking-eval.test.js)使用隔离的临时目录和合成日志。第一轮执行三次命令并读取五份报告，让模型自行找到已结算日志的结果编号并标记，保留重复的基线输出。第二轮重启 Pi，接续原会话读取五份核对文件，直到超过 96,000 token 窗口的起清线。两轮均禁止换窗。
+
+在仓库根目录运行。默认用本地模拟模型，只有第二条测试命令会调用付费模型。
+
+```sh
+npm run build:runtime
+FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-marking-eval
+EVAL_CONTEXT_MARKING=deepseek FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-marking-eval
+```
+
+实测经本机网关 `http://127.0.0.1:3425/v1` 使用 `workbuddy/deepseek-v4.1-flash`。需要认证时通过环境变量 `EVAL_CONTEXT_MARKING_KEY` 提供，不读取桌面版凭据。查看输出中的两行 JSON。第一行应有 `atMark < start` 和 `prefixUnchanged: true`。第二行应有 `atCleanup > start`，首批 `released` 的前两项依次为第一行的 `marked` 和第二行的 `repeated`。模型漏标、提前清理、修改旧记录或顺序不符都会导致验收失败。
+
+## 项目任务集
+
 ```sh
 npm run build
 node scripts/eval/run.mjs [--tasks fix,due] [--repeat 2] [--label 名字] [--context-window 40000]
