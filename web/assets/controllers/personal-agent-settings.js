@@ -514,8 +514,9 @@ export function installPersonalAgentSettings({
 
   async function render() {
     const mine = ++generation;
-    // A save still on its way belongs to the page drawn before; this one reads anew.
+    // A save or a read still on its way belongs to the page drawn before; this one reads anew.
     searchSaving = false;
+    searchReading++;
     modelReading++;
     model = undefined;
     if (panel.querySelector("[data-pa-model]")) paintDetail();
