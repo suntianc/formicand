@@ -88,7 +88,8 @@ export function expandService(list, id, open) {
 
 /**
  * Show each service as saved: state, switch, key hint and clear button. Typed
- * keys stay. `locked` turns every control off, as while a save is on its way.
+ * keys stay. `locked` turns every control off, as while a save is on its way;
+ * so does search being off, which greys the whole list.
  */
 export function showServices(list, status, { locked = false } = {}) {
   for (const service of status.services) {
@@ -98,29 +99,26 @@ export function showServices(list, status, { locked = false } = {}) {
     const line = item.querySelector("[data-service-state]");
     line.textContent = state.text;
     line.classList.toggle("is-warn", Boolean(state.warn));
+    const off = locked || !status.enabled;
     const toggle = item.querySelector("[data-service-enabled]");
     toggle.setAttribute("aria-checked", String(service.enabled && usable(service)));
-    toggle.disabled = locked || !usable(service);
+    toggle.disabled = off || !usable(service);
     item.classList.toggle("is-off", !status.enabled);
+    item.querySelector("[data-service-expand]").disabled = !status.enabled;
     const key = item.querySelector("[data-service-key]");
     key.placeholder = service.hasKey ? ui("已保存，留空保留原密钥") : ui("粘贴 API 密钥");
     item.querySelector("[data-service-clear]").hidden = !service.hasKey;
     for (const control of item.querySelectorAll(
       "[data-service-key], [data-service-save], [data-service-clear]"
     ))
-      control.disabled = locked;
+      control.disabled = off;
     const reuse = item.querySelector("[data-service-reuse]");
     if (reuse) {
       reuse.checked = service.reuseModelKey === true;
-      reuse.disabled = locked || (!service.modelKeyAvailable && !service.reuseModelKey);
+      reuse.disabled = off || (!service.modelKeyAvailable && !service.reuseModelKey);
       reuse.title = service.modelKeyAvailable ? "" : ui("还没有 DeepSeek 模型连接");
     }
   }
-}
-
-/** A service that cannot run without a key opens where the key goes. */
-export function expandWaiting(list, status) {
-  for (const service of status.services) if (!usable(service)) expandService(list, service.id, true);
 }
 
 /** The keys typed and not yet saved, by service. */

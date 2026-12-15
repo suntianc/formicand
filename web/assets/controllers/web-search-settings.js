@@ -1,11 +1,9 @@
 import { ui } from "../ui/language.js";
 import { createSettingsModal } from "./settings-modal.js";
 import { icon } from "../ui/icons.js";
-import { escapeHtml as esc } from "../ui/html.js";
 import { createSettingsBackend } from "./settings-backend.js";
 import {
   bindServiceList,
-  expandWaiting,
   listMatches,
   restoreKeys,
   searchSummary,
@@ -39,12 +37,11 @@ export function installWebSearchSettings({ showToast, host, api, identity = () =
   row.className = "profile-setting";
   row.innerHTML = ui`<span class="settings-row-copy"><span class="settings-row-icon">${icon("search")}</span><span><strong>联网搜索</strong><small data-search-status></small></span></span><button type="button" class="app-button is-secondary" data-search-open aria-label="管理联网搜索">配置${icon("chevron-right")}</button>`;
   document.querySelector("#profile-settings-tools").append(row);
-  const hint = ui("搜索词会同时发给开着的服务。读网页先在本机读，读不到再交给它们。");
   const panel = document.createElement("div");
   panel.className = "modal-backdrop settings-backdrop";
   panel.hidden = true;
   panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="web-search-title">
-    <header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back autofocus aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div class="search-settings-title"><h2 id="web-search-title">联网搜索</h2><span class="model-info" role="img" aria-label="${esc(hint)}" title="${esc(hint)}">${icon("info")}</span></div><button class="settings-nav-button" type="button" data-search-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header>
+    <header class="settings-heading"><div><h2 id="web-search-title">联网搜索</h2></div><button class="settings-nav-button" type="button" data-search-close autofocus aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header>
     <form class="settings-form"><div class="settings-scroll settings-form-content">
       <p class="settings-status" data-search-state role="status"></p>
       <div class="settings-group-head search-services-head"><h3 class="settings-group-title" data-search-count>搜索服务</h3><span class="settings-group-spacer"></span><button type="button" class="ui-switch" role="switch" data-search-enabled aria-checked="false" aria-label="联网搜索"></button></div>
@@ -88,7 +85,7 @@ export function installWebSearchSettings({ showToast, host, api, identity = () =
       restoreKeys(list, keys);
     }
     row.querySelector("[data-search-status]").textContent = searchSummary(value);
-    stateLine.textContent = value.enabled ? "" : ui("联网搜索已关闭");
+    stateLine.textContent = "";
     panel.querySelector("[data-search-count]").textContent = servicesHeading(value);
     master.setAttribute("aria-checked", String(value.enabled));
     lock();
@@ -191,7 +188,6 @@ export function installWebSearchSettings({ showToast, host, api, identity = () =
       managed = value.managedByEnvironment;
       loaded = true;
       display(value);
-      expandWaiting(list, value);
       errorLine.textContent = managed ? ui("搜索设置由启动环境管理，请在启动配置中修改。") : "";
     } catch (error) {
       if (current !== revision) return;

@@ -7,15 +7,16 @@ async function openOverview(page, section = "general") {
   return openSettings(page, section);
 }
 
-test("settings navigation returns from a subpage to the page that opened it", async ({ page }) => {
+test("closing a settings subpage returns to the page that opened it", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const overview = await openOverview(page, "tools");
     await overview.locator("[data-search-open]").click();
     const search = page.getByRole("dialog", { name: "联网搜索", exact: true });
-    await expect(search.getByRole("button", { name: "返回设置", exact: true })).toBeVisible();
-    await search.getByRole("button", { name: "返回设置", exact: true }).click();
+    // Closing already returns to settings, so the page has no back button of its own.
+    await expect(search.getByRole("button", { name: "返回设置", exact: true })).toHaveCount(0);
+    await search.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(overview).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(overview.locator("[data-search-open]")).toBeFocused();
@@ -29,11 +30,10 @@ const settingsPages = [{ section: "tools", entry: "[data-search-open]", title: "
 
 async function assertNavigation(dialog) {
   const heading = dialog.locator(".settings-heading");
-  for (const name of ["返回设置", "关闭设置"]) {
-    const button = heading.getByRole("button", { name, exact: true });
-    await expect(button).toHaveAttribute("aria-label", name);
-    await expect(button).toBeInViewport();
-  }
+  const button = heading.getByRole("button", { name: "关闭设置", exact: true });
+  await expect(button).toHaveAttribute("aria-label", "关闭设置");
+  await expect(button).toBeInViewport();
+  await expect(heading.getByRole("button")).toHaveCount(1);
   await expect(
     dialog.locator(".modal-actions").getByRole("button", { name: /^(关闭|完成|关闭设置)$/ })
   ).toHaveCount(0);
@@ -58,10 +58,12 @@ for (const theme of ["dark", "light"]) {
         await assertNavigation(dialog);
         await expect(page.getByRole("dialog")).toHaveCount(1);
         expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await expect(dialog.getByRole("button", { name: "返回设置", exact: true })).toBeFocused();
+        const close = dialog.getByRole("button", { name: "关闭设置", exact: true });
+        await expect(close).toBeFocused();
         await page.keyboard.press("Tab");
-        await expect(dialog.getByRole("button", { name: "关闭设置", exact: true })).toBeFocused();
+        await expect(close).not.toBeFocused();
         await page.keyboard.press("Shift+Tab");
+        await expect(close).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(overview).toBeVisible();
         await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -76,7 +78,7 @@ for (const theme of ["dark", "light"]) {
   });
 }
 
-test("returning from search settings preserves unsaved fields and secret drafts", async ({ page }) => {
+test("closing search settings preserves unsaved fields and secret drafts", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
@@ -85,7 +87,7 @@ test("returning from search settings preserves unsaved fields and secret drafts"
     const search = page.getByRole("dialog", { name: "联网搜索", exact: true });
     await search.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
     await search.locator('[name="exaApiKey"]').fill("synthetic-search-navigation-key");
-    await search.getByRole("button", { name: "返回设置", exact: true }).click();
+    await search.getByRole("button", { name: "关闭设置", exact: true }).click();
     await overview.locator("[data-search-open]").click();
     await expect(search.locator('[name="exaApiKey"]')).toHaveValue("synthetic-search-navigation-key");
     await search.getByRole("button", { name: "关闭设置", exact: true }).click();
@@ -206,7 +208,7 @@ for (const { section, entry, title, endpoint, control } of [
       await input.click();
       await started;
       await expect(input).toBeDisabled();
-      await dialog.getByRole("button", { name: "返回设置", exact: true }).click();
+      await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
       await expect(overview).toBeVisible();
       const response = page.waitForResponse(
         (response) => response.request().method() === "POST" && response.url().endsWith(`/api/${endpoint}`)

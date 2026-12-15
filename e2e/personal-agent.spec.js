@@ -765,6 +765,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(searchRow("exa").getByRole("switch")).toHaveAttribute("aria-checked", "true");
     await expect(searchRow("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
     await expect(searchRow("deepseek").getByRole("switch")).toBeDisabled();
+    // Folded like the others until its key is asked for.
+    await expect(searchRow("deepseek").locator("[data-service-key]")).toBeHidden();
+    await searchRow("deepseek").getByRole("button", { name: "设置 DeepSeek 的密钥" }).click();
     await expect(searchRow("deepseek").getByRole("checkbox")).toBeDisabled();
     await searchRow("tavily").getByRole("switch").click();
     await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 2 家");
