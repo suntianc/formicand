@@ -48,10 +48,7 @@ export function installWebSearchSettings({ showToast, host, api, identity = () =
       <div data-search-services></div>
     </div><div class="settings-feedback"><p data-search-error role="alert"></p></div></form></section>`;
   document.body.append(panel);
-  const dialog = createSettingsModal(panel, panel.querySelector("[data-search-close]"), {
-    host,
-    returnFocus: () => row.querySelector("[data-search-open]").focus()
-  });
+  const dialog = createSettingsModal(panel, panel.querySelector("[data-search-close]"), { host });
   const form = panel.querySelector("form");
   const list = panel.querySelector("[data-search-services]");
   const master = panel.querySelector("[data-search-enabled]");
