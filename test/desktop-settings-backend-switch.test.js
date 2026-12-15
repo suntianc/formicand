@@ -31,6 +31,7 @@ const searchStatus = (enabled) => ({
     id,
     label: id,
     keyless: id !== "deepseek",
+    keyUrl: `https://${id}.invalid/keys`,
     enabled: id !== "deepseek",
     hasKey: false,
     active: enabled && id !== "deepseek",
@@ -71,10 +72,8 @@ function searchFixture(t, intercept) {
   });
   const panel = document.querySelector(".settings-backdrop");
   const form = panel.querySelector("form");
-  const elements = Object.fromEntries(
-    [...form.querySelectorAll("[name]")].map((element) => [element.name, element])
-  );
-  Object.defineProperty(form, "elements", { value: elements });
+  // The rows are drawn from the status each backend returns, so fields are looked up when used.
+  const elements = new Proxy({}, { get: (_, name) => form.querySelector(`[name="${String(name)}"]`) });
   const master = panel.querySelector("[data-search-enabled]");
   return {
     panel,
@@ -96,7 +95,7 @@ function searchFixture(t, intercept) {
       panel.querySelector("[data-search-close]").click();
     },
     async save() {
-      form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+      panel.querySelector('[data-service="exa"] [data-service-save]').click();
       await tick();
     },
     async toggle() {

@@ -4,6 +4,7 @@ import { formicandProviderId } from "../../src/kit/model/model-profile.js";
 import { DEFAULT_LEVELS, fitLevel } from "../../src/kit/model/model-levels.js";
 import { DEFAULT_CONTEXT_WINDOW, type PiThinkingLevel } from "../../src/kit/model/model-settings.js";
 import { modelsDevModel } from "../../src/kit/model/models-dev.js";
+import type { WebToolOptions } from "../../src/kit/web/web-tools.js";
 import type { AgentModel } from "../model.js";
 
 /** The connection id that names the brain's provider; it has one connection. */
@@ -16,6 +17,8 @@ export const BRAIN_KEY_ENV = "FORMICAND_AGENT_BRAIN_KEY";
 export const BRAIN_HOME_ENV = "FORMICAND_AGENT_BRAIN_HOME";
 /** The secrets of the installed MCP servers, as stored; the extension fills them in and drops the variable. */
 export const BRAIN_MCP_SECRETS_ENV = "FORMICAND_AGENT_BRAIN_MCP_SECRETS";
+/** The search services and their keys, as JSON (null when search is off); read and removed like the key. */
+export const BRAIN_SEARCH_ENV = "FORMICAND_AGENT_BRAIN_SEARCH";
 
 /** What the extension needs to declare the brain's model to Pi. */
 export interface BrainModel extends AgentModel {
@@ -91,7 +94,13 @@ const sourceFile = (relative: string) => fileURLToPath(new URL(relative, import.
  * working folder adds nothing, and its Pi directory is in the data home, out
  * of the tools' reach. Commands and relative paths start in the working folder.
  */
-export function brainLaunch(home: string, model: BrainModel, key: string, mcpSecrets = "") {
+export function brainLaunch(
+  home: string,
+  model: BrainModel,
+  key: string,
+  mcpSecrets = "",
+  search: WebToolOptions | null = null
+) {
   const paths = brainPaths(home);
   const args = [
     piEntry(),
@@ -130,7 +139,8 @@ export function brainLaunch(home: string, model: BrainModel, key: string, mcpSec
     [BRAIN_MODEL_ENV]: JSON.stringify(model),
     [BRAIN_KEY_ENV]: key,
     [BRAIN_HOME_ENV]: home,
-    [BRAIN_MCP_SECRETS_ENV]: mcpSecrets
+    [BRAIN_MCP_SECRETS_ENV]: mcpSecrets,
+    [BRAIN_SEARCH_ENV]: JSON.stringify(search)
   };
   return { args, env, cwd: paths.work, paths };
 }

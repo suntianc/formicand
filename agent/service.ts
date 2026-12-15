@@ -38,6 +38,7 @@ import {
   saveAgentThinking,
   testAgentModel
 } from "./model.js";
+import { agentSearchStatus, saveAgentSearch } from "./search.js";
 import { LinkServer, linkPort } from "./link-server.js";
 import { PairingCodes } from "./pairing.js";
 import { readProfile, saveProfile } from "./profile.js";
@@ -163,6 +164,8 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/model\/thinking$/],
   ["PUT", /^\/model\/thinking$/],
   ["POST", /^\/model\/list$/],
+  ["GET", /^\/search$/],
+  ["PUT", /^\/search$/],
   ["GET", /^\/profile$/],
   ["PUT", /^\/profile$/],
   ["GET", /^\/memory$/],
@@ -263,6 +266,11 @@ export async function startAgentService(options: {
    * address must bring the key for it: the saved key is never sent somewhere
    * a paired device chose, so a lost device cannot walk off with it.
    */
+  async function searchStatus() {
+    const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
+    return agentSearchStatus(options.home, store, model, key);
+  }
+
   async function modelRequest(request: IncomingMessage, fromDevice: boolean) {
     const input = await modelInput(request);
     if (fromDevice && input.changes.baseUrl !== undefined && !input.key?.trim()) {
@@ -344,6 +352,13 @@ export async function startAgentService(options: {
     } else if (request.method === "POST" && request.url === "/model/test") {
       const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));
+    } else if (request.method === "GET" && request.url === "/search") {
+      json(response, 200, await searchStatus());
+    } else if (request.method === "PUT" && request.url === "/search") {
+      await saveAgentSearch(options.home, store, await readBody(request));
+      // The brain is given its search services when it starts.
+      brain.reload();
+      json(response, 200, await searchStatus());
     } else if (request.method === "GET" && request.url === "/profile")
       json(response, 200, await readProfile(options.home));
     else if (request.method === "PUT" && request.url === "/profile") {
