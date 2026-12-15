@@ -102,6 +102,7 @@ Open **Files** at the top of a conversation to find attachments, deliverables, p
 - **Read and search.** Drag the divider to resize the reader, or double-click to reset it. Use `⌘F` or `Ctrl+F` to find text. Returning to a file restores your reading position. In narrow windows, press `Esc` to return to the conversation.
 - **Preview and source.** Switch between the rendered view and source for Markdown, static HTML, CSV, TSV and Mermaid. HTML keeps embedded styles and blocks scripts and external resources. Markdown links show site icons.
 - **Documents and images.** Preview images, PDFs, text, code, single-column Word documents (`.docx`) and read-only Excel sheets (`.xlsx`). PowerPoint (`.pptx`) previews show extracted text. Word and Excel files over 20 MiB or those that fail to render fall back to extracted text or a download. Hold `⌘` or `Ctrl` while clicking a file link to open it in the system default app.
+- **Attachments.** Dropping, choosing or pasting a file stores a copy. To reference a live original on this computer, use the `+` menu or hold `Option` or `Alt` while dropping a file. Dropping a folder references its immediate listing. Main accepts up to 10 attachments per message, 25 MiB each and 100 MiB combined. Patches, notebooks, archives and audio or video are supported. Some formats require [local extraction tools](docs/development.md#附件读取) on the computer doing the work.
 
 ## Formicand Queen
 
@@ -126,7 +127,7 @@ Join both computers to the same Tailscale network. Open the pairing window on th
 
 A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
 
-**Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Attachments start uploading when selected. Each message accepts up to 10 files of up to 20 MiB each.
+**Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Choosing or dropping a file starts uploading a copy. Each message accepts up to 10 files of up to 20 MiB each. Use `@` to reference items in Queen’s working folder. References to local originals are available only when the desktop verifies that Queen runs on this computer. If you hold `Option` or `Alt` while dropping a file on a remote Queen, the transfer waits for you to click **Upload a copy**.
 
 ### Install Queen on Linux
 

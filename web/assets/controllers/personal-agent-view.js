@@ -12,7 +12,7 @@ import { createVisiblePoll } from "../ui/visible-poll.js";
 import { replyTime } from "../ui/time-format.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
-import { formatArtifactSize } from "../artifacts.js";
+import { sentAttachments } from "../ui/attachment-cards.js";
 import { letterMark } from "../ui/letter-mark.js";
 import { agentOffers, upgradeNeeded } from "./personal-agent-client.js";
 import { avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
@@ -124,18 +124,7 @@ export function createTurns() {
   };
 }
 
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i;
-
-/** The files a message carried, as cards above its words, as Formicand shows a message's uploads. */
-function filesMarkup(files = []) {
-  if (!files.length) return "";
-  return `<div class="message-attachments message-uploads pa-files">${files
-    .map(
-      (file) =>
-        `<span class="upload-card" title="${esc(`${file.name} · ${formatArtifactSize(file.size)}`)}">${icon(IMAGE_FILE.test(file.name) ? "image" : "paperclip")}<span>${esc(file.name)}</span></span>`
-    )
-    .join("")}</div>`;
-}
+const filesMarkup = (files) => sentAttachments(files, true);
 
 /** Sources shown whole at the head of the stack; the next ones fade out behind them. */
 const SOURCES_SHOWN = 5;
@@ -428,11 +417,31 @@ export function createPersonalAgentView({
     else if (event.target.closest("[data-pa-open]")) open();
   });
 
+  let refreshRevision = 0;
+  let pairing = 0;
   async function refreshStatus() {
     if (!client.available) return;
-    status = await client.status();
+    const revision = ++refreshRevision;
+    const next = await client.status();
+    if (revision !== refreshRevision) return;
+    const switched = status?.agent?.fingerprint !== next.agent?.fingerprint;
+    if (switched) {
+      pairing++;
+      sending = false;
+      stopping = false;
+      profile = null;
+      historyOpen.clear();
+      activityOpen.clear();
+      errorOpen.clear();
+      dismissedUpdate = null;
+      forgetConversation();
+      list.replaceChildren();
+    }
+    status = next;
+    client.bindAgent?.(status.agent?.fingerprint);
+    extras?.select(status.agent);
     if (!paired() && opened) close();
-    keepFollowing();
+    if (paired() && !following && !document.hidden) void follow();
     renderSidebar();
     paintTopbar();
   }
@@ -569,6 +578,7 @@ export function createPersonalAgentView({
     }
     pane.classList.toggle("is-greeting", !parts.length);
     reconcileMarkup(list, parts.length ? parts.join("") : queenWelcome());
+    extras?.hydrate(list);
     if (near) list.scrollTop = list.scrollHeight;
   }
   // Opening a fold or a row draws what it holds; `toggle` does not bubble, so it is caught on the way down.
@@ -739,7 +749,12 @@ export function createPersonalAgentView({
     sendButton.setAttribute("aria-busy", String(sending));
     const uploading = Boolean(extras?.uploading());
     sendButton.disabled =
-      sending || uploading || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+      sending ||
+      uploading ||
+      !agentStatus ||
+      Boolean(offline) ||
+      Boolean(mismatch) ||
+      brain?.state === "unconfigured";
     sendButton.title = sending ? ui("正在发送…") : uploading ? ui("文件还在上传") : ui("发送（Enter）");
   }
   input.addEventListener("input", paintComposer);
@@ -772,32 +787,37 @@ export function createPersonalAgentView({
     const text = input.value;
     const files = extras?.files() ?? [];
     if ((!text.trim() && !files.length) || sendButton.disabled) return;
+    const target = pairing;
     sending = true;
     paintComposer();
     try {
-      if (await post(text, files)) {
+      if ((await post(text, files)) && target === pairing) {
         if (input.value === text) input.value = "";
         extras?.sent(files);
       }
     } finally {
-      sending = false;
-      paintComposer();
+      if (target === pairing) {
+        sending = false;
+        paintComposer();
+      }
     }
   }
 
   /** Send a message, and the files kept for it, to the brain; false when it was refused, after saying why. */
   async function post(text, files = []) {
+    const target = pairing;
     try {
       const { id } = await client.request("/brain/messages", {
         method: "POST",
         body: files.length ? { text, files: files.map((file) => file.path) } : { text }
       });
+      if (target !== pairing) return false;
       turns.sent(id, text, files);
       schedulePaint();
       list.scrollTop = list.scrollHeight;
       return true;
     } catch (error) {
-      showToast(error.message);
+      if (target === pairing) showToast(error.message);
       return false;
     }
   }
@@ -851,8 +871,9 @@ export function createPersonalAgentView({
     const early = [];
     let loaded = false;
     try {
-      agentStatus = await client.request("/status", { signal: controller.signal });
+      const info = await client.request("/status", { signal: controller.signal });
       if (following !== controller) return;
+      agentStatus = info;
       mismatch = upgradeNeeded(agentStatus);
       extras?.setAgent(mismatch ? null : agentStatus);
       if (mismatch) {
@@ -863,6 +884,7 @@ export function createPersonalAgentView({
       const started = new Promise((resolve) => (ready = resolve));
       const streamed = client.follow(
         (value) => {
+          if (following !== controller) return;
           ready();
           if (loaded) event(value);
           else early.push(value);
@@ -873,6 +895,7 @@ export function createPersonalAgentView({
         throw new Error(ui("Queen 关闭了连接"));
       });
       await Promise.race([started, ended]);
+      if (following !== controller) return;
       const [history, listed] = await Promise.race([
         Promise.all([client.request("/brain/history"), client.request("/proposals")]),
         ended
@@ -884,7 +907,12 @@ export function createPersonalAgentView({
       for (const kept of history.events) turns.apply(kept);
       for (const proposal of listed.proposals) proposals.set(proposal.id, proposal);
       if (agentOffers(agentStatus, "profile"))
-        client.request("/profile").then(setProfile, (error) => console.warn("Queen 的头像没读到", error));
+        client.request("/profile").then(
+          (value) => {
+            if (following === controller) setProfile(value);
+          },
+          (error) => console.warn("Queen 的头像没读到", error)
+        );
       // What the stream sent before the last event history already holds is in history too.
       const seen = early.findLastIndex(
         (value) => typeof value.seq === "number" && value.seq <= turns.lastSeq
@@ -965,12 +993,7 @@ export function createPersonalAgentView({
     if (!document.hidden && !following) reconnect();
   });
 
-  /** Start following once paired; stop and forget the conversation once not. */
-  function keepFollowing() {
-    if (paired()) {
-      if (!following && !document.hidden) void follow();
-      return;
-    }
+  function forgetConversation() {
     clearTimeout(retryTimer);
     following?.abort();
     following = undefined;

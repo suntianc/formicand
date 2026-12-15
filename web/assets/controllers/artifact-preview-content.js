@@ -1,3 +1,4 @@
+import { attachmentPatch } from "./attachment-patch.js";
 import { renderArtifactMedia } from "../artifacts.js";
 import { icon } from "../ui/icons.js";
 import { renderMarkdown } from "../markdown.js";
@@ -16,6 +17,7 @@ export function previewLabel(preview, path) {
     case "CSV":
     case "TSV":
       return ui("表格");
+    case "Diff":
     case "Markdown":
       return ui("预览");
     case "Mermaid":
@@ -214,6 +216,10 @@ export function createArtifactPreviewContent({ projectKey, selectedFile, changeV
     if (source || preview.previewKind === "office")
       return `<div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
     const language = fileLanguage(path);
+    if (language === "Diff") {
+      const changes = attachmentPatch(text, renderDiffLines);
+      if (changes) return changes;
+    }
     if (language === "HTML") return staticPage();
     if (language === "Mermaid") return mermaidBlock(text);
     if (language === "CSV" || language === "TSV") {

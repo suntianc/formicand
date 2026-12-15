@@ -103,6 +103,8 @@ test("长代码整份连续滚动并按语言着色，查找未画出的行，�
 
     await drawer.locator("[data-reader-files]").click();
     await drawer.locator('[data-artifact="说明.md"]').click();
+    // Loading and ready states replace the tab bar. Measure the one paired with the rendered document.
+    await expect(drawer.locator(".drawer-content h1")).toHaveText("说明");
     const tabs = bar.locator(".drawer-tabs");
     await expect(tabs.locator(".drawer-tab")).toHaveCount(2);
     await expect(bar.locator(".reader-caption")).toBeHidden();

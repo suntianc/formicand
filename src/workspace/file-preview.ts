@@ -36,17 +36,23 @@ export async function readFilePreview(input: {
   /** A PDF page to render; without it a PDF preview carries no page. */
   page?: number;
   harnessRoot?: string;
+  /** Already checked bytes for a user attachment, including a live reference. */
+  bytes?: Buffer;
 }): Promise<FilePreview> {
   const mimeType = input.mimeType ?? mimeTypeOf(input.name);
   const kind = previewKindOf(mimeType);
   const base = { mimeType, size: input.size, truncated: false };
   if (kind === "pdf") {
     if (input.page === undefined) return { ...base, previewKind: "pdf" };
-    const rendered = await extractDocument(input.absolutePath, {
-      page: input.page,
-      render: true,
-      harnessRoot: input.harnessRoot
-    });
+    const rendered = await extractDocument(
+      input.absolutePath,
+      {
+        page: input.page,
+        render: true,
+        harnessRoot: input.harnessRoot
+      },
+      input.bytes
+    );
     return {
       ...base,
       previewKind: "pdf",
@@ -58,10 +64,14 @@ export async function readFilePreview(input: {
   if (kind === "image" || kind === "download") return { ...base, previewKind: kind };
   if (kind === "office") {
     try {
-      const extracted = await extractDocument(input.absolutePath, {
-        limit: OFFICE_PREVIEW_CHARS,
-        harnessRoot: input.harnessRoot
-      });
+      const extracted = await extractDocument(
+        input.absolutePath,
+        {
+          limit: OFFICE_PREVIEW_CHARS,
+          harnessRoot: input.harnessRoot
+        },
+        input.bytes
+      );
       return {
         ...base,
         previewKind: "office",
@@ -73,7 +83,9 @@ export async function readFilePreview(input: {
       return { ...base, previewKind: "download", notice: (error as Error).message };
     }
   }
-  const text = await readText(input.absolutePath, input.size);
+  const text = input.bytes
+    ? decodeText(input.bytes.subarray(0, TEXT_PREVIEW_BYTES), input.size)
+    : await readText(input.absolutePath, input.size);
   if (text === undefined) return { ...base, previewKind: "download" };
   return { ...base, previewKind: "text", content: text.content, truncated: text.truncated };
 }
@@ -87,21 +99,24 @@ async function readText(
   try {
     const buffer = Buffer.alloc(Math.min(size, TEXT_PREVIEW_BYTES));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const data = buffer.subarray(0, bytesRead);
-    if (data.includes(0)) return undefined;
-    const truncated = size > bytesRead;
-    try {
-      // Stream decoding leaves an incomplete trailing codepoint of a cut
-      // preview out; the full original bytes stay downloadable.
-      return {
-        content: new TextDecoder("utf-8", { fatal: true }).decode(data, { stream: truncated }),
-        truncated
-      };
-    } catch (error) {
-      if (error instanceof TypeError) return undefined;
-      throw error;
-    }
+    return decodeText(buffer.subarray(0, bytesRead), size);
   } finally {
     await handle.close();
+  }
+}
+
+function decodeText(data: Buffer, size: number) {
+  if (data.includes(0)) return undefined;
+  const truncated = size > data.length;
+  try {
+    // Stream decoding leaves an incomplete trailing codepoint of a cut
+    // preview out; the full original bytes stay downloadable.
+    return {
+      content: new TextDecoder("utf-8", { fatal: true }).decode(data, { stream: truncated }),
+      truncated
+    };
+  } catch (error) {
+    if (error instanceof TypeError) return undefined;
+    throw error;
   }
 }

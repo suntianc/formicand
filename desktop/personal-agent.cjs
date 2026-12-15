@@ -85,6 +85,7 @@ function createPersonalAgentHost({
   };
   let deviceKey;
   let client;
+  const peer = new WeakMap();
   let pairing;
   /** Why the Agent last ended the link itself, as when it removed this device. */
   let closedReason;
@@ -221,7 +222,7 @@ function createPersonalAgentHost({
    * device. Another user can create the named pipe first on Windows, but cannot
    * write there, so an answer that differs is not this user's Agent.
    */
-  async function checkLocalJoin(publicKey, port) {
+  async function matchesLocalJoin(publicKey, port) {
     const k = await kit();
     let written;
     try {
@@ -229,8 +230,17 @@ function createPersonalAgentHost({
     } catch (error) {
       if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     }
-    if (written?.publicKey !== publicKey || written?.port !== port)
-      throw new Error("本机通道上回应的不是这台电脑上你自己的 personal Agent");
+    return written?.publicKey === publicKey && written?.port === port;
+  }
+
+  async function canReference(agent) {
+    if (!agent || agent.host !== null) return false;
+    try {
+      return await matchesLocalJoin(agent.publicKey, agent.port);
+    } catch (error) {
+      if (!["EACCES", "EPERM"].includes(error.code)) throw error;
+      return false;
+    }
   }
 
   /** Keep a newly paired Agent, unless forgetting or resetting came in meanwhile. */
@@ -247,11 +257,12 @@ function createPersonalAgentHost({
       throw error;
     }
     client?.close();
-    attach(next);
+    attach(next, agent);
     return { fingerprint: agent.fingerprint, version: next.version ?? null };
   }
 
-  function attach(next) {
+  function attach(next, agent) {
+    peer.set(next, agent);
     client = next;
     closedReason = undefined;
     next.on("closed", (reason) => {
@@ -272,7 +283,7 @@ function createPersonalAgentHost({
         port: record.agent.port,
         agentKey: Buffer.from(record.agent.publicKey, "base64url")
       };
-      attach(new k.AgentClient(address, privateKey, k.deviceName(hostname())));
+      attach(new k.AgentClient(address, privateKey, k.deviceName(hostname())), record.agent);
     }
     return client;
   }
@@ -292,6 +303,7 @@ function createPersonalAgentHost({
           ? {
               fingerprint: record.agent.fingerprint,
               host: record.agent.host,
+              localReferences: await canReference(record.agent),
               port: record.agent.port,
               pairedAt: record.agent.pairedAt,
               version: client?.version ?? null,
@@ -301,6 +313,29 @@ function createPersonalAgentHost({
           : null,
         pairing: pairing !== undefined
       };
+    },
+
+    async reference(input) {
+      const reached = await current();
+      const agent = reached && peer.get(reached);
+      if (
+        !agent ||
+        agent.fingerprint !== input?.fingerprint ||
+        typeof input.path !== "string" ||
+        !path.isAbsolute(input.path) ||
+        input.path.length > 4096 ||
+        input.path.includes("\0") ||
+        !(await canReference(agent)) ||
+        client !== reached
+      )
+        throw new Error("当前 Queen 无法引用本机文件");
+      const kept = await localRequest("/brain/local-reference", AbortSignal.timeout(10000), "POST", {
+        path: input.path,
+        publicKey: agent.publicKey
+      });
+      if (!kept || client !== reached || !/^references\/[a-f0-9-]{36}$/.test(kept.path))
+        throw new Error("Queen 已断开或已切换，请重新选择");
+      return kept;
     },
 
     /** This device's fingerprint, for the owner to compare with what the Agent shows. */
@@ -381,7 +416,8 @@ function createPersonalAgentHost({
           answer.port > 65535
         )
           throw new Error("本机的 personal Agent 给出的连接信息无效");
-        await checkLocalJoin(answer.agent.publicKey, answer.port);
+        if (!(await matchesLocalJoin(answer.agent.publicKey, answer.port)))
+          throw new Error("本机通道上回应的不是这台电脑上你自己的 personal Agent");
         const next = new k.AgentClient({ host: k.LOOPBACK, port: answer.port, agentKey }, privateKey, name);
         const stop = () => next.close();
         controller.signal.addEventListener("abort", stop, { once: true });
@@ -475,12 +511,16 @@ function createPersonalAgentHost({
         return json(502, error.message);
       }
       if (!reached) return json(409, "还没有配对 personal Agent");
+      const expected = request.headers.get("x-formicand-agent");
+      if (expected !== null && expected !== peer.get(reached)?.fingerprint)
+        return json(409, "Queen 已切换，请重新选择文件");
       let body;
       if (request.method !== "GET" && request.method !== "HEAD") {
         if (Number(request.headers.get("content-length")) > MAX_BODY) return json(413, "请求内容太大");
         body = Buffer.from(await request.arrayBuffer());
         if (body.length > MAX_BODY) return json(413, "请求内容太大");
       }
+      if (client !== reached) return json(409, "Queen 已切换，请重新选择文件");
       const headers = {};
       for (const name of REQUEST_HEADERS) {
         const value = request.headers.get(name);

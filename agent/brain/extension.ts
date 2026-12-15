@@ -24,6 +24,7 @@ import { mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import { readProfile } from "../profile.js";
+import { registerAttachmentTool } from "./attachments.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
 
@@ -40,6 +41,7 @@ const OWN_TOOLS = [
   "visit",
   "memory",
   "load_skill",
+  "read_attachment",
   "install_skill",
   "remove_skill",
   "add_mcp_server",
@@ -103,6 +105,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
   const exaEndpoint = process.env.FORMICAND_AGENT_EXA_MCP_ENDPOINT;
   registerWebSearchTools(pi, { provider: "exa", ...(exaEndpoint ? { exaEndpoint } : {}) });
   registerMemoryTool(pi, memories);
+  registerAttachmentTool(pi, home, settings.images);
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
   registerSetupTools(pi, home, work);

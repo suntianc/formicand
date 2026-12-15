@@ -108,6 +108,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "visit",
           "memory",
           "load_skill",
+          "read_attachment",
           "install_skill",
           "remove_skill",
           "add_mcp_server",

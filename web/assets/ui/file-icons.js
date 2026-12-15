@@ -48,14 +48,14 @@ const LANGUAGES = {
 const KINDS = [
   ["code", "git-branch", /^(mmd|mermaid)$/],
   ["shell", "terminal", /^(sh|bash|zsh|fish|ps1|bats)$/],
-  ["image", "image", /^(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic)$/],
-  ["table", "table", /^(csv|tsv|xlsx?|numbers)$/],
+  ["image", "image", /^(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic|heif)$/],
+  ["table", "table", /^(csv|tsv|xlsx?|ods|numbers)$/],
   ["archive", "file-archive", /^(zip|tar|gz|tgz|bz2|xz|7z|rar)$/],
-  ["text", "file-text", /^(md|mdx|markdown|txt|rst|log|pdf|docx?|rtf|pages)$/],
+  ["text", "file-text", /^(md|mdx|markdown|txt|rst|log|pdf|docx?|odt|pptx?|rtf|pages)$/],
   [
     "code",
     "file-code",
-    /^(json5?|toml|ini|xml|sql|env|lock|ipynb|r|scala|cs|m|mm|pl|ex|exs|erl|hs|clj|zig|nim|graphql|proto)$/
+    /^(json5?|toml|ini|xml|sql|env|lock|ipynb|gitignore|dockerignore|jsonl|diff|patch|r|scala|cs|m|mm|pl|ex|exs|erl|hs|clj|zig|nim|graphql|proto)$/
   ]
 ];
 

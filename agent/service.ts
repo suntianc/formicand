@@ -6,7 +6,9 @@ import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { brainPaths, brainThinking } from "./brain/launch.js";
 import { memoryDirectory } from "./brain/memory.js";
-import { messageFiles, saveUpload } from "./brain/uploads.js";
+import { attachmentPreview } from "../src/kit/attachments/preview.js";
+import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
+import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
@@ -175,6 +177,8 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/brain\/history$/],
   ["POST", /^\/brain\/messages$/],
   ["POST", /^\/brain\/files\?/],
+  ["GET", /^\/brain\/paths\?/],
+  ["GET", /^\/brain\/preview\?/],
   ["POST", /^\/brain\/retry$/],
   ["POST", /^\/brain\/stop$/],
   ["GET", /^\/proposals$/],
@@ -429,12 +433,36 @@ export async function startAgentService(options: {
       json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
       streamEvents(brain, proposals, updater, response);
-    else if (request.method === "POST" && request.url?.startsWith("/brain/files?")) {
+    else if (!device && request.method === "POST" && request.url === "/brain/local-reference") {
+      const body = await readBody(request);
+      if (body.publicKey !== (await loadSelf()).publicKey)
+        throw new RequestInputError("Queen 已切换，请重新选择文件");
+      json(response, 200, await keepReference(options.home, body.path));
+    } else if (request.method === "GET" && request.url?.startsWith("/brain/paths?")) {
+      const query = new URL(request.url, "http://agent").searchParams;
+      json(response, 200, { files: await queenPaths(options.home, query.get("q") ?? "") });
+    } else if (request.method === "GET" && request.url?.startsWith("/brain/preview?")) {
+      const query = new URL(request.url, "http://agent").searchParams;
+      const input = await queenAttachment(options.home, query.get("path") ?? "");
+      const { file, bytes } = input;
+      if (query.get("raw") === "1" && ["audio", "video", "image"].includes(file.kind)) {
+        response.writeHead(200, {
+          "content-type": file.mimeType,
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-length": bytes.length
+        });
+        response.end(bytes);
+      } else {
+        const content = await attachmentPreview(input, query);
+        json(response, 200, { file, ...content });
+      }
+    } else if (request.method === "POST" && request.url?.startsWith("/brain/files?")) {
       const query = new URL(request.url, "http://agent").searchParams;
       json(response, 200, await saveUpload(brainPaths(options.home).work, query, request));
     } else if (request.method === "POST" && request.url === "/brain/messages") {
       const body = await readBody(request);
-      const files = await messageFiles(brainPaths(options.home).work, body.files);
+      const files = await attachedFiles(options.home, body.files);
       const text = parseMessageText(body.text, { withFiles: files.length > 0 });
       json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }, files));
     } else if (request.method === "POST" && request.url === "/brain/retry") {

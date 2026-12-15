@@ -625,7 +625,16 @@ export function createManagementClient({
           stale: true
         });
       if (!response.ok) {
-        const error = new ManagementClientError(`文件读取失败（HTTP ${response.status}）`, {
+        const { error: detail } = /^application\/json/i.test(response.headers?.get("content-type") || "")
+          ? await parse(response)
+          : {};
+        if (at !== epoch)
+          throw new ManagementClientError("已切换后端，旧文件请求已作废", {
+            code: "stale_client",
+            stale: true
+          });
+        const message = typeof detail === "string" ? detail : detail?.message;
+        const error = new ManagementClientError(message || `文件读取失败（HTTP ${response.status}）`, {
           code: `http_${response.status}`,
           status: response.status
         });

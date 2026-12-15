@@ -1,3 +1,4 @@
+import { fileSymbol } from "../ui/attachment-cards.js";
 import { createManagedMedia } from "./managed-media.js";
 
 export function createBackendFiles(management, showToast) {
@@ -31,12 +32,20 @@ export function createBackendFiles(management, showToast) {
         const id = image.dataset.uploadSrc;
         if (!id || image.dataset.uploadLoaded === id) continue;
         image.dataset.uploadLoaded = id;
-        void mediaObjectUrl(`/api/uploads/${encodeURIComponent(id)}`)
+        void mediaObjectUrl(
+          `/api/uploads/${encodeURIComponent(id)}${image.hasAttribute("data-convert") ? "?display=1" : ""}`
+        )
           .then((href) => {
             if (image.dataset.uploadSrc === id) image.src = href;
           })
-          // eslint-disable-next-line no-restricted-syntax -- a failed media read leaves this one upload image unloaded, and the transcript keeps rendering
-          .catch(() => undefined);
+          .catch((error) => {
+            if (image.dataset.uploadSrc !== id || !image.isConnected) return;
+            const button = image.closest("[data-upload-preview]");
+            if (button) {
+              image.outerHTML = fileSymbol({ name: button.title });
+              button.setAttribute("aria-description", error.message);
+            }
+          });
       }
     }
   }

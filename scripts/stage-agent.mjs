@@ -51,6 +51,8 @@ export const AGENT_PACKAGES = [
 const APP_FILES = [
   "dist/agent",
   "dist/src/kit",
+  "scripts/read-attachment.py",
+  "scripts/attachment_formats.py",
   "agent/brain/system-prompt.md",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md"

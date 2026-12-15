@@ -3,6 +3,7 @@ const { join } = require("node:path");
 const { randomUUID } = require("node:crypto");
 
 const prefix = "formicand.composer.v1:";
+const queenPrefix = "formicand.queen.v1:";
 const humanPrefix = "formicand.human.v1:";
 const maximumBytes = 16 * 1024 * 1024;
 const validAttachments = (files) =>
@@ -32,7 +33,7 @@ function validateEntries(entries, limit = maximumBytes) {
   const values = Object.entries(entries);
   for (const [key, value] of values) {
     if (
-      (!key.startsWith(prefix) && !key.startsWith(humanPrefix)) ||
+      (!key.startsWith(prefix) && !key.startsWith(humanPrefix) && !key.startsWith(queenPrefix)) ||
       key.length > 512 ||
       typeof value !== "string"
     )
@@ -47,7 +48,25 @@ function validateEntries(entries, limit = maximumBytes) {
     } catch {
       throw new Error("草稿内容不是有效 JSON，请保留当前窗口");
     }
-    if (key.startsWith(humanPrefix)) {
+    if (key.startsWith(queenPrefix)) {
+      if (
+        key.length === queenPrefix.length ||
+        typeof draft?.text !== "string" ||
+        !Array.isArray(draft.files) ||
+        draft.files.length > 10 ||
+        draft.files.some(
+          (file) =>
+            typeof file?.name !== "string" ||
+            typeof file.path !== "string" ||
+            !/^(uploads|references|work)\/[^\\\p{Cc}]+$/u.test(file.path) ||
+            file.path.split("/").some((part) => !part || part === "." || part === "..") ||
+            !Number.isSafeInteger(file.size) ||
+            file.size < 0 ||
+            Object.keys(file).some((field) => !["path", "name", "size", "kind", "reference"].includes(field))
+        )
+      )
+        throw new Error("Queen 草稿或附件记录格式不正确，请保留当前窗口");
+    } else if (key.startsWith(humanPrefix)) {
       // A confirmation keeps its typed change; questions keep the step shown
       // and, per question, the chosen option indexes and typed words.
       const index = (value) => Number.isSafeInteger(value) && value >= 0;

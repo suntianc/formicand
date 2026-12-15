@@ -1,3 +1,4 @@
+import { sentAttachments } from "../ui/attachment-cards.js";
 import { criteriaReceipt } from "./requirement-sections.js";
 import { mainAuthor } from "../ui/reply-author.js";
 import { ui } from "../ui/language.js";
@@ -56,12 +57,7 @@ function renderUserText(source, markdown, key) {
     return {
       hasText: Boolean(uploaded.text.trim()),
       body: typedText(uploaded.text),
-      uploads: `<div class="message-attachments message-uploads">${uploaded.files
-        .map(
-          (file) =>
-            `<button type="button" class="${file.kind === "image" ? "upload-card is-image" : "upload-card"}" data-upload-preview="${esc(file.uploadId)}" title="${esc(file.name)}">${file.kind === "image" ? `<img data-upload-src="${esc(file.uploadId)}" alt="" />` : icon("paperclip")}<span>${esc(file.name)}</span></button>`
-        )
-        .join("")}</div>`
+      uploads: sentAttachments(uploaded.files)
     };
 
   const marker = "\n\nAttached files:\n";

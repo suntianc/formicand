@@ -1,0 +1,735 @@
+/* Attachments share the work surface and the composer’s native focus treatment. */
+.att-row,
+.att-entry,
+.att-paths [role="option"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 11px;
+  color: var(--color-text);
+  text-align: left;
+}
+.att-row {
+  position: relative;
+  min-height: 64px;
+  border-radius: 14px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  user-select: none;
+  padding: 10px 13px;
+  transition:
+    border-color var(--motion-fast),
+    background-color var(--motion-fast);
+}
+button.att-row,
+.att-row button,
+.att-toggle,
+.att-more,
+.att-entry,
+.att-picker button,
+.att-paths [role="option"] {
+  cursor: pointer;
+}
+.att-row:is(button:hover, :focus-visible, :focus-within, :has(button:hover)) {
+  border-color: color-mix(in srgb, var(--color-text-3) 64%, var(--color-line));
+  background: var(--color-raised);
+}
+.att-row:is(button:focus-visible, :has(.att-open:focus-visible)) {
+  outline: 2px solid var(--color-hot);
+  outline-offset: -2px;
+}
+.att-row .att-open:focus-visible {
+  outline: none;
+}
+.att-mark {
+  --file-color: #6d7991;
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 34px;
+  padding-top: 7px;
+  white-space: nowrap;
+  border-radius: 5px;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--file-color) 74%, white),
+    var(--file-color) 84%
+  );
+  box-shadow: inset 0 0 0 1px #ffffff2b;
+  clip-path: polygon(0 0, 62% 0, 100% 31%, 100% 100%, 0 100%);
+  color: #fff;
+  font-size: calc(10px);
+  line-height: 1;
+}
+.att-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: 38%;
+  aspect-ratio: 1;
+  border-bottom-left-radius: 3px;
+  background: #ffffffad;
+  box-shadow: -1px 2px 2px #43180016;
+}
+.att-mark b {
+  font-size: inherit;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.att-mark.is-md svg {
+  width: 22px;
+  height: 14px;
+}
+.att-mark .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.att-mark.is-md {
+  --file-color: #ed581c;
+  font-size: calc(12px);
+}
+.att-mark.is-pdf {
+  --file-color: #ce383b;
+}
+.att-mark.is-doc {
+  --file-color: #286ac7;
+  font-size: calc(15px);
+}
+.att-mark.is-sheet {
+  --file-color: #168253;
+  font-size: calc(15px);
+}
+.att-mark.is-slide {
+  --file-color: #cb4f2d;
+  font-size: calc(15px);
+}
+.att-mark.is-archive {
+  --file-color: #ab7725;
+  font-size: calc(12px);
+}
+.att-mark.is-image {
+  --file-color: #16828b;
+}
+.att-mark.is-data,
+.att-mark.is-code {
+  --file-color: #6551b6;
+  font-size: calc(11px);
+}
+.att-mark.is-audio,
+.att-mark.is-video {
+  --file-color: #9c4b95;
+  font-size: calc(14px);
+}
+.att-mark.is-diff {
+  --file-color: #147d78;
+  font-size: calc(16px);
+}
+.att-folder.ui-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--color-action);
+  flex: none;
+}
+.att-row img.attachment-chip-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--color-surface-2);
+}
+.att-caption {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.att-caption .attachment-name,
+.att-caption small {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.att-caption .attachment-name {
+  font: 530 13.5px/1.4 var(--ui-font);
+  color: var(--color-text);
+}
+.att-stem,
+.att-tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.att-tail {
+  flex: 0 0 auto;
+  max-width: 74%;
+  direction: rtl;
+  unicode-bidi: plaintext;
+}
+.att-caption small {
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.att-caption small .ui-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.att-caption progress {
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.att-caption progress::-webkit-progress-bar {
+  background: var(--color-surface-3);
+}
+.att-caption progress::-webkit-progress-value {
+  background: var(--color-hot);
+}
+
+/* The transcript keeps the newest row and its controls within the bubble width. */
+.chat-message.user:has(.att-message) .message-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+.att-message.message-uploads {
+  display: block;
+  width: min(340px, 100%);
+  max-width: 100%;
+  margin: 0 0 8px;
+}
+.att-rows {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.att-row .att-open-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0;
+  color: var(--color-text-2);
+  transition: opacity var(--motion-fast);
+}
+.att-row:is(:hover, :focus-visible, [aria-current="true"]) .att-open-icon {
+  opacity: 1;
+}
+.att-list {
+  border: 1px solid var(--color-line-strong);
+  border-radius: 15px;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.att-list .att-rows {
+  gap: 0;
+  max-height: min(310px, 42dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.att-list .att-row {
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.att-list .att-row + .att-row,
+.att-message .att-toggle {
+  border-top: 1px solid var(--color-line);
+}
+.att-list .att-row:hover,
+.att-message .att-toggle:hover {
+  background: var(--color-raised);
+}
+.att-list:has([aria-expanded="false"].att-toggle) .att-row:nth-child(n + 3),
+.att-toggle[aria-expanded="false"] .att-collapse,
+.att-toggle[aria-expanded="true"] .att-expand,
+.att-pictures .att-row:nth-child(n + 4) {
+  display: none;
+}
+.att-message .att-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12px;
+  min-height: 36px;
+  color: var(--color-text-2);
+  width: 100%;
+  background: transparent;
+  border-inline: none;
+  border-bottom: none;
+}
+.att-toggle .ui-icon {
+  height: 13px;
+  width: 13px;
+}
+.att-toggle[aria-expanded="true"] .ui-icon {
+  transform: rotate(180deg);
+}
+.att-pictures .att-rows {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.att-pictures .att-row {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface-3);
+}
+.att-pictures .att-row img.attachment-chip-icon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+.att-pictures .att-alt {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.att-count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #0c0d1099;
+  font-size: 18px;
+  font-weight: 550;
+}
+.att-nav:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The strip never scrolls the input. Overflow opens a complete, keyboard-operable list. */
+.att-drafts:not([hidden]) {
+  display: flex;
+  gap: 7px;
+  align-items: stretch;
+  min-width: 0;
+  padding: 0 8px 12px 0;
+}
+.att-visible {
+  display: flex;
+  min-width: 0;
+  gap: 7px;
+  flex: 1;
+}
+.att-drafts .att-row {
+  min-height: 56px;
+  gap: 2px;
+  padding: 0 7px 0 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-bg) 50%, var(--color-surface));
+  border-color: var(--color-line);
+}
+.att-visible .att-row:only-child {
+  max-width: min(100%, calc(320px * var(--text-scale, 1)));
+}
+.att-visible .att-row {
+  flex: 1 1 0;
+  max-width: 320px;
+}
+.att-drafts button,
+.att-picker button,
+.att-paths button,
+.att-entry {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.att-drafts .att-open {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  padding: 8px 3px 8px 11px;
+  border-radius: inherit;
+}
+.att-drafts .att-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  color: var(--color-text-3);
+}
+.att-action .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.att-drafts .att-action:is(:hover, :focus-visible),
+.att-drafts .att-more:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+.att-drafts .att-more:not([hidden]) {
+  flex: none;
+  min-width: 48px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 550;
+  background: var(--color-bg);
+}
+.att-drafts .att-more[aria-expanded="true"] {
+  border-color: var(--color-action);
+}
+.att-drafts .att-failed {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-line));
+}
+.att-failed small {
+  color: var(--color-danger);
+}
+.att-drafts .att-resolve {
+  font-size: 12px;
+  color: var(--color-action);
+  font-weight: 550;
+  flex: none;
+  padding: 6px;
+  border-radius: 6px;
+}
+.att-resolve:hover {
+  background: var(--color-action-soft);
+}
+.att-visible .att-row.att-waiting:only-child {
+  max-width: min(100%, calc(540px * var(--text-scale, 1)));
+}
+.att-waiting .att-caption small {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.att-drafts .att-waiting {
+  align-items: center;
+}
+.att-drafts .att-waiting .att-resolve {
+  max-width: 38%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.att-manager,
+.att-picker,
+.att-paths {
+  position: absolute;
+  z-index: 25;
+  inset: auto auto calc(100% + 9px) 0;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 16px;
+  box-shadow: var(--ui-popup-shadow);
+  max-width: 100%;
+  width: 380px;
+}
+.att-manager {
+  left: auto;
+  right: 0;
+}
+.att-all,
+.att-paths {
+  max-height: min(40dvh, 310px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.att-all .att-row {
+  background: transparent;
+  border: 0;
+  padding-right: 4px;
+  border-radius: 10px;
+}
+.att-all .att-row:hover {
+  background: var(--color-raised);
+}
+.att-title {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 7px 10px;
+  color: var(--color-text-3);
+  font-weight: 500;
+}
+.att-picker {
+  width: max-content;
+  min-width: min(184px, 100%);
+}
+.att-picker button,
+.att-paths [role="option"],
+.att-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  font-size: 13px;
+  border-radius: 10px;
+  text-align: left;
+}
+.att-picker button:is(:hover, :focus-visible),
+.att-paths [role="option"]:is(:hover, [aria-selected="true"]),
+.att-entry:hover {
+  background: var(--color-raised);
+}
+.att-picker .ui-icon,
+.att-paths button .ui-icon,
+.att-entry > .ui-icon:last-child {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-2);
+  flex: none;
+}
+.att-paths button {
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+.att-paths button:hover {
+  background: var(--color-surface-3);
+  border-radius: 8px;
+}
+.att-paths [role="option"] > span:nth-child(2),
+.att-entry > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.att-drop:not([hidden]) {
+  position: absolute;
+  z-index: 26;
+  inset: 4px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  background: color-mix(in srgb, var(--color-action-soft) 88%, var(--color-surface));
+  color: var(--color-action);
+  border: 1.5px dashed var(--color-hot);
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 540;
+  pointer-events: none;
+}
+.att-drop .ui-icon {
+  width: 19px;
+  height: 19px;
+}
+
+/* Preview on the paired Queen, archive rows and media actions. */
+.att-modal {
+  padding: 20px;
+  background: var(--color-veil);
+}
+.att-modal > section {
+  display: flex;
+  flex-direction: column;
+  width: min(740px, 100%);
+  height: min(740px, 90dvh);
+  max-width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--color-surface);
+  box-shadow: var(--ui-popup-shadow);
+  color: var(--color-text);
+}
+.att-modal header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px 12px 22px;
+  border-bottom: 1px solid var(--color-line);
+}
+.att-modal header strong {
+  font-size: 15px;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.att-queen-content {
+  min-height: 0;
+  flex: 1;
+  padding: 16px;
+  color: var(--color-text-2);
+  font-size: 14px;
+  overflow: auto;
+}
+.att-inspector {
+  padding: 10px 14px 18px;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--color-text);
+}
+.att-inspector :is(video, audio) {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  margin: 12px auto 16px;
+  max-height: 48dvh;
+  border-radius: 14px;
+}
+.att-inspector .att-read-state,
+.att-inspector p {
+  font-size: 13px;
+  padding: 10px 0;
+  color: var(--color-text-2);
+}
+.att-inspector .att-section-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 12px;
+  color: var(--color-text-2);
+  margin-bottom: 9px;
+}
+.att-inspector strong {
+  flex: 1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  min-width: 48px;
+}
+.att-inspector .att-entry {
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-text);
+}
+.att-inspector .att-entry small {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.att-inspector .att-section-image {
+  display: block;
+  max-width: 100%;
+  margin: 8px auto;
+  object-fit: contain;
+}
+.att-segment {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.att-segment span {
+  font: 14px/1.6 var(--ui-font);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.att-segment [data-att-seek] {
+  color: var(--color-text-2);
+  background: var(--color-surface-2);
+  font: 500 12px/1.6 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 0;
+  cursor: pointer;
+}
+.att-segment [data-att-seek]:is(:hover, :focus-visible) {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+}
+.att-inspector pre {
+  color: var(--color-text);
+  font: 14px/1.7 var(--ui-font);
+  margin: 12px 0 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .att-row,
+  .att-row .att-open-icon {
+    transition: none;
+  }
+}
+
+.att-patch {
+  overflow: auto;
+  min-width: 0;
+  height: 100%;
+}
+.att-patch section > strong {
+  display: block;
+  padding: 12px 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.att-patch .drawer-line {
+  display: grid;
+  grid-template-columns: 4em 1.6em minmax(0, 1fr);
+  align-items: start;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.att-patch .drawer-line[data-kind="add"] {
+  background: var(--color-ok-soft);
+}
+.att-patch .drawer-line[data-kind="delete"] {
+  background: var(--color-danger-soft);
+}
+.att-patch .drawer-line-number {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--color-text-3);
+}
+.att-patch .drawer-line-sign {
+  text-align: center;
+}
+.att-patch .drawer-line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.att-patch .drawer-hunk {
+  background: var(--color-raised);
+  color: var(--color-text-2);
+  font-size: 12px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}

@@ -61,6 +61,7 @@ export function numberPastedImages(images, attachedNames) {
   return images.map((image) => {
     // A copied file keeps its own name; only the browser's generic name for
     // clipboard picture data is replaced.
+    if (!image.type.startsWith("image/")) return image;
     if (image.name && !/^image\.[a-z0-9]+$/i.test(image.name)) return image;
     while (used.has(next)) next += 1;
     used.add(next);
@@ -87,13 +88,13 @@ export function createComposerClipboard({ input, addFiles, attachedNames = () =>
       input.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    const images = Array.from(event.clipboardData?.items || [])
-      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+    const files = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
       .filter(Boolean);
-    if (!images.length) return;
+    if (!files.length) return;
     event.preventDefault();
-    void addFiles(numberPastedImages(images, attachedNames()));
+    void addFiles(numberPastedImages(files, attachedNames()));
   };
   const host = input.closest?.(".composer");
   const richPaste = (event) => {

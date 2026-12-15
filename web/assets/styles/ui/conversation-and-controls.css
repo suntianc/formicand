@@ -526,35 +526,3 @@ body {
   color: var(--ui-muted);
   font-weight: 400;
 }
-.upload-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0 10px;
-  color: var(--ui-muted);
-}
-.upload-status[hidden] {
-  display: none;
-}
-.upload-status > span {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.upload-status button {
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 6px;
-}
-.upload-status button:hover {
-  background: light-dark(#24242c0a, #ffffff0a);
-}
-.composer.is-file-drop {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}

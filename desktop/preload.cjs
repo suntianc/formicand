@@ -8,7 +8,10 @@ try {
   initial = null;
 }
 const composerPrefix = "formicand.composer.v1:";
-const isDraftKey = (key) => key?.startsWith(composerPrefix) || key?.startsWith("formicand.human.v1:");
+const isDraftKey = (key) =>
+  key?.startsWith(composerPrefix) ||
+  key?.startsWith("formicand.human.v1:") ||
+  key?.startsWith("formicand.queen.v1:");
 let draftWarning;
 const draftErrorListeners = new Set();
 let lastDraftError;
@@ -195,6 +198,20 @@ ipcRenderer.on("formicand:window-state", (_event, value) => {
 const initialAppearance = initial?.appearance;
 const initialLanguage = initial?.language;
 const transportNonce = initial?.transportNonce;
+// Only a native picker or an actual dropped File can introduce a path in this window.
+const selectedOriginals = new Set();
+function rememberOriginal(path) {
+  if (path) {
+    selectedOriginals.delete(path);
+    selectedOriginals.add(path);
+    if (selectedOriginals.size > 100) selectedOriginals.delete(selectedOriginals.values().next().value);
+  }
+  return path;
+}
+function selectedOriginal(path) {
+  if (!selectedOriginals.has(path)) throw new Error("请重新选择本机原件");
+  return path;
+}
 contextBridge.exposeInMainWorld("formicandDesktop", {
   rendererReady: (backendId) => ipcRenderer.send("formicand:renderer-ready", backendId),
   capabilities,
@@ -309,7 +326,11 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     return () => ipcRenderer.removeListener("formicand:update-status", listener);
   },
   version: capabilities?.version,
-  pathForFile: (file) => webUtils.getPathForFile(file),
+  pathForFile: (file) => rememberOriginal(webUtils.getPathForFile(file)),
+  chooseAttachmentReferences: async (kind) =>
+    (await ipcRenderer.invoke("formicand:choose-attachment-references", kind)).map(rememberOriginal),
+  referenceAttachment: (backendId, path) =>
+    ipcRenderer.invoke("formicand:attachment-reference", backendId, selectedOriginal(path)),
   chooseProject: () => ipcRenderer.invoke("formicand:choose-project"),
   openProjectDirectory: (id, expected) =>
     ipcRenderer.invoke("formicand:open-project-directory", id, expected),
@@ -325,6 +346,11 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     identity: () => ipcRenderer.invoke("formicand:personal-agent", "identity"),
     pair: (code) => ipcRenderer.invoke("formicand:personal-agent", "pair", code),
     local: () => ipcRenderer.invoke("formicand:personal-agent", "local"),
+    reference: (fingerprint, path) =>
+      ipcRenderer.invoke("formicand:personal-agent", "reference", {
+        fingerprint,
+        path: selectedOriginal(path)
+      }),
     pairLocal: () => ipcRenderer.invoke("formicand:personal-agent", "pair-local"),
     cancelPairing: () => ipcRenderer.invoke("formicand:personal-agent", "cancel-pairing"),
     forget: () => ipcRenderer.invoke("formicand:personal-agent", "forget"),

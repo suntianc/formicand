@@ -253,15 +253,6 @@
   width: var(--ui-icon-size);
   height: var(--ui-icon-size);
 }
-.attachment-chip-icon .ui-icon {
-  width: var(--ui-icon-size);
-  height: var(--ui-icon-size);
-}
-.attachment-chip button .ui-icon {
-  width: var(--ui-icon-small);
-  height: var(--ui-icon-small);
-}
-
 .activity-status.failed,
 .tool-step.is-failed .tool-marker {
   color: var(--ui-danger);
@@ -480,34 +471,4 @@
   display: flex;
   gap: 8px;
   margin-top: 12px;
-}
-.attachment-strip {
-  max-height: 116px;
-  overflow-y: auto;
-}
-.attachment-chip {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 16px;
-  gap: 2px 7px;
-  flex: 0 1 240px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 6px 7px;
-  overflow-wrap: anywhere;
-}
-.attachment-chip-icon {
-  grid-column: 1;
-  grid-row: 1 / 3;
-  align-self: center;
-}
-.attachment-chip small {
-  grid-column: 2;
-  grid-row: 2;
-  color: var(--ui-muted);
-  font-size: var(--ui-type-caption);
-}
-.attachment-chip [data-remove-attachment] {
-  grid-column: 3;
-  grid-row: 1 / 3;
-  align-self: center;
 }
