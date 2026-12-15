@@ -262,9 +262,9 @@ Maestro 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前�
 
 [工具组](../.pi/runtime/tools/capabilities.ts)决定本次请求携带哪些工具说明和参数。用 `enable_tools` 查看可用组或按组启用。普通委派直接使用 `call_subagent`，管理可复用 Agent 时才启用 `agents`。支持图片输入的模型在本轮收到图片附件或工具返回的图像后自动获得 `images`，也可以主动启用。任务授权、执行主机和模型能力仍由程序检查。
 
-Maestro 根据当前请求、已有成果和之前的约束选择[内置交付技能](../.pi/skills/requirement-delivery/SKILL.md)的 `mode`。默认 `read` 只开 `project_read`，包括 `development_get` 与 `development_query`。试改用 `preview`，只开 `project_preview`。正式交付用 `development`，同时开 `project_read` 和 `project_development`。同名的外部技能不触发切换。新增长期功能要单独启用 `project_create`，写入前按标题核对当前项目中的同名功能和别名，返回匹配记录供核对。操作成功后立即收回。整理台账或操作看板单独启用 `project_admin`。
+Maestro 根据当前请求、已有成果和之前的约束选择[内置交付技能](../.pi/skills/requirement-delivery/SKILL.md)的 `mode`。默认 `read` 加载 `project_read`，包括 `development_get` 与 `development_query`。试改用 `preview` 加载 `project_preview`。正式交付用 `development` 加载 `project_read` 和 `project_development`。同名的外部技能不触发切换。新增长期功能要单独启用 `project_create`，写入前按标题核对当前项目中的同名功能和别名，返回匹配记录供核对。操作成功后立即收回。整理台账或操作看板单独启用 `project_admin`。
 
-[工具组选择](../src/runtime/task-tool-selection.ts)按当前工作保存，重新打开时再检查权限。用户插问保留工作目录，临时的写入工具按当轮用途重新选择。试改写入成功或检测到命令引起的工作树变化后再次提供预览入口。[目录观察](../src/runtime/checkout-state.ts)比较 Git 提交、分支、差异和前 128 个路径的文件元数据。只将相同观察版本的工具结果作为复核线索，正式审查仍按冻结提交执行。回调、换窗和恢复时按当前工作树重算。在原请求重试时先恢复对应工具，再重放原请求。旧版 `project_ledger` 仅为原请求重试保留。修改工具集合时用 [Pi 请求测试](../test/main-system-prompt-pi.test.js) 和 [重试测试](../test/main-request-retry-pi.test.js) 同时核对实际请求和写入结果。
+[工具组选择](../src/runtime/task-tool-selection.ts)按当前工作保存，重新打开时再检查权限。同一工作、同一上下文窗口内，续改、插问和回调保留已加载的工具及其顺序，新增工具追加到末尾。新指令会收回未使用的 `project_create`。切换工作或换窗时根据当前阶段和已保存的工具组重新选择，未绑定工作的临时选择只保留一轮。每次刷新都检查权限、模型能力和主机状态。[目录观察](../src/runtime/checkout-state.ts)比较 Git 提交、分支、差异和前 128 个路径的文件元数据。只将相同观察版本的工具结果作为复核线索，正式审查仍按冻结提交执行。原请求重试时先恢复对应工具，再重放原请求。旧版 `project_ledger` 仅为原请求重试保留。修改工具集合时用 [Pi 请求测试](../test/main-system-prompt-pi.test.js) 和 [重试测试](../test/main-request-retry-pi.test.js) 同时核对实际请求和写入结果。
 
 ### Direct 连续调整
 

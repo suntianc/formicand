@@ -287,10 +287,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     if (!requestRetry?.isReplaying) {
       const user = event.messageType === "user";
       const hasImage = user && (Boolean(event.images?.length) || promptHasImage(event.prompt));
-      capabilityTools.begin(
-        user || interjectionImages !== undefined ? "user" : "resume",
-        hasImage || interjectionImages
-      );
+      capabilityTools.begin("turn", hasImage || interjectionImages);
       interjectionImages = undefined;
     }
     const update = await prepareMainTurn(
@@ -408,14 +405,13 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   });
 
   async function resetWindowTools() {
-    capabilityTools.begin("resume");
+    capabilityTools.begin("window");
     await capabilityTools.refresh();
   }
   pi.on("turn_end", async (event) => {
-    const edited = files.takeEdit();
     // An Inbox instruction can join a running turn without starting a new one.
     if (interjectionImages !== undefined) {
-      capabilityTools.begin("user", interjectionImages);
+      capabilityTools.begin("turn", interjectionImages);
       interjectionImages = undefined;
       await capabilityTools.refresh();
       return;
@@ -425,8 +421,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     if (event.entries.some((entry) => entry.type === "compaction")) return resetWindowTools();
     await capabilityTools.finishStep(
       event.toolResults.some((result) => result.toolName === "project_create" && !result.isError),
-      event.toolResults.some((result) => result.content.some((part) => part.type === "image")),
-      edited
+      event.toolResults.some((result) => result.content.some((part) => part.type === "image"))
     );
   });
   pi.on("agent_before_settle", async (event) => {
@@ -644,7 +639,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     }
   });
   pi.on("session_start", async (event, ctx) => {
-    capabilityTools.begin("resume");
+    capabilityTools.begin("window");
     lifecycle.setSession(ctx);
     if (event.reason !== "startup") {
       await cuaScripts.reset();

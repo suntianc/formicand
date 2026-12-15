@@ -1,6 +1,7 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -258,6 +259,7 @@ test(
       read,
       tool("session_notes", { action: "append", text: "BEFORE-DRAFT-517" })
     );
+    const previewStart = requests().length;
     const preview = await ask(
       "调小圆角看看",
       load("preview"),
@@ -279,15 +281,20 @@ test(
       sessionNote("read")
     );
     const sharedText = JSON.stringify(shared.messages.at(-1));
+    // The first load_skill discovers preview. From then on compare the whole
+    // provider declaration, including schemas and ordering, across both turns.
+    const inDraft = requests().slice(previewStart + 1);
+    assert.ok(inDraft.every((r) => r.tools.some((entry) => entry.function.name === "project_preview")));
+    const hashes = inDraft.map((r) => createHash("sha256").update(JSON.stringify(r.tools)).digest("hex"));
+    assert.equal(new Set(hashes).size, 1, hashes.join("\n"));
     assert.match(sharedText, /BEFORE-DRAFT-517/);
     assert.match(sharedText, /SESSION-ADDITION-254/);
     assert.doesNotMatch(sharedText, /DRAFT-ONLY-482/);
     assert.equal(await readFile(join(directory, "radius.txt"), "utf8"), "6");
     const paused = await ask("先停一下，只解释");
+    assert.deepEqual(paused.tools, preview.tools, "discussing the draft keeps its tools");
     assert.ok(
-      !paused.tools.some((entry) =>
-        ["project_development", "project_create", "project_preview"].includes(entry.function.name)
-      )
+      !paused.tools.some((entry) => ["project_development", "project_create"].includes(entry.function.name))
     );
     await ask("提交吧", tool("bash", { command: "git add radius.txt && git commit -m rounded" }));
     const commit = await git(directory, "rev-parse", "HEAD");
@@ -356,7 +363,8 @@ test(
       tool("project_read", { action: "development_query" }),
       tool("project_read", { action: "development_get", developmentId: opened.developmentId })
     );
-    assert.ok(!status.tools.some((entry) => entry.function.name === "project_development"));
+    assert.ok(status.tools.some((entry) => entry.function.name === "project_development"));
+    assert.deepEqual(status.tools, reopened.tools, "reading progress keeps the current development tools");
     const response = (request) => JSON.parse(withoutMainState(request.messages.at(-1).content));
     assert.equal(response(requests().at(-2)).developments[0].developmentId, opened.developmentId);
     assert.equal(response(status).development.developmentId, opened.developmentId);
@@ -365,7 +373,7 @@ test(
 );
 
 test(
-  "Maestro sends only the project tools for the current purpose, then forgets temporary choices",
+  "Without a work item Maestro switches project tools by purpose and forgets temporary choices",
   { timeout: 180_000 },
   async (t) => {
     const skill = (mode) => ({ name: "load_skill", arguments: { name: "requirement-delivery", mode } });

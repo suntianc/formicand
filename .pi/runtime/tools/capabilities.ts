@@ -113,37 +113,33 @@ export function registerCapabilityTools(
   // Older requests always carried the ledger, delivery, Agent and image
   // tools. Replaying those defaults must not make them current selections.
   let legacyGroups: Set<string> | undefined;
+  const taskDirectory = join(input.workspaceRoot, input.taskId);
+  let loaded = false;
+  let workId: string | undefined;
   let checkout: string | undefined;
   function clearProject() {
     for (const name of temporary) if (name.startsWith("project_")) requested.delete(name);
   }
   function select(names: readonly string[]) {
-    if (names.some((name) => purpose.has(name))) clearProject();
+    // A bound work item accumulates tools. Unbound requests still switch by purpose.
+    if (!workId && names.some((name) => purpose.has(name))) clearProject();
     for (const name of names) {
       if (!Object.hasOwn(groups, name)) throw new Error(`Unknown capability group: ${name}`);
       requested.add(name);
       if (name === "project_development") requested.add("project_read");
     }
   }
-  function begin(source: "user" | "resume", hasImages = false) {
-    for (const group of temporary) requested.delete(group);
-    legacyGroups = undefined;
-    checkout = input.phase?.();
-    // A new question can inspect an existing checkout without resuming delivery.
-    if (checkout) select([source === "user" ? "project_read" : checkout]);
-    if (hasImages) requested.add("images");
-  }
-  const taskDirectory = join(input.workspaceRoot, input.taskId);
-  let loaded = false;
-  let workId: string | undefined;
-  let available: Record<string, { enabled: boolean; tools: string[]; reason?: string }> = {};
-  // Pi action methods are available only after session_start, never during extension loading.
-  async function refresh(additions: string[] = []) {
+  function syncWork(boundary?: "turn" | "window") {
     const active = input.workId?.();
-    if (active !== workId) {
-      for (const name of requested) if (!temporary.has(name)) requested.delete(name);
+    if (boundary === "window" || active !== workId) {
+      // Two different drafts can have the same phase. Rebuild even in that case.
+      requested.clear();
+      checkout = undefined;
       loaded = false;
       workId = active;
+    } else if (boundary === "turn" && !active) {
+      for (const group of temporary) requested.delete(group);
+      checkout = undefined;
     }
     const phase = input.phase?.();
     if (phase !== checkout) {
@@ -151,6 +147,18 @@ export function registerCapabilityTools(
       if (phase) select([phase]);
       else clearProject();
     }
+  }
+  function begin(boundary: "turn" | "window", hasImages = false) {
+    legacyGroups = undefined;
+    syncWork(boundary);
+    // A pending one-shot registration never carries into another instruction.
+    requested.delete("project_create");
+    if (hasImages) requested.add("images");
+  }
+  let available: Record<string, { enabled: boolean; tools: string[]; reason?: string }> = {};
+  // Pi action methods are available only after session_start, never during extension loading.
+  async function refresh(additions: string[] = []) {
+    syncWork();
     const durable = additions.filter((name) => !temporary.has(name));
     if (!loaded || durable.length) {
       for (const name of await selectTaskToolGroups(taskDirectory, durable, workId)) {
@@ -311,6 +319,7 @@ export function registerCapabilityTools(
       };
     }
     if (legacyGroups) desired.push("project_ledger");
+    // Pi keeps surviving declarations in place and appends newly activated tools.
     pi.setActiveTools([
       ...new Set([...pi.getActiveTools().filter((name) => !optional.has(name)), ...CORE_TOOLS, ...desired])
     ]);
@@ -353,29 +362,15 @@ export function registerCapabilityTools(
   return {
     refresh,
     begin,
-    async finishStep(created: boolean, images: boolean, edited = false) {
-      const addImages = images && input.supportsImages && !requested.has("images");
-      const restorePreview =
-        edited &&
-        input.phase?.() === "project_preview" &&
-        !requested.has("project_preview") &&
-        !requested.has("project_development");
-      if (
-        !created &&
-        !legacyGroups &&
-        !addImages &&
-        !restorePreview &&
-        checkout === input.phase?.() &&
-        workId === input.workId?.()
-      )
-        return;
-      if (restorePreview) select(["project_preview"]);
+    async finishStep(created: boolean, images: boolean) {
+      const changed = checkout !== input.phase?.() || workId !== input.workId?.();
+      const addImages = images && input.supportsImages && (changed || !requested.has("images"));
+      if (!created && !legacyGroups && !addImages && !changed) return;
       legacyGroups = undefined;
       if (created) requested.delete("project_create");
-      if (addImages) requested.add("images");
       // Pi snapshots tools before the context hook. Update on the boundary
       // so the very next request sees a completed registration or handoff.
-      await refresh();
+      await refresh(addImages ? ["images"] : []);
     },
     async restoreSelection(names: string[]) {
       const selected = Object.entries(groups)

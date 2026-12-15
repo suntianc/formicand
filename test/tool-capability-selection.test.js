@@ -136,7 +136,7 @@ test("a new run restores this conversation's choices and checks current permissi
   assert.ok(!other.pi.getActiveTools().includes("publish_artifact"));
 });
 
-test("project and image choices are scoped to the current step, with the old ledger only on replay", async (t) => {
+test("unbound turns clear temporary choices, with the old ledger only on replay", async (t) => {
   const f = await fixture(t);
   let phase;
   const options = {
@@ -159,7 +159,7 @@ test("project and image choices are scoped to the current step, with the old led
   await main.controller.finishStep(true, false);
   assert.ok(!active("project_create"));
   phase = "project_preview";
-  main.controller.begin("resume");
+  main.controller.begin("window");
   await main.controller.refresh();
   assert.ok(active("project_preview") && !active("manage_agent") && !active("read_image"));
   phase = "project_development";
@@ -173,7 +173,7 @@ test("project and image choices are scoped to the current step, with the old led
   phase = undefined;
   await main.controller.refresh();
   assert.ok(!active("project_development"));
-  main.controller.begin("resume");
+  main.controller.begin("window");
   const archived = ["project_ledger", "project_development", "manage_agent", "read_image"];
   await main.controller.restoreSelection(archived);
   for (const name of archived) assert.ok(active(name), name);
@@ -185,13 +185,56 @@ test("project and image choices are scoped to the current step, with the old led
   await assert.rejects(text.controller.restoreSelection(["read_image"]), /read_image/);
 });
 
+test("a draft keeps loaded groups across turns but rechecks grants, windows and same-phase switches", async (t) => {
+  const f = await fixture(t);
+  let focus = "draft:one";
+  const main = f.start(true, "task", {
+    workId: () => focus,
+    phase: () => "project_preview",
+    additionalGroups: Object.fromEntries(
+      ["project_read", "project_create", "project_preview"].map((name) => [
+        name,
+        { description: name, tools: [name] }
+      ])
+    )
+  });
+  const begin = async (boundary) => {
+    main.controller.begin(boundary);
+    await main.controller.refresh();
+  };
+  const active = (name) => main.pi.getActiveTools().includes(name);
+  await begin("window");
+  const initial = main.pi.getActiveTools();
+  assert.ok(active("project_preview") && !active("project_read"));
+  await main.enable(["agents", "images", "project_read", "jobs"]);
+  for (const name of ["project_preview", "project_read", "read_image", "manage_agent"])
+    assert.ok(active(name));
+  const expanded = main.pi.getActiveTools();
+  await main.enable(["project_create"]);
+  assert.ok(active("project_create"));
+  await begin("turn");
+  assert.deepEqual(main.pi.getActiveTools(), expanded, "an unused registration expires on the next turn");
+  await f.store.updateTask("task", { capabilities: { longRunning: true } });
+  await begin("turn");
+  assert.ok(active("start_job"));
+  await f.store.updateTask("task", { capabilities: { longRunning: false } });
+  await begin("turn");
+  assert.deepEqual(main.pi.getActiveTools(), expanded);
+  await begin("window");
+  assert.deepEqual(main.pi.getActiveTools(), initial);
+  await main.enable(["agents", "images", "project_read"]);
+  focus = "draft:two";
+  await main.controller.finishStep(false, false);
+  assert.deepEqual(main.pi.getActiveTools(), initial);
+});
+
 test("optional groups stay with their work through window changes, switch and restart", async (t) => {
   const f = await fixture(t);
   let focus = "draft:one";
   const start = () => f.start(true, "task", { workId: () => focus });
   const main = start();
   await main.enable(["browser"]);
-  main.controller.begin("resume");
+  main.controller.begin("window");
   await main.controller.refresh();
   assert.ok(main.pi.getActiveTools().includes("browser_open"));
   focus = "draft:two";
