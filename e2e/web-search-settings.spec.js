@@ -1,48 +1,75 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
-import { openWebSearchSettings } from "./settings-helper.js";
+import { openSettings, openWebSearchSettings } from "./settings-helper.js";
 
 async function openSearch(page) {
   return openWebSearchSettings(page);
 }
-test("Web search is anonymous by default, can be disabled, authenticated and cleared through settings", async ({
+test("search starts with the four services that need no key, turns off, takes and clears keys", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
+    // The tools page names the services before search's own page opens.
+    await openSettings(page, "tools");
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 4 家");
     const dialog = await openSearch(page);
-    await expect(dialog.locator("[data-search-state]")).toContainText("已启用 · Exa · 匿名限额");
-    await expect(dialog).toContainText("Exa 可匿名使用");
-    await dialog.locator('[name="provider"]').selectOption("off");
-    await dialog.getByRole("button", { name: "保存设置" }).click();
-    await expect(dialog).toBeHidden();
+    const row = (id) => dialog.locator(`[data-service="${id}"]`);
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 4 家");
+    await expect(row("exa").locator("[data-service-state]")).toHaveText("免注册");
+    await expect(row("exa").locator(".provider-logo img")).toHaveAttribute(
+      "src",
+      "/assets/brand/providers/exa.svg"
+    );
+    await expect(row("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
+    await expect(row("deepseek").locator("[data-service-enabled]")).toBeDisabled();
+    await expect(row("deepseek").locator('[name="deepseekApiKey"]')).toBeVisible();
+    await expect(row("deepseek").getByRole("link", { name: "获取密钥" })).toHaveAttribute(
+      "href",
+      "https://platform.deepseek.com/api_keys"
+    );
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 4 家");
+
+    const master = dialog.locator("[data-search-enabled]");
+    await master.click();
+    await expect(master).toHaveAttribute("aria-checked", "false");
+    await expect(master).toBeEnabled();
     expect(
       (await (await fixtureRequest(page, "get", `${dashboard.base}/api/web-search-settings`)).json()).enabled
     ).toBe(false);
-    await openSearch(page);
-    await dialog.locator('[name="provider"]').selectOption("exa");
-    await dialog.getByText("高级设置 · 可选认证", { exact: true }).click();
-    await dialog.locator('[name="exaApiKey"]').fill("optional-synthetic-secret");
-    await dialog.getByRole("button", { name: "保存设置" }).click();
-    await expect(dialog).toBeHidden();
+    await expect(page.locator("[data-search-status]")).toHaveText("已关闭");
+    await master.click();
+    await expect(master).toHaveAttribute("aria-checked", "true");
+
+    await row("firecrawl").locator("[data-service-enabled]").click();
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 3 家");
+    await row("tavily").getByRole("button", { name: "设置 Tavily 的密钥", exact: true }).click();
+    await row("tavily").locator('[name="tavilyApiKey"]').fill("optional-synthetic-secret");
+    await row("tavily").getByRole("button", { name: "保存", exact: true }).click();
+    await expect(row("tavily").locator("[data-service-state]")).toHaveText("已填密钥");
+    await row("deepseek").locator('[name="deepseekApiKey"]').fill("deepseek-synthetic-secret");
+    await row("deepseek").getByRole("button", { name: "保存", exact: true }).click();
+    await expect(row("deepseek").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "true");
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 4 家");
+
     await page.reload();
     await openSearch(page);
-    await expect(dialog.locator("[data-search-state]")).toContainText("自有密钥");
-    await dialog.getByText("高级设置 · 可选认证", { exact: true }).click();
-    await expect(dialog.locator('[name="exaApiKey"]')).toHaveValue("");
-    await dialog.locator('[name="clearExaApiKey"]').check();
-    await dialog.getByRole("button", { name: "保存设置" }).click();
-    await expect(dialog).toBeHidden();
-    await openSearch(page);
-    await expect(dialog.locator("[data-search-state]")).toContainText("匿名限额");
+    await expect(row("tavily").locator("[data-service-state]")).toHaveText("已填密钥");
+    await expect(row("tavily").locator('[name="tavilyApiKey"]')).toHaveValue("");
+    await expect(row("firecrawl").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "false");
+    const saved = await (
+      await fixtureRequest(page, "get", `${dashboard.base}/api/web-search-settings`)
+    ).text();
+    expect(saved).not.toContain("synthetic-secret");
+    await row("tavily").getByRole("button", { name: "设置 Tavily 的密钥", exact: true }).click();
+    await row("tavily").getByRole("button", { name: "清除密钥", exact: true }).click();
+    await expect(row("tavily").locator("[data-service-state]")).toHaveText("免注册");
   } finally {
     await dashboard.stop();
   }
 });
-test("failed search save preserves the selected provider and secret draft when reopened", async ({
-  page
-}) => {
+test("a failed key save keeps the typed key when the page is reopened", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
@@ -52,20 +79,18 @@ test("failed search save preserves the selected provider and secret draft when r
         : route.continue()
     );
     const dialog = await openSearch(page);
-    await dialog.locator('[name="provider"]').selectOption("off");
-    await dialog.getByText("高级设置 · 可选认证", { exact: true }).click();
-    await dialog.locator('[name="exaApiKey"]').fill("preserved-fixture-secret");
-    await dialog.getByRole("button", { name: "保存设置" }).click();
+    const tavily = dialog.locator('[data-service="tavily"]');
+    await tavily.getByRole("button", { name: "设置 Tavily 的密钥", exact: true }).click();
+    await tavily.locator('[name="tavilyApiKey"]').fill("preserved-fixture-secret");
+    await tavily.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog.locator("[data-search-error]")).toContainText("停止运行");
     await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
     await openSearch(page);
-    await expect(dialog.locator('[name="provider"]')).toHaveValue("off");
-    await expect(dialog.locator('[name="exaApiKey"]')).toHaveValue("preserved-fixture-secret");
+    await expect(tavily.locator('[name="tavilyApiKey"]')).toHaveValue("preserved-fixture-secret");
   } finally {
     await dashboard.stop();
   }
 });
-
 test("Web conversation discovers anonymous search, reads the source and displays a cited answer", async ({
   page
 }) => {

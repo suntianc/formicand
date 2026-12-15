@@ -43,7 +43,7 @@ test("desktop navigation drops unsaved settings without sending them to another 
         apiKey: `initial-key-${name}`
       });
     }
-    await post(b.base, "/api/web-search-settings", { provider: "off" });
+    await post(b.base, "/api/web-search-settings", { enabled: false });
     const requests = [];
     page.on("request", (request) => {
       if (/\/api\/(model-settings\/providers|web-search-settings)$/.test(new URL(request.url()).pathname))
@@ -83,8 +83,8 @@ test("desktop navigation drops unsaved settings without sending them to another 
     await model.locator('[data-field="apiKey"]').fill("draft-key-a");
     await model.locator('[data-field="baseUrl"]').fill("https://draft-a.invalid/v1");
     let search = await openSearch();
-    await expect(search.locator('[name="provider"]')).toHaveValue("exa");
-    await search.locator("details summary").click();
+    await expect(search.locator("[data-search-enabled]")).toHaveAttribute("aria-checked", "true");
+    await search.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
     await search.locator('[name="exaApiKey"]').fill("draft-search-a");
     await search.locator("[data-search-close]").click();
 
@@ -97,15 +97,19 @@ test("desktop navigation drops unsaved settings without sending them to another 
     await model.locator("[data-provider-save]").click();
     await expect(model.locator("[data-provider-save]")).toBeHidden();
     search = await openSearch();
-    await expect(search.locator('[name="provider"]')).toHaveValue("off");
+    await expect(search.locator("[data-search-enabled]")).toHaveAttribute("aria-checked", "false");
     await expect(search.locator('[name="exaApiKey"]')).toHaveValue("");
     await search.locator("[data-search-close]").click();
     search = await openSearch();
-    await search.locator('[name="provider"]').selectOption("exa");
-    if (!(await search.locator("details").evaluate((element) => element.open)))
-      await search.locator("details summary").click();
+    await search.locator("[data-search-enabled]").click();
+    await expect(search.locator("[data-search-enabled]")).toHaveAttribute("aria-checked", "true");
+    await expect(search.locator("[data-search-enabled]")).toBeEnabled();
+    if (await search.locator('[name="exaApiKey"]').isHidden())
+      await search.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
     await search.locator('[name="exaApiKey"]').fill("saved-search-b");
-    await search.getByRole("button", { name: "保存设置", exact: true }).click();
+    await search.locator('[data-service="exa"] [data-service-save]').click();
+    await expect(search.locator('[data-service="exa"] [data-service-state]')).toHaveText("已填密钥");
+    await search.locator("[data-search-close]").click();
     await expect(search).toBeHidden();
 
     await switchTo(a.base);
@@ -125,23 +129,25 @@ test("desktop navigation drops unsaved settings without sending them to another 
     const backendB = await (await fixtureFetch(`${b.base}/api/backend`)).json();
     expect(modelA.providers[0].name).toBe("profile-a");
     expect(modelB.providers[0].name).toBe("saved-name-b");
-    expect(searchA).toMatchObject({ provider: "exa", authenticated: false });
-    expect(searchB).toMatchObject({ provider: "exa", authenticated: true });
+    expect(searchA.enabled).toBe(true);
+    expect(searchA.services[0]).toMatchObject({ id: "exa", hasKey: false });
+    expect(searchB.enabled).toBe(true);
+    expect(searchB.services[0]).toMatchObject({ id: "exa", hasKey: true });
     expect(JSON.stringify(modelB)).not.toContain("saved-key-b");
     expect(JSON.stringify(searchB)).not.toContain("saved-search-b");
     expect(
       requests.filter((request) => request.method === "POST").map((request) => new URL(request.url).origin)
-    ).toEqual([b.base, b.base]);
+    ).toEqual([b.base, b.base, b.base]);
     expect(
       requests.find(
         (request) => request.url === `${b.base}/api/model-settings/providers` && request.method === "POST"
       ).body.apiKey
     ).toBe("saved-key-b");
     expect(
-      requests.find(
-        (request) => request.url === `${b.base}/api/web-search-settings` && request.method === "POST"
-      ).body.exaApiKey
-    ).toBe("saved-search-b");
+      requests
+        .filter((request) => request.url === `${b.base}/api/web-search-settings` && request.method === "POST")
+        .map((request) => request.body)
+    ).toEqual([{ enabled: true }, { services: { exa: { apiKey: "saved-search-b" } } }]);
     console.log(
       "Settings switch evidence:",
       JSON.stringify({

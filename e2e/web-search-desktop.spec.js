@@ -22,6 +22,7 @@ test("native App after normal model setup performs anonymous search and source f
     FORMICAND_HOME: join(root, "home"),
     PI_CODING_AGENT_DIR: join(root, "pi"),
     FORMICAND_EXA_MCP_ENDPOINT: exa.endpoint,
+    FORMICAND_WEB_LOCAL_READ: "0",
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1",
     PI_OFFLINE: "1",
@@ -44,18 +45,34 @@ test("native App after normal model setup performs anonymous search and source f
       apiKey: "synthetic-model-key"
     });
     await expect(page.locator("#composer-input")).toBeVisible();
-    const status = await page.evaluate(async () =>
-      (
-        await fetch("/api/web-search-settings", {
-          headers: window.formicandDesktop?.transportNonce
-            ? { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
-            : {}
-        })
-      ).json()
-    );
-    expect(status.provider).toBe("exa");
-    expect(status.authenticated).toBe(false);
-    expect(status).not.toHaveProperty("exaApiKey");
+    const searchSettings = (body) =>
+      page.evaluate(async (body) => {
+        const nonce = window.formicandDesktop?.transportNonce;
+        const response = await fetch("/api/web-search-settings", {
+          ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+          headers: {
+            ...(nonce ? { "x-formicand-desktop-nonce": nonce } : {}),
+            ...(body ? { "content-type": "application/json" } : {})
+          }
+        });
+        return response.json();
+      }, body);
+    const exaOf = (status) => status.services.find((service) => service.id === "exa");
+    const fresh = await searchSettings();
+    expect(fresh.enabled).toBe(true);
+    expect(fresh.services.filter((service) => service.active).map((service) => service.id)).toEqual([
+      "exa",
+      "tavily",
+      "firecrawl",
+      "anysearch"
+    ]);
+    expect(exaOf(fresh)).toMatchObject({ hasKey: false, active: true });
+    expect(JSON.stringify(fresh)).not.toContain("ApiKey");
+    // Only the local Exa fixture answers here; the other services would go to the network.
+    const status = await searchSettings({
+      services: { tavily: { enabled: false }, firecrawl: { enabled: false }, anysearch: { enabled: false } }
+    });
+    expect(status.services.filter((service) => service.active).map((service) => service.id)).toEqual(["exa"]);
     await page.locator("#new-project").click();
     await page.locator("#add-project-name").fill("搜索验收项目");
     await page.locator("#add-project-directory").fill(root);
@@ -66,35 +83,25 @@ test("native App after normal model setup performs anonymous search and source f
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
     await expect(page.locator('#conversation a[href="https://example.org/paper"]').first()).toBeVisible();
     expect(exa.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
-    const saveSearch = async (provider, key, clear = false) => {
-      await openWebSearchSettings(page);
-      const searchDialog = page.getByRole("dialog", { name: "联网搜索", exact: true });
-      await searchDialog.locator('[name="provider"]').selectOption(provider);
-      if (key || clear) {
-        const advanced = searchDialog.locator("details.settings-advanced");
-        if (!(await advanced.evaluate((element) => element.open)))
-          await searchDialog.getByText("高级设置 · 可选认证", { exact: true }).click();
-        if (key) await searchDialog.locator('[name="exaApiKey"]').fill(key);
-        if (clear) await searchDialog.locator('[name="clearExaApiKey"]').check();
-      }
-      await searchDialog.getByRole("button", { name: "保存设置" }).click();
-      await expect(searchDialog).toBeHidden();
-      // The search dialog sits on the settings page, which stays behind it.
-      if (await page.locator("#settings-entry").isVisible()) await page.locator("#settings-back").click();
-      await expect(page.locator("#composer-input")).toBeVisible();
-      return page.evaluate(async () =>
-        (
-          await fetch("/api/web-search-settings", {
-            headers: window.formicandDesktop?.transportNonce
-              ? { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
-              : {}
-          })
-        ).json()
-      );
-    };
-    expect((await saveSearch("off")).enabled).toBe(false);
-    expect((await saveSearch("exa", "synthetic-exa-key")).authenticated).toBe(true);
-    expect((await saveSearch("exa", "", true)).authenticated).toBe(false);
+    const search = await openWebSearchSettings(page);
+    const master = search.locator("[data-search-enabled]");
+    await master.click();
+    await expect(master).toHaveAttribute("aria-checked", "false");
+    await expect(master).toBeEnabled();
+    expect((await searchSettings()).enabled).toBe(false);
+    await master.click();
+    await expect(master).toHaveAttribute("aria-checked", "true");
+    await expect(master).toBeEnabled();
+    const exa = search.locator('[data-service="exa"]');
+    await exa.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
+    await exa.locator('[name="exaApiKey"]').fill("synthetic-exa-key");
+    await exa.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(exa.locator("[data-service-state]")).toHaveText("已填密钥");
+    expect(exaOf(await searchSettings()).hasKey).toBe(true);
+    await exa.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
+    await exa.getByRole("button", { name: "清除密钥", exact: true }).click();
+    await expect(exa.locator("[data-service-state]")).toHaveText("免注册");
+    expect(exaOf(await searchSettings()).hasKey).toBe(false);
   } finally {
     await native?.close();
     // Stopping the isolated backend also ends the resident Main it left running:

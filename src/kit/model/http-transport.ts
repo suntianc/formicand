@@ -68,6 +68,23 @@ function listen<T extends Dispatcher>(dispatcher: T): T {
   return dispatcher;
 }
 
+type Undici = typeof import("undici");
+
+/** Tunnel through the proxy, and keep a torn-down tunnel from raising a second error. */
+function tunnelOptions({ Client, Pool }: Undici) {
+  return {
+    proxyTunnel: true,
+    clientFactory: (origin: URL, options: object) => listen(new Client(origin, options)),
+    factory: (origin: string | URL, options: object) =>
+      listen(
+        new Pool(origin, {
+          ...options,
+          factory: (clientOrigin, clientOptions) => listen(new Client(clientOrigin, clientOptions))
+        })
+      )
+  };
+}
+
 /** One owner per session/request; no global dispatcher or private SDK path. */
 export function createHttpTransport(env: NodeJS.ProcessEnv = process.env) {
   const settings = proxyEnvironment({}, env);
@@ -78,21 +95,14 @@ export function createHttpTransport(env: NodeJS.ProcessEnv = process.env) {
   let dispatcher: EnvHttpProxyAgent | undefined;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (!httpProxy && !httpsProxy) return directFetch(input, init);
-    const { Client, Pool, EnvHttpProxyAgent, fetch: proxyFetch } = await import("undici");
+    const undici = await import("undici");
+    const { EnvHttpProxyAgent, fetch: proxyFetch } = undici;
     dispatcher ??= listen(
       new EnvHttpProxyAgent({
         httpProxy,
         httpsProxy,
         noProxy: settings.no_proxy ?? settings.NO_PROXY,
-        proxyTunnel: true,
-        clientFactory: (origin, options) => listen(new Client(origin, options)),
-        factory: (origin, options) =>
-          listen(
-            new Pool(origin, {
-              ...options,
-              factory: (clientOrigin, clientOptions) => listen(new Client(clientOrigin, clientOptions))
-            })
-          )
+        ...tunnelOptions(undici)
       })
     );
     // Use the same Undici implementation for fetch and its dispatcher.
@@ -118,6 +128,67 @@ export function createHttpTransport(env: NodeJS.ProcessEnv = process.env) {
       await current?.destroy();
     }
   };
+}
+
+interface NoProxyEntry {
+  hostname: string;
+  port: number;
+  /** `*.example.com` names only the subdomains, not example.com itself. */
+  wildcard: boolean;
+}
+
+const DEFAULT_PORTS: Record<string, number> = { "http:": 80, "https:": 443 };
+
+function noProxyEntries(value: string): NoProxyEntry[] {
+  return value
+    .split(/[,\s]/)
+    .filter(Boolean)
+    .map((entry) => {
+      const bracketed = /^\[(.+)\]:(\d+)$/.exec(entry);
+      const bare = entry.replace(/^\[(.+)\]$/, "$1");
+      const named = !bracketed && (bare.match(/:/g) ?? []).length === 1 ? /^(.+):(\d+)$/.exec(bare) : null;
+      const hostname = bracketed?.[1] ?? named?.[1] ?? bare;
+      return {
+        hostname: hostname
+          .replace(/^\*?\./, "")
+          .replace(/^(.+)\.$/, "$1")
+          .toLowerCase(),
+        port: Number.parseInt(bracketed?.[2] ?? named?.[2] ?? "0", 10),
+        wildcard: entry.startsWith("*")
+      };
+    });
+}
+
+/**
+ * The proxy a request to `url` goes through, or undefined for a direct
+ * connection. It decides as undici's EnvHttpProxyAgent does, for a caller that
+ * picks each connection itself and so must know which ones are its own.
+ */
+export function proxyFor(url: URL, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const settings = proxyEnvironment({}, env);
+  const httpProxy = settings.http_proxy ?? settings.HTTP_PROXY;
+  const httpsProxy = settings.https_proxy ?? settings.HTTPS_PROXY;
+  proxyEnvironment({ httpProxy, httpsProxy }, {});
+  const proxy = url.protocol === "https:" ? httpsProxy || httpProxy : httpProxy;
+  if (!proxy) return undefined;
+  const hostname = url.hostname
+    .replace(/^\[(.+)\]$/, "$1")
+    .replace(/(.)\.$/, "$1")
+    .toLowerCase();
+  const port = Number.parseInt(url.port, 10) || (DEFAULT_PORTS[url.protocol] ?? 0);
+  for (const entry of noProxyEntries(settings.no_proxy ?? settings.NO_PROXY ?? "")) {
+    if (entry.port && entry.port !== port) continue;
+    if (entry.hostname === "*") return undefined;
+    if (!entry.wildcard && hostname === entry.hostname) return undefined;
+    if (hostname.endsWith(`.${entry.hostname}`)) return undefined;
+  }
+  return proxy;
+}
+
+/** A dispatcher for one proxy, set up as the one createHttpTransport uses. */
+export async function createProxyDispatcher(uri: string): Promise<Dispatcher> {
+  const undici = await import("undici");
+  return listen(new undici.ProxyAgent({ uri, ...tunnelOptions(undici) }));
 }
 
 /** Apply transport outside request recording so traces retain the actual proxy fetch. */

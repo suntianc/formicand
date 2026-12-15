@@ -24,6 +24,20 @@ test("a delayed request remains stale after switching A to B and back to A", asy
   await assert.rejects(result, /后端已切换/);
 });
 
+const searchStatus = (enabled) => ({
+  enabled,
+  managedByEnvironment: false,
+  services: ["exa", "tavily", "firecrawl", "anysearch", "deepseek"].map((id) => ({
+    id,
+    label: id,
+    keyless: id !== "deepseek",
+    enabled: id !== "deepseek",
+    hasKey: false,
+    active: enabled && id !== "deepseek",
+    ...(id === "deepseek" ? { reuseModelKey: false, modelKeyAvailable: false } : {})
+  }))
+});
+
 function searchFixture(t, intercept) {
   const { window, document } = parseHTML('<html><body><div id="profile-settings-tools"></div></body></html>');
   const previous = { window: globalThis.window, document: globalThis.document };
@@ -34,10 +48,7 @@ function searchFixture(t, intercept) {
   };
   let backend = "a";
   const requests = [];
-  const saved = {
-    a: { enabled: true, provider: "exa", authenticated: false, managedByEnvironment: false },
-    b: { enabled: false, provider: "off", authenticated: false, managedByEnvironment: false }
-  };
+  const saved = { a: searchStatus(true), b: searchStatus(false) };
   installWebSearchSettings({
     showToast() {},
     host: { close: () => true, open() {}, onSection: () => () => {} },
@@ -46,9 +57,15 @@ function searchFixture(t, intercept) {
       const target = backend;
       const body = options.body ? JSON.parse(options.body) : undefined;
       requests.push({ target, path, method: options.method, body });
-      if (body)
-        saved[target] = { ...saved[target], provider: body.provider, enabled: body.provider !== "off" };
-      const value = { ...saved[target] };
+      if (body?.enabled !== undefined) saved[target] = searchStatus(body.enabled);
+      if (body?.services?.exa?.apiKey)
+        saved[target] = {
+          ...saved[target],
+          services: saved[target].services.map((service) =>
+            service.id === "exa" ? { ...service, hasKey: true } : service
+          )
+        };
+      const value = structuredClone(saved[target]);
       return intercept ? intercept({ target, method: options.method, value }) : value;
     }
   });
@@ -58,13 +75,16 @@ function searchFixture(t, intercept) {
     [...form.querySelectorAll("[name]")].map((element) => [element.name, element])
   );
   Object.defineProperty(form, "elements", { value: elements });
-  Object.defineProperty(elements.provider, "value", { value: "exa", writable: true });
+  const master = panel.querySelector("[data-search-enabled]");
   return {
     panel,
     form,
     elements,
     requests,
     saved,
+    /** "on" or "off", as the page's switch for all of search shows it. */
+    searchState: () => (master.getAttribute("aria-checked") === "true" ? "on" : "off"),
+    master,
     switchBackend(value) {
       backend = value;
     },
@@ -77,6 +97,10 @@ function searchFixture(t, intercept) {
     },
     async save() {
       form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+      await tick();
+    },
+    async toggle() {
+      master.click();
       await tick();
     },
     edit() {
@@ -93,17 +117,23 @@ test("search settings retain A's draft while reopening, reading and saving B", a
   f.close();
   f.switchBackend("b");
   await f.open();
-  assert.equal(f.elements.provider.value, "off");
+  assert.equal(f.searchState(), "off");
   assert.equal(f.elements.exaApiKey.value, "");
   f.close();
   await f.open();
-  f.elements.provider.value = "exa";
+  await f.toggle();
+  assert.equal(f.saved.b.enabled, true);
+  assert.equal(f.searchState(), "on");
   f.elements.exaApiKey.value = "saved-key-b";
   f.edit();
   await f.save();
-  const bSave = f.requests.find((request) => request.target === "b" && request.method === "POST");
-  assert.equal(bSave.body.exaApiKey, "saved-key-b");
-  assert.equal(f.saved.b.provider, "exa");
+  const bSaves = f.requests.filter((request) => request.target === "b" && request.method === "POST");
+  assert.deepEqual(
+    bSaves.map((request) => request.body),
+    [{ enabled: true }, { services: { exa: { apiKey: "saved-key-b" } } }]
+  );
+  assert.equal(f.elements.exaApiKey.value, "", "a saved key leaves the field");
+  assert.equal(f.panel.querySelector('[data-service="exa"] [data-service-state]').textContent, "已填密钥");
   assert.equal(
     f.requests.some((request) => request.target === "a" && request.method === "POST"),
     false
@@ -111,6 +141,23 @@ test("search settings retain A's draft while reopening, reading and saving B", a
   f.switchBackend("a");
   await f.open();
   assert.equal(f.elements.exaApiKey.value, "unsaved-key-a");
+});
+
+test("a key-only service waits for its key, and a failed switch returns to the saved state", async (t) => {
+  const f = searchFixture(t, ({ method, value }) => {
+    if (method === "POST") throw new Error("请先停止运行中的任务，再修改联网搜索设置");
+    return value;
+  });
+  await f.open();
+  const deepseek = f.panel.querySelector('[data-service="deepseek"]');
+  assert.equal(deepseek.querySelector("[data-service-state]").textContent, "需要密钥");
+  assert.equal(deepseek.querySelector("[data-service-enabled]").disabled, true);
+  assert.equal(deepseek.querySelector(".search-service-key").hidden, false, "its key field is open");
+  assert.equal(f.panel.querySelector('[data-service="exa"] .search-service-key').hidden, true);
+  assert.equal(f.panel.querySelector("[data-search-count]").textContent, "搜索服务 · 开启 4 家");
+  await f.toggle();
+  assert.match(f.panel.querySelector("[data-search-error]").textContent, /停止运行/);
+  assert.equal(f.searchState(), "on");
 });
 
 function modelFixture(t, intercept) {
@@ -264,10 +311,10 @@ for (const [kind, fixture] of [["search", searchFixture]]) {
     f.close();
     await f.open();
     assert.equal(
-      kind === "search" ? f.elements.provider.value : f.elements.model.value,
-      kind === "search" ? "exa" : "model-a"
+      kind === "search" ? f.searchState() : f.elements.model.value,
+      kind === "search" ? "on" : "model-a"
     );
-    assert.equal(kind === "search" ? f.elements.provider.disabled : f.elements.model.disabled, false);
+    assert.equal(kind === "search" ? f.master.disabled : f.elements.model.disabled, false);
   });
 
   test(`${kind} settings can follow the reopen instruction after a backend switch`, async (t) => {
@@ -286,7 +333,7 @@ for (const [kind, fixture] of [["search", searchFixture]]) {
     f.close();
     await f.open();
     assert.equal(
-      kind === "search" ? f.elements.provider.value : f.elements.model.value,
+      kind === "search" ? f.searchState() : f.elements.model.value,
       kind === "search" ? "off" : "model-b"
     );
     assert.equal(kind === "search" ? f.elements.exaApiKey.value : f.elements.apiKey.value, "");
@@ -308,7 +355,7 @@ for (const [kind, fixture] of [["search", searchFixture]]) {
     f.close();
     f.switchBackend("b");
     await f.open();
-    const value = () => (kind === "search" ? f.elements.provider.value : f.elements.model.value);
+    const value = () => (kind === "search" ? f.searchState() : f.elements.model.value);
     assert.equal(value(), kind === "search" ? "off" : "model-b");
     finish();
     await tick();
@@ -340,7 +387,7 @@ for (const [kind, fixture] of [["search", searchFixture]]) {
     await tick();
     assert.equal(f.panel.hidden, false);
     assert.equal(
-      kind === "search" ? f.elements.provider.value : f.elements.model.value,
+      kind === "search" ? f.searchState() : f.elements.model.value,
       kind === "search" ? "off" : "model-b"
     );
     assert.equal(f.panel.textContent.includes("A save failed"), false);
@@ -370,7 +417,7 @@ for (const [kind, fixture] of [["search", searchFixture]]) {
     await tick();
     assert.equal(f.panel.hidden, false);
     assert.equal(
-      kind === "search" ? f.elements.provider.value : f.elements.model.value,
+      kind === "search" ? f.searchState() : f.elements.model.value,
       kind === "search" ? "off" : "model-b"
     );
     f.close();

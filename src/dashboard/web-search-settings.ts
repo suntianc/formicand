@@ -2,7 +2,14 @@ import { RequestInputError } from "../kit/request-input-error.js";
 import { existsSync } from "node:fs";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";
-import { publicWebSearchStatus, saveWebSearchConfig } from "../runtime/web-search-config.js";
+import {
+  changedKeyServices,
+  clearedKeyFields,
+  publicWebSearchStatus,
+  saveWebSearchConfig,
+  webSearchRestFile
+} from "../runtime/web-search-config.js";
+import { restBook } from "../kit/web/service-rest.js";
 import { withFileLock } from "../storage/file-lock.js";
 import {
   applyHostCredentials,
@@ -10,10 +17,11 @@ import {
   HostCredentialStore,
   hostCredentialsPath,
   mergeHostCredentials,
-  takeHostCredentials
+  takeHostCredentials,
+  withoutSearchKeys
 } from "../security/host-credentials.js";
 
-/** The host stores the optional search key privately and never returns it. */
+/** The host stores the search keys privately and never returns them. */
 export function createWebSearchSettings(
   root: string,
   config: FormicandConfig,
@@ -43,18 +51,18 @@ export function createWebSearchSettings(
         const next = saveWebSearchConfig(previous, input);
         const persisted = structuredClone(next);
         const extracted = takeHostCredentials(persisted);
-        const merged = mergeHostCredentials(store.value, extracted);
         // An explicit clear removes the stored key instead of retaining it for a later re-enable.
-        const credentials =
-          input.clearExaApiKey === true
-            ? { version: 1 as const, modelProviders: merged.modelProviders }
-            : merged;
-        if (hasHostCredentials(credentials) || (input.clearExaApiKey === true && existsSync(store.path)))
+        const cleared = clearedKeyFields(input);
+        const credentials = withoutSearchKeys(mergeHostCredentials(store.value, extracted), cleared);
+        if (hasHostCredentials(credentials) || (cleared.length && existsSync(store.path)))
           await store.write(credentials);
         await atomicWrite(path, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
+        for (const field of cleared) delete config.webSearch?.[field];
         Object.assign(config, persisted);
         applyHostCredentials(config, credentials);
       });
+      // A new key or a service turned back on deserves a fresh try, even if it was resting.
+      restBook(webSearchRestFile()).clear(changedKeyServices(input));
       return status();
     }
   };

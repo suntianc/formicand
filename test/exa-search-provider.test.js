@@ -59,10 +59,17 @@ async function fixture(t, handle, { sse = false } = {}) {
   return {
     requests,
     port,
-    tools: (options = {}) =>
+    tools: ({ exaApiKey, exaEndpoint, ...options } = {}) =>
       createWebTools({
-        provider: "exa",
-        exaEndpoint: `http://127.0.0.1:${port}/mcp`,
+        services: [
+          {
+            id: "exa",
+            endpoint: exaEndpoint ?? `http://127.0.0.1:${port}/mcp`,
+            ...(exaApiKey ? { apiKey: exaApiKey } : {})
+          }
+        ],
+        // Pages go to the local Exa server, never to the internet.
+        localRead: false,
         ...options
       })
   };
@@ -92,14 +99,20 @@ for (const sse of [false, true])
     );
     const tools = service.tools();
     const search = await tools.get("search").execute({ query: "recent paper", numResults: 2 });
-    assert.equal(search.sources[0].title, "Paper");
-    assert.equal(search.sources[0].date, "2026-10-01");
-    assert.equal(search.sources[1].date, undefined);
-    assert.equal(search.organic, undefined);
-    assert.match(search.sources[0].text, /Public evidence/);
-    const page = await tools.get("visit").execute({ url: search.sources[0].url });
-    assert.equal(page.title, "Paper");
-    assert.match(page.content, /Full public source body/);
+    const sources = search.details.sources;
+    assert.equal(sources[0].title, "Paper");
+    assert.equal(sources[0].date, "2026-10-01");
+    assert.equal(sources[1].date, undefined);
+    assert.deepEqual(sources[0].from, ["exa"]);
+    assert.match(sources[0].text, /Public evidence/);
+    assert.match(
+      search.text,
+      /\[1\] Paper\nURL: https:\/\/example.org\/paper\nDate: 2026-10-01\nFound by: Exa/
+    );
+    const page = await tools.get("visit").execute({ url: sources[0].url });
+    assert.equal(page.details.title, "Paper");
+    assert.equal(page.details.reader, "exa");
+    assert.match(page.text, /Full public source body/);
     const calls = service.requests.filter((request) => request.body.method === "tools/call");
     assert.deepEqual(
       calls.map((request) => request.body.params.name),
@@ -139,7 +152,7 @@ test("MCP isError, invalid results and explicit empty results stay distinct", as
         : { isError: true, content: [{ type: "text", text: "quota exhausted fixture-secret" }] }
     )
   );
-  assert.deepEqual((await service.tools().get("search").execute({ query: "empty" })).sources, []);
+  assert.deepEqual((await service.tools().get("search").execute({ query: "empty" })).details.sources, []);
   await assert.rejects(service.tools().get("search").execute({ query: "error" }), /HTTP 402/);
   assert.throws(
     () => normalizeExaSources({ content: [{ type: "text", text: "bad format" }] }, 500),
@@ -177,9 +190,11 @@ test(
     await called;
     controller.abort();
     await assert.rejects(pending, { name: "AbortError" });
-    await assert.rejects(service.tools({ timeoutMs: 80 }).get("search").execute({ query: "timeout" }), {
-      name: "TimeoutError"
-    });
+    // The service's own deadline ends before the whole call's, and says which service timed out.
+    await assert.rejects(
+      service.tools({ timeoutMs: 80 }).get("search").execute({ query: "timeout" }),
+      /搜索服务都没有成功：Exa 超时/
+    );
   }
 );
 test("Exa honors the shared CONNECT proxy with independent request cleanup", async (t) => {
@@ -221,7 +236,7 @@ test("Exa honors the shared CONNECT proxy with independent request cleanup", asy
   const tools = service.tools({
     exaEndpoint: `http://exa.fixture.test:${service.port}/mcp`
   });
-  assert.deepEqual((await tools.get("search").execute({ query: "proxy" })).sources, []);
+  assert.deepEqual((await tools.get("search").execute({ query: "proxy" })).details.sources, []);
   assert.ok(connects > 0);
   await new Promise((done) => setTimeout(done, 25));
   assert.equal(tunnels.size, 0, "completed Exa call releases owned proxy tunnels");
@@ -341,11 +356,12 @@ test("real MCP fetch retains genuine raw, labelled and structured source bodies 
   let index = 0;
   const service = await fixture(t, ({ respond }) => respond(replies[index++]));
   for (const reply of replies) {
+    // A fresh tool set each time: a page read moments ago is otherwise answered from memory.
     const page = await service.tools().get("visit").execute({ url: requestedFetchUrl });
-    assert.equal(page.status, 200, JSON.stringify(reply));
-    assert.match(page.content, /Genuine/);
-    assert.ok(page.url.startsWith(requestedFetchUrl));
-    assert.doesNotMatch(page.content, /"results"|"structuredContent"/);
+    assert.equal(page.details.status, 200, JSON.stringify(reply));
+    assert.match(page.text, /Genuine/);
+    assert.ok(page.details.url.startsWith(requestedFetchUrl));
+    assert.doesNotMatch(page.text, /"results"|"structuredContent"/);
   }
 });
 
@@ -371,8 +387,8 @@ test("real MCP single-URL fetch preserves redirected source URLs and canonical p
   const service = await fixture(t, ({ respond }) => respond(replies[index++]));
   for (let i = 0; i < replies.length; i++) {
     const page = await service.tools().get("visit").execute({ url: requestedFetchUrl });
-    assert.equal(page.status, 200);
-    assert.match(page.content, /Genuine/);
-    assert.equal(page.url, i === 3 ? `${requestedFetchUrl}#part` : finalUrl);
+    assert.equal(page.details.status, 200);
+    assert.match(page.text, /Genuine/);
+    assert.equal(page.details.url, i === 3 ? `${requestedFetchUrl}#part` : finalUrl);
   }
 });
