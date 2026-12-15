@@ -2,11 +2,13 @@
 
 html[data-theme] .artifact-drawer {
   position: relative;
+  z-index: 0;
   inset: auto;
   container: reader / inline-size;
   flex: 0 0 auto;
   display: flex;
-  width: clamp(420px, var(--preview-width, 60%), 100% - 408px);
+  --reader-space: calc(100% - var(--rail-inset, 0px));
+  width: clamp(420px, var(--preview-width, var(--reader-space) * 0.6), var(--reader-space) - 408px);
   min-width: 0;
   flex-direction: column;
   overflow: hidden;

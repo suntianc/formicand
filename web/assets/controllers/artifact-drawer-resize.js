@@ -24,10 +24,11 @@ export function createDrawerResize(anchorConversation) {
     handle.setAttribute("aria-label", ui("调整预览宽度"));
     handle.title = ui("拖动调整预览宽度，双击恢复默认");
   };
-  const limits = () => ({
-    min: MIN_WIDTH,
-    max: Math.max(MIN_WIDTH, drawer.parentElement.clientWidth - LEFT_ROOM)
-  });
+  const limits = () => {
+    const panel = drawer.parentElement;
+    const rail = Number.parseFloat(getComputedStyle(panel).getPropertyValue("--rail-inset")) || 0;
+    return { min: MIN_WIDTH, max: Math.max(MIN_WIDTH, panel.clientWidth - rail - LEFT_ROOM) };
+  };
   const measure = () => {
     if (!drawer) return;
     const { max } = limits();
@@ -111,7 +112,11 @@ export function createDrawerResize(anchorConversation) {
 
   /** Put the edge back on the drawer after its markup was redrawn. */
   return function attach(target) {
-    if (drawer !== target) observer.observe(target);
+    if (drawer !== target) {
+      observer.observe(target);
+      // The available width can change while the reader keeps its saved width.
+      observer.observe(target.parentElement);
+    }
     drawer = target;
     label();
     if (handle.parentNode !== target) target.append(handle);

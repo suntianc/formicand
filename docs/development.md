@@ -108,7 +108,7 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 [Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角叠放前五个站点的首字母，第六、七个渐隐。点来源数量展开列表，底部空间不足时向上展开。
 
-[文件中心](../web/assets/controllers/artifact-catalog.js) 分本会话、项目和变更。交付物、上传附件、消息里的文件链接和需求进度共用[只读预览面板](../web/assets/controllers/artifact-controller.js)。项目目录与文件名搜索走[项目文件索引](../src/workspace/project-file-index.ts)，只检查当前一页的路径和元数据，跳过内容读取。会话列表从[已加载的消息和草稿](../web/assets/controllers/session-files.js)提取上传清单和提到的文件。预览让出进度栏，901 至 1279 px 临时收起会话侧栏，900 px 及以下单栏阅读。[分栏宽度](../web/assets/controllers/artifact-drawer-resize.js)保存在本机，双击分隔线恢复默认。差异视图一次展开一个文件，方向键切换。
+[文件中心](../web/assets/controllers/artifact-catalog.js) 分本会话、项目和变更。交付物、上传附件、消息里的文件链接和需求进度共用[只读预览面板](../web/assets/controllers/artifact-controller.js)。项目目录与文件名搜索走[项目文件索引](../src/workspace/project-file-index.ts)，只检查当前一页的路径和元数据，跳过内容读取。会话列表从[已加载的消息和草稿](../web/assets/controllers/session-files.js)提取上传清单和提到的文件。预览让出进度栏。窗口宽度达到 1280 px 时，收起栏浮在对话面板内，放大阅读时浮在预览面板内。640 至 1279 px 临时隐藏侧栏，更窄时仍可打开全屏侧栏。900 px 及以下单栏阅读。[分栏宽度](../web/assets/controllers/artifact-drawer-resize.js)保存在本机，双击分隔线恢复默认。差异视图一次展开一个文件，方向键切换。
 
 [阅读工具](../web/assets/controllers/reader-tools.js)管理缩放、源码切换和[文内查找](../web/assets/controllers/reader-search.js)。打开的文件标签、视图切换和缩放在标题下同一行；只开一个文件时，标签的位置显示行数、表格大小或「静态预览」。[阅读位置](../web/assets/controllers/reading-position.js)按后端、会话、来源和文件标识保存，刷新页面可以恢复，文件版本发生变化时重置。窗口的 `sessionStorage` 最多保留 60 份阅读状态，不保存文件内容。[预览请求](../web/assets/controllers/preview-requests.js)切换文件时取消未完成的读取，文件预览按来源最多各缓存 6 份，PDF 页面另缓存最近 6 页。
 

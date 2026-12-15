@@ -399,7 +399,8 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
 
   /* The panels' content keeps clear of the rail and the settings pill. */
   html[data-theme] body.sidebar-collapsed .app-layout > :is(#work-entry, #observe-entry, #observe-detail) {
-    padding-left: 72px;
+    --rail-inset: 72px;
+    padding-left: var(--rail-inset);
   }
   html[data-theme]
     body[data-layout-animating="sidebar"]

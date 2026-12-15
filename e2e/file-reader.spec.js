@@ -436,6 +436,60 @@ test("HTML 保留样式和阅读位置，脚本、导航、表单和外部资源
   });
 });
 
+test("收起栏浮在预览面板内，窄窗口隐藏收起栏后不留空列", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    await seed("报告.md", "# 报告");
+    await start();
+    const toggle = page.locator("#sidebar-toggle");
+    const rail = page.locator("#conversation-sidebar");
+    const chat = page.locator("#work-entry .chat-body");
+    const left = async (panel) => (await panel.boundingBox()).x;
+    await toggle.click();
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating", "sidebar");
+    const edge = await left(page.locator("#work-entry"));
+    const { x, width } = await rail.boundingBox();
+    expect(edge).toBeLessThan(x);
+
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="报告.md"]').click();
+    await expect(drawer.locator("h1")).toBeVisible();
+    expect(await left(chat)).toBe(edge);
+    expect(await left(page.locator("#composer-input"))).toBeGreaterThan(x + width);
+    const divider = drawer.locator(".artifact-drawer-resizer");
+    await divider.press("End");
+    const widest = Math.round((await drawer.boundingBox()).width);
+    await expect(divider).toHaveAttribute("aria-valuemax", String(widest));
+    await divider.dblclick();
+
+    await drawer.locator("[data-reader-full]").click();
+    expect(await left(drawer)).toBe(edge);
+    expect(await left(drawer.locator("[data-reader-files]"))).toBeGreaterThan(x + width);
+    await page.locator("#rail-projects").hover();
+    await expect(page.locator("#sidebar-projects")).toBeVisible();
+    await drawer.locator("[data-reader-full]").click();
+    await expect(chat).toBeVisible();
+
+    await page.setViewportSize({ width: 1279, height: 800 });
+    await expect(rail).toBeHidden();
+    expect(await left(chat)).toBe(edge);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(chat).toBeHidden();
+    expect(await left(drawer)).toBe(edge);
+
+    await page.setViewportSize({ width: 474, height: 800 });
+    await toggle.click();
+    await expect(rail).toBeVisible();
+    await page.locator("#sidebar-drawer-close").click();
+    await expect(drawer.locator("h1")).toBeVisible();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(rail).toBeVisible();
+    expect(await left(chat)).toBe(edge);
+    await drawer.locator("[data-close-drawer]").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
 test("不同窗口宽度保持可操作，阅读、进度面板和对话互切后保留输入", async ({ page }) => {
   await withReader(page, async ({ seed, start, drawer }) => {
     await seed("设计说明.md", "# 设计说明\n\n正文");

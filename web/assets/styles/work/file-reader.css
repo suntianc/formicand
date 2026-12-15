@@ -5,20 +5,29 @@ html[data-theme] .app-layout[data-entry="work"][data-reader] #work-entry {
   display: flex;
   flex-direction: row;
   gap: 8px;
+  padding-left: 0;
   overflow: visible;
   border: 0;
   background: none;
   box-shadow: none;
   min-width: 0;
 }
-html[data-theme] body.output-collapsed .app-layout[data-entry="work"][data-reader] {
-  padding-right: 10px;
+@media (min-width: 1280px) {
+  html[data-theme] body.output-collapsed .app-layout[data-entry="work"][data-reader] {
+    padding-right: 10px;
+  }
 }
 html[data-theme]:not([data-title-bar="overlay"])
   body
   .app-layout[data-entry="work"][data-reader]
   .app-titlebar {
   padding-right: 0;
+}
+/* The rail floats inside the leftmost visible panel. Only its contents need
+   clearance, so the panel edge stays put as the reader opens and closes. */
+html[data-theme] .app-layout[data-reader] #work-entry > .chat-body,
+html[data-theme] .app-layout[data-reader="full"] #artifact-drawer {
+  padding-left: var(--rail-inset, 0px);
 }
 html[data-theme] .app-layout[data-reader] #work-entry > .chat-body {
   position: relative;
@@ -69,9 +78,13 @@ html[data-theme] #files-pane-toggle[aria-expanded="true"] {
 }
 @media (max-width: 1279px) {
   html[data-theme] body .app-layout[data-entry="work"][data-reader] #work-entry {
+    --rail-inset: 0px;
     grid-column: 1 / -1;
     margin-left: 10px;
   }
+}
+/* Smaller windows already use the shell's full-screen sidebar drawer. */
+@media (min-width: 640px) and (max-width: 1279px) {
   html[data-theme] .app-layout[data-entry="work"][data-reader] :is(.conversation-sidebar, .sidebar-divider) {
     display: none;
   }
