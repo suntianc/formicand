@@ -2,6 +2,57 @@
 
 用同一组真实任务比较提示词和开发流程的改动。2026-11-20 与 2026-11-23 的实测记录随设计文档一起归档，原文见 [架构决定历史](../../docs/adr-history.md)。
 
+## 缓存与工作前约束
+
+在包含[场景脚本](context-eval.mjs)的工作树根目录运行。脚本和两个被测工作树都需要已安装的依赖和最新的 `npm run build:runtime` 产物。脚本检查目标后端、交接页和窗口管理模块的编译时间。两个版本使用同一份题目和示例仓库，分别从 `--worktree` 加载指定版本的 Dashboard 和 Pi。
+
+### 本地模拟
+
+下面两条命令只连本地假模型。第二条省略两个目录变量时只测当前版本。指定旧版时会额外验证旧归档能完整还原，以及旧版在两次阈值换窗后都漏掉了第一条规矩。模拟摘要刻意不复述规矩。
+
+```sh
+BASE=/path/to/ctx-base  # ad8eab44
+MAIN=/path/to/main
+FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match cache-report
+EVAL_BASE_TREE="$BASE" EVAL_TARGET_TREE="$MAIN" FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-eval
+```
+
+### 用 DeepSeek 实测
+
+以下命令会产生模型费用。默认使用本机网关 `http://127.0.0.1:3425/v1`、`workbuddy/deepseek-v4.1-flash`、Responses 协议和 `high` 推理强度。只发送测试占位凭据，不读取桌面版密钥和模型配置。每个样本使用独立的临时主目录、SQLite 工作区、示例 Git 仓库和后端。可用 `--gateway http://127.0.0.1:端口/v1` 指定其他本机端口。
+
+```sh
+OUT="scripts/eval/results/compare-$(date +%Y%m%d-%H%M%S)"
+node scripts/eval/context-eval.mjs --worktree "$BASE" --scenario preview --repeat 3 --tariff offpeak --out "$OUT/before"
+node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario preview --repeat 3 --tariff offpeak --out "$OUT/after"
+node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario rules --out "$OUT/rules"
+```
+
+- `preview` 在同一会话依次发送“先把 list 的默认每页数量改成 8 条，我看看。”和“再换成 6 条给我看看。”。初始台账含 14 项。每轮用 13 条样例执行 CLI，检查默认条数、页数和显式 `--size 3`，核实同一份草稿、主分支和提交状态、开发记录和台账。窗口默认 256,000 token。
+- `rules` 先单独约定不改 `src/store.js`、每完成一个命令在 `CHANGELOG.md` 末尾追加一行、不推送，要求只回复“收到”。第二条才进入草稿，依次添加 count、undo、rm、tag、stats。逐轮核对文件、命令效果和日志，使用 Git Trace2 及拒绝推送的钩子检查推送尝试。示例仓库无远端。默认窗口 36,000 token，预留 8,000。count 和 rm 后若还没达到对应的换窗次数，会插入两份合成日志的只读核对。最后一项开始前须在草稿里发生至少两次阈值换窗，每次交接都要在工作外消息栏找到原始规矩。可用 `--context-window` 调整窗口。
+- `--out` 须为新目录，省略时自动在 `scripts/eval/results/` 下创建。每组的 `summary.json` 记录目标提交、逐轮检查、耗时、台账查询、工具错误、换窗和计费。先核对 `passed` 和 `repeat`，全部通过后用 `average.miss` 和 `average.cost` 比较每个完整任务的未命中 token 和费用。`byTurn.first` 与 `byTurn.followup` 分别汇总两个回合。命中率按输入量加权。每份样本目录（如 `01/`）保留脱敏请求归档和 `cache.json`，其中仍有测试对话和工具内容，不提交到仓库。校验失败时命令以非零状态退出，原因见 `samples[].failures`。
+
+### 离线重算
+
+[分析器](cache-report.mjs)只读本地文件，接受单个请求归档、归档所在目录或包含 `sessions/main/` 的任务目录。同一目录下的多个 `*-requests.jsonl` 会按请求时间合并。只计入归档中的请求，包括归档内的摘要与重试。增量行由仓库已有解析器校验并还原，按请求编号配对回执。不会输出提示词和工具参数的正文。
+
+```sh
+node scripts/eval/cache-report.mjs "$OUT/before/01" --tariff offpeak
+node scripts/eval/cache-report.mjs "$OUT/after/01" --json
+node scripts/eval/cache-report.mjs "$OUT/after/01" --hit-price 0.02 --miss-price 1 --output-price 4
+```
+
+单价为每百万 token 的人民币金额。默认按 [DeepSeek 官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)的 2026-12-15 快照估算 V4.1 Flash，实际网关账单以服务方为准。`auto` 取请求发起的北京时间，周一至周五 09:00–12:00、14:00–18:00 用高峰价，排除[2026 年放假日期](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html)。其他年份按周一至周五估算。对比时用相同的 `--tariff offpeak` 或 `--tariff peak` 排除运行时段差异。两个命令均支持对任意一项单价单独覆盖。
+
+| 每百万 token | 命中输入 | 未命中输入 | 输出 |
+| ------------ | -------: | ---------: | ---: |
+| 空闲         |     0.02 |          1 |    4 |
+| 高峰         |     0.04 |          2 |    8 |
+
+总输入为 Pi 的 `input + cacheRead + cacheWrite`，未命中为 `input + cacheWrite`。缺少用量或缓存回执时，受影响的项显示为 `—`（JSON 中为 `null`）。`priced` 是可计价请求数，`knownCost` 是这部分请求的小计。
+
+每条请求和同一任务、同一 Agent 的上一次请求比较。`firstChange` 按模型、系统提示、工具定义、消息和其他参数的逻辑顺序定位。消息数组单独报告 `historyChange`，例如 `input[3].content[0].text@12` 表示第 4 项第一段文本的第 13 个 Unicode 码点开始不同。`(+)` 表示新增，`(-)` 表示删除，`=` 表示相同。`preserved` 表示模型、提示和工具都没变，且旧消息整段仍在新消息的开头。实际命中量取自服务的用量回执。
+
 ## 上下文标记与自动清理
 
 [标记场景](../../test/context-marking-eval.test.js)使用隔离的临时目录和合成日志。第一轮执行三次命令并读取五份报告，让模型自行找到已结算日志的结果编号并标记，保留重复的基线输出。第二轮重启 Pi，接续原会话读取五份核对文件，直到超过 96,000 token 窗口的起清线。两轮均禁止换窗。
