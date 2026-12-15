@@ -13,6 +13,24 @@ import { startDashboard } from "./dashboard-fixture.mjs";
 
 const runtime = (payload) => ({ eventId: "runtime-r-1", type: "runtime_event", runId: "r", payload });
 
+test("a visited page keeps its final URL and title through both live and paged history projection", () => {
+  const url = "https://example.org/paper?" + "x".repeat(320);
+  const result = {
+    details: { url, title: "  Public\n  paper  " },
+    content: [{ type: "text", text: "lengthy page body".repeat(1000) }]
+  };
+  const event = (toolName, isError = false) =>
+    viewRuntimeEvent(runtime({ type: "tool_execution_end", toolName, toolCallId: "read", isError, result }));
+  const live = event("visit");
+  assert.deepEqual(live.payload.source, { url, title: "Public paper" });
+  assert.equal(live.payload.detailOmitted, true);
+  assert.doesNotMatch(JSON.stringify(live), /lengthy page body/);
+  // A large log is compacted as its lines are read, then projected again for the page.
+  assert.deepEqual(viewRuntimeEvent(live), live);
+  assert.equal(event("search").payload.source, undefined);
+  assert.equal(event("visit", true).payload.source, undefined);
+});
+
 test("criteria receipts retain only a saved development identity in the conversation preview", () => {
   const identity = {
     developmentId: "dev",

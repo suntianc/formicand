@@ -1,3 +1,4 @@
+import { visitSource } from "../../src/kit/web/visit-source.js";
 import type { PiRecord } from "./pi-rpc.js";
 
 /**
@@ -12,7 +13,6 @@ const CLIP_CHARS = 4_000;
 const THOUGHT_CHARS = 20_000;
 const CLIP_ITEMS = 100;
 const CLIP_DEPTH = 6;
-const SOURCE_TITLE_CHARS = 200;
 
 function clipText(text: string, limit = CLIP_CHARS): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
@@ -49,18 +49,6 @@ function toolResult(value: unknown): unknown {
       return kept.type === "text" ? { type: "text", text: clipText(String(kept.text)) } : kept;
     })
   };
-}
-
-/**
- * The page a `visit` read, as the reply's sources list shows it: its address
- * and title, from the tool's details rather than its output, which is cut short.
- */
-function webSource(record: PiRecord): { source?: { url: string; title?: string } } {
-  if (record.toolName !== "visit" || record.isError === true) return {};
-  const details = (record.result as { details?: Record<string, unknown> } | undefined)?.details;
-  if (typeof details?.url !== "string") return {};
-  const title = typeof details.title === "string" ? details.title.replace(/\s+/g, " ").trim() : "";
-  return { source: { url: details.url, ...(title ? { title: clipText(title, SOURCE_TITLE_CHARS) } : {}) } };
 }
 
 const ASSISTANT_UPDATES = new Set([
@@ -133,14 +121,16 @@ export function activityRecord(record: PiRecord): { record: ActivityRecord; keep
     }
     case "tool_execution_start":
       return kept({ toolCallId: record.toolCallId, toolName: record.toolName, args: clip(record.args) });
-    case "tool_execution_end":
+    case "tool_execution_end": {
+      const source = visitSource(record);
       return kept({
         toolCallId: record.toolCallId,
         toolName: record.toolName,
         result: toolResult(record.result),
         isError: record.isError === true,
-        ...webSource(record)
+        ...(source ? { source } : {})
       });
+    }
     case "auto_retry_start":
       return kept({
         attempt: record.attempt,

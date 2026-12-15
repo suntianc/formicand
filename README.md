@@ -64,6 +64,8 @@ Right-click a project name to open its folder in Finder, File Explorer or your s
 
 Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
+When Maestro or Queen reads a webpage, select the source count at the bottom right of the reply to see page titles and open the originals. Each URL counts once per reply. Pages that appeared only in search results are left out.
+
 When Maestro asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Maestro works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
 
 ## From a draft to delivery
@@ -119,7 +121,7 @@ Queen is your personal assistant. Run it on a computer you leave on. Connect fro
 
 1. Start Queen and open Formicand under the same operating system account. In the sidebar, select **Connect Queen → Queen on this computer → Connect**. Local connections need neither a pairing code nor Tailscale.
 2. Go to **Settings → Queen → Models**. Choose a provider and model, select **Test connection**, then **Save**. Queen has its own model settings.
-3. Open Queen in the sidebar and check the model beside the input box. Drop in a file, paste a screenshot or ask Queen to read a webpage. Expand the source icons under a web answer to open the original pages.
+3. Open Queen in the sidebar and check the model beside the input box. Drop in a file, paste a screenshot or ask Queen to read a webpage.
 
 ### Connect from another computer
 

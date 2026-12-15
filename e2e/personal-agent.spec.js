@@ -397,7 +397,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
     await steps.locator(".process-segment > summary").click();
     await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
-    await expect(conversation.locator(".pa-sources-chip")).toHaveCount(0);
+    await expect(conversation.locator(".reply-sources-chip")).toHaveCount(0);
 
     // The pages a turn read are listed under its reply by the program, in a bubble over the conversation.
     await input.fill("查一下资料");
@@ -405,12 +405,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const read = conversation.locator(".chat-message.main").last();
     await expect(read.locator(".markdown-body")).toHaveText("资料读完了", { timeout: 30_000 });
     const sourcesChip = read.getByRole("button", { name: "12 个来源" });
-    const stack = sourcesChip.locator(".pa-source-stack");
-    await expect(stack.locator(".pa-source-mark")).toHaveCount(7);
+    const stack = sourcesChip.locator(".reply-source-stack");
+    await expect(stack.locator(".reply-source-mark")).toHaveCount(7);
     await expect(stack.locator(".is-fading-2")).toHaveCSS("filter", /blur/);
     expect((await stack.boundingBox()).width).toBeLessThanOrEqual(80);
     await sourcesChip.click();
-    await expect(read.locator(".pa-sources-menu a")).toHaveCount(12);
+    await expect(read.locator(".reply-sources-menu a")).toHaveCount(12);
     const source = read.getByRole("link", { name: "Public paper" });
     await expect(source).toHaveAttribute("href", "https://example.org/paper");
     await expect(sourcesChip).toHaveAttribute("aria-expanded", "true");

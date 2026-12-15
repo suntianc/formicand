@@ -208,10 +208,10 @@ export function createConversationRounds({
       return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
     };
 
-    const renderFinalBubble = (message, active, isCurrent, receipt = "") => {
+    const renderFinalBubble = (message, active, round, receipt = "") => {
       const text = visibleText(message.content);
       if (!text.trim()) return "";
-      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}<div class="markdown-body">${markdown(text)}</div>${receipt}${active ? "" : replyActions(message, isCurrent)}</div></article>`;
+      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}<div class="markdown-body">${markdown(text)}</div>${receipt}${active ? "" : replyActions(message, round)}</div></article>`;
     };
 
     const parts = rounds.map((round, roundIndex) => {
@@ -370,7 +370,7 @@ export function createConversationRounds({
               if (message.role === "user")
                 return renderUserBubble(message, `${historyKey}:user:${message.id || index}`);
               if (index !== finalIndex) return "";
-              return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(message, active, isCurrent, index === workflowIndex ? criteriaReceipt(criteriaRecords) : "")}`;
+              return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(message, active, round, index === workflowIndex ? criteriaReceipt(criteriaRecords) : "")}`;
             })
             .map((markup, index) => markup + (windowDividers.get(exchange.messages[index]) ?? ""))
             .join("") +
@@ -486,7 +486,7 @@ export function createConversationRounds({
           renderFinalBubble(
             finalMessage,
             false,
-            isCurrent,
+            round,
             criteriaReceipt(segmentResults.flatMap((result) => result.criteriaRecords ?? []))
           ) + (windowDividers.get(finalMessage) ?? "");
         const preview = historyOpen

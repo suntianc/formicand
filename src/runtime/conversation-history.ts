@@ -2,6 +2,7 @@ import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { visitSource } from "../kit/web/visit-source.js";
 import { liveRuntimeOutput, runtimeLogEvents, type PositionedEvent } from "./runtime-output.js";
 import { readQueuedUserTurn } from "./queued-user-turn.js";
 import type { MainInput } from "./main-continuation.js";
@@ -661,16 +662,20 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
     };
   }
   if (payload?.type === "tool_execution_end") {
+    // A paged log may already carry the source extracted before its first projection.
+    const source = payload.source === undefined ? visitSource(payload) : undefined;
     const summarizedArgs = "args" in payload ? summarizeToolArgs(payload.args) : undefined;
     const summarizedResult = summarizeToolResult(payload.result, payload.isError === true);
-    if (!summarizedArgs?.omitted && !summarizedResult.omitted) return record;
+    const omitted = summarizedArgs?.omitted || summarizedResult.omitted;
+    if (!omitted && !source) return record;
     return {
       ...record,
       payload: {
         ...payload,
+        ...(source ? { source } : {}),
         ...(summarizedArgs?.omitted ? { args: summarizedArgs.args } : {}),
         ...(summarizedResult.omitted ? { result: summarizedResult.result } : {}),
-        detailOmitted: true
+        ...(omitted ? { detailOmitted: true } : {})
       }
     };
   }

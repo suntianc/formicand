@@ -1,0 +1,89 @@
+import { fingerprint } from "./fingerprint.js";
+import { escapeHtml as esc } from "./html.js";
+import { icon } from "./icons.js";
+import { letterMark } from "./letter-mark.js";
+import { ui } from "./language.js";
+import { createMenu } from "./menu.js";
+
+const SOURCES_SHOWN = 5;
+const SOURCES_FADING = 2;
+
+/** Main wraps Pi events in runtime records. Queen delivers each step directly. */
+function turnSources(events) {
+  const sources = new Map();
+  for (const record of events) {
+    const step = record.type === "runtime_event" ? record.payload : record;
+    if (step?.type !== "tool_execution_end" || step.toolName !== "visit" || step.isError) continue;
+    // Older hosts may still carry the final address in the tool result alone.
+    const source = step.source ?? step.result?.details;
+    const url = source?.url;
+    if (typeof url !== "string" || sources.has(url) || !/^https?:\/\//i.test(url)) continue;
+    const parsed = URL.parse(url);
+    if (!parsed || parsed.username || parsed.password) continue;
+    const host = parsed.hostname.replace(/^www\./, "");
+    const title = typeof source.title === "string" ? source.title.trim() : "";
+    sources.set(url, { url, host, title: title || host });
+  }
+  return [...sources.values()];
+}
+
+/** List successful reads in visit order. Each page counts once, including long pages read in parts. */
+export function replySources(events, key) {
+  const sources = turnSources(events);
+  if (!sources.length) return "";
+  const marks = sources
+    .slice(0, SOURCES_SHOWN + SOURCES_FADING)
+    .map(({ host }, index) =>
+      letterMark(
+        host,
+        `reply-source-mark${index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : ""}`
+      )
+    )
+    .reverse()
+    .join("");
+  const rows = sources
+    .map(
+      ({ url, title, host }) =>
+        `<a class="reply-source" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${letterMark(host, "reply-source-mark")}<span class="reply-source-text"><strong>${esc(title)}</strong><small aria-hidden="true">${esc(host)}</small></span>${icon("arrow-up-right")}</a>`
+    )
+    .join("");
+  const label = sources.length === 1 ? ui("1 个来源") : ui`${sources.length} 个来源`;
+  // Keep an open list across repaints, but replace it if a reply's sources change.
+  const owned = esc(`${key}:sources:${fingerprint(sources)}`);
+  return `<span class="reply-sources ui-menu-anchor" data-ui-owned="${owned}"><button type="button" class="reply-action reply-sources-chip" data-reply-sources aria-expanded="false"><span class="reply-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu reply-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="reply-source-title">${esc(label)}</strong>${rows}</span></span>`;
+}
+
+function placeMenu(list, chip, menu) {
+  menu.style.maxHeight = "";
+  const bounds = list.getBoundingClientRect();
+  const anchor = chip.getBoundingClientRect();
+  const below = bounds.bottom - anchor.bottom - 12;
+  const above = anchor.top - bounds.top - 12;
+  const upwards = menu.offsetHeight > below && above > below;
+  menu.classList.toggle("is-above", upwards);
+  menu.style.maxHeight = Math.min(320, Math.max(0, upwards ? above : below)) + "px";
+}
+
+/** Only the open reply needs a menu controller, even in a long conversation. */
+export function installReplySources(list) {
+  let current;
+  const dismiss = () => {
+    const menu = current;
+    current = undefined;
+    menu?.dispose();
+  };
+  list?.addEventListener("click", (event) => {
+    const chip = event.target.closest?.("[data-reply-sources]");
+    if (!chip) return;
+    const panel = chip.nextElementSibling;
+    const wasOpen = !panel.hidden;
+    dismiss();
+    if (wasOpen) return;
+    current = createMenu(chip, panel, {
+      toggleOnClick: false,
+      onOpen: () => placeMenu(list, chip, panel),
+      onClose: dismiss
+    });
+    current.open();
+  });
+}

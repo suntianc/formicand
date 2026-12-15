@@ -9,6 +9,7 @@ import { language, ui } from "../ui/language.js";
 import { copyFromButton } from "../ui/copy.js";
 import { welcomeMarkup } from "./new-session.js";
 import { replyTime } from "../ui/time-format.js";
+import { installReplySources, replySources } from "../ui/reply-sources.js";
 import { createConversationProjection } from "./conversation-projection.js";
 import { assistantDisplayContent } from "../activity.js";
 import { isMachineTurn, groupConversationRounds } from "../conversation.js";
@@ -148,15 +149,10 @@ export function createConversationView({
           .map((part) => (typeof part === "string" ? part : part?.type === "text" ? part.text || "" : ""))
           .join("")
       : String(textContent(content) || "");
-  /**
-   * The bar under a settled reply: copy its Markdown, fork the conversation
-   * from it. The latest reply keeps it in full view;
-   * earlier ones show it faintly until the reply is hovered.
-   */
-  // Under a sent message, as Codex shows it: when it was sent, copy, and edit
-  // for the one message that can still be edited.
   // The copy button owns its temporary checkmark across catalog and stream refreshes.
   const copyKey = (message) => esc(`copy:${language}:${message.id ?? message.timestamp ?? ""}`);
+  // Under a sent message, as Codex shows it: when it was sent, copy, and edit
+  // for the one message that can still be edited.
   const userActions = (message, editable, hasText) => {
     const time = Number.isFinite(message.timestamp) ? replyTime(message.timestamp) : undefined;
     return `<div class="user-message-actions" role="toolbar" aria-label="${ui("消息操作")}">${
@@ -169,12 +165,13 @@ export function createConversationView({
         : ""
     }</div>`;
   };
-  const replyActions = (message, latest) => {
-    return `<div class="reply-actions${latest ? " is-latest" : ""}" role="toolbar" aria-label="${ui("回复操作")}"><button type="button" class="reply-action" data-reply-copy data-ui-owned="${copyKey(message)}" title="${ui("复制回复")}" aria-label="${ui("复制回复")}">${icon("copy")}</button>${
+  // A settled reply can draw on pages read before and after a mid-round instruction.
+  const replyActions = (message, round) => {
+    return `<div class="reply-actions${round.isCurrent ? " is-latest" : ""}" role="toolbar" aria-label="${ui("回复操作")}"><button type="button" class="reply-action" data-reply-copy data-ui-owned="${copyKey(message)}" title="${ui("复制回复")}" aria-label="${ui("复制回复")}">${icon("copy")}</button>${
       message.id && fork
         ? `<button type="button" class="reply-action" data-reply-fork="${esc(message.id)}" data-ui-owned="fork:${esc(message.id)}" title="${ui("从这条回复 Fork 出新会话")}">${icon("git-branch")}<span>Fork</span></button>`
         : ""
-    }</div>`;
+    }${replySources(round.events, `${state.selected}:${round.key}`)}</div>`;
   };
   const errorDetailsOpen = new Set();
   const boundNodes = new WeakSet();
@@ -315,7 +312,9 @@ export function createConversationView({
     });
   };
   const projectExchanges = createConversationProjection(normalizeMessages);
-  $("#conversation")?.addEventListener("click", async (event) => {
+  const conversation = $("#conversation");
+  installReplySources(conversation);
+  conversation?.addEventListener("click", async (event) => {
     const detailRetry = event.target.closest?.("[data-tool-detail-retry]");
     if (detailRetry) {
       const retryKey = detailRetry.dataset.toolDetailRetry;

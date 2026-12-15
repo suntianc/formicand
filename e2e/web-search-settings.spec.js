@@ -116,8 +116,70 @@ test("Web conversation discovers anonymous search, reads the source and displays
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
-    await expect(page.locator('#conversation a[href="https://example.org/paper"]').first()).toBeVisible();
+    await expect(
+      page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first()
+    ).toBeVisible();
     expect(exa.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
+  } finally {
+    await dashboard?.stop();
+    await provider.close();
+    await exa.close();
+  }
+});
+
+test("the reply bar lists pages actually read, even without inline links and after a reload", async ({
+  page
+}) => {
+  const { exaMcpFixture } = await import("../test/exa-mcp-fixture.mjs");
+  const { modelProtocolFixture } = await import("../test/model-protocol-fixture.mjs");
+  const url = "https://example.org/paper";
+  const title = "Public paper about " + "long page titles ".repeat(5).trim();
+  const exa = await exaMcpFixture({
+    fetchPage: () => `# ${title}\nURL: ${url}\n\n${"Long paper. ".repeat(200)}`
+  });
+  const provider = await modelProtocolFixture("openai-completions", (body) => {
+    const last = body.messages.at(-1);
+    if (last.role === "tool") return { text: "完成。" };
+    return JSON.stringify(last.content).includes("只搜索")
+      ? { name: "search", arguments: { query: "public paper" } }
+      : { name: "visit", arguments: { url } };
+  });
+  let dashboard;
+  try {
+    dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
+    await page.goto(dashboard.base);
+    const replies = page.locator('#conversation [data-answer-kind="final"]');
+    const send = async (text, count) => {
+      await page.locator("#composer-input").fill(text);
+      await page.locator("#send-button").click();
+      await expect(replies).toHaveCount(count, { timeout: 30_000 });
+      await expect(replies.last().locator(".markdown-body")).toHaveText("完成。");
+    };
+    await send("读一篇论文", 1);
+    const bar = replies.first().getByRole("toolbar");
+    const chip = bar.getByRole("button", { name: "1 个来源" });
+    const link = bar.getByRole("link", { name: title });
+    await expect(chip).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Fork" })).toBeVisible();
+    const bounds = await bar.boundingBox();
+    const button = await chip.boundingBox();
+    expect(button.x + button.width).toBeCloseTo(bounds.x + bounds.width, 0);
+    await chip.click();
+    await expect(link).toHaveAttribute("href", url);
+    const list = bar.getByRole("group", { name: "1 个来源" });
+    expect(await list.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(link).toBeHidden();
+    await expect(chip).toBeFocused();
+    await send("只搜索，不打开网页", 2);
+    await page.reload();
+    await expect(replies).toHaveCount(2);
+    await expect(replies.last().getByRole("button", { name: /个来源/ })).toHaveCount(0);
+    await chip.click();
+    await expect(link).toBeVisible();
+    await page.locator("#composer-input").click();
+    await expect(link).toBeHidden();
+    expect(exa.calls.map((call) => call.name)).toEqual(["web_fetch_exa", "web_search_exa"]);
   } finally {
     await dashboard?.stop();
     await provider.close();

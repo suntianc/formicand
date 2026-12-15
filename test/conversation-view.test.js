@@ -77,6 +77,53 @@ test("a context divider keeps its chronological position and shows nothing of th
   assert.equal(document.querySelectorAll(".context-window-divider").length, 1);
 });
 
+test("Main collects successful visits across an interjection, once per URL and only for that reply", () => {
+  const { document, state, render } = fixture("visit-sources", "");
+  const steer = { role: "user", id: "steer", content: "再读一篇", timestamp: 3, interjected: true };
+  const answer = { id: "reply", role: "assistant", timestamp: 4, content: "读完了。", stopReason: "stop" };
+  const next = { role: "user", id: "next", content: "只搜索", timestamp: 5 };
+  const last = { ...answer, id: "last", content: "搜到了。", timestamp: 6 };
+  const page = (url, title, toolName = "visit", isError = false) => ({
+    type: "runtime_event",
+    payload: { type: "tool_execution_end", toolName, isError, source: { url, title } }
+  });
+  const a = "https://example.org/a";
+  const b = "https://example.org/b";
+  state.detail.runtimeEvents = [
+    { type: "message_start", message: user },
+    page(a, "<Paper A>"),
+    { type: "message_start", message: steer },
+    page(a, "Second part"),
+    // Older events only carry the address in the result details.
+    { type: "tool_execution_end", toolName: "visit", result: { details: { url: b } } },
+    page("https://example.org/failed", "Failed", "visit", true),
+    page("javascript:alert(1)", "Bad link"),
+    page("https://user@example.org/private", "Embedded login"),
+    { type: "message_end", message: answer },
+    { type: "message_start", message: next },
+    page(a, "Search result", "search"),
+    { type: "message_end", message: last }
+  ];
+  state.detail.runtime.active = false;
+  state.detail.task.status = "completed";
+  const messages = [user, steer, answer, next, last];
+  render(messages);
+  const bars = document.querySelectorAll(".reply-actions");
+  assert.equal(bars.length, 2);
+  assert.deepEqual(
+    [...bars[0].querySelectorAll("a")].map((link) => [
+      link.getAttribute("href"),
+      link.querySelector("strong").textContent
+    ]),
+    [
+      [a, "<Paper A>"],
+      [b, "example.org"]
+    ]
+  );
+  assert.match(bars[0].textContent, /2 个来源/);
+  assert.doesNotMatch(bars[1].textContent, /个来源/);
+});
+
 test("a mid-run instruction separates earlier activity from the continuing response", () => {
   const { document, state, render } = fixture("steering-order", "补充前的第六步。\n详细检查内容。");
   state.detail.runtimeEvents.push(update("thinking_end", 0, { content: "补充前的第六步。\n详细检查内容。" }));

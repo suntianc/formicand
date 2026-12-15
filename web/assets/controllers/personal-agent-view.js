@@ -13,7 +13,7 @@ import { replyTime } from "../ui/time-format.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 import { sentAttachments } from "../ui/attachment-cards.js";
-import { letterMark } from "../ui/letter-mark.js";
+import { installReplySources, replySources } from "../ui/reply-sources.js";
 import { agentOffers, upgradeNeeded } from "./personal-agent-client.js";
 import { avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
 import { createPersonalAgentComposer } from "./personal-agent-composer.js";
@@ -126,56 +126,6 @@ export function createTurns() {
 
 const filesMarkup = (files) => sentAttachments(files, true);
 
-/** Sources shown whole at the head of the stack; the next ones fade out behind them. */
-const SOURCES_SHOWN = 5;
-const SOURCES_FADING = 2;
-
-/** The pages a turn's `visit` calls read, once each, in the order they were read. */
-export function turnSources(events) {
-  const sources = new Map();
-  for (const step of events) {
-    const source = step.type === "tool_execution_end" ? step.source : undefined;
-    if (
-      typeof source?.url !== "string" ||
-      !/^https?:\/\//i.test(source.url) ||
-      !URL.canParse(source.url) ||
-      sources.has(source.url)
-    )
-      continue;
-    sources.set(source.url, source);
-  }
-  return [...sources.values()];
-}
-
-const sourceHost = (url) => new URL(url).hostname.replace(/^www\./, "");
-
-/**
- * The pages a reply was drawn from, as a stack of marks and their count at the
- * end of its bar; opening it lists them in a bubble over the conversation.
- */
-function sourcesMarkup(sources, key) {
-  if (!sources.length) return "";
-  const marks = sources
-    .slice(0, SOURCES_SHOWN + SOURCES_FADING)
-    .map((source, index) =>
-      letterMark(
-        sourceHost(source.url),
-        `pa-source-mark${index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : ""}`
-      )
-    )
-    .reverse()
-    .join("");
-  const rows = sources
-    .map(
-      (source) =>
-        `<a class="pa-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${letterMark(sourceHost(source.url), "pa-source-mark")}<span class="pa-source-text"><strong>${esc(source.title || sourceHost(source.url))}</strong><small aria-hidden="true">${esc(sourceHost(source.url))}</small></span>${icon("arrow-up-right")}</a>`
-    )
-    .join("");
-  const label = ui`${sources.length} 个来源`;
-  // Owned, so a repaint of the conversation leaves the bubble as the reader left it.
-  return `<span class="pa-sources ui-menu-anchor" data-ui-owned="${esc(`${key}:sources:${sources.length}`)}"><button type="button" class="reply-action pa-sources-chip" data-pa-sources aria-haspopup="true" aria-expanded="false"><span class="pa-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu pa-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="pa-source-title">${esc(label)}</strong>${rows}</span></span>`;
-}
-
 /**
  * Why a turn did not finish, told as Formicand's card tells a failed request:
  * a title, the kind of error, how often Pi retried on its own, and what to do.
@@ -228,13 +178,14 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     isActivityOpen
   });
 
-  const replyActions = (text, at, latest, sources, key) => {
+  const replyActions = (turn, latest, key) => {
+    const at = turn.settledAt;
     const time = at ? replyTime(Date.parse(at)) : undefined;
     return `<div class="reply-actions${latest ? " is-latest" : ""}" role="toolbar" aria-label="${esc(ui("回复操作"))}"><button type="button" class="reply-action" data-pa-copy title="${esc(ui("复制回复"))}" aria-label="${esc(ui("复制回复"))}">${icon("copy")}</button>${
       time
         ? `<span class="reply-time" tabindex="0"><time datetime="${esc(time.iso)}">${esc(time.short)}</time><span class="reply-time-full" role="tooltip">${esc(time.full)}</span></span>`
         : ""
-    }${sourcesMarkup(sources, key)}</div>`;
+    }${replySources(turn.events, key)}</div>`;
   };
 
   return (turn, latest) => {
@@ -282,7 +233,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
       parts.push(workflow);
       if (hasFinal)
         parts.push(
-          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${replyActions(finalText, turn.settledAt, latest, turnSources(turn.events), key)}</div></article>`
+          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${replyActions(turn, latest, key)}</div></article>`
         );
     }
     // Pi's own retries each leave an error; the card tells the last.
@@ -599,50 +550,8 @@ export function createPersonalAgentView({
     },
     true
   );
-  /** The sources bubble open under its reply, if any. */
-  let openSources = null;
-  const closeSources = (restoreFocus = false) => {
-    if (!openSources) return;
-    const chip = openSources;
-    openSources = null;
-    chip.setAttribute("aria-expanded", "false");
-    chip.nextElementSibling.hidden = true;
-    if (restoreFocus && chip.isConnected) chip.focus();
-  };
-  const toggleSources = (chip) => {
-    const wasOpen = openSources === chip;
-    closeSources();
-    if (wasOpen) return;
-    const menu = chip.nextElementSibling;
-    menu.classList.remove("is-above");
-    menu.hidden = false;
-    const bounds = list.getBoundingClientRect();
-    const anchor = chip.getBoundingClientRect();
-    const below = bounds.bottom - anchor.bottom - 12;
-    const above = anchor.top - bounds.top - 12;
-    menu.style.maxHeight = "";
-    const upwards = menu.offsetHeight > below && above > below;
-    menu.classList.toggle("is-above", upwards);
-    menu.style.maxHeight = Math.min(320, Math.max(0, upwards ? above : below)) + "px";
-    chip.setAttribute("aria-expanded", "true");
-    openSources = chip;
-  };
-  document.addEventListener("pointerdown", (event) => {
-    if (openSources && !openSources.parentElement.contains(event.target)) closeSources();
-  });
-  list.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && openSources?.parentElement.contains(event.target)) {
-      event.preventDefault();
-      closeSources(true);
-    }
-  });
+  installReplySources(list);
   list.addEventListener("click", async (event) => {
-    const chip = event.target.closest?.("[data-pa-sources]");
-    if (chip) {
-      toggleSources(chip);
-      return;
-    }
-    if (event.target.closest?.(".pa-source")) closeSources();
     const details = event.target.closest?.("[data-pa-error-details]");
     if (details) {
       const id = details.closest(".request-error").dataset.viewKey.split(":")[1];

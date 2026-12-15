@@ -10,6 +10,8 @@ export default {
   已复制: "Copied",
   回复操作: "Reply actions",
   复制回复: "Copy reply",
+  "1 个来源": "1 source",
+  个来源: "sources",
   "从这条回复 Fork 出新会话": "Fork a new conversation from this reply",
   "要 Fork 的回复无效。": "The reply to fork is not valid.",
   "这条回复已不在当前会话里，无法 Fork。":

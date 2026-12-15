@@ -109,7 +109,7 @@ button.is-copy-error .ui-icon {
   color: var(--code-punct, #52525b);
 }
 
-/* The bar under a settled reply: copy, Fork, time (#14). */
+/* Actions and sources under a settled reply. */
 .reply-actions {
   display: flex;
   align-items: center;
@@ -137,6 +137,108 @@ button.is-copy-error .ui-icon {
   cursor: progress;
   opacity: 0.6;
 }
+
+/* The pages a reply read, at the end of its bar: a stack of marks whose tail
+   fades, the count, and a bubble listing them over the conversation. */
+.reply-sources {
+  margin-left: auto;
+}
+.reply-actions:has(.reply-sources-chip[aria-expanded="true"]) {
+  opacity: 1;
+}
+.reply-action.reply-sources-chip {
+  gap: 6px;
+}
+.reply-source-stack {
+  display: inline-flex;
+  flex-direction: row-reverse;
+}
+.reply-source-mark.letter-mark {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: hsl(var(--mark-hue) 56% 18%);
+  background: hsl(var(--mark-hue) 64% 76%);
+  font-size: 10px;
+  font-weight: 600;
+}
+.reply-source-stack .reply-source-mark {
+  box-shadow: 0 0 0 1.5px var(--side-fill-solid);
+}
+.reply-source-stack .reply-source-mark + .reply-source-mark {
+  margin-right: -10px;
+}
+.reply-source-stack .is-fading-1 {
+  opacity: 0.48;
+  filter: blur(1px);
+}
+.reply-source-stack .is-fading-2 {
+  opacity: 0.18;
+  filter: blur(2px);
+}
+.ui-menu.reply-sources-menu {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(360px, 100cqw - 60px);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 7px;
+  border-radius: 14px;
+  overscroll-behavior: contain;
+}
+.ui-menu.reply-sources-menu.is-above {
+  top: auto;
+  bottom: calc(100% + 7px);
+}
+.reply-source-title {
+  display: block;
+  font-size: 13px;
+  padding: 6px 9px 10px;
+  margin: 0 2px 4px;
+  border-bottom: 1px solid var(--color-line);
+}
+.ui-menu.reply-sources-menu > .reply-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  color: var(--ui-text);
+  padding: 7px 10px;
+}
+.reply-source .reply-source-mark {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  font-size: 12px;
+}
+.reply-source-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.5;
+}
+.reply-source-text > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-source-text strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.reply-source-text small {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.reply-source .ui-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ui-muted);
+}
+.reply-source:hover .ui-icon {
+  color: var(--color-action);
+}
+
 .reply-author {
   display: flex;
   align-items: center;

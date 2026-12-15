@@ -12,7 +12,7 @@ import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 test("native App after normal model setup performs anonymous search and source fetch without a search key", async () => {
   test.setTimeout(120_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-search-desktop-"));
-  const exa = await exaMcpFixture(),
+  const exaServer = await exaMcpFixture(),
     provider = await modelProtocolFixture("openai-completions", sourceConversationFixture());
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^(?:FORMICAND_|FORMICAND_|PI_|EXA_)/.test(name))
@@ -21,7 +21,7 @@ test("native App after normal model setup performs anonymous search and source f
     FORMICAND_DESKTOP_DATA: root,
     FORMICAND_HOME: join(root, "home"),
     PI_CODING_AGENT_DIR: join(root, "pi"),
-    FORMICAND_EXA_MCP_ENDPOINT: exa.endpoint,
+    FORMICAND_EXA_MCP_ENDPOINT: exaServer.endpoint,
     FORMICAND_WEB_LOCAL_READ: "0",
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1",
@@ -81,8 +81,23 @@ test("native App after normal model setup performs anonymous search and source f
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
-    await expect(page.locator('#conversation a[href="https://example.org/paper"]').first()).toBeVisible();
-    expect(exa.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
+    await expect(
+      page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first()
+    ).toBeVisible();
+    expect(exaServer.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
+    // Exercise Electron's external link routing without launching the user's browser.
+    await native.evaluate(({ shell }) => {
+      globalThis.openedSources = [];
+      shell.openExternal = async (url) => globalThis.openedSources.push(url);
+    });
+    const bar = page.locator("#conversation .reply-actions");
+    const chip = bar.getByRole("button", { name: "1 个来源" });
+    await chip.click();
+    await bar.getByRole("link", { name: "Public paper" }).click();
+    await expect
+      .poll(() => native.evaluate(() => globalThis.openedSources))
+      .toEqual(["https://example.org/paper"]);
+    await expect(chip).toHaveAttribute("aria-expanded", "false");
     const search = await openWebSearchSettings(page);
     const master = search.locator("[data-search-enabled]");
     await master.click();
@@ -108,7 +123,7 @@ test("native App after normal model setup performs anonymous search and source f
     // quitting the App keeps it by design, and this run has no next turn.
     await stopNativeBackend(root);
     await provider.close();
-    await exa.close();
+    await exaServer.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
