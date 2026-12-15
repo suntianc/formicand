@@ -7,6 +7,7 @@ import { createMainJobs } from "./main-jobs.ts";
 import { registerMainLifecycle } from "./main-lifecycle.ts";
 import { readQueuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import { stripReferencesBlock } from "../../dist/src/runtime/composer-references.js";
+import { webToolSecrets } from "../../dist/src/runtime/web-search-config.js";
 import type {
   BeforeAgentStartEvent,
   ExtensionAPI,
@@ -433,7 +434,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     const recorder = new ModelRequestRecorder(
       join(taskWorkspace, "sessions", "main", `${mainRunId}-requests.jsonl`),
       { taskId, runId: mainRunId, agentId: "main" },
-      [apiKey, promptSources.web?.exaApiKey].filter((secret): secret is string => Boolean(secret))
+      [apiKey, ...webToolSecrets(promptSources.web)].filter((secret): secret is string => Boolean(secret))
     );
     const publishModel = (
       next: ReturnType<typeof createFormicandModel>,

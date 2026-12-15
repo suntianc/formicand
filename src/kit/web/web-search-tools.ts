@@ -1,11 +1,16 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createWebTools, type WebToolOptions } from "./web-tools.js";
+import {
+  createWebTools,
+  WEB_TOOL_DESCRIPTIONS,
+  type WebToolOptions,
+  type WebToolResult
+} from "./web-tools.js";
 
 /**
  * Register `search` and `visit`.
  *
- * A delegated session passes the provider it starts with, and gets no tools when
+ * A delegated session passes the services it starts with, and gets no tools when
  * search is off. Main passes a function read at every call: its tools stay
  * declared whatever the setting, so switching search on or off never changes the
  * tool list a provider caches the conversation's prefix under; while it is off
@@ -17,13 +22,8 @@ export function registerWebSearchTools(
   offMessage = "Web search is off."
 ) {
   const current = typeof options === "function" ? options : () => options;
-  const initial = current();
-  if (typeof options !== "function" && !initial) return;
-  // The definitions are the same for every provider; tools are built again only for new options.
-  const definitions = createWebTools(initial ?? { provider: "exa" });
-  let built: { options: WebToolOptions; tools: ReturnType<typeof createWebTools> } | undefined = initial
-    ? { options: initial, tools: definitions }
-    : undefined;
+  if (typeof options !== "function" && !current()) return;
+  let built: { options: WebToolOptions; tools: ReturnType<typeof createWebTools> } | undefined;
   const toolsNow = () => {
     const latest = current();
     if (!latest) throw new Error(offMessage);
@@ -34,7 +34,7 @@ export function registerWebSearchTools(
     pi.registerTool({
       name,
       label: name === "search" ? "Web Search" : "Read Web Source",
-      description: definitions.get(name)!.description!,
+      description: WEB_TOOL_DESCRIPTIONS[name],
       parameters:
         name === "search"
           ? Type.Object({
@@ -43,8 +43,8 @@ export function registerWebSearchTools(
             })
           : Type.Object({ url: Type.String(), goal: Type.Optional(Type.String()) }),
       async execute(_id, params, signal) {
-        const result = await toolsNow().get(name)!.execute(params, signal);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: result };
+        const result = (await toolsNow().get(name)!.execute(params, signal)) as WebToolResult;
+        return { content: [{ type: "text" as const, text: result.text }], details: result.details };
       }
     });
   }

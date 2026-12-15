@@ -22,6 +22,8 @@ test("native App after normal model setup performs anonymous search and source f
     FORMICAND_HOME: join(root, "home"),
     PI_CODING_AGENT_DIR: join(root, "pi"),
     FORMICAND_EXA_MCP_ENDPOINT: exa.endpoint,
+    FORMICAND_WEB_SEARCH_SERVICES: "exa",
+    FORMICAND_WEB_LOCAL_READ: "0",
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1",
     PI_OFFLINE: "1",

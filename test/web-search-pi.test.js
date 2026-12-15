@@ -83,11 +83,16 @@ test(
               const step = mainStep++;
               if (step === 0) return { name: "search", arguments: { query: `${phase} main public paper` } };
               if (step === 1) {
-                const result = JSON.parse(
-                  withoutMainState(body.messages.findLast((message) => message.role === "tool").content)
+                const result = withoutMainState(
+                  body.messages.findLast((message) => message.role === "tool").content
                 );
-                assert.equal(result.sources[0].url, "https://example.org/paper");
-                return { name: "visit", arguments: { url: result.sources[0].url } };
+                assert.match(
+                  result,
+                  /^Search results for "first main public paper|^Search results for "restart main/
+                );
+                const url = /^URL: (\S+)$/m.exec(result)?.[1];
+                assert.equal(url, "https://example.org/paper");
+                return { name: "visit", arguments: { url } };
               }
               if (step === 2) {
                 assert.match(
@@ -169,7 +174,9 @@ test(
     await dashboard.restart();
     await run();
     assert.equal(exa.calls.filter((call) => call.name === "web_search_exa").length, 4);
-    assert.equal(exa.calls.filter((call) => call.name === "web_fetch_exa").length, 4);
+    // Main outlives the backend restart and answers its second read of the same page
+    // from the minutes-long page memory; each delegate is a new process and reads again.
+    assert.equal(exa.calls.filter((call) => call.name === "web_fetch_exa").length, 3);
     assert.ok(
       mainRequests
         .at(-1)

@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { createHttpTransport } from "../model/http-transport.js";
 import { sanitizeRecording } from "../redact.js";
 import type { SearchProvider, WebSource } from "./search-provider.js";
+import { nextUtcMidnight, SearchServiceError } from "./search-services.js";
 
 export const EXA_MCP_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
 export interface ExaOptions {
@@ -12,7 +13,7 @@ export interface ExaOptions {
   maxContentBytes: number;
   maxContentChars: number;
 }
-class ExaFailure extends Error {}
+const exaFailure = (message: string) => new SearchServiceError("exa", message);
 
 /** SDK owns JSON/SSE, initialization, session/protocol headers and cancellation. One call owns one connection. */
 export function createExaSearchProvider(options: ExaOptions): SearchProvider {
@@ -53,7 +54,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
           });
         } catch {
           signal.throwIfAborted();
-          throw new ExaFailure("Exa 网络连接失败；检查网络和代理后重试。未获得搜索结果。");
+          throw exaFailure("Exa 网络连接失败；检查网络和代理后重试。未获得搜索结果。");
         }
         if (
           !response.ok &&
@@ -61,7 +62,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
           !(init?.method === "DELETE" && response.status === 405)
         ) {
           await response.body?.cancel();
-          throw new ExaFailure(httpFailure(response.status));
+          throw httpFailure(response.status);
         }
         if (!response.body) return response;
         let bytes = 0;
@@ -70,7 +71,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
             transform(chunk, controller) {
               bytes += chunk.byteLength;
               if (bytes > options.maxContentBytes) {
-                controller.error(new ExaFailure("Exa 响应超出大小限制；缩小搜索范围后重试。"));
+                controller.error(exaFailure("Exa 响应超出大小限制；缩小搜索范围后重试。"));
                 return;
               }
               controller.enqueue(chunk);
@@ -93,17 +94,17 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
       signal.throwIfAborted();
       if (result.isError) {
         const message = JSON.stringify(result.content);
-        if (/429|rate.?limit|too many requests/i.test(message)) throw new ExaFailure(httpFailure(429));
-        if (/quota|credit|402|payment/i.test(message)) throw new ExaFailure(httpFailure(402));
-        if (/401|403|unauthori|invalid.*key/i.test(message)) throw new ExaFailure(httpFailure(401));
-        throw new ExaFailure("Exa 工具执行失败；稍后重试或在联网搜索设置中检查认证。未获得搜索结果。");
+        if (/429|rate.?limit|too many requests/i.test(message)) throw httpFailure(429);
+        if (/quota|credit|402|payment/i.test(message)) throw httpFailure(402);
+        if (/401|403|unauthori|invalid.*key/i.test(message)) throw httpFailure(401);
+        throw exaFailure("Exa 工具执行失败；稍后重试或在联网搜索设置中检查认证。未获得搜索结果。");
       }
       return sanitizeRecording(result, secrets);
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof ExaFailure) throw error;
+      if (error instanceof SearchServiceError) throw error;
       // Transport/protocol errors can echo response bodies, URLs or credentials.
-      throw new ExaFailure("Exa 服务或协议响应失败；稍后重试。未获得搜索结果。");
+      throw exaFailure("Exa 服务或协议响应失败；稍后重试。未获得搜索结果。");
     } finally {
       // eslint-disable-next-line no-restricted-syntax -- 连接已进入关闭流程，会话终止或客户端关闭失败不会改变本次结果的成败，也不该覆盖已抛出的错误
       if (transport.sessionId) await transport.terminateSession().catch(() => {});
@@ -113,6 +114,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
     }
   };
   return {
+    id: "exa",
     async search(query, numResults, signal) {
       const result = await call(
         "web_search_exa",
@@ -134,7 +136,7 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
       const normalized = normalizeExaSources(result, options.maxContentChars, url);
       const source = fetchedSource(normalized.sources, url);
       const content = source?.text ?? "";
-      if (!content.trim()) throw new ExaFailure("Exa 未返回可读取的网页正文；请检查来源 URL 或稍后重试。");
+      if (!content.trim()) throw exaFailure("Exa 未返回可读取的网页正文；请检查来源 URL 或稍后重试。");
       return {
         url: source?.url ?? url,
         title: source?.title,
@@ -147,16 +149,22 @@ export function createExaSearchProvider(options: ExaOptions): SearchProvider {
     }
   };
 }
-function httpFailure(status: number): string {
+function httpFailure(status: number): SearchServiceError {
   const next =
     status === 429
-      ? "请求受到限流；稍后重试，或在高级设置中填写自有 Exa API Key。匿名使用有额度限制。"
+      ? "请求受到限流；稍后重试，或在联网搜索设置里填写 Exa 的密钥。不填密钥使用有额度限制。"
       : status === 402
-        ? "搜索额度不足；检查自有账户额度，或稍后重试匿名服务。"
+        ? "搜索额度不足；检查自有账户额度，或明天再用不填密钥的方式。"
         : [401, 403].includes(status)
-          ? "认证失败；检查高级设置中的 Exa API Key，或清除密钥使用匿名模式。"
+          ? "认证失败；检查联网搜索设置里 Exa 的密钥，或清除密钥改用不填密钥的方式。"
           : "服务暂不可用；稍后重试并检查网络和代理。";
-  return `Exa HTTP ${status}：${next} 未获得搜索结果。`;
+  const rest =
+    status === 429
+      ? { reason: "rate" as const, until: Date.now() + 60_000 }
+      : status === 402
+        ? { reason: "quota" as const, until: nextUtcMidnight() }
+        : undefined;
+  return new SearchServiceError("exa", `Exa HTTP ${status}：${next} 未获得搜索结果。`, rest);
 }
 
 /** Official hosted MCP currently returns labelled text; structured results are accepted too. */
@@ -252,7 +260,7 @@ export function normalizeExaSources(
       if (url) sources = [{ url, text: text.slice(0, maxChars) }];
     }
     if (!fetchedSource(sources, fallbackUrl))
-      throw new ExaFailure("Exa 未返回请求来源的可读取正文；请检查来源 URL 或稍后重试。");
+      throw exaFailure("Exa 未返回请求来源的可读取正文；请检查来源 URL 或稍后重试。");
   } else if (!sources.length && !Array.isArray(entries) && !noResults) throw sourceFormatFailure();
   text = text.slice(0, maxChars);
   return { sources, content: text };
@@ -305,6 +313,6 @@ function sameSourceUrl(source: string, requested: string): boolean {
   requestedAddress.hash = "";
   return sourceAddress.href === requestedAddress.href;
 }
-function sourceFormatFailure(): ExaFailure {
-  return new ExaFailure("Exa 返回的来源格式无法识别；稍后重试。未获得可核验结果。");
+function sourceFormatFailure(): SearchServiceError {
+  return exaFailure("Exa 返回的来源格式无法识别；稍后重试。未获得可核验结果。");
 }

@@ -3,7 +3,7 @@ import {
   customAgentsPrompt,
   processAgentLocations
 } from "../../dist/src/runtime/agent-definitions.js";
-import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
+import { configuredWebTools, sameWebTools } from "../../dist/src/runtime/web-search-config.js";
 import { builtinAgentSettings } from "../../dist/src/runtime/role-models.js";
 import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { processSkillLocations, resolveSkillCatalog } from "../../dist/src/runtime/skill-registry.js";
@@ -85,13 +85,8 @@ export async function createMainPromptSources(
    */
   const syncWebToolLoadout = (enabled = true) => {
     const latest = enabled ? configuredWebTools(loadConfig()) : undefined;
-    // These three are everything `configuredWebTools` derives a provider from, so
-    // an unchanged setting keeps the tools already built for it.
-    const unchanged =
-      latest?.provider === web?.provider &&
-      latest?.exaApiKey === web?.exaApiKey &&
-      latest?.exaEndpoint === web?.exaEndpoint;
-    if (!unchanged) web = latest;
+    // An unchanged setting keeps the tools already built for it.
+    if (!sameWebTools(latest, web)) web = latest;
   };
   /** Read every setting the prompt names, and connect the tools they choose. */
   const readSettings = async (notify: (problem: string) => void): Promise<MainPromptSettings> => {

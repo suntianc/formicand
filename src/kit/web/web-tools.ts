@@ -1,52 +1,117 @@
-import { isIP } from "node:net";
 import type { RuntimeTool } from "../tool.js";
 import { sanitizeRecording } from "../redact.js";
 import { createExaSearchProvider } from "./exa-search-provider.js";
-import type { SearchProvider } from "./search-provider.js";
+import { PageAnswerError, PageFormatError, readableAddress, readPageLocally } from "./page-reader.js";
+import { validatePublicUrl } from "./public-url.js";
+import { createRestSearchProvider } from "./rest-search-providers.js";
+import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
+import {
+  PAGE_READERS,
+  SearchServiceError,
+  searchServiceLabel,
+  type SearchServiceId,
+  type SearchServiceSetting
+} from "./search-services.js";
+import { restBook, type RestBook, type ServiceRest } from "./service-rest.js";
 import { withWebDeadline } from "./web-request.js";
 
 export interface WebToolOptions {
-  provider: "exa";
-  /** Credentials never enter tool results or traces. */
-  exaApiKey?: string;
-  exaEndpoint?: string;
+  /** The services turned on, in the order the settings list them; at least one. */
+  services: readonly SearchServiceSetting[];
+  /** Where services resting after a spent quota or a rate limit are remembered; absent keeps it in this process. */
+  restFile?: string;
+  /** false sends every page straight to the services. */
+  localRead?: boolean;
+  /** Only tests set it, to read pages from a local server. */
+  allowPrivateAddresses?: boolean;
   timeoutMs?: number;
   maxResults?: number;
   maxContentBytes?: number;
   maxContentChars?: number;
 }
 
-interface WebConfig {
-  provider: SearchProvider;
-  secrets: readonly string[];
-  timeoutMs: number;
-  maxResults: number;
-  maxContentChars: number;
+/** What a tool gives the model, and the structured part the interface and activity read. */
+export interface WebToolResult {
+  text: string;
+  details: Record<string, unknown>;
 }
 
-/** Every execution owns and closes its provider connection. */
+export const WEB_TOOL_DESCRIPTIONS = {
+  search:
+    "Search the public web. Several search services are asked at once and their results merged; each result names the services that found it. Returns titles, URLs, excerpts and available dates. Read a source with visit and cite its URL. Tool failure means evidence is unavailable, never zero results or verified facts.",
+  visit:
+    "Read a public HTTP(S) web page and return its main text as Markdown, with its title, final URL and whether it was cut short. The page is read on this computer first; a search service reads the ones this computer cannot."
+} as const;
+
+interface WebConfig {
+  providers: readonly SearchProvider[];
+  rests: RestBook;
+  /** Pages read in the last few minutes, by the address asked for. */
+  pages: Map<string, { page: WebPage; reader: string; at: number }>;
+  options: WebToolOptions;
+  secrets: readonly string[];
+  searchMs: number;
+  visitMs: number;
+  maxResults: number;
+  maxContentChars: number;
+  maxPageBytes: number;
+}
+
+/** A slow service gets this long; once one has answered, the rest get only the grace below. */
+const SERVICE_MS = 15_000;
+const GRACE_MS = 6_000;
+/** This computer gets this long to read a page before a service is asked. */
+const LOCAL_READ_MS = 12_000;
+/** A page read on this computer with less text than this probably needs its scripts run. */
+const SHORT_PAGE_CHARS = 200;
+/** Services asked for one page after this computer could not read it; each request may cost the account. */
+const SERVICE_READS = 2;
+/** Each result keeps this much of its excerpt; the page itself is for visit. */
+const EXCERPT_CHARS = 800;
+const CACHE_MS = 15 * 60_000;
+const CACHE_PAGES = 64;
+
+/** Every execution owns and closes its provider connections. */
 export function createWebTools(options: WebToolOptions): ReadonlyMap<string, RuntimeTool> {
-  const timeoutMs = limit(options.timeoutMs, 30_000, 3_600_000, "timeoutMs");
+  if (!options.services.length) throw new Error("web tools need at least one search service");
+  const timeoutMs =
+    options.timeoutMs === undefined ? undefined : limit(options.timeoutMs, 30_000, 3_600_000, "timeoutMs");
   const maxContentChars = limit(options.maxContentChars, 150_000, 16_000_000, "maxContentChars");
+  const maxContentBytes = limit(options.maxContentBytes, 1_000_000, 16_000_000, "maxContentBytes");
+  const providers = options.services.map((service) =>
+    service.id === "exa"
+      ? createExaSearchProvider({
+          exaApiKey: service.apiKey,
+          exaEndpoint: service.endpoint,
+          timeoutMs: timeoutMs ?? 30_000,
+          maxContentBytes,
+          maxContentChars
+        })
+      : createRestSearchProvider(service.id, {
+          apiKey: service.apiKey,
+          endpoint: service.endpoint,
+          maxContentBytes,
+          maxContentChars
+        })
+  );
   const config: WebConfig = {
-    provider: createExaSearchProvider({
-      ...options,
-      timeoutMs,
-      maxContentBytes: limit(options.maxContentBytes, 1_000_000, 16_000_000, "maxContentBytes"),
-      maxContentChars
-    }),
-    secrets: options.exaApiKey ? [options.exaApiKey.trim()] : [],
-    timeoutMs,
+    providers,
+    rests: restBook(options.restFile),
+    pages: new Map(),
+    options,
+    secrets: options.services.flatMap((service) => (service.apiKey ? [service.apiKey.trim()] : [])),
+    searchMs: timeoutMs ?? 30_000,
+    visitMs: timeoutMs ?? 45_000,
     maxResults: limit(options.maxResults, 10, 20, "maxResults"),
-    maxContentChars
+    maxContentChars,
+    maxPageBytes: Math.max(maxContentBytes, 8_000_000)
   };
   return new Map([
     [
       "search",
       {
         executionMode: "parallel",
-        description:
-          "Search the public web with Exa. Return source titles, URLs, excerpts and available dates. Read a source with visit and cite its URL. Tool failure means evidence is unavailable, never zero results or verified facts.",
+        description: WEB_TOOL_DESCRIPTIONS.search,
         parameters: {
           type: "object",
           properties: {
@@ -57,15 +122,14 @@ export function createWebTools(options: WebToolOptions): ReadonlyMap<string, Run
           additionalProperties: false
         },
         execute: (input, signal) =>
-          withWebDeadline(config.timeoutMs, signal, (active) => searchWeb(config, input, active))
+          withWebDeadline(config.searchMs, signal, (active) => searchWeb(config, input, active))
       } satisfies RuntimeTool
     ],
     [
       "visit",
       {
         executionMode: "parallel",
-        description:
-          "Read a public HTTP(S) URL and return source text with status, size and truncation metadata.",
+        description: WEB_TOOL_DESCRIPTIONS.visit,
         parameters: {
           type: "object",
           properties: {
@@ -75,38 +139,308 @@ export function createWebTools(options: WebToolOptions): ReadonlyMap<string, Run
           additionalProperties: false
         },
         execute: (input, signal) =>
-          withWebDeadline(config.timeoutMs, signal, (active) => visitUrl(config, input, active))
+          withWebDeadline(config.visitMs, signal, (active) => visitUrl(config, input, active))
       } satisfies RuntimeTool
     ]
   ]);
 }
 
-async function searchWeb(options: WebConfig, rawInput: unknown, signal: AbortSignal): Promise<unknown> {
+interface MergedSource extends WebSource {
+  from: SearchServiceId[];
+}
+
+async function searchWeb(config: WebConfig, rawInput: unknown, signal: AbortSignal): Promise<WebToolResult> {
   const input = asRecord(rawInput);
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (!query) throw new Error("search requires a non-empty query");
-  const num = limit(input.numResults, options.maxResults, 20, "numResults");
-  const result = await options.provider.search(query, num, signal);
-  return sanitizeRecording(
-    {
-      query,
-      provider: "exa",
-      ...result
-    },
-    options.secrets
+  const num = limit(input.numResults, config.maxResults, 20, "numResults");
+  const rests = config.rests.read();
+  const asked = config.providers.filter((provider) => !rests[provider.id]);
+  const resting = config.providers.flatMap((provider) => {
+    const rest = rests[provider.id];
+    return rest ? [{ service: provider.id, ...rest }] : [];
+  });
+  if (!asked.length)
+    throw new Error(
+      `开着的搜索服务都在休息：${resting.map((rest) => `${searchServiceLabel(rest.service)}${restWords(rest)}`).join("；")}。未获得搜索结果。`
+    );
+  const settled = await askAll(
+    asked,
+    (provider, active) => provider.search(query, num, active),
+    signal,
+    config.searchMs
   );
+  const failures = settled.flatMap((entry) =>
+    entry.ok ? [] : [failureOf(config, entry.provider.id, entry.error)]
+  );
+  const answered = settled.flatMap((entry) =>
+    entry.ok ? [{ id: entry.provider.id, sources: entry.value.sources }] : []
+  );
+  if (!answered.length)
+    throw new Error(
+      safe(
+        config,
+        `搜索服务都没有成功：${failures.map((failure) => failure.message).join("；")} 未获得搜索结果。`
+      )
+    );
+  const sources = merged(answered, num);
+  const details = {
+    query,
+    services: answered.map((entry) => entry.id),
+    sources,
+    ...(failures.length ? { failures } : {}),
+    ...(resting.length ? { resting } : {})
+  };
+  return sanitizeRecording(
+    { text: searchText(query, details, failures, resting), details },
+    config.secrets
+  ) as WebToolResult;
 }
 
-async function visitUrl(options: WebConfig, rawInput: unknown, signal: AbortSignal): Promise<unknown> {
+/** Take results in turn from each service, so no one service fills the list; a page found twice is listed once. */
+function merged(answered: { id: SearchServiceId; sources: WebSource[] }[], num: number): MergedSource[] {
+  const byKey = new Map<string, MergedSource>();
+  const longest = Math.max(...answered.map((entry) => entry.sources.length));
+  for (let rank = 0; rank < longest; rank++)
+    for (const { id, sources } of answered) {
+      const source = sources[rank] as WebSource | undefined;
+      if (!source) continue;
+      const key = sourceKey(source.url);
+      const known = byKey.get(key);
+      if (!known) {
+        byKey.set(key, { ...source, from: [id] });
+        continue;
+      }
+      if (!known.from.includes(id)) known.from.push(id);
+      known.title ??= source.title;
+      known.date ??= source.date;
+      if ((source.text ?? source.snippet ?? "").length > (known.text ?? known.snippet ?? "").length) {
+        known.snippet = source.snippet ?? known.snippet;
+        known.text = source.text ?? known.text;
+      }
+    }
+  return [...byKey.values()].slice(0, num);
+}
+
+const TRACKING = /^(?:utm_\w+|spm|from|fbclid|gclid|ref|ref_src)$/i;
+
+function sourceKey(url: string): string {
+  const parsed = new URL(url);
+  for (const name of [...parsed.searchParams.keys()])
+    if (TRACKING.test(name)) parsed.searchParams.delete(name);
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+  return `${host}${parsed.port ? `:${parsed.port}` : ""}${path}${parsed.search}`;
+}
+
+function searchText(
+  query: string,
+  details: { services: SearchServiceId[]; sources: MergedSource[] },
+  failures: { service: SearchServiceId; message: string }[],
+  resting: ({ service: SearchServiceId } & ServiceRest)[]
+): string {
+  const lines = [
+    `Search results for ${JSON.stringify(query)} from ${details.services.map(searchServiceLabel).join(", ")}.`
+  ];
+  for (const failure of failures) lines.push(`Not included: ${failure.message}`);
+  for (const rest of resting)
+    lines.push(`Not asked: ${searchServiceLabel(rest.service)}${restWords(rest)}。`);
+  if (!details.sources.length) lines.push("", "No results.");
+  details.sources.forEach((source, index) => {
+    lines.push("", `[${index + 1}] ${oneLine(source.title ?? source.url)}`, `URL: ${source.url}`);
+    if (source.date) lines.push(`Date: ${source.date}`);
+    lines.push(`Found by: ${source.from.map(searchServiceLabel).join(", ")}`);
+    const excerpt = (source.text ?? source.snippet ?? "").trim();
+    if (excerpt) lines.push(excerpt.length > EXCERPT_CHARS ? `${excerpt.slice(0, EXCERPT_CHARS)}…` : excerpt);
+  });
+  return lines.join("\n");
+}
+
+async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSignal): Promise<WebToolResult> {
   const input = asRecord(rawInput);
   const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
   if (!rawUrl) throw new Error("visit requires a non-empty url");
-  const page = await options.provider.fetch(validatePublicUrl(rawUrl), signal);
-  const limited = page.content.slice(0, options.maxContentChars);
-  return sanitizeRecording(
-    { ...page, content: limited, truncated: page.truncated || limited.length < page.content.length },
-    options.secrets
+  const requested = config.options.allowPrivateAddresses ? new URL(rawUrl).href : validatePublicUrl(rawUrl);
+  const target = readableAddress(requested);
+  const started = Date.now();
+  const cached = config.pages.get(target);
+  if (cached && Date.now() - cached.at < CACHE_MS) return visitResult(config, cached.page, cached.reader);
+  const failures: { service: SearchServiceId | "local"; message: string }[] = [];
+  let short: WebPage | undefined;
+  if (config.options.localRead !== false) {
+    try {
+      const page = await withWebDeadline(Math.min(LOCAL_READ_MS, config.visitMs), signal, (active) =>
+        readPageLocally(target, active, {
+          maxPageBytes: config.maxPageBytes,
+          allowPrivateAddresses: config.options.allowPrivateAddresses
+        })
+      );
+      if (page.content.replace(/\s+/g, "").length >= SHORT_PAGE_CHARS)
+        return remember(config, target, page, "local");
+      short = page;
+      failures.push({ service: "local", message: "本机读到的正文很短，网页可能要运行脚本才显示内容。" });
+    } catch (error) {
+      signal.throwIfAborted();
+      // The site's own answer, or an address that must never be read, is not worth a service's request.
+      if (error instanceof PageAnswerError) throw new Error(`${error.message}未读到正文。`);
+      if (error instanceof Error && /private-network|credentials|http and https/.test(error.message))
+        throw error;
+      failures.push({
+        service: "local",
+        message:
+          error instanceof PageFormatError
+            ? error.message
+            : error instanceof DOMException && error.name === "TimeoutError"
+              ? "本机读取超时。"
+              : `本机没读到：${error instanceof Error ? error.message : String(error)}`
+      });
+    }
+  }
+  const rests = config.rests.read();
+  const readers = PAGE_READERS.flatMap((id) => {
+    const provider = config.providers.find((candidate) => candidate.id === id);
+    return provider && !rests[id] ? [provider] : [];
+  }).slice(0, SERVICE_READS);
+  for (const [index, provider] of readers.entries()) {
+    // Readers still to come share what is left, so a stalled one leaves time for the next.
+    const left = Math.max(
+      1,
+      Math.floor((config.visitMs - (Date.now() - started) - 250) / (readers.length - index))
+    );
+    try {
+      const page = await withWebDeadline(left, signal, (active) => provider.fetch(target, active));
+      return remember(config, target, page, provider.id, failures);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof PageAnswerError) throw new Error(`${error.message}未读到正文。`);
+      failures.push(failureOf(config, provider.id, error));
+    }
+  }
+  if (short) return visitResult(config, short, "local", failures);
+  throw new Error(
+    safe(
+      config,
+      `没有读到这个网页：${failures.map((failure) => failure.message).join("；") || "没有可用的读取方式。"}`
+    )
   );
+}
+
+function remember(
+  config: WebConfig,
+  key: string,
+  page: WebPage,
+  reader: string,
+  failures: { service: string; message: string }[] = []
+): WebToolResult {
+  config.pages.delete(key);
+  config.pages.set(key, { page, reader, at: Date.now() });
+  while (config.pages.size > CACHE_PAGES) config.pages.delete(config.pages.keys().next().value!);
+  return visitResult(
+    config,
+    page,
+    reader,
+    failures.filter((failure) => failure.service !== "local")
+  );
+}
+
+function visitResult(
+  config: WebConfig,
+  page: WebPage,
+  reader: string,
+  failures: { service: string; message: string }[] = []
+): WebToolResult {
+  const content = page.content.slice(0, config.maxContentChars);
+  const truncated = page.truncated || content.length < page.content.length;
+  const by = reader === "local" ? "this computer" : searchServiceLabel(reader as SearchServiceId);
+  const lines = [
+    ...(page.title ? [`Title: ${oneLine(page.title)}`] : []),
+    `URL: ${page.url}`,
+    `Read by: ${by}`,
+    ...(truncated ? ["Note: the page was cut short."] : []),
+    ...failures.map((failure) => `Note: ${failure.message}`),
+    "",
+    content
+  ];
+  const details = {
+    url: page.url,
+    ...(page.title ? { title: page.title } : {}),
+    status: page.status,
+    contentType: page.contentType,
+    truncated,
+    bytes: Buffer.byteLength(content),
+    reader
+  };
+  return sanitizeRecording({ text: lines.join("\n"), details }, config.secrets) as WebToolResult;
+}
+
+type Settled<T> =
+  { provider: SearchProvider; ok: true; value: T } | { provider: SearchProvider; ok: false; error: unknown };
+
+/** Ask every service at once; once one has answered, slower ones get a short grace and are then left out. */
+async function askAll<T>(
+  providers: readonly SearchProvider[],
+  work: (provider: SearchProvider, signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+  totalMs: number
+): Promise<Settled<T>[]> {
+  const cut = new AbortController();
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  // Each service ends before the whole call does, so one stalled service cannot take the others' answers down.
+  const limitMs = Math.min(SERVICE_MS, Math.floor(totalMs * 0.75));
+  try {
+    return await Promise.all(
+      providers.map((provider) =>
+        withWebDeadline(limitMs, AbortSignal.any([signal, cut.signal]), (active) =>
+          work(provider, active)
+        ).then(
+          (value): Settled<T> => {
+            grace ??= setTimeout(() => cut.abort(), GRACE_MS);
+            return { provider, ok: true, value };
+          },
+          (error: unknown): Settled<T> => {
+            signal.throwIfAborted();
+            return { provider, ok: false, error: cut.signal.aborted ? new SlowService() : error };
+          }
+        )
+      )
+    );
+  } finally {
+    clearTimeout(grace);
+  }
+}
+
+class SlowService extends Error {}
+
+/** One service's failure in words, remembering when it asked to be left alone. */
+function failureOf(
+  config: WebConfig,
+  service: SearchServiceId,
+  error: unknown
+): { service: SearchServiceId; message: string } {
+  const label = searchServiceLabel(service);
+  if (error instanceof SearchServiceError && error.rest) config.rests.record(service, error.rest);
+  const message =
+    error instanceof SlowService
+      ? `${label} 太慢，先用了其他服务的结果。`
+      : error instanceof DOMException && error.name === "TimeoutError"
+        ? `${label} 超时。`
+        : error instanceof SearchServiceError
+          ? error.message
+          : `${label} 出错：${error instanceof Error ? error.message : String(error)}`;
+  return { service, message };
+}
+
+/** Error text with every key this configuration holds taken out. */
+function safe(config: WebConfig, message: string): string {
+  return sanitizeRecording(message, config.secrets) as string;
+}
+
+function restWords(rest: ServiceRest): string {
+  return rest.reason === "quota" ? "今天的免费次数已用完" : "请求太频繁，稍后再试";
+}
+
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
 }
 
 function limit(value: unknown, fallback: number, maximum: number, name: string): number {
@@ -114,57 +448,6 @@ function limit(value: unknown, fallback: number, maximum: number, name: string):
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > maximum)
     throw new Error(`${name} must be an integer between 1 and ${maximum}`);
   return value;
-}
-
-function validatePublicUrl(rawUrl: string): string {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new Error("visit url must be a valid absolute URL");
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new Error("visit only supports http and https URLs");
-  if (url.username || url.password) throw new Error("visit does not allow URL credentials");
-  if (isPrivateHost(url.hostname)) throw new Error("visit refuses localhost/private-network URLs");
-  return url.toString();
-}
-
-function isPrivateHost(hostname: string): boolean {
-  const host = hostname
-    .toLowerCase()
-    .replace(/[\[\]]/g, "")
-    .replace(/\.$/, "");
-  if (
-    ["localhost", "localhost.localdomain", "0.0.0.0", "::", "::1"].includes(host) ||
-    host.endsWith(".localhost")
-  )
-    return true;
-  const parts = host.split(".").map(Number);
-  if (isIP(host) === 4) {
-    const [a, b] = parts;
-    return (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
-  }
-  if (isIP(host) !== 6) return false;
-  if (host.startsWith("::ffff:")) {
-    const groups = host
-      .slice(7)
-      .split(":")
-      .map((part) => Number.parseInt(part, 16));
-    if (groups.length === 2)
-      return isPrivateHost(`${groups[0] >> 8}.${groups[0] & 255}.${groups[1] >> 8}.${groups[1] & 255}`);
-  }
-  const first = Number.parseInt(host.split(":")[0], 16);
-  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
 }
 
 function asRecord(input: unknown): Record<string, unknown> {

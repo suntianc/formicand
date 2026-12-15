@@ -60,6 +60,10 @@ HTTP 代理传输使用 `undici` 8.13.1（MIT）。[该版本的许可证](https
 
 HTTP proxy transport uses `undici` 8.13.1 under the [MIT license](https://github.com/nodejs/undici/blob/v8.13.1/LICENSE).
 
+读网页时在本机提取正文使用 [Defuddle](https://github.com/kepano/defuddle) `0.19.13`（**MIT**，版权所有者为 Steph Ango），网页解析使用 [linkedom](https://github.com/WebReflection/linkedom) `0.18.15`（**ISC**，版权所有者为 Andrea Giammarchi），两者随 App 和 personal Agent 的生产依赖分发，保留各自许可证（[Defuddle](https://registry.npmjs.org/defuddle/-/defuddle-0.19.13.tgz)、[linkedom](https://registry.npmjs.org/linkedom/-/linkedom-0.18.15.tgz)）。它们带入的 `turndown`、`mathml-to-latex`、`@xmldom/xmldom`、`temml`、`commander`、`htmlparser2`、`dom-serializer`、`html-escaper` 采用 MIT，`@mixmark-io/domino` 采用 BSD-2-Clause 与 MIT，`css-select`、`css-what`、`nth-check`、`domhandler`、`domutils`、`domelementtype`、`entities` 采用 BSD-2-Clause，`boolbase`、`uhyphen` 采用 ISC，`cssomnom` 采用 Apache-2.0，各包许可证文件随包保留。
+
+Reading a page on this computer extracts its main text with Defuddle 0.19.13 (**MIT**, copyright Steph Ango) over linkedom 0.18.15 (**ISC**, copyright Andrea Giammarchi), both distributed as production dependencies of the App and the personal Agent with their licenses. The packages they bring are MIT (`turndown`, `mathml-to-latex`, `@xmldom/xmldom`, `temml`, `commander`, `htmlparser2`, `dom-serializer`, `html-escaper`), BSD-2-Clause and MIT (`@mixmark-io/domino`), BSD-2-Clause (`css-select`, `css-what`, `nth-check`, `domhandler`, `domutils`, `domelementtype`, `entities`), ISC (`boolbase`, `uhyphen`) and Apache-2.0 (`cssomnom`); each keeps its license file.
+
 视觉观察的 PNG 裁剪与缩放使用纯 JavaScript 的 `pngjs` `7.0.0`，随 App 生产依赖分发，保留其完整 [MIT 许可证](https://registry.npmjs.org/pngjs/-/pngjs-7.0.0.tgz)。来源为 [pngjs v7.0.0](https://github.com/pngjs/pngjs/tree/v7.0.0)。类型依赖 `@types/pngjs` `6.0.5` 仅用于开发。
 
 PNG cropping and resizing use the pure JavaScript `pngjs` `7.0.0` package, distributed as a App production dependency with its complete [MIT license](https://registry.npmjs.org/pngjs/-/pngjs-7.0.0.tgz). Source: [pngjs v7.0.0](https://github.com/pngjs/pngjs/tree/v7.0.0). `@types/pngjs` `6.0.5` is a development-only type dependency.

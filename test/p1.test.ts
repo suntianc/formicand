@@ -31,7 +31,7 @@ async function main(): Promise<void> {
     await assert.rejects(() => createLoadSkillTool(skills).execute({ name: "missing" }), /unknown skill/);
 
     // Private targets are refused before the provider is contacted.
-    const web = createWebTools({ provider: "exa", exaEndpoint: "http://127.0.0.1:9/mcp" });
+    const web = createWebTools({ services: [{ id: "exa", endpoint: "http://127.0.0.1:9/mcp" }] });
     await assert.rejects(
       () => web.get("visit")!.execute({ url: "http://127.0.0.1:8080" }),
       /private-network/

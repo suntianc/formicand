@@ -4,6 +4,8 @@ import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { FormicandConfig } from "../runtime/config.js";
 import { modelConnections } from "../runtime/model-providers.js";
+import { keyField, type WebSearchKeyField } from "../runtime/web-search-config.js";
+import { SEARCH_SERVICE_IDS } from "../kit/web/search-services.js";
 import { withFileLock } from "../storage/file-lock.js";
 
 /**
@@ -18,8 +20,11 @@ export interface HostCredentials {
   version: 1;
   /** Provider keys by provider id; `default` holds a single-connection host's key. */
   modelProviders: Record<string, string>;
-  webSearch?: { exaApiKey?: string };
+  /** Search service keys by `<service>ApiKey`; `exaApiKey` is the field the first version wrote. */
+  webSearch?: Partial<Record<WebSearchKeyField, string>>;
 }
+
+const SEARCH_KEY_FIELDS = SEARCH_SERVICE_IDS.map(keyField);
 
 const unavailable = (path: string) =>
   new Error(`凭据存储无法读取（${path}），请从备份恢复或删除该文件后重新填写密钥`);
@@ -53,19 +58,20 @@ function parseCredentials(path: string, raw: string): HostCredentials {
     entries.push([id, secret]);
   }
   const search: unknown = record.webSearch;
-  let exaApiKey: string | undefined;
+  const searchKeys: HostCredentials["webSearch"] = {};
   if (search !== undefined) {
     if (!search || typeof search !== "object" || Array.isArray(search)) throw unavailable(path);
-    const candidate = (search as { exaApiKey?: unknown }).exaApiKey;
-    if (candidate !== undefined) {
+    for (const field of SEARCH_KEY_FIELDS) {
+      const candidate = (search as Record<string, unknown>)[field];
+      if (candidate === undefined) continue;
       if (typeof candidate !== "string" || !candidate || /[\r\n\0]/.test(candidate)) throw unavailable(path);
-      exaApiKey = candidate;
+      searchKeys[field] = candidate;
     }
   }
   return {
     version: 1,
     modelProviders: Object.fromEntries(entries),
-    ...(exaApiKey ? { webSearch: { exaApiKey } } : {})
+    ...(Object.keys(searchKeys).length ? { webSearch: searchKeys } : {})
   };
 }
 
@@ -147,8 +153,8 @@ export function applyHostCredentials(config: FormicandConfig, credentials: HostC
   } else if (credentials.modelProviders.default) {
     config.apiKey = credentials.modelProviders.default;
   }
-  const exaApiKey = credentials.webSearch?.exaApiKey;
-  if (exaApiKey) config.webSearch = { provider: config.webSearch?.provider ?? "exa", exaApiKey };
+  const searchKeys = credentials.webSearch;
+  if (searchKeys && Object.keys(searchKeys).length) config.webSearch = { ...config.webSearch, ...searchKeys };
 }
 
 /**
@@ -170,11 +176,14 @@ export function takeHostCredentials(config: FormicandConfig): HostCredentials {
     credentials.modelProviders.default = config.apiKey;
     delete config.apiKey;
   }
-  const exaApiKey = config.webSearch?.exaApiKey;
-  if (exaApiKey) {
-    credentials.webSearch = { exaApiKey };
-    delete config.webSearch!.exaApiKey;
-  }
+  const search = config.webSearch;
+  if (search)
+    for (const field of SEARCH_KEY_FIELDS) {
+      const secret = search[field];
+      if (!secret) continue;
+      credentials.webSearch = { ...credentials.webSearch, [field]: secret };
+      delete search[field];
+    }
   return credentials;
 }
 
@@ -195,17 +204,33 @@ export function retainProviderCredentials(
 }
 
 export function mergeHostCredentials(current: HostCredentials, incoming: HostCredentials): HostCredentials {
+  const webSearch = { ...current.webSearch, ...incoming.webSearch };
   return {
     version: 1,
     modelProviders: { ...current.modelProviders, ...incoming.modelProviders },
-    ...(incoming.webSearch?.exaApiKey
-      ? { webSearch: { exaApiKey: incoming.webSearch.exaApiKey } }
-      : current.webSearch
-        ? { webSearch: current.webSearch }
-        : {})
+    ...(Object.keys(webSearch).length ? { webSearch } : {})
+  };
+}
+
+/** The store without the named search keys, for a save that clears them. */
+export function withoutSearchKeys(
+  credentials: HostCredentials,
+  fields: readonly WebSearchKeyField[]
+): HostCredentials {
+  const webSearch = Object.fromEntries(
+    Object.entries(credentials.webSearch ?? {}).filter(
+      ([field]) => !fields.includes(field as WebSearchKeyField)
+    )
+  );
+  return {
+    version: 1,
+    modelProviders: credentials.modelProviders,
+    ...(Object.keys(webSearch).length ? { webSearch } : {})
   };
 }
 
 export function hasHostCredentials(credentials: HostCredentials): boolean {
-  return Object.keys(credentials.modelProviders).length > 0 || Boolean(credentials.webSearch?.exaApiKey);
+  return (
+    Object.keys(credentials.modelProviders).length > 0 || Object.keys(credentials.webSearch ?? {}).length > 0
+  );
 }

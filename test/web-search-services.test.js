@@ -1,0 +1,319 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
+import { createWebTools } from "../dist/src/kit/web/web-tools.js";
+import { restBook } from "../dist/src/kit/web/service-rest.js";
+import { nextUtcMidnight } from "../dist/src/kit/web/search-services.js";
+
+const PROXY_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
+
+/** One local server answering as Tavily, Firecrawl, AnySearch and DeepSeek, by path. */
+async function services(t, handlers) {
+  const saved = PROXY_KEYS.map((key) => [key, process.env[key]]);
+  for (const key of PROXY_KEYS) delete process.env[key];
+  const root = await mkdtemp(join(tmpdir(), "formicand-search-services-"));
+  t.after(async () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req.setEncoding("utf8")) raw += chunk;
+    const [, service, ...rest] = req.url.split("/");
+    const request = {
+      service,
+      path: `/${rest.join("/")}`,
+      headers: req.headers,
+      body: raw ? JSON.parse(raw) : {}
+    };
+    requests.push(request);
+    const reply = await handlers[service]?.(request);
+    if (reply === "hang") return;
+    const { status = 200, body = {}, headers = {} } = reply ?? { status: 404 };
+    res.writeHead(status, { "content-type": "application/json", ...headers });
+    res.end(typeof body === "string" ? body : JSON.stringify(body));
+  });
+  const port = await listenOnFixtureHttpPort(server);
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  });
+  const base = `http://127.0.0.1:${port}`;
+  return {
+    requests,
+    restFile: join(root, "rests.json"),
+    tools: (list, options = {}) =>
+      createWebTools({
+        services: list.map((entry) => {
+          const service = typeof entry === "string" ? { id: entry } : entry;
+          return { endpoint: `${base}/${service.id}`, ...service };
+        }),
+        restFile: join(root, "rests.json"),
+        localRead: false,
+        ...options
+      })
+  };
+}
+
+const tavilyResults = (results) => ({ body: { query: "q", results, response_time: 0.1 } });
+const firecrawlResults = (web) => ({ body: { success: true, data: { web } } });
+const anysearchResults = (results) => ({ body: { code: 0, message: "success", data: { results } } });
+
+test("every service is asked at once, results interleave and a page found twice is listed once", async (t) => {
+  const fixture = await services(t, {
+    tavily: () =>
+      tavilyResults([
+        { url: "https://example.org/a", title: "A", content: "Tavily on A", published_date: "2026-10-01" },
+        { url: "https://example.org/t2", title: "T2", content: "second" }
+      ]),
+    firecrawl: () =>
+      firecrawlResults([
+        {
+          url: "https://www.example.org/a/?utm_source=x",
+          title: "A again",
+          description: "a longer Firecrawl excerpt on A"
+        },
+        { url: "https://example.org/f2", title: "F2", description: "f" }
+      ]),
+    anysearch: () => anysearchResults([{ url: "https://example.org/any", title: "Any", snippet: "s" }]),
+    deepseek: ({ headers, body }) => {
+      assert.equal(headers.authorization, "Bearer ds-secret");
+      assert.equal(body.count, 4);
+      return {
+        body: {
+          results: [
+            {
+              url: "https://example.org/ds",
+              title: "DS",
+              snippet: "short",
+              summary: "model summary ds-secret"
+            }
+          ]
+        }
+      };
+    }
+  });
+  const tools = fixture.tools(["tavily", "firecrawl", "anysearch", { id: "deepseek", apiKey: "ds-secret" }]);
+  const result = await tools.get("search").execute({ query: "q", numResults: 4 });
+  const { sources } = result.details;
+  assert.deepEqual(
+    sources.map((source) => source.url),
+    ["https://example.org/a", "https://example.org/any", "https://example.org/ds", "https://example.org/t2"]
+  );
+  assert.deepEqual(sources[0].from, ["tavily", "firecrawl"]);
+  assert.equal(sources[0].date, "2026-10-01");
+  assert.equal(sources[0].snippet, "a longer Firecrawl excerpt on A", "the longer excerpt wins");
+  assert.deepEqual(result.details.services, ["tavily", "firecrawl", "anysearch", "deepseek"]);
+  assert.match(result.text, /from Tavily, Firecrawl, AnySearch, DeepSeek/);
+  assert.match(result.text, /Found by: Tavily, Firecrawl/);
+  assert.doesNotMatch(JSON.stringify(result), /ds-secret/);
+  assert.match(result.text, /model summary \[REDACTED\]/);
+
+  const tavily = fixture.requests.find((request) => request.service === "tavily");
+  assert.equal(tavily.path, "/search");
+  assert.equal(tavily.headers["x-tavily-access-mode"], "keyless");
+  assert.equal(tavily.headers.authorization, undefined);
+  assert.equal(tavily.body.max_results, 4);
+  const firecrawl = fixture.requests.find((request) => request.service === "firecrawl");
+  assert.equal(firecrawl.path, "/v2/search");
+  assert.equal(firecrawl.headers.authorization, undefined);
+  assert.equal(firecrawl.body.limit, 4);
+  assert.equal(fixture.requests.find((request) => request.service === "anysearch").path, "/v1/search");
+  assert.equal(fixture.requests.find((request) => request.service === "deepseek").path, "/v1/tools/search");
+});
+
+test("a key is sent as a bearer token and Tavily then leaves keyless mode", async (t) => {
+  const fixture = await services(t, {
+    tavily: () => tavilyResults([]),
+    firecrawl: () => firecrawlResults([]),
+    anysearch: () => anysearchResults([])
+  });
+  const tools = fixture.tools([
+    { id: "tavily", apiKey: "tv-key" },
+    { id: "firecrawl", apiKey: "fc-key" },
+    { id: "anysearch", apiKey: "any-key" }
+  ]);
+  const result = await tools.get("search").execute({ query: "nothing" });
+  assert.deepEqual(result.details.sources, []);
+  assert.match(result.text, /No results\./);
+  for (const [service, key] of [
+    ["tavily", "tv-key"],
+    ["firecrawl", "fc-key"],
+    ["anysearch", "any-key"]
+  ]) {
+    const request = fixture.requests.find((entry) => entry.service === service);
+    assert.equal(request.headers.authorization, `Bearer ${key}`);
+    assert.equal(request.headers["x-tavily-access-mode"], undefined);
+  }
+});
+
+test("one failing service leaves the others' results; all failing is an error, never zero results", async (t) => {
+  let tavilyUp = true;
+  const fixture = await services(t, {
+    tavily: () =>
+      tavilyUp ? tavilyResults([{ url: "https://example.org/a", title: "A" }]) : { status: 503 },
+    firecrawl: () => ({ status: 500, body: { error: "upstream broke" } }),
+    anysearch: () => ({ body: { code: 1, message: "bad query" } })
+  });
+  const tools = fixture.tools(["tavily", "firecrawl", "anysearch"]);
+  const result = await tools.get("search").execute({ query: "q" });
+  assert.deepEqual(result.details.services, ["tavily"]);
+  assert.deepEqual(
+    result.details.failures.map((failure) => failure.service),
+    ["firecrawl", "anysearch"]
+  );
+  assert.match(result.text, /Not included: Firecrawl HTTP 500：服务暂时不可用（upstream broke）/);
+  assert.match(result.text, /Not included: AnySearch 没有成功：bad query/);
+  tavilyUp = false;
+  await assert.rejects(
+    tools.get("search").execute({ query: "q" }),
+    (error) => /搜索服务都没有成功/.test(error.message) && /Tavily HTTP 503/.test(error.message)
+  );
+});
+
+test("a spent daily quota rests the service until midnight UTC, shared through the rest file", async (t) => {
+  let anysearchCalls = 0;
+  const fixture = await services(t, {
+    tavily: () => ({
+      status: 429,
+      headers: { "retry-after": "30" },
+      body: { error: { code: "ip_rate_limit_exceeded", message: "slow down", retry_after_seconds: 30 } }
+    }),
+    firecrawl: () => firecrawlResults([{ url: "https://example.org/f", title: "F" }]),
+    anysearch: () => {
+      anysearchCalls++;
+      return { status: 402, body: { code: -1, message: "quota", error_code: "daily_free_quota_exhausted" } };
+    }
+  });
+  const before = Date.now();
+  const result = await fixture
+    .tools(["tavily", "firecrawl", "anysearch"])
+    .get("search")
+    .execute({ query: "q" });
+  assert.match(result.text, /AnySearch HTTP 402：今天的免费次数或账户额度已用完/);
+  const rests = restBook(fixture.restFile).read();
+  assert.equal(rests.anysearch.reason, "quota");
+  assert.equal(rests.anysearch.until, nextUtcMidnight());
+  assert.equal(rests.tavily.reason, "rate");
+  assert.ok(rests.tavily.until >= before + 30_000 && rests.tavily.until <= Date.now() + 30_000);
+  const stored = JSON.parse(await readFile(fixture.restFile, "utf8"));
+  assert.equal(stored.version, 1);
+
+  // A new tool set, as another session would build, reads the same file and does not ask again.
+  const again = await fixture
+    .tools(["tavily", "firecrawl", "anysearch"])
+    .get("search")
+    .execute({ query: "q" });
+  assert.equal(anysearchCalls, 1);
+  assert.deepEqual(
+    again.details.resting.map((rest) => rest.service),
+    ["tavily", "anysearch"]
+  );
+  assert.match(again.text, /Not asked: AnySearch今天的免费次数已用完/);
+  await assert.rejects(
+    fixture.tools(["anysearch"]).get("search").execute({ query: "q" }),
+    /开着的搜索服务都在休息：AnySearch今天的免费次数已用完/
+  );
+  restBook(fixture.restFile).clear(["anysearch"]);
+  assert.equal(restBook(fixture.restFile).read().anysearch, undefined);
+  // An expired rest is no rest, and a damaged file means nothing is resting.
+  assert.deepEqual(restBook(fixture.restFile).read(Date.now() + 2 * 86_400_000), {});
+  await writeFile(fixture.restFile, "{ half");
+  assert.deepEqual(restBook(fixture.restFile).read(), {});
+});
+
+test("a stalled service times out alone and the others still answer", { timeout: 10_000 }, async (t) => {
+  const fixture = await services(t, {
+    tavily: () => "hang",
+    firecrawl: () => firecrawlResults([{ url: "https://example.org/f", title: "F" }])
+  });
+  const result = await fixture
+    .tools(["tavily", "firecrawl"], { timeoutMs: 400 })
+    .get("search")
+    .execute({ query: "q" })
+    .catch((error) => error);
+  // With one deadline for the whole call, a stalled service must not take the answered one down.
+  assert.ok(!(result instanceof Error), String(result));
+  assert.deepEqual(result.details.services, ["firecrawl"]);
+  assert.match(result.text, /Tavily (?:超时|太慢)/);
+});
+
+test("services read a page this computer is not asked to read, Firecrawl first", async (t) => {
+  const fixture = await services(t, {
+    firecrawl: ({ path, body }) => {
+      assert.equal(path, "/v2/scrape");
+      assert.equal(body.onlyMainContent, true);
+      if (body.url.endsWith("/broken")) return { status: 500, body: { error: "render failed" } };
+      return body.url.endsWith("/missing")
+        ? { body: { success: true, data: { markdown: "Not found", metadata: { statusCode: 404 } } } }
+        : {
+            body: {
+              success: true,
+              data: {
+                markdown: "# Paper\n\nRendered body.",
+                metadata: { title: "Paper", statusCode: 200, url: body.url }
+              }
+            }
+          };
+    },
+    tavily: ({ path, body }) => {
+      assert.equal(path, "/extract");
+      return {
+        body: { results: [{ url: body.urls[0], raw_content: "Tavily extracted body." }], failed_results: [] }
+      };
+    },
+    anysearch: ({ path, body }) => {
+      assert.equal(path, "/v1/extract");
+      return { body: { code: 0, data: { url: body.url, title: "Any", content: "AnySearch body." } } };
+    },
+    deepseek: ({ path }) => {
+      assert.equal(path, "/v1/tools/fetch");
+      return { body: { title: "DS", content: "DeepSeek body." } };
+    }
+  });
+  const tools = fixture.tools(["tavily", "firecrawl", "anysearch", { id: "deepseek", apiKey: "k" }]);
+  const page = await tools.get("visit").execute({ url: "https://example.org/paper" });
+  assert.equal(page.details.reader, "firecrawl");
+  assert.equal(page.details.title, "Paper");
+  assert.match(page.text, /^Title: Paper\nURL: https:\/\/example.org\/paper\nRead by: Firecrawl\n\n# Paper/);
+  // The site's own 404 is the answer: no other reader is paid to hear it again.
+  await assert.rejects(tools.get("visit").execute({ url: "https://example.org/missing" }), /HTTP 404/);
+  assert.equal(fixture.requests.filter((request) => request.service === "tavily").length, 0);
+  // A reader that broke hands the page to the next one; only two are asked for one page.
+  const second = await tools.get("visit").execute({ url: "https://example.org/broken" });
+  assert.equal(second.details.reader, "tavily");
+  assert.match(second.text, /Tavily extracted body/);
+  assert.match(second.text, /Note: Firecrawl HTTP 500/);
+  assert.equal(fixture.requests.filter((request) => request.service === "anysearch").length, 0);
+  // Without Firecrawl and Tavily, AnySearch then DeepSeek read.
+  const other = fixture.tools(["anysearch", { id: "deepseek", apiKey: "k" }]);
+  assert.match((await other.get("visit").execute({ url: "https://example.org/x" })).text, /AnySearch body/);
+});
+
+test("visit refuses private addresses before any reader is asked", async (t) => {
+  const fixture = await services(t, {});
+  const tools = fixture.tools(["firecrawl"]);
+  for (const url of [
+    "http://127.0.0.1:8080/",
+    "http://localhost/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://10.1.2.3/",
+    "http://192.168.1.1/",
+    "file:///etc/passwd",
+    "https://user:pass@example.org/"
+  ])
+    await assert.rejects(
+      tools.get("visit").execute({ url }),
+      /private-network|http and https|credentials/,
+      url
+    );
+  assert.equal(fixture.requests.length, 0);
+});

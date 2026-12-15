@@ -201,7 +201,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     FORMICAND_AGENT_MODEL_CATALOG_URL: "",
     FORMICAND_AGENT_LINK_PORT: "0",
     FORMICAND_AGENT_RELEASES_URL: `http://127.0.0.1:${releases.address().port}/releases`,
-    FORMICAND_AGENT_EXA_MCP_ENDPOINT: exa.endpoint
+    FORMICAND_AGENT_EXA_MCP_ENDPOINT: exa.endpoint,
+    FORMICAND_AGENT_WEB_LOCAL_READ: "0"
   };
   const model = await modelProtocolFixture(
     "openai-completions",

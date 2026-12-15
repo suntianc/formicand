@@ -72,7 +72,14 @@ export async function startDashboard({
       // Naming a conversation is one more model request; only a fixture that tests it asks for it.
       FORMICAND_DISABLE_SESSION_TITLES: sessionTitles ? "0" : "1",
       ...(blenderExecutable ? { FORMICAND_BLENDER_EXECUTABLE: blenderExecutable } : {}),
-      ...(webSearchEndpoint ? { FORMICAND_EXA_MCP_ENDPOINT: webSearchEndpoint } : {}),
+      // Search goes only to the local Exa server, and pages are read through it, never from the internet.
+      ...(webSearchEndpoint
+        ? {
+            FORMICAND_EXA_MCP_ENDPOINT: webSearchEndpoint,
+            FORMICAND_WEB_SEARCH_SERVICES: "exa",
+            FORMICAND_WEB_LOCAL_READ: "0"
+          }
+        : {}),
       FORMICAND_API_BASE: modelEndpoint ?? "",
       FORMICAND_API_KEY: modelEndpoint ? "local-fixture" : "",
       FORMICAND_SUPPORTS_IMAGES: modelEndpoint ? (supportsImages ? "1" : "0") : undefined,
