@@ -2,6 +2,9 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { containsFilePath } from "../file-path.js";
 
+export const MARK_LIMIT = 12;
+const PREVIEW_LIMIT = 24;
+
 export interface ReviewResult {
   id: string;
   call: ToolCall;
@@ -65,7 +68,7 @@ function filePreview({ call, cwd }: ReviewResult) {
     .slice(-120);
 }
 
-export function decisionPreview(result: ReviewResult) {
+function decisionPreview(result: ReviewResult) {
   const { id, call, savings, turnsAgo, laterCalls, changed } = result;
   const command = commandPreview(call);
   const file = filePreview(result);
@@ -79,5 +82,34 @@ export function decisionPreview(result: ReviewResult) {
     laterCalls,
     ...(changed && { contentChanged: true }),
     tokens: savings
+  };
+}
+
+/** Bound the whole reply, including long call IDs and escaped paths. Pi's
+ * tool-result estimate is one token per four characters. */
+export function previewResults(
+  { candidates, cleanup }: ReturnType<typeof reviewResults>,
+  context: { used?: number | null; capacity?: number; remaining?: number },
+  headroom: number
+) {
+  const budget = Math.min(1024, headroom, (context.remaining ?? Infinity) / 10);
+  const limits = { ...cleanup, markLimit: MARK_LIMIT, shown: PREVIEW_LIMIT };
+  let chars = 4 * Math.floor(budget) - JSON.stringify({ context, cleanup: limits, candidates: [] }).length;
+  const shown = [];
+  for (const item of candidates.slice(0, PREVIEW_LIMIT)) {
+    const row = decisionPreview(item);
+    chars -= JSON.stringify(row).length + (shown.length ? 1 : 0);
+    if (chars < 0) break;
+    shown.push(row);
+  }
+  return {
+    context,
+    cleanup: {
+      ...limits,
+      shown: shown.length,
+      ...(candidates.length &&
+        !shown.length && { guidance: "Leave cleanup to the runtime and continue your task." })
+    },
+    candidates: shown
   };
 }

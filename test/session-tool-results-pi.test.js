@@ -151,9 +151,10 @@ test(
         assert.ok(!text.includes(fixture.project));
         assert.doesNotMatch(text, /NEVER_INCLUDE/);
         const { candidates, cleanup } = JSON.parse(text);
-        assert.equal(cleanup.candidateCount, 16);
-        assert.equal(cleanup.shown, 12);
-        assert.equal(candidates.length, 12);
+        assert.equal(cleanup.candidateCount, 28);
+        assert.equal(cleanup.shown, 24);
+        assert.equal(cleanup.markLimit, 12);
+        assert.equal(candidates.length, 24);
         assert.equal(candidates[0].command, "npm run build");
         assert.equal(candidates[0].laterCalls, 1);
         assert.equal(candidates[0].contentChanged, true);
@@ -165,7 +166,7 @@ test(
         assert.equal(candidates.find((item) => item.call === "b").file, "client/index.ts");
         assert.equal(candidates.find((item) => item.call === "before").laterCalls, 0);
         assert.ok(!candidates.some((item) => item.call === "newer"));
-        ids = candidates.map((item) => item.id);
+        ids = candidates.slice(-cleanup.markLimit).map((item) => item.id);
         return contextTool("mark", { ids });
       }
       assert.equal(step, 5);
@@ -189,7 +190,7 @@ test(
         timestamp: Date.now()
       });
     }
-    for (let i = 0; i < 12; i++) add("old" + i, i + ".txt", 500);
+    for (let i = 0; i < 24; i++) add("old" + i, i + ".txt", 500);
     add("a", join(fixture.project, "server/index.ts"), 8000);
     add("b", "client/index.ts", 7000);
     add("build", null, 12000);
@@ -370,6 +371,25 @@ for (const urgent of [false, true]) {
     }
   );
 }
+
+test("the preview cannot push a window over its pressure threshold", { timeout: 60000 }, async (t) => {
+  const fixture = await sessionContextFixture(t, (body, step) => {
+    if (step <= 9) return read("chunk-" + (step - 1) + ".txt");
+    if (step === 10) return contextTool("inspect", {}, 52350);
+    const tool = body.messages.findLast((message) => message.role === "tool");
+    const text = withoutMainState(providerText({ messages: [tool] })).trim();
+    const { context, cleanup, candidates } = JSON.parse(text);
+    assert.equal(cleanup.candidateCount, 4);
+    assert.ok(candidates.length && candidates.length < cleanup.candidateCount);
+    assert.ok(context.used + Math.ceil(text.length / 4) <= context.capacity * 0.82);
+    assert.doesNotMatch(providerText(body), /Old tool result content cleared/);
+    assert.equal(step, 11);
+    return { text: "Continue." };
+  });
+  for (const [index, chunk] of evidence().chunks.entries())
+    await writeFile(join(fixture.project, "chunk-" + index + ".txt"), chunk);
+  await fixture.launch("Review old results close to the threshold.");
+});
 
 test("marking one small batch still waits for 82 percent pressure", { timeout: 60000 }, async (t) => {
   let id;

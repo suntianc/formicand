@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
-import { decisionPreview, reviewResults } from "./context-review.js";
+import { MARK_LIMIT, previewResults, reviewResults } from "./context-review.js";
 import {
   CONTEXT_CAPACITY_NOTICE,
   CONTEXT_WINDOW_REQUEST,
@@ -28,8 +28,6 @@ import { truncateToolText } from "../tool-output.js";
 const NOTICE_THRESHOLD = 0.75;
 const PRESSURE_THRESHOLD = 0.82;
 const RESULT_MARK = "formicand-context-mark";
-const MARK_LIMIT = 12;
-const PREVIEW_LIMIT = 12;
 
 const contextParameters = Type.Object(
   {
@@ -228,32 +226,16 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
           throw new Error("Only the mark action accepts result ids.");
         if (params.action !== "window") {
           if (!options.folding) throw new Error("Result marking is unavailable in this session.");
-          const { candidates, cleanup, justOffered } = options.folding.review(ctx);
+          const review = options.folding.review(ctx);
           if (params.action === "inspect") {
             const usage = ctx.getContextUsage();
-            const remaining =
-              usage && usage.tokens !== null ? Math.max(0, usage.contextWindow - usage.tokens) : undefined;
-            const busy =
-              usage &&
-              usage.tokens !== null &&
-              (usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD ||
-                (justOffered && usage.tokens > startTokens(usage.contextWindow)));
-            const shown = busy ? [] : candidates.slice(0, PREVIEW_LIMIT);
-            const view = {
-              context: { used: usage?.tokens, capacity: usage?.contextWindow, remaining },
-              cleanup: {
-                ...cleanup,
-                shown: shown.length,
-                ...(busy && { guidance: "Leave cleanup to the runtime and continue your task." })
-              },
-              candidates: shown.map(decisionPreview)
-            };
+            const view = inspection(review, usage?.contextWindow, usage?.tokens, review.justOffered);
             return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
           }
           const ids = params.ids ?? [];
           // Inspect itself moves the boundary of the five most recent results.
           // Recheck eligibility against all candidates, not just the next preview.
-          const selected = candidates.filter(({ id }) => ids.includes(id));
+          const selected = review.candidates.filter(({ id }) => ids.includes(id));
           if (!ids.length || selected.length !== ids.length)
             throw new Error("Supply distinct eligible result IDs from inspect. Nothing was marked.");
           const tokens = selected.reduce((sum, item) => sum + item.savings, 0);
@@ -318,7 +300,8 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
     if (previous?.type === "custom_message" && (!urgent || previous.details === "handoff")) return;
     let advice: CapacityAdvice = { kind: "automatic" };
     if (urgent) advice = { kind: "handoff" };
-    else if (!trimmed && options.folding) advice = options.folding.advice(ctx, event, usage.contextWindow);
+    else if (!trimmed && options.folding)
+      advice = options.folding.advice(ctx, event, usage.contextWindow, tokens);
     return {
       entries: [
         ...event.entries,
@@ -528,6 +511,20 @@ function offeredReview(message: ToolResultMessage) {
   return Array.isArray(details?.candidates) && details.candidates.length > 0;
 }
 
+function inspection(
+  review: ReturnType<typeof reviewResults>,
+  capacity: number | undefined,
+  used: number | null | undefined,
+  justOffered = false
+) {
+  if (capacity === undefined || used === null || used === undefined)
+    return previewResults(review, { used, capacity }, Infinity);
+  // An inspection must not tip the window into urgent cleanup and immediately
+  // invalidate its own suggestions.
+  const room = justOffered && used > startTokens(capacity) ? 0 : capacity * PRESSURE_THRESHOLD - used;
+  return previewResults(review, { used, capacity, remaining: Math.max(0, capacity - used) }, room);
+}
+
 function minimumSavings(capacity: number, pressure: boolean) {
   const normal = startTokens(capacity) * MINIMUM_SAVINGS_SHARE;
   return pressure ? Math.min(normal, Math.max(512, capacity * 0.05)) : normal;
@@ -535,11 +532,12 @@ function minimumSavings(capacity: number, pressure: boolean) {
 
 /** By the time we send a notice, a full-sized cleanup has already had its
  * chance. A mark can only change which results go into the next smaller batch. */
-function nextBatchAdvice(results: Candidate[], capacity: number): CapacityAdvice {
+function nextBatchAdvice(results: Candidate[], capacity: number, used: number): CapacityAdvice {
   const minimum = minimumSavings(capacity, true);
-  const { candidates, cleanup } = reviewResults(results);
+  const review = reviewResults(results);
+  const { cleanup } = review;
   if (cleanup.markedTokens + cleanup.duplicateTokens >= minimum) return { kind: "automatic" };
-  const recommended = new Set(candidates.slice(0, PREVIEW_LIMIT).map((item) => item.id));
+  const recommended = new Set(inspection(review, capacity, used).candidates.map((item) => item.id));
   let saved = 0;
   for (const item of results.sort((a, b) => priority(a) - priority(b))) {
     if (saved >= minimum && recommended.has(item.id)) return { kind: "review", count: recommended.size };
@@ -627,10 +625,11 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
     if (entries.length) return { entries: [...event.entries, ...entries] };
   });
   return {
-    advice(ctx: ExtensionContext, event: TurnEndEvent, capacity: number) {
+    advice(ctx: ExtensionContext, event: TurnEndEvent, capacity: number, used: number) {
       return nextBatchAdvice(
         eligibleResults(event.context.contextEntries, ctx, options, refetchable),
-        capacity
+        capacity,
+        used
       );
     },
     review(ctx: ExtensionContext) {
