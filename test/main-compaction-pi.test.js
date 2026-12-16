@@ -48,6 +48,8 @@ test(
         }
         if (step === 3) {
           assert.equal(visible.split(notice).length - 1, 1);
+          assert.doesNotMatch(visible, /clear_context inspect/);
+          assert.match(visible, /session_notes/);
           // Main has the memory tool here, so the notice also points at memory.
           assert.ok(visible.includes("Save to memory what a later session would still need."));
           const remaining = Number(/about (\d+) tokens remain/.exec(visible)?.[1]);

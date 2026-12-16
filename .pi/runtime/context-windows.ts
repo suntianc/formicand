@@ -53,8 +53,23 @@ export function registerContextWindows(
         scope,
         ...rest
       }),
-    capacityNotice: (remaining) =>
-      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large results. Mark finished ones with mark for priority cleanup. Save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
+    capacityNotice(remaining, advice) {
+      const prefix = `Context capacity: about ${remaining} tokens remain. `;
+      if (advice.kind === "review")
+        return (
+          prefix +
+          `Automatic cleanup can prioritize finished work. If earlier outputs are no longer needed, use clear_context inspect once to review ${advice.count} suggestions. Use mark for one batch at most, skip uncertain results and continue the task.`
+        );
+      if (advice.kind === "automatic")
+        return prefix + "Automatic cleanup is active. Continue your task without manual cleanup.";
+      return (
+        prefix +
+        "Save essential decisions, constraints and next steps in session_notes before a possible window change. Leave cleanup to the runtime and continue your task." +
+        (pi.getActiveTools().includes("memory")
+          ? " Save to memory what a later session would still need."
+          : "")
+      );
+    },
     clearContextTool:
       "Cleanup is automatic. inspect shows remaining capacity and recommended result IDs. Use mark with ids from inspect only for finished work. It changes priority, not capacity. Skip uncertain results and continue working after one batch. Recover originals via read_history. Use window explicitly for a fresh context after this step. Save essential notes in session_notes first."
   });

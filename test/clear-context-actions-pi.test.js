@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { providerText, sessionContextFixture } from "./fixtures/session-context-pi.mjs";
 
@@ -23,3 +25,33 @@ test("only an explicit window action can start a handoff", { timeout: 60000 }, a
     attempts.length
   );
 });
+
+for (const scenario of ["choice", "duplicates", "too little", "pressure"]) {
+  test("capacity guidance with " + scenario, { timeout: 60000 }, async (t) => {
+    const read = (path, usage) => ({ name: "read", arguments: { path }, usage });
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step === 1) return read("first.txt");
+      if (step === 2) return read(scenario === "duplicates" ? "first.txt" : "second.txt");
+      if (step < 7) return read("tiny.txt");
+      if (step === 7) return read("tiny.txt", scenario === "pressure" ? 53000 : 49000);
+      const text = providerText(body);
+      if (scenario === "choice") {
+        assert.match(text, /clear_context inspect/);
+        assert.match(text, /one batch/);
+      } else {
+        assert.doesNotMatch(text, /clear_context inspect/);
+        assert.match(text, scenario === "duplicates" ? /Automatic cleanup is active/ : /session_notes/);
+      }
+      if (step === 8) return read("tiny.txt", scenario === "pressure" ? 54000 : 50500);
+      assert.equal(step, 9);
+      assert.equal(text.split("Context capacity:").length - 1, 1);
+      return { text: "Continue the task." };
+    });
+    const size = scenario === "too little" || scenario === "pressure" ? 1200 : 15000;
+    for (const file of ["first.txt", "second.txt", "tiny.txt"])
+      await writeFile(join(fixture.project, file), file === "tiny.txt" ? "OK" : file + "x".repeat(size));
+    await fixture.launch("Inspect evidence and continue.");
+    const history = await fixture.history();
+    assert.equal(history.filter((e) => e.type === "context_edit").length, 0);
+  });
+}

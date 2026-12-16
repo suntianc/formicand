@@ -357,7 +357,8 @@ test("marking one small batch still waits for 82 percent pressure", { timeout: 6
     }
     if (step === 10) {
       assert.match(providerText(body), /CHUNK_0_MARKER/);
-      assert.match(providerText(body), /clear_context inspect/);
+      assert.doesNotMatch(providerText(body), /clear_context inspect/);
+      assert.match(providerText(body), /Automatic cleanup is active/);
       return read("small.txt", 53000);
     }
     assert.equal(step, 11);

@@ -26,6 +26,7 @@ import { archiveNotice, archiveToolResult, sessionDataDirectory } from "./tool-r
 import { truncateToolText } from "../tool-output.js";
 
 const NOTICE_THRESHOLD = 0.75;
+const PRESSURE_THRESHOLD = 0.82;
 const RESULT_MARK = "formicand-context-mark";
 const MARK_LIMIT = 12;
 const PREVIEW_LIMIT = 12;
@@ -49,6 +50,8 @@ export type WindowProgress = {
   requestId?: string;
 } & ({ phase: "requested" | "started" | "finished" } | { phase: "failed"; error: string });
 
+type CapacityAdvice = { kind: "automatic" | "handoff" } | { kind: "review"; count: number };
+
 /** How one application fills in the context windows the kit manages. */
 export interface ContextWindowOptions {
   /** The handoff page, from the summary and the application's records. */
@@ -64,8 +67,8 @@ export interface ContextWindowOptions {
   summaryInstructions: string;
   /** A cheaper model for the summary, asked at each window change; the session's own model otherwise. */
   summaryModel?: () => SummaryModel | undefined;
-  /** The note added once the window is three quarters full; none when absent. */
-  capacityNotice?: (remainingTokens: number) => string;
+  /** One capacity tip per window, escalating to handoff advice only if pressure persists. */
+  capacityNotice?: (remainingTokens: number, advice: CapacityAdvice) => string;
   /** The description of a `clear_context` tool the agent can call; no tool when absent. */
   clearContextTool?: string;
   folding?: ReturnType<typeof registerToolResultTrim>;
@@ -287,29 +290,34 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
     // Pi keeps the entries the last handler returns: add to what earlier ones wrote.
     const manual = await requestedWindow(ctx);
     if (manual) return { entries: [...event.entries, manual] };
-    const branch = ctx.sessionManager.getBranch();
-    const current = latestWindow(branch);
-    const windowStart = current ? branch.indexOf(current) + 1 : 0;
-    if (
-      branch
-        .slice(windowStart)
-        .some((entry) => entry.type === "custom_message" && entry.customType === CONTEXT_CAPACITY_NOTICE)
-    )
-      return;
+    if (!options.capacityNotice) return;
     const usage = ctx.getContextUsage();
-    if (!options.capacityNotice || !usage || usage.tokens === null) return;
+    if (!usage || usage.tokens === null) return;
     // The preceding tool-result hook may already have freed space in this batch.
-    const tokens = event.entries.some((entry) => entry.type === "context_edit")
+    const trimmed = event.entries.some((entry) => entry.type === "context_edit");
+    const tokens = trimmed
       ? event.context.contextMessages.reduce((total, message) => total + estimateTokens(message), 0)
       : usage.tokens;
     if (tokens <= usage.contextWindow * NOTICE_THRESHOLD) return;
+    const branch = ctx.sessionManager.getBranch();
+    const current = latestWindow(branch);
+    const previous = branch
+      .slice(current ? branch.indexOf(current) + 1 : 0)
+      .reverse()
+      .find((entry) => entry.type === "custom_message" && entry.customType === CONTEXT_CAPACITY_NOTICE);
+    const urgent = tokens > usage.contextWindow * PRESSURE_THRESHOLD;
+    if (previous?.type === "custom_message" && (!urgent || previous.details === "handoff")) return;
+    let advice: CapacityAdvice = { kind: "automatic" };
+    if (urgent) advice = { kind: "handoff" };
+    else if (!trimmed && options.folding) advice = options.folding.advice(ctx, event, usage.contextWindow);
     return {
       entries: [
         ...event.entries,
         {
           type: "custom_message",
           customType: CONTEXT_CAPACITY_NOTICE,
-          content: options.capacityNotice(Math.max(0, usage.contextWindow - tokens)),
+          content: options.capacityNotice(Math.max(0, usage.contextWindow - tokens), advice),
+          details: advice.kind,
           display: false
         }
       ]
@@ -503,6 +511,28 @@ function eligibleResults(
 type Candidate = ReturnType<typeof eligibleResults>[number];
 const priority = (item: Candidate) => (item.marked ? 0 : item.duplicate ? 1 : item.refetchable ? 2 : 3);
 
+const startTokens = (capacity: number) => Math.min(EDIT_START_TOKENS, capacity * EDIT_START_WINDOW_SHARE);
+
+function minimumSavings(capacity: number, pressure: boolean) {
+  const normal = startTokens(capacity) * MINIMUM_SAVINGS_SHARE;
+  return pressure ? Math.min(normal, Math.max(512, capacity * 0.05)) : normal;
+}
+
+/** By the time we send a notice, a full-sized cleanup has already had its
+ * chance. A mark can only change which results go into the next smaller batch. */
+function nextBatchAdvice(results: Candidate[], capacity: number): CapacityAdvice {
+  const minimum = minimumSavings(capacity, true);
+  const { candidates, cleanup } = reviewResults(results);
+  if (cleanup.markedTokens + cleanup.duplicateTokens >= minimum) return { kind: "automatic" };
+  const recommended = new Set(candidates.slice(0, PREVIEW_LIMIT).map((item) => item.id));
+  let saved = 0;
+  for (const item of results.sort((a, b) => priority(a) - priority(b))) {
+    if (saved >= minimum && recommended.has(item.id)) return { kind: "review", count: recommended.size };
+    saved += item.savings;
+  }
+  return { kind: saved < minimum ? "handoff" : "automatic" };
+}
+
 function editsForTurn(
   event: TurnEndEvent,
   ctx: ExtensionContext,
@@ -511,8 +541,7 @@ function editsForTurn(
 ): ContextEditEntryDraft[] {
   const usage = ctx.getContextUsage();
   if (!usage || usage.tokens === null) return [];
-  const start = Math.min(EDIT_START_TOKENS, usage.contextWindow * EDIT_START_WINDOW_SHARE);
-  if (usage.tokens <= start) return [];
+  if (usage.tokens <= startTokens(usage.contextWindow)) return [];
   const candidates = eligibleResults(event.context.contextEntries, ctx, options, refetchable).sort(
     (a, b) => priority(a) - priority(b)
   );
@@ -524,10 +553,10 @@ function editsForTurn(
   });
   // A smaller batch is worthwhile under imminent pressure. Otherwise avoid
   // breaking the provider's cached prefix for a small one-off saving.
-  const minimum =
-    usage.tokens > usage.contextWindow * 0.82
-      ? Math.min(start * MINIMUM_SAVINGS_SHARE, Math.max(512, usage.contextWindow * 0.05))
-      : start * MINIMUM_SAVINGS_SHARE;
+  const minimum = minimumSavings(
+    usage.contextWindow,
+    usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD
+  );
   let saved = 0;
   for (const item of candidates) {
     entries.push(edit(item));
@@ -582,6 +611,12 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
     if (entries.length) return { entries: [...event.entries, ...entries] };
   });
   return {
+    advice(ctx: ExtensionContext, event: TurnEndEvent, capacity: number) {
+      return nextBatchAdvice(
+        eligibleResults(event.context.contextEntries, ctx, options, refetchable),
+        capacity
+      );
+    },
     review(ctx: ExtensionContext) {
       const candidates = eligibleResults(
         ctx.sessionManager.buildSessionProjection().entries,
