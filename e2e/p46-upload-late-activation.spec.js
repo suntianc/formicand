@@ -108,10 +108,12 @@ test("a rejected upload keeps its retry when the startup binding lands afterward
     // rejected file and its retry with that draft.
     await expect(page.locator("#composer-project")).toBeVisible();
     await expect(page.locator("[data-upload-retry]")).toBeVisible();
-    await expect(page.locator("#upload-status")).toContainText("1 个文件未添加");
+    const strip = page.locator("#attachment-strip");
+    await expect(strip).toContainText("fixture failure");
     await page.locator("[data-upload-retry]").click();
-    await expect(page.locator("#attachment-strip")).toContainText("rejected.txt");
-    await expect(page.locator("#upload-status")).toBeHidden();
+    await expect(page.getByRole("button", { name: "预览 rejected.txt", exact: true })).toBeVisible();
+    await expect(strip).not.toContainText("fixture failure");
+    await expect(strip.locator("[data-upload-retry]")).toHaveCount(0);
   } finally {
     released = true;
     releaseCatalog();
@@ -150,7 +152,8 @@ test("an upload does not follow the person to another conversation", async ({ pa
     await expect(strip).toContainText("kept.txt");
     await expect(strip).not.toContainText("pending.txt");
     releases.get("pending.txt")();
-    await expect(page.locator("#upload-status")).toBeHidden();
+    await expect(strip.locator("[data-upload-cancel]")).toHaveCount(0);
+    await expect(strip).not.toContainText("pending.txt");
     await page.locator('.conversation-item[data-task="upload-b"]').click();
     await expect(strip).toBeHidden();
   } finally {

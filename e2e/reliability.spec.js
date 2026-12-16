@@ -48,7 +48,8 @@ test("composer drafts and complete attachments survive conversations, refresh an
       mimeType: "text/plain",
       buffer: Buffer.alloc(25 * 1024 * 1024 + 1, 120)
     });
-    await expect(page.locator("#toast")).toContainText("不能超过25 MB");
+    await expect(page.locator("#toast")).toContainText("单个文件不能超过 25 MB");
+    await expect(page.locator("#attachment-strip")).not.toContainText("too-large.txt");
     await page.keyboard.press("Meta+k");
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
     await page.reload();

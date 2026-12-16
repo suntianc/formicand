@@ -49,6 +49,16 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
       expect(result.status, result.error).toBe(200);
       return result;
     };
+    // Both providers use the same model name. A refreshed conversation keeps its
+    // own choice even after the role default changes. Switch the actual conversation.
+    const switchProfile = async (from, to) => {
+      await page.locator("#model-select").click();
+      await page.locator('#model-menu [data-picker-page="models"]').click();
+      const option = (id) => page.locator(`#model-menu [data-profile="${id}"]`);
+      await expect(option(from)).toHaveAttribute("aria-selected", "true");
+      await option(to).click();
+      await page.keyboard.press("Escape");
+    };
     const waitDone = async (message) => {
       await expect(page.locator("#conversation")).toContainText(message, { timeout: 30_000 });
       await expect(page.locator("#stop-button")).toBeHidden();
@@ -81,7 +91,7 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
       expect(JSON.stringify(imageConnection.requests.at(-1).body)).toContain(pixels);
       await attachImage(page, "pending.png", image);
       await page.locator("#composer-input").fill("这是切换前的图片草稿");
-      await save({
+      const second = await save({
         profileId: "",
         profileName: "纯文本",
         baseUrl: text.baseUrl,
@@ -95,6 +105,8 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
       await page.reload();
       await expect(page.locator("#attachment-strip")).toContainText("pending.png");
       await expect(page.locator("#composer-input")).toHaveValue("这是切换前的图片草稿");
+      await expect(page.locator("#conversation")).toContainText("视觉读取完成");
+      await switchProfile(first.profileId, second.profileId);
       await page.locator("#send-button").click();
       await waitDone("纯文本继续完成");
       expect(textCalls).toBe(2);
@@ -110,6 +122,8 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
       const restored = await saveRoleModel(request, "main", first.profileId);
       expect(restored.status).toBe(200);
       await page.reload();
+      await expect(page.locator("#conversation")).toContainText("纯文本继续完成");
+      await switchProfile(second.profileId, first.profileId);
       await page.locator("#composer-input").fill("切回视觉后继续");
       await page.locator("#send-button").click();
       await waitDone("视觉恢复完成");

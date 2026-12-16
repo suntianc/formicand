@@ -177,7 +177,7 @@ test("project rename, archive and delete use shared dialogs without native promp
   }
 });
 
-test("attachment previews retain file content and styled page controls at desktop and narrow widths", async ({
+test("attachment previews scroll through the whole file at desktop and narrow widths", async ({
   page
 }, info) => {
   const dashboard = await startConfiguredDashboard();
@@ -213,21 +213,21 @@ test("attachment previews retain file content and styled page controls at deskto
       }
       await expect(dialog.locator(".drawer-content")).toContainText("第 1 行：预览正文");
       await contained(dialog, page);
-      const previous = dialog.getByRole("button", { name: "上一页" });
-      const next = dialog.getByRole("button", { name: "下一页" });
-      await expect(previous).toBeDisabled();
-      await expect(next).toBeInViewport();
+      const content = dialog.locator(".drawer-content");
+      await expect(dialog.getByRole("button", { name: /^(上|下)一页$/ })).toHaveCount(0);
       await expect(dialog.locator("[data-close-drawer]")).toBeInViewport();
       await expect(dialog.locator("a[download]")).toBeInViewport();
       await page.screenshot({ path: info.outputPath(`attachment-${theme}-${width}.png`) });
-      await next.click();
-      await expect(dialog.locator(".drawer-content")).toContainText("第 251 行：预览正文");
-      await expect(previous).toBeEnabled();
-      await next.click();
-      await expect(dialog.locator(".drawer-content")).toContainText("第 520 行：预览正文");
-      await expect(next).toBeDisabled();
-      await previous.click();
-      await previous.click();
+      for (const [fraction, line] of [
+        [0.5, 260],
+        [1, 520],
+        [0, 1]
+      ]) {
+        await content.evaluate((node, ratio) => {
+          node.scrollTop = (node.scrollHeight - node.clientHeight) * ratio;
+        }, fraction);
+        await expect(content.getByText(`第 ${line} 行：预览正文`, { exact: true })).toBeInViewport();
+      }
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();

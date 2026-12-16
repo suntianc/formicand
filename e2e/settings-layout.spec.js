@@ -71,7 +71,7 @@ test("scrolling the Agent directory keeps its form and Save clear of the overlay
     await entry.locator("[data-agent-directory]").click();
     await entry
       .locator("[data-agent-list]")
-      .getByRole("button", { name: /reviewer/ })
+      .getByRole("button", { name: /^Reviewer\b/ })
       .click();
     const detail = entry.locator("[data-agent-detail]");
     await detail.hover();

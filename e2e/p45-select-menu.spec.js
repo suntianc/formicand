@@ -28,10 +28,13 @@ test("a select opens the app's menu with the current option checked, and a click
     await expect(menu.getByRole("option", { name: "English" }).locator(".ui-icon")).toHaveCount(0);
     await expect(menu.getByRole("option", { name: "简体中文" })).toBeFocused();
 
-    // The list hangs under the control, at least as wide, on the popover surface.
+    // The menu opens above the control if there is not enough room below it.
     const [field, list] = await Promise.all([select.boundingBox(), menu.boundingBox()]);
-    expect(list.y).toBeGreaterThanOrEqual(field.y + field.height);
-    expect(list.y - (field.y + field.height)).toBeLessThan(8);
+    const spaceBelow = page.viewportSize().height - field.y - field.height;
+    const gap = spaceBelow < list.height ? field.y - list.y - list.height : list.y - field.y - field.height;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(8);
+    await expect(menu).toBeInViewport({ ratio: 1 });
     expect(list.width).toBeGreaterThanOrEqual(field.width - 1);
     const surface = await menu.evaluate((node) => {
       const probe = document.createElement("div");

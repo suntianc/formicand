@@ -205,7 +205,8 @@ test("an attachment still being read keeps the window open until its complete te
     await expect(page.locator("#toast")).toContainText("附件仍在读取");
     await expect(page.locator("#composer-input")).toHaveValue("带完整附件的退出草稿");
     release();
-    await expect(page.locator("#attachment-strip")).toContainText("still-reading.txt");
+    // The name is visible during the upload. Preview becomes available only after it completes.
+    await expect(page.getByRole("button", { name: "预览 still-reading.txt", exact: true })).toBeVisible();
     await page.evaluate(() => window.__sendNative("formicand:prepare-close", "complete-attachment"));
     await expect.poll(() => page.evaluate(() => window.__lastDraftAck)).toBe(true);
     expect(JSON.parse(activeDraft())).toMatchObject({
