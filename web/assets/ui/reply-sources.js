@@ -1,3 +1,4 @@
+import { sourceIcon } from "../link-previews.js";
 import { fingerprint } from "./fingerprint.js";
 import { escapeHtml as esc } from "./html.js";
 import { icon } from "./icons.js";
@@ -7,6 +8,47 @@ import { createMenu } from "./menu.js";
 
 const SOURCES_SHOWN = 5;
 const SOURCES_FADING = 2;
+
+// Both conversation views reuse settled markup. Observe only mounted marks so
+// closed menus and offscreen history don't start extra preview requests.
+if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
+  const viewport = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      viewport.unobserve(target);
+      const url = target.dataset.url;
+      sourceIcon(url).then((icon) => {
+        if (!icon || !target.isConnected || target.dataset.url !== url) return;
+        const image = new Image();
+        image.alt = "";
+        image.src = icon;
+        target.replaceChildren(image);
+        // The matching menu row should already show its icon on the first frame.
+        if (!target.closest(".reply-source-stack")) return;
+        const sources = target.closest(".reply-sources");
+        const row = sources.querySelector(`.reply-source[href="${CSS.escape(url)}"] .reply-source-mark`);
+        viewport.unobserve(row);
+        row.replaceChildren(image.cloneNode());
+      });
+    }
+  });
+  customElements.define(
+    "formicand-source-mark",
+    class extends HTMLElement {
+      connectedCallback() {
+        viewport.observe(this);
+      }
+      disconnectedCallback() {
+        viewport.unobserve(this);
+      }
+    }
+  );
+}
+
+function sourceMark({ url, host }, index = 0) {
+  const fade = index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : "";
+  return `<formicand-source-mark class="reply-source-mark${fade}" data-url="${esc(url)}" aria-hidden="true">${letterMark(host)}</formicand-source-mark>`;
+}
 
 /** Main wraps Pi events in runtime records. Queen delivers each step directly. */
 function turnSources(events) {
@@ -33,24 +75,19 @@ export function replySources(events, key) {
   if (!sources.length) return "";
   const marks = sources
     .slice(0, SOURCES_SHOWN + SOURCES_FADING)
-    .map(({ host }, index) =>
-      letterMark(
-        host,
-        `reply-source-mark${index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : ""}`
-      )
-    )
+    .map(sourceMark)
     .reverse()
     .join("");
   const rows = sources
     .map(
-      ({ url, title, host }) =>
-        `<a class="reply-source" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${letterMark(host, "reply-source-mark")}<span class="reply-source-text"><strong>${esc(title)}</strong><small aria-hidden="true">${esc(host)}</small></span>${icon("arrow-up-right")}</a>`
+      (source) =>
+        `<a class="reply-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${sourceMark(source)}<span class="reply-source-text"><strong>${esc(source.title)}</strong><small aria-hidden="true">${esc(source.host)}</small></span>${icon("arrow-up-right")}</a>`
     )
     .join("");
   const label = sources.length === 1 ? ui("1 个来源") : ui`${sources.length} 个来源`;
   // Keep an open list across repaints, but replace it if a reply's sources change.
   const owned = esc(`${key}:sources:${fingerprint(sources)}`);
-  return `<span class="reply-sources ui-menu-anchor" data-ui-owned="${owned}"><button type="button" class="reply-action reply-sources-chip" data-reply-sources aria-expanded="false"><span class="reply-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu reply-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="reply-source-title">${esc(label)}</strong>${rows}</span></span>`;
+  return `<span class="reply-sources ui-menu-anchor" data-view-key="${owned}" data-ui-owned="sources"><button type="button" class="reply-action reply-sources-chip" data-reply-sources aria-expanded="false"><span class="reply-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu reply-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="reply-source-title">${esc(label)}</strong>${rows}</span></span>`;
 }
 
 function placeMenu(list, chip, menu) {

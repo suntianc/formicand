@@ -141,6 +141,8 @@ button.is-copy-error .ui-icon {
 /* The pages a reply read, at the end of its bar: a stack of marks whose tail
    fades, the count, and a bubble listing them over the conversation. */
 .reply-sources {
+  /* Keep the toolbar independent of the letter and image baselines. */
+  display: flex;
   margin-left: auto;
 }
 .reply-actions:has(.reply-sources-chip[aria-expanded="true"]) {
@@ -153,15 +155,36 @@ button.is-copy-error .ui-icon {
   display: inline-flex;
   flex-direction: row-reverse;
 }
-.reply-source-mark.letter-mark {
+.reply-source-mark {
+  display: block;
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
+  font-size: 10px;
+}
+.reply-source-mark > :is(.letter-mark, img) {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.reply-source-mark > .letter-mark {
   color: hsl(var(--mark-hue) 56% 18%);
   background: hsl(var(--mark-hue) 64% 76%);
-  font-size: 10px;
+  font-size: inherit;
   font-weight: 600;
+}
+.reply-source-mark > img {
+  display: block;
+  object-fit: contain;
+  padding: 3px;
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  color-scheme: light;
+}
+html[data-theme="dark"] .reply-source-mark > img {
+  background: var(--reply-ink);
+  box-shadow: none;
 }
 .reply-source-stack .reply-source-mark {
   box-shadow: 0 0 0 1.5px var(--side-fill-solid);

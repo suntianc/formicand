@@ -1,6 +1,7 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings, openWebSearchSettings } from "./settings-helper.js";
+import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
 async function openSearch(page) {
   return openWebSearchSettings(page);
@@ -111,14 +112,17 @@ test("Web conversation discovers anonymous search, reads the source and displays
   const provider = await modelProtocolFixture("openai-completions", sourceConversationFixture());
   let dashboard;
   try {
+    const requests = await mockSourcePreviews(page);
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
-    await expect(
-      page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first()
-    ).toBeVisible();
+    const inline = page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first();
+    await expect(inline.locator("img")).toBeVisible();
+    await expect(page.locator("#conversation .reply-source-stack img")).toHaveAttribute("src", siteIcon);
+    await expect(page.locator("#conversation .reply-sources-menu img")).toHaveAttribute("src", siteIcon);
+    expect(requests).toEqual(["https://example.org/paper"]);
     expect(exa.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
   } finally {
     await dashboard?.stop();
@@ -132,7 +136,7 @@ test("the reply bar lists pages actually read, even without inline links and aft
 }) => {
   const { exaMcpFixture } = await import("../test/exa-mcp-fixture.mjs");
   const { modelProtocolFixture } = await import("../test/model-protocol-fixture.mjs");
-  const url = "https://example.org/paper";
+  const url = "https://example.org/paper?edition=1";
   const title = "Public paper about " + "long page titles ".repeat(5).trim();
   const exa = await exaMcpFixture({
     fetchPage: () => `# ${title}\nURL: ${url}\n\n${"Long paper. ".repeat(200)}`
@@ -144,8 +148,13 @@ test("the reply bar lists pages actually read, even without inline links and aft
       ? { name: "search", arguments: { query: "public paper" } }
       : { name: "visit", arguments: { url } };
   });
+  const release = Promise.withResolvers();
   let dashboard;
   try {
+    const requests = await mockSourcePreviews(page, async () => {
+      await release.promise;
+      return siteIcon;
+    });
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
     await page.goto(dashboard.base);
     const replies = page.locator('#conversation [data-answer-kind="final"]');
@@ -164,8 +173,16 @@ test("the reply bar lists pages actually read, even without inline links and aft
     const bounds = await bar.boundingBox();
     const button = await chip.boundingBox();
     expect(button.x + button.width).toBeCloseTo(bounds.x + bounds.width, 0);
+    await expect(chip.locator(".reply-source-mark")).toHaveText("E");
     await chip.click();
     await expect(link).toHaveAttribute("href", url);
+    release.resolve();
+    await expect(chip.locator("img")).toHaveAttribute("src", siteIcon);
+    await expect(link.locator("img")).toHaveAttribute("src", siteIcon);
+    await expect(link).toHaveAttribute("href", url);
+    expect(await chip.boundingBox()).toEqual(button);
+    expect(await bar.boundingBox()).toEqual(bounds);
+    expect(requests).toEqual(["https://example.org/"]);
     const list = bar.getByRole("group", { name: "1 个来源" });
     expect(await list.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
     await page.keyboard.press("Escape");
@@ -175,12 +192,15 @@ test("the reply bar lists pages actually read, even without inline links and aft
     await page.reload();
     await expect(replies).toHaveCount(2);
     await expect(replies.last().getByRole("button", { name: /个来源/ })).toHaveCount(0);
+    await expect(chip.locator("img")).toHaveAttribute("src", siteIcon);
     await chip.click();
     await expect(link).toBeVisible();
+    await expect(link.locator("img")).toBeVisible();
     await page.locator("#composer-input").click();
     await expect(link).toBeHidden();
     expect(exa.calls.map((call) => call.name)).toEqual(["web_fetch_exa", "web_search_exa"]);
   } finally {
+    release.resolve();
     await dashboard?.stop();
     await provider.close();
     await exa.close();
