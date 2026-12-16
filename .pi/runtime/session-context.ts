@@ -1,14 +1,28 @@
 import { estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { registerToolResultTrim } from "../../dist/src/kit/session/context-windows.js";
+import { DIRECTORY_MARKER, type Checkout } from "../../dist/src/runtime/session-work.js";
 import type { SessionContextUsage } from "../../dist/src/runtime/session-context-usage.js";
 import { atomicWrite } from "../../dist/src/storage/atomic-file.js";
 
 /** Results an agent still reads from: skills it loaded, answers it was given, the latest development record. */
 const PROTECTED_TOOLS = new Set(["load_skill", "askhuman"]);
 
-export function registerSessionContext(pi: ExtensionAPI, usagePath?: string) {
+export function registerSessionContext(pi: ExtensionAPI, usagePath?: string, projectDirectory?: string) {
   const folding = registerToolResultTrim(pi, {
+    directories(branch) {
+      const directories = new Map<string, string>();
+      let directory = projectDirectory;
+      for (const entry of branch) {
+        if (entry.type === "custom" && entry.customType === DIRECTORY_MARKER) {
+          const data = entry.data as { current?: Checkout };
+          directory = data.current?.directory ?? projectDirectory;
+        }
+        if (directory && entry.type === "message" && entry.message.role === "toolResult")
+          directories.set(entry.id, directory);
+      }
+      return directories;
+    },
     refetchable: [
       "browse_workspace",
       "get_task_status",

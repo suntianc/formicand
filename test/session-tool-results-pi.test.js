@@ -31,12 +31,17 @@ test(
       if (step === 11 || step === 16) return contextTool("inspect");
       const last = lastResult(body);
       if (step === 12) {
-        const { candidates, remaining } = JSON.parse(last);
-        assert.ok(remaining > 0);
+        const { candidates, context, cleanup } = JSON.parse(last);
+        assert.ok(context.remaining > 0);
+        assert.equal(context.capacity, 64000);
+        assert.equal(context.used + context.remaining, context.capacity);
+        assert.ok(cleanup.duplicateTokens > 4000);
+        assert.equal(cleanup.markedTokens, 0);
+        assert.ok(!candidates.some((item) => item.call === "call_1"));
         assert.doesNotMatch(last, /CHUNK_\d_MARKER/);
         marked = candidates.find((item) => item.call === "call_3");
         assert.equal(marked?.command, "cat chunk-2.txt");
-        assert.equal(candidates[0].file, "chunk-0.txt");
+        assert.equal(candidates[0].command, "cat chunk-1.txt");
         return contextTool("fold", { ids: [marked.id, "unknown"], summary: "Invalid batch." });
       }
       if (step === 13) {
@@ -58,7 +63,9 @@ test(
         return { text: "Continue after restart." };
       }
       if (step === 17) {
-        assert.ok(!JSON.parse(last).candidates.some((item) => item.id === marked.id));
+        const { candidates, cleanup } = JSON.parse(last);
+        assert.equal(cleanup.markedTokens, marked.tokens);
+        assert.ok(!candidates.some((item) => item.id === marked.id));
         assert.match(providerText(body), /CHUNK_2_MARKER/);
         return read("chunk-8.txt", 36000);
       }
@@ -93,38 +100,111 @@ test(
   }
 );
 
+test("repeated reads do not crowd the command out of the preview", { timeout: 60000 }, async (t) => {
+  let ids, tokens;
+  const fixture = await sessionContextFixture(t, (body, step) => {
+    if (step === 1) return { name: "bash", arguments: { command: "cat sample.txt" } };
+    if (step <= 17) return read("sample.txt");
+    if (step === 18) return contextTool("inspect");
+    if (step === 19) {
+      const { candidates, cleanup } = JSON.parse(lastResult(body));
+      assert.equal(candidates.length, 1);
+      assert.equal(cleanup.shown, 1);
+      assert.equal(cleanup.candidateCount, 1);
+      assert.equal(candidates[0].command, "cat sample.txt");
+      ids = [candidates[0].id];
+      tokens = candidates[0].tokens;
+      return contextTool("fold", { ids });
+    }
+    assert.equal(step, 20);
+    assert.equal(
+      lastResult(body).trim(),
+      "Marked 1 result (~" + tokens + " tokens). It will be released first when space is needed."
+    );
+    return { text: "Marked both." };
+  });
+  await writeFile(join(fixture.project, "sample.txt"), "line\n".repeat(200));
+  await fixture.launch("Mark only the command behind the repeated reads.");
+  const history = await fixture.history();
+  assert.deepEqual(
+    markedEntries(history).map((entry) => entry.data),
+    [{ ids }]
+  );
+  assert.deepEqual(editedIds(history), []);
+});
+
 test(
-  "a whole batch from inspect stays valid when another result leaves the protected five",
+  "inspect ranks distinct evidence, respects checkout changes and accepts the displayed batch",
   { timeout: 60000 },
   async (t) => {
-    let ids, tokens;
+    let ids;
     const fixture = await sessionContextFixture(t, (body, step) => {
-      if (step === 1) return { name: "bash", arguments: { command: "cat sample.txt" } };
-      if (step <= 17) return read("sample.txt");
-      if (step === 18) return contextTool("inspect");
-      if (step === 19) {
-        const { candidates } = JSON.parse(lastResult(body));
+      if (step === 1) return read("tiny.txt");
+      if (step === 2) return { text: "Ready." };
+      if (step === 3) return contextTool("inspect");
+      if (step === 4) {
+        const text = lastResult(body);
+        assert.ok(!text.includes(fixture.project));
+        assert.doesNotMatch(text, /NEVER_INCLUDE/);
+        const { candidates, cleanup } = JSON.parse(text);
+        assert.equal(cleanup.candidateCount, 16);
+        assert.equal(cleanup.shown, 12);
         assert.equal(candidates.length, 12);
-        assert.equal(candidates[11].command, "cat sample.txt");
-        ids = [candidates[0].id, candidates[11].id];
-        tokens = candidates[0].tokens + candidates[11].tokens;
+        assert.equal(candidates[0].command, "npm run build");
+        assert.equal(candidates[0].laterCalls, 1);
+        assert.equal(candidates[0].contentChanged, true);
+        assert.ok(candidates[0].turnsAgo >= 5);
+        const first = candidates.find((item) => item.call === "a");
+        assert.equal(first.file, "server/index.ts");
+        assert.equal(first.laterCalls, 1);
+        assert.equal(first.contentChanged, true);
+        assert.equal(candidates.find((item) => item.call === "b").file, "client/index.ts");
+        assert.equal(candidates.find((item) => item.call === "before").laterCalls, 0);
+        assert.ok(!candidates.some((item) => item.call === "newer"));
+        ids = candidates.map((item) => item.id);
         return contextTool("fold", { ids });
       }
-      assert.equal(step, 20);
-      assert.equal(
-        lastResult(body).trim(),
-        "Marked 2 results (~" + tokens + " tokens). They will be released first when space is needed."
-      );
-      return { text: "Marked both." };
+      assert.equal(step, 5);
+      assert.match(lastResult(body), /Marked 12 results/);
+      return { text: "Continue." };
     });
-    await writeFile(join(fixture.project, "sample.txt"), "line\n".repeat(200));
-    await fixture.launch("Mark the command and one repeated read.");
-    const history = await fixture.history();
+    await writeFile(join(fixture.project, "tiny.txt"), "OK");
+    await fixture.launch("Open a session.");
+    const session = SessionManager.open(await fixture.sessionFile());
+    const assistant = session.getBranch().find((e) => e.message?.stopReason === "toolUse").message;
+    function add(id, path, size, value = id) {
+      const name = path ? "read" : "bash";
+      const args = path ? { path } : { command: "npm run build" };
+      session.appendMessage({ ...assistant, content: [{ type: "toolCall", id, name, arguments: args }] });
+      session.appendMessage({
+        role: "toolResult",
+        toolCallId: id,
+        toolName: name,
+        content: [{ type: "text", text: "NEVER_INCLUDE " + value + "x".repeat(size) }],
+        isError: false,
+        timestamp: Date.now()
+      });
+    }
+    for (let i = 0; i < 12; i++) add("old" + i, i + ".txt", 500);
+    add("a", join(fixture.project, "server/index.ts"), 8000);
+    add("b", "client/index.ts", 7000);
+    add("build", null, 12000);
+    add("before", "index.ts", 6000, "same");
+    // The next read becomes eligible between inspect and mark and displaces a displayed ID.
+    add("newer", join(fixture.project, "server/index.ts"), 14000);
+    add("rebuilt", null, 12000);
+    session.appendCustomEntry("formicand-working-directory", {
+      taskId: fixture.taskId,
+      current: { directory: join(fixture.root, "checkout"), draftId: "b" }
+    });
+    add("after", "index.ts", 6000, "same");
+    add("recent1", "one.txt", 500);
+    add("recent2", "two.txt", 500);
+    await fixture.launch("Inspect the evidence.", { resume: true });
     assert.deepEqual(
-      markedEntries(history).map((entry) => entry.data),
-      [{ ids }]
+      markedEntries(await fixture.history()).map((entry) => entry.data.ids),
+      [ids]
     );
-    assert.deepEqual(editedIds(history), []);
   }
 );
 

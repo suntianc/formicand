@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { decisionPreview, reviewResults } from "./context-review.js";
 import {
   CONTEXT_CAPACITY_NOTICE,
   CONTEXT_WINDOW_REQUEST,
@@ -27,6 +28,7 @@ import { truncateToolText } from "../tool-output.js";
 const NOTICE_THRESHOLD = 0.75;
 const RESULT_MARK = "formicand-context-mark";
 const MARK_LIMIT = 12;
+const PREVIEW_LIMIT = 12;
 
 /**
  * A step of a window change, for an application that shows it while it runs.
@@ -215,12 +217,17 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
           params.summary !== undefined
         ) {
           if (!options.folding) throw new Error("Selective folding is unavailable in this session.");
-          const candidates = options.folding.candidates(ctx);
+          const { candidates, cleanup } = options.folding.review(ctx);
           if (params.action === "inspect") {
             const usage = ctx.getContextUsage();
             const remaining =
               usage && usage.tokens !== null ? Math.max(0, usage.contextWindow - usage.tokens) : undefined;
-            const view = { remaining, candidates: candidates.slice(0, MARK_LIMIT).map(candidatePreview) };
+            const shown = candidates.slice(0, PREVIEW_LIMIT);
+            const view = {
+              context: { used: usage?.tokens, capacity: usage?.contextWindow, remaining },
+              cleanup: { ...cleanup, shown: shown.length },
+              candidates: shown.map(decisionPreview)
+            };
             return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
           }
           const ids = params.ids ?? [];
@@ -404,6 +411,8 @@ type ToolResultMessage = Extract<
 >;
 
 export interface ToolResultTrimOptions {
+  /** Main may change checkouts. Resolve relative paths against the directory at the time of the call. */
+  directories?: (branch: readonly SessionEntry[]) => ReadonlyMap<string, string>;
   /** Results the agent still needs whole, given every result in the context in order. */
   keep?: (
     results: readonly ToolResultMessage[],
@@ -416,7 +425,7 @@ export interface ToolResultTrimOptions {
 function eligibleResults(
   contextEntries: TurnEndEvent["context"]["contextEntries"],
   ctx: ExtensionContext,
-  keep: ToolResultTrimOptions["keep"],
+  options: ToolResultTrimOptions,
   refetchable: ReadonlySet<string>
 ) {
   // The branch is the source of truth after a restart, a fork or a return to an earlier turn.
@@ -430,80 +439,65 @@ function eligibleResults(
     if (!Array.isArray(data?.ids)) continue;
     for (const id of data.ids) if (typeof id === "string") marked.add(id);
   }
-  const results = contextEntries.flatMap(({ sourceEntry, messages }) =>
-    messages.flatMap((message) => (message.role === "toolResult" ? [{ id: sourceEntry.id, message }] : []))
-  );
+  const directories = options.directories?.(branch);
+  const results: { id: string; message: ToolResultMessage; turn: number; cwd: string }[] = [];
+  const calls = new Map<string, ToolCall>();
+  let turn = 0;
+  for (const { sourceEntry, messages } of contextEntries) {
+    for (const message of messages) {
+      if (message.role === "assistant") {
+        turn++;
+        for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, part);
+      } else if (message.role === "toolResult") {
+        const id = sourceEntry.id;
+        results.push({ id, message, turn, cwd: directories?.get(id) ?? ctx.cwd });
+      }
+    }
+  }
   const kept =
-    keep?.(
+    options.keep?.(
       results.map(({ message }) => message),
       branch
     ) ?? new Set();
   // A result that a later call with the same arguments showed again loses nothing when cleared.
-  const calls = new Map<string, ToolCall>();
-  for (const { messages } of contextEntries)
-    for (const message of messages)
-      if (message.role === "assistant")
-        for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, part);
-  const shownAgain = new Set<ToolResultMessage>();
-  const seen = new Map<string, ToolResultMessage>();
-  for (const { message } of [...results].reverse()) {
+  const seen = new Map<string, { latest: ToolResultMessage; count: number }>();
+  const candidates = [];
+  for (let index = results.length - 1; index >= 0; index--) {
+    const { id, message, turn: resultTurn, cwd } = results[index];
     const call = calls.get(message.toolCallId);
-    if (!call || call.name !== message.toolName) continue;
-    const signature = `${call.name}\u0000${JSON.stringify(call.arguments)}`;
+    if (!call || call.name !== message.toolName || edited.has(id)) continue;
+    const signature = `${cwd}\u0000${call.name}\u0000${JSON.stringify(call.arguments)}`;
     const newer = seen.get(signature);
-    if (
-      newer &&
-      newer.isError === message.isError &&
-      JSON.stringify(newer.content) === JSON.stringify(message.content)
-    )
-      shownAgain.add(message);
-    seen.set(signature, message);
-  }
-  // Within each priority the original order is stable, oldest first.
-  const priority = ({ id, message }: (typeof results)[number]) =>
-    marked.has(id) ? 0 : shownAgain.has(message) ? 1 : refetchable.has(message.toolName) ? 2 : 3;
-  const candidates = results
-    .slice(0, -RECENT_RESULTS)
-    .filter(
-      ({ id, message }) =>
-        !edited.has(id) && !kept.has(message) && calls.get(message.toolCallId)?.name === message.toolName
-    )
-    .sort((a, b) => priority(a) - priority(b));
-
-  return candidates.flatMap(({ id, message }) => {
+    const laterCalls = newer?.count ?? 0;
+    seen.set(signature, { latest: message, count: laterCalls + 1 });
+    if (index >= results.length - RECENT_RESULTS || kept.has(message)) continue;
+    const duplicate =
+      newer?.latest.isError === message.isError &&
+      JSON.stringify(newer.latest.content) === JSON.stringify(message.content);
     const content = [{ type: "text" as const, text: clearedResult(id) }];
     const savings = estimateTokens(message) - estimateTokens({ ...message, content });
-    return savings > 0
-      ? [{ id, message, savings, content, call: calls.get(message.toolCallId), marked: marked.has(id) }]
-      : [];
-  });
+    if (savings <= 0) continue;
+    candidates.push({
+      id,
+      call,
+      cwd,
+      savings,
+      content,
+      turnsAgo: turn - resultTurn,
+      isError: message.isError,
+      marked: marked.has(id),
+      duplicate,
+      refetchable: refetchable.has(message.toolName),
+      laterCalls,
+      changed: newer !== undefined && !newer.latest.isError && !duplicate
+    });
+  }
+  // Stable order within a cleanup priority: oldest first.
+  return candidates.reverse();
 }
 
 type Candidate = ReturnType<typeof eligibleResults>[number];
-function commandPreview(call?: ToolCall) {
-  if (call?.name !== "bash" && call?.name !== "powershell") return;
-  const command = call.arguments.command;
-  if (typeof command !== "string") return;
-  const line = command.split(/[\r\n\v\f\u0085\u2028\u2029]/, 1)[0].trim();
-  // Stop at the first credential label. Quoted values, nested JSON and shell
-  // expansions can contain spaces and delimiters, so never resume after it.
-  const safe = line.replace(/(token|key|secret|password|bearer).*/i, "$1 [REDACTED]");
-  return Array.from(safe).slice(0, 80).join("");
-}
-
-function candidatePreview({ id, message, savings, call }: Candidate) {
-  const command = commandPreview(call);
-  const path: unknown = call?.name === "read" ? call.arguments.path : undefined;
-  const file = typeof path === "string" ? path.split(/[\\/]/).at(-1)?.slice(-100) : undefined;
-  return {
-    id,
-    tool: message.toolName,
-    call: message.toolCallId,
-    ...(file ? { file } : {}),
-    ...(command ? { command } : {}),
-    tokens: savings
-  };
-}
+const priority = (item: Candidate) => (item.marked ? 0 : item.duplicate ? 1 : item.refetchable ? 2 : 3);
 
 function editsForTurn(
   event: TurnEndEvent,
@@ -515,7 +509,9 @@ function editsForTurn(
   if (!usage || usage.tokens === null) return [];
   const start = Math.min(EDIT_START_TOKENS, usage.contextWindow * EDIT_START_WINDOW_SHARE);
   if (usage.tokens <= start) return [];
-  const candidates = eligibleResults(event.context.contextEntries, ctx, options.keep, refetchable);
+  const candidates = eligibleResults(event.context.contextEntries, ctx, options, refetchable).sort(
+    (a, b) => priority(a) - priority(b)
+  );
   const entries: ContextEditEntryDraft[] = [];
   const edit = ({ id, content }: Candidate): ContextEditEntryDraft => ({
     type: "context_edit",
@@ -582,22 +578,14 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
     if (entries.length) return { entries: [...event.entries, ...entries] };
   });
   return {
-    candidates(ctx: ExtensionContext) {
+    review(ctx: ExtensionContext) {
       const candidates = eligibleResults(
         ctx.sessionManager.buildSessionProjection().entries,
         ctx,
-        options.keep,
+        options,
         refetchable
       );
-      return candidates.filter(
-        ({ message, savings, marked }) =>
-          !marked &&
-          savings >= 64 &&
-          !message.isError &&
-          (refetchable.has(message.toolName) ||
-            message.toolName === "bash" ||
-            message.toolName === "powershell")
-      );
+      return reviewResults(candidates);
     }
   };
 }
