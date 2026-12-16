@@ -421,12 +421,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(read.locator(".markdown-body")).toHaveText("资料读完了", { timeout: 30_000 });
     const sourcesChip = read.getByRole("button", { name: "12 个来源" });
     const stack = sourcesChip.locator(".reply-source-stack");
-    await expect(stack.locator(".reply-source-mark")).toHaveCount(7);
-    await expect(stack.locator("img")).toHaveCount(5);
+    await expect(stack.locator(".reply-source-mark")).toHaveCount(5);
+    await expect(stack.locator("img")).toHaveCount(3);
     await expect(stack.locator(".letter-mark")).toHaveText(["P", "D"]);
-    expect(previews).toHaveLength(7);
+    expect(previews).toHaveLength(5);
     await expect(stack.locator(".is-fading-2")).toHaveCSS("filter", /blur/);
-    expect((await stack.boundingBox()).width).toBeLessThanOrEqual(80);
+    expect((await stack.boundingBox()).width).toBeLessThanOrEqual(72);
     await sourcesChip.click();
     await expect(read.locator(".reply-sources-menu a")).toHaveCount(12);
     const source = read.getByRole("link", { name: "Public paper" });

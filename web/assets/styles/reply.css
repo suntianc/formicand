@@ -187,18 +187,26 @@ html[data-theme="dark"] .reply-source-mark > img {
   box-shadow: none;
 }
 .reply-source-stack .reply-source-mark {
+  /* Paint the sharp leading marks on top of the blurred tail. */
+  position: relative;
   box-shadow: 0 0 0 1.5px var(--side-fill-solid);
 }
 .reply-source-stack .reply-source-mark + .reply-source-mark {
-  margin-right: -10px;
+  margin-right: -8px;
+}
+.reply-source-stack:has(.is-fading-1) {
+  /* Keep the leading ring inside the mask. Fade the stack, never the count or menu. */
+  padding: 2px;
+  margin: -2px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
 }
 .reply-source-stack .is-fading-1 {
-  opacity: 0.48;
-  filter: blur(1px);
+  opacity: 0.82;
+  filter: blur(0.6px);
 }
 .reply-source-stack .is-fading-2 {
-  opacity: 0.18;
-  filter: blur(2px);
+  opacity: 0.58;
+  filter: blur(1.4px);
 }
 .ui-menu.reply-sources-menu {
   grid-template-columns: minmax(0, 1fr);

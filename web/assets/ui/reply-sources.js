@@ -6,7 +6,7 @@ import { letterMark } from "./letter-mark.js";
 import { ui } from "./language.js";
 import { createMenu } from "./menu.js";
 
-const SOURCES_SHOWN = 5;
+const SOURCES_SHOWN = 3;
 const SOURCES_FADING = 2;
 
 // Both conversation views reuse settled markup. Observe only mounted marks so

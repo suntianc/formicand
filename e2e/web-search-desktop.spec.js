@@ -21,6 +21,7 @@ test("native App after normal model setup performs anonymous search and source f
   );
   Object.assign(env, {
     FORMICAND_DESKTOP_DATA: root,
+    FORMICAND_DESKTOP_BACKGROUND: process.env.FORMICAND_DESKTOP_BACKGROUND ?? "1",
     FORMICAND_HOME: join(root, "home"),
     PI_CODING_AGENT_DIR: join(root, "pi"),
     FORMICAND_EXA_MCP_ENDPOINT: exaServer.endpoint,

@@ -174,6 +174,7 @@ test("the reply bar lists pages actually read, even without inline links and aft
     const button = await chip.boundingBox();
     expect(button.x + button.width).toBeCloseTo(bounds.x + bounds.width, 0);
     await expect(chip.locator(".reply-source-mark")).toHaveText("E");
+    await expect(chip.locator(".reply-source-stack")).toHaveCSS("mask-image", "none");
     await chip.click();
     await expect(link).toHaveAttribute("href", url);
     release.resolve();
@@ -201,6 +202,43 @@ test("the reply bar lists pages actually read, even without inline links and aft
     expect(exa.calls.map((call) => call.name)).toEqual(["web_fetch_exa", "web_search_exa"]);
   } finally {
     release.resolve();
+    await dashboard?.stop();
+    await provider.close();
+    await exa.close();
+  }
+});
+
+test("five sources fade at the end of the stack and stay clear in the menu", async ({ page }) => {
+  const { exaMcpFixture } = await import("../test/exa-mcp-fixture.mjs");
+  const { modelProtocolFixture } = await import("../test/model-protocol-fixture.mjs");
+  const urls = ["one", "two", "three", "four", "five"].map((name) => `https://${name}.example.org/doc`);
+  const exa = await exaMcpFixture({ fetchPage: (url) => `# Paper\nURL: ${url}\n\nSource evidence.` });
+  const provider = await modelProtocolFixture("openai-completions", (body) => {
+    const url = urls[body.messages.filter((message) => message.role === "tool").length];
+    return url ? { name: "visit", arguments: { url } } : { text: "已读完。" };
+  });
+  let dashboard;
+  try {
+    const requests = await mockSourcePreviews(page);
+    dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("看这五份资料");
+    await page.locator("#send-button").click();
+    const chip = page.getByRole("button", { name: "5 个来源", exact: true });
+    const stack = chip.locator(".reply-source-stack");
+    await expect(stack.locator("img")).toHaveCount(5, { timeout: 30_000 });
+    await expect(stack).toHaveCSS("mask-image", /linear-gradient/);
+    const marks = stack.locator(".reply-source-mark");
+    // The stack paints back to front so that the first site stays on top.
+    await expect(marks.last()).toHaveCSS("filter", "none");
+    await expect(marks.first()).toHaveCSS("filter", /blur/);
+    await chip.click();
+    const menu = page.getByRole("group", { name: "5 个来源" });
+    await expect(menu.locator("img")).toHaveCount(5);
+    await expect(menu.locator(".reply-source-mark").last()).toHaveCSS("filter", "none");
+    expect(await menu.getByRole("link").evaluateAll((items) => items.map((item) => item.href))).toEqual(urls);
+    expect(requests).toHaveLength(5);
+  } finally {
     await dashboard?.stop();
     await provider.close();
     await exa.close();

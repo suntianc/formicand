@@ -107,7 +107,7 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。
 
-[Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角叠放前五个来源的站点图标，第六、七个渐隐。点来源数量展开列表，底部空间不足时向上展开。图标进入可视区域时复用正文的[链接预览](../web/assets/link-previews.js)，需要额外取图时只请求站点根地址。加载期间或取图失败时显示域名首字母，标题和原文链接保持不变。
+[Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角紧凑叠放站点图标，前三个清晰，第四、五个向右模糊渐隐。计数和展开列表保留全部来源。点来源数量展开列表，底部空间不足时向上展开。图标进入可视区域时复用正文的[链接预览](../web/assets/link-previews.js)，需要额外取图时只请求站点根地址。加载期间或取图失败时显示域名首字母，标题和原文链接保持不变。
 
 [文件中心](../web/assets/controllers/artifact-catalog.js) 分本会话、项目和变更。交付物、上传附件、消息里的文件链接和需求进度共用[只读预览面板](../web/assets/controllers/artifact-controller.js)。项目目录与文件名搜索走[项目文件索引](../src/workspace/project-file-index.ts)，只检查当前一页的路径和元数据，跳过内容读取。会话列表从[已加载的消息和草稿](../web/assets/controllers/session-files.js)提取上传清单和提到的文件。预览让出进度栏。窗口宽度达到 1280 px 时，收起栏浮在对话面板内，放大阅读时浮在预览面板内。640 至 1279 px 临时隐藏侧栏，更窄时仍可打开全屏侧栏。900 px 及以下单栏阅读。[分栏宽度](../web/assets/controllers/artifact-drawer-resize.js)保存在本机，双击分隔线恢复默认。差异视图一次展开一个文件，方向键切换。
 

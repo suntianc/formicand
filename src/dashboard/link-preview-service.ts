@@ -177,16 +177,28 @@ export function readHead(html: string): { title: string; icon?: string } {
   return { title: title.replace(/\s+/g, " ").trim().slice(0, 200), icon };
 }
 
+// Some servers send favicon.ico as a generic download. Require an ICO directory
+// and a complete first entry before passing it to the renderer for image decoding.
+function isIconFile(bytes: Buffer): boolean {
+  if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x00010000) return false;
+  const count = bytes.readUInt16LE(4);
+  const size = bytes.readUInt32LE(14);
+  const offset = bytes.readUInt32LE(18);
+  return count > 0 && offset >= 6 + 16 * count && size > 0 && offset + size <= bytes.length;
+}
+
 async function readIcon(url: URL, localAllowed: boolean): Promise<string> {
   const { response } = await fetchPublic(url, "image/*", localAllowed);
   const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!response.ok || !type.startsWith("image/")) {
+  const binary = type === "application/octet-stream";
+  if (!response.ok || (!type.startsWith("image/") && !binary)) {
     await response.body?.cancel();
     return "";
   }
   const bytes = await readLimited(response, ICON_BYTES + 1);
   if (!bytes.length || bytes.length > ICON_BYTES) return "";
-  return `data:${type};base64,${bytes.toString("base64")}`;
+  if (binary && !isIconFile(bytes)) return "";
+  return `data:${binary ? "image/x-icon" : type};base64,${bytes.toString("base64")}`;
 }
 
 async function readPreview(url: URL, localAllowed: boolean): Promise<LinkPreview> {

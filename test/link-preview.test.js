@@ -98,3 +98,35 @@ test("a page is read once: its title and icon are kept on disk for later reads",
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a generic binary favicon must contain an ICO directory and image data", async () => {
+  const root = await mkdtemp(join(tmpdir(), "link-ico-"));
+  const header = Buffer.from("00000100010001010000010020000000000016000000", "hex");
+  header.writeUInt32LE(PNG.length, 14);
+  const ico = Buffer.concat([header, PNG]);
+  const server = createServer((request, response) => {
+    if (request.url === "/") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<title>Site</title>");
+      return;
+    }
+    if (request.url === "/invalid") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<link rel="icon" href="/broken.ico">');
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/octet-stream; charset=utf-8" });
+    response.end(request.url === "/broken.ico" ? header : ico);
+  });
+  await listenOnFixtureHttpPort(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const service = createLinkPreviewService({ cacheRoot: root, localAllowed: true });
+    const expected = "data:image/x-icon;base64," + ico.toString("base64");
+    assert.equal((await service.preview(base)).icon, expected);
+    assert.equal((await service.preview(base + "/invalid")).icon, expected);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
