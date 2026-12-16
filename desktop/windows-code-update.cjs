@@ -118,11 +118,12 @@ async function prepareWindowsCode({ info, version, base, key, repository, fetchI
       if (!publishers.length || (await updater.verifyUpdateCodeSignature(publishers, cabinet)))
         throw new Error("应用代码的 Authenticode 签名无效");
     } else if (!version.includes("-")) throw new Error("正式版应用更新缺少发布者");
-    await exec(path.join(process.env.SystemRoot, "System32", "expand.exe"), [cabinet, archive], {
-      windowsHide: true,
-      timeout: 120_000,
-      signal
-    });
+    // expand.exe can lose non-ASCII characters in arguments. Pass the install path via cwd.
+    await exec(
+      path.join(process.env.SystemRoot, "System32", "expand.exe"),
+      [path.basename(cabinet), path.basename(archive)],
+      { cwd: work, windowsHide: true, timeout: 120_000, signal }
+    );
     const root = path.join(work, "app");
     await fs.mkdir(root);
     // Electron caches ASAR handles until process exit. Keep the temporary archive

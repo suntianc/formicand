@@ -23,6 +23,7 @@ if (process.platform !== "win32" || !baseDir || !nextDir || (mode && mode !== "-
   );
 const root = await mkdtemp(join(tmpdir(), "fc-code-"));
 const data = join(root, "data"),
+  // Keep a non-ASCII install path: expand.exe can lose characters in absolute arguments.
   install = join(root, "Formicand 更新"),
   exe = join(install, "Formicand.exe");
 const env = desktopSmokeEnvironment({ data });
@@ -148,6 +149,11 @@ try {
     .slice(0, 32);
   const staged = join(app, ".versions", id);
   assert.equal(JSON.parse(await readFile(join(staged, "package.json"))).version, version);
+  assert.deepEqual(
+    (await readdir(join(app, ".versions"))).filter((name) => name.startsWith(".stage-")),
+    [],
+    "Update left temporary files in the installation"
+  );
   console.log(
     "Background preparation",
     Math.round(performance.now() - firstCheck),
@@ -212,6 +218,8 @@ try {
   }
 } catch (error) {
   console.error("Update fixture requests", gets, "bytes", bytes);
+  const fallback = diagnostics.split("\n").findLast((line) => line.includes("改用完整安装包"));
+  if (fallback) console.error(fallback);
   throw error;
 } finally {
   for (const client of clients) await client.close();
