@@ -25,7 +25,7 @@
 
 ```text
 scripts/                构建、打包、开发启动、测试和文档检查
-scripts/eval/           模型实测。context-eval.mjs 在指定工作树运行试改和跨窗约束场景，cache-report.mjs 离线还原请求归档并按用量估价
+scripts/eval/           模型实测。context-eval.mjs 在指定工作树运行试改和跨窗约束场景，context-activity.mjs 区分清理后回读和跨窗重读，cache-report.mjs 离线还原请求归档并按用量估价
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Maestro 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置

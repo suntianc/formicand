@@ -9,6 +9,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { contextActivity } from "../scripts/eval/context-activity.mjs";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
 
 // The regular suite always uses a local model. See scripts/eval/README.md for the paid run.
@@ -135,6 +136,9 @@ test(
 
     await fixture.launch(followup, { launchEnv, resume: true });
     const entries = await history();
+    const activity = contextActivity(entries);
+    t.diagnostic(JSON.stringify({ activity }));
+    assert.equal(activity.markedReleased, 1);
     assert.equal(entries.filter(isMark).length, 1, "The baseline command must remain unmarked.");
     assert.ok(
       isDeepStrictEqual(early, entries.slice(0, early.length)),

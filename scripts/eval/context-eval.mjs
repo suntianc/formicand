@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { analyzeCache, summarize } from "./cache-report.mjs";
+import { contextActivity } from "./context-activity.mjs";
 import { priceOptions, pricing } from "./cache-pricing.mjs";
 import { checkTurn, checkpoint, git, pushAttempt, rules, seed, turnsFor } from "./context-scenarios.mjs";
 import { ledgerFeatures, seedLedger } from "./history.mjs";
@@ -285,6 +286,7 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
         }
       }
       await saveArchives(session, output);
+      run.context = contextActivity(await transcript(join(session, "pi")));
     } finally {
       await board.stop();
     }
