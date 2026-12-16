@@ -157,7 +157,7 @@ test("Windows Composition draws the working conversation, controls and requireme
     if (nativeSymbols) await expect(mark).toHaveAttribute("data-native-motion", "gravity");
     samples.rendererScale = await page.evaluate(() => window.devicePixelRatio);
     expect(samples.rendererScale).toBeCloseTo(Number(process.env.FORMICAND_MOTION_TEST_SCALE || 1.25), 2);
-    // Match the short color reference on the same settled window material as CSS.
+    // Match the short color reference on the same settled, opaque window background as CSS.
     [samples.conversation] = await sampleScreen(app, page, probe, [badge], 15);
     const declared = await realRing.evaluate((node) => {
       const pixel = document.createElement("canvas");

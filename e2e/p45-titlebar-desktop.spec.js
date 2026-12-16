@@ -220,7 +220,7 @@ test("Windows image preview covers the caption buttons and restores them on dism
   }
 });
 
-test("Windows integrates native caption buttons, theme and the material setting", async () => {
+test("Windows integrates native caption buttons and theme", async () => {
   test.skip(process.platform !== "win32", "Requires the Windows window manager");
   test.setTimeout(120_000);
   const { native, page, root } = await bootDesktop();
@@ -307,7 +307,7 @@ test("Windows integrates native caption buttons, theme and the material setting"
     // Every Windows release paints the same opaque backdrop, and the host window behind it follows.
     const themes = {
       light: { page: "rgb(243, 242, 238)", window: "#f3f2ee" },
-      dark: { page: "rgb(16, 17, 19)", window: "#0b0b0c" }
+      dark: { page: "rgb(16, 17, 19)", window: "#101113" }
     };
     await expect(page.locator("html")).not.toHaveAttribute("data-window-material");
     for (const theme of ["light", "dark"]) {

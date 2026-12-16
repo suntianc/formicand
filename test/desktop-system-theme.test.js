@@ -23,7 +23,7 @@ test("Windows caption symbols and the painted background follow appearance", () 
     { height: 44, color: "#00000000", symbolColor: "#ffffff" },
     { height: 44, color: "#00000000", symbolColor: "#171717" }
   ]);
-  assert.deepEqual(colors, ["#0b0b0c", "#f3f2ee"]);
+  assert.deepEqual(colors, ["#101113", "#f3f2ee"]);
   window.emit("closed");
   assert.equal(nativeTheme.listenerCount("updated"), 0);
 });
@@ -74,7 +74,7 @@ test("painted window background follows initial native appearance and updates un
   nativeTheme.emit("updated");
   nativeTheme.shouldUseDarkColors = false;
   nativeTheme.emit("updated");
-  assert.deepEqual(colors, ["#f3f2ee", "#0b0b0c", "#f3f2ee"]);
+  assert.deepEqual(colors, ["#f3f2ee", "#101113", "#f3f2ee"]);
   window.emit("closed");
   assert.equal(nativeTheme.listenerCount("updated"), 0);
   nativeTheme.emit("updated");

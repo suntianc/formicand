@@ -136,7 +136,7 @@ npm run test:release:runner                 # 发版执行器自己的测试
 | 范围             | 验证环境                           | 示例                                                                                                                                       |
 | ---------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | 系统专属行为     | 选择提供该能力的系统和桌面会话。   | macOS 的 Keychain、Dock、红绿灯与 Core Animation；Windows 的原生窗口按钮与托盘。                                                           |
-| 含平台断言的用例 | 按断言涉及的系统运行相应场景。     | `appearance-desktop` 的 macOS 材质颜色、`p46-artifact-open-desktop` 的 macOS 应用枚举、`p45-titlebar-desktop` 的 Windows 与 macOS 标题栏。 |
+| 含平台断言的用例 | 按断言涉及的系统运行相应场景。     | `appearance-desktop` 的 macOS 窗口底色、`p46-artifact-open-desktop` 的 macOS 应用枚举、`p45-titlebar-desktop` 的 Windows 与 macOS 标题栏。 |
 | 共享桌面流程     | 按变更影响选择系统，记录实测环境。 | 剪贴板、草稿恢复与冲突、外链、模型协议与切换、消息编辑、网页搜索。                                                                         |
 
 ### 维护用例清单

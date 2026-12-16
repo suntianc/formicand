@@ -31,7 +31,7 @@ function enterBackground(app, platform = process.platform) {
 /**
  * Put a background window on screen without the person seeing or touching it: macOS orders
  * an inactive window to the front, so it is shown fully transparent and click-through. It
- * stays a real, painting window for the page, screenshots and window material.
+ * stays a real, painting window for the page and screenshots.
  */
 function showInBackground(window) {
   window.setOpacity(0);

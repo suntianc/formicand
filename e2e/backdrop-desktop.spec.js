@@ -37,7 +37,7 @@ const layers = (page) =>
   });
 
 const themes = {
-  dark: { page: "rgb(16, 17, 19)", window: "#0b0b0c" },
+  dark: { page: "rgb(16, 17, 19)", window: "#101113" },
   light: { page: "rgb(243, 242, 238)", window: "#f3f2ee" }
 };
 

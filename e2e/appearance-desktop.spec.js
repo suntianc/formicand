@@ -56,7 +56,9 @@ test("desktop appearance applies natively and preserves the live backend across 
         const state = await nativeState();
         const rendered = await page.evaluate(() => document.documentElement.dataset.theme);
         return (
-          state.source === "system" && state.background === "#000000" && state.dark === (rendered === "dark")
+          state.source === "system" &&
+          state.background === (state.dark ? "#101113" : "#f3f2ee") &&
+          state.dark === (rendered === "dark")
         );
       })
       .toBe(true);
@@ -65,7 +67,7 @@ test("desktop appearance applies natively and preserves the live backend across 
   try {
     let page = await launch();
     await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
-    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#f3f2ee" });
     await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
@@ -86,7 +88,7 @@ test("desktop appearance applies natively and preserves the live backend across 
     // Settings reopen on the section last shown, which first use left on models.
     await page.locator('[data-settings-section="general"]').click();
     await page.locator('[data-appearance-value="dark"]').click();
-    await expect.poll(nativeState).toEqual({ source: "dark", dark: true, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "dark", dark: true, background: "#101113" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     expect(page.url()).toBe(origin);
     await page.screenshot({ path: test.info().outputPath("native-dark.png"), fullPage: true });
@@ -98,22 +100,22 @@ test("desktop appearance applies natively and preserves the live backend across 
     page = await launch();
     await expect.poll(() => page.url()).toBe(origin);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect.poll(nativeState).toEqual({ source: "dark", dark: true, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "dark", dark: true, background: "#101113" });
     await expect(page.locator("#composer-input")).toHaveValue("退出后保留的外观草稿");
     await page.locator("#user-menu-button").click();
     await page.locator('[data-appearance-value="light"]').click();
-    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#f3f2ee" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.screenshot({ path: test.info().outputPath("native-light.png"), fullPage: true });
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#f3f2ee" });
     await page.locator("#settings-back").click();
     await native.close();
     native = undefined;
     page = await launch();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#000000" });
+    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#f3f2ee" });
     await expect(page.locator("#conversation")).toContainText("外观切换后服务正常");
     await page.locator("#composer-input").fill("切换后继续发送");
     await page.locator("#send-button").click();

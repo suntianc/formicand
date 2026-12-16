@@ -1,6 +1,6 @@
-// Appearance owns Electron's selected theme; keep the window's first paint in sync.
-const DARK_BACKGROUND = "#0b0b0c";
-// Matches the light theme's --color-bg, so the first paint has no seam.
+// Appearance owns Electron's selected theme. Each colour matches that theme's --color-bg,
+// so the window's first paint has no seam with the page.
+const DARK_BACKGROUND = "#101113";
 const LIGHT_BACKGROUND = "#f3f2ee";
 
 function windowBackground(nativeTheme) {
