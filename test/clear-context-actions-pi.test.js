@@ -26,15 +26,27 @@ test("only an explicit window action can start a handoff", { timeout: 60000 }, a
   );
 });
 
-for (const scenario of ["choice", "duplicates", "too little", "pressure"]) {
+for (const scenario of ["choice", "already inspected", "duplicates", "too little", "pressure"]) {
   test("capacity guidance with " + scenario, { timeout: 60000 }, async (t) => {
     const read = (path, usage) => ({ name: "read", arguments: { path }, usage });
     const fixture = await sessionContextFixture(t, (body, step) => {
       if (step === 1) return read("first.txt");
       if (step === 2) return read(scenario === "duplicates" ? "first.txt" : "second.txt");
       if (step < 7) return read("tiny.txt");
+      if (step === 7 && scenario === "already inspected")
+        return { name: "clear_context", arguments: { action: "inspect" }, usage: 49000 };
       if (step === 7) return read("tiny.txt", scenario === "pressure" ? 53000 : 49000);
       const text = providerText(body);
+      if (scenario === "already inspected") {
+        assert.doesNotMatch(text, /clear_context inspect/);
+        if (step === 8) {
+          assert.match(text, /first\.txt/);
+          assert.doesNotMatch(text, /Context capacity:/);
+          return read("tiny.txt", 50000);
+        }
+        assert.equal(step, 9);
+        return { text: "Already considered the evidence." };
+      }
       if (scenario === "choice") {
         assert.match(text, /clear_context inspect/);
         assert.match(text, /one batch/);

@@ -292,16 +292,26 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
     if (tokens <= usage.contextWindow * NOTICE_THRESHOLD) return;
     const branch = ctx.sessionManager.getBranch();
     const current = latestWindow(branch);
-    const previous = branch
-      .slice(current ? branch.indexOf(current) + 1 : 0)
-      .reverse()
-      .find((entry) => entry.type === "custom_message" && entry.customType === CONTEXT_CAPACITY_NOTICE);
+    const inWindow = branch.slice(current ? branch.indexOf(current) + 1 : 0).reverse();
+    const previous = inWindow.find(
+      (entry) => entry.type === "custom_message" && entry.customType === CONTEXT_CAPACITY_NOTICE
+    );
     const urgent = tokens > usage.contextWindow * PRESSURE_THRESHOLD;
     if (previous?.type === "custom_message" && (!urgent || previous.details === "handoff")) return;
+    // Never ask the model to inspect the list it just received. Keep the
+    // handoff warning independent of whether the model reviewed on its own.
+    if (!urgent && event.toolResults.some(offeredReview)) return;
     let advice: CapacityAdvice = { kind: "automatic" };
     if (urgent) advice = { kind: "handoff" };
     else if (!trimmed && options.folding)
       advice = options.folding.advice(ctx, event, usage.contextWindow, tokens);
+    if (
+      advice.kind === "review" &&
+      inWindow.some(
+        (e) => e.type === "message" && e.message.role === "toolResult" && offeredReview(e.message)
+      )
+    )
+      advice = { kind: "automatic" };
     return {
       entries: [
         ...event.entries,
