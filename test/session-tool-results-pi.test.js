@@ -304,7 +304,7 @@ test(
 );
 
 test(
-  "a mark and automatic trimming share the same batch even with a retired override",
+  "inspect leaves a full batch intact for a mark at the next step even with a retired override",
   { timeout: 60000 },
   async (t) => {
     let id;
@@ -312,8 +312,9 @@ test(
       t,
       (body, step) => {
         if (step <= 9) return read("chunk-" + (step - 1) + ".txt");
-        if (step === 10) return contextTool("inspect");
+        if (step === 10) return contextTool("inspect", {}, 36000);
         if (step === 11) {
+          assert.doesNotMatch(providerText(body), /Old tool result content cleared/);
           const { candidates } = JSON.parse(lastResult(body));
           id = candidates.find((item) => item.file === "chunk-3.txt").id;
           return contextTool("fold", { ids: [id], summary: "Checked file 3." }, 36000);
@@ -339,6 +340,36 @@ test(
     assert.deepEqual(editedIds(entries), [id, ...results.slice(0, 3).map((e) => e.id)]);
   }
 );
+
+for (const urgent of [false, true]) {
+  test(
+    "inspect cannot postpone " + (urgent ? "an urgent batch" : "cleanup twice in a row"),
+    { timeout: 60000 },
+    async (t) => {
+      const fixture = await sessionContextFixture(t, (body, step) => {
+        if (step <= 9) return read("chunk-" + (step - 1) + ".txt");
+        if (step === 10) return contextTool("inspect", {}, urgent ? 53000 : 36000);
+        if (!urgent && step === 11) {
+          assert.doesNotMatch(providerText(body), /Old tool result content cleared/);
+          assert.ok(JSON.parse(lastResult(body)).candidates.length);
+          return contextTool("inspect", {}, 36000);
+        }
+        assert.equal(step, urgent ? 11 : 12);
+        assert.match(providerText(body), /Old tool result content cleared/);
+        const preview = body.messages.findLast((message) => message.role === "tool");
+        const { candidates, cleanup } = JSON.parse(withoutMainState(providerText({ messages: [preview] })));
+        assert.deepEqual(candidates, []);
+        assert.ok(cleanup.candidateCount > 0);
+        assert.match(cleanup.guidance, /continue/i);
+        return { text: "Kept working." };
+      });
+      for (const [index, chunk] of evidence().chunks.entries())
+        await writeFile(join(fixture.project, "chunk-" + index + ".txt"), chunk);
+      await fixture.launch("Review candidates under pressure.");
+      assert.equal(editedIds(await fixture.history()).length, urgent ? 1 : 4);
+    }
+  );
+}
 
 test("marking one small batch still waits for 82 percent pressure", { timeout: 60000 }, async (t) => {
   let id;

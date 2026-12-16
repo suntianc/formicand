@@ -228,15 +228,24 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
           throw new Error("Only the mark action accepts result ids.");
         if (params.action !== "window") {
           if (!options.folding) throw new Error("Result marking is unavailable in this session.");
-          const { candidates, cleanup } = options.folding.review(ctx);
+          const { candidates, cleanup, justOffered } = options.folding.review(ctx);
           if (params.action === "inspect") {
             const usage = ctx.getContextUsage();
             const remaining =
               usage && usage.tokens !== null ? Math.max(0, usage.contextWindow - usage.tokens) : undefined;
-            const shown = candidates.slice(0, PREVIEW_LIMIT);
+            const busy =
+              usage &&
+              usage.tokens !== null &&
+              (usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD ||
+                (justOffered && usage.tokens > startTokens(usage.contextWindow)));
+            const shown = busy ? [] : candidates.slice(0, PREVIEW_LIMIT);
             const view = {
               context: { used: usage?.tokens, capacity: usage?.contextWindow, remaining },
-              cleanup: { ...cleanup, shown: shown.length },
+              cleanup: {
+                ...cleanup,
+                shown: shown.length,
+                ...(busy && { guidance: "Leave cleanup to the runtime and continue your task." })
+              },
               candidates: shown.map(decisionPreview)
             };
             return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
@@ -513,6 +522,12 @@ const priority = (item: Candidate) => (item.marked ? 0 : item.duplicate ? 1 : it
 
 const startTokens = (capacity: number) => Math.min(EDIT_START_TOKENS, capacity * EDIT_START_WINDOW_SHARE);
 
+function offeredReview(message: ToolResultMessage) {
+  if (message.toolName !== "clear_context" || message.isError) return false;
+  const details = message.details as { candidates?: unknown } | undefined;
+  return Array.isArray(details?.candidates) && details.candidates.length > 0;
+}
+
 function minimumSavings(capacity: number, pressure: boolean) {
   const normal = startTokens(capacity) * MINIMUM_SAVINGS_SHARE;
   return pressure ? Math.min(normal, Math.max(512, capacity * 0.05)) : normal;
@@ -542,6 +557,10 @@ function editsForTurn(
   const usage = ctx.getContextUsage();
   if (!usage || usage.tokens === null) return [];
   if (usage.tokens <= startTokens(usage.contextWindow)) return [];
+  // The model has not yet seen this turn's preview. Give it one step to
+  // choose a batch. Consecutive inspections and urgent pressure cannot wait.
+  const pressure = usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD;
+  if (!pressure && event.toolResults.some(offeredReview)) return [];
   const candidates = eligibleResults(event.context.contextEntries, ctx, options, refetchable).sort(
     (a, b) => priority(a) - priority(b)
   );
@@ -553,10 +572,7 @@ function editsForTurn(
   });
   // A smaller batch is worthwhile under imminent pressure. Otherwise avoid
   // breaking the provider's cached prefix for a small one-off saving.
-  const minimum = minimumSavings(
-    usage.contextWindow,
-    usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD
-  );
+  const minimum = minimumSavings(usage.contextWindow, pressure);
   let saved = 0;
   for (const item of candidates) {
     entries.push(edit(item));
@@ -618,13 +634,16 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
       );
     },
     review(ctx: ExtensionContext) {
-      const candidates = eligibleResults(
-        ctx.sessionManager.buildSessionProjection().entries,
-        ctx,
-        options,
-        refetchable
-      );
-      return reviewResults(candidates);
+      const projection = ctx.sessionManager.buildSessionProjection();
+      const candidates = eligibleResults(projection.entries, ctx, options, refetchable);
+      const last = projection.messages
+        .slice()
+        .reverse()
+        .find((m) => m.role === "toolResult" || m.role === "user");
+      return {
+        ...reviewResults(candidates),
+        justOffered: last?.role === "toolResult" && offeredReview(last)
+      };
     }
   };
 }
