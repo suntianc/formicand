@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { addProviderThroughUi, leaveSettings, setupDialog } from "./model-provider-ui.js";
@@ -55,7 +55,7 @@ test("running conversation plays the ring and thinking mark in the desktop windo
   });
   let app;
   try {
-    app = await electron.launch({
+    app = await launchDesktop({
       executablePath: bundle ? join(bundle, "Contents/MacOS/Formicand") : await developmentExecutable(),
       args: ["--use-mock-keychain", ...(bundle ? [] : [resolve(".")])],
       env

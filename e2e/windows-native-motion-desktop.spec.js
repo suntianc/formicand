@@ -1,4 +1,4 @@
-import { expect, test, _electron as electron } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +14,12 @@ import {
   sampleGravity
 } from "../test/fixtures/motion-symbols.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
-import { dashboardWindow, developmentExecutable, quitDesktop } from "./desktop-runtime-helper.js";
+import {
+  dashboardWindow,
+  developmentExecutable,
+  launchDesktop,
+  quitDesktop
+} from "./desktop-runtime-helper.js";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 
 const run = promisify(execFile);
@@ -50,7 +55,7 @@ test("Windows Composition draws the working conversation, controls and requireme
       return { text: "Motion complete." };
     });
     const bundle = process.env.FORMICAND_DESKTOP_APP;
-    app = await electron.launch({
+    app = await launchDesktop({
       executablePath: bundle ? join(bundle, "Formicand.exe") : await developmentExecutable(),
       args: [
         `--force-device-scale-factor=${process.env.FORMICAND_MOTION_TEST_SCALE || "1.25"}`,

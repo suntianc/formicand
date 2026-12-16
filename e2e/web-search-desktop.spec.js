@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { openWebSearchSettings } from "./settings-helper.js";
 import { exaMcpFixture, sourceConversationFixture } from "../test/exa-mcp-fixture.mjs";
@@ -31,7 +31,7 @@ test("native App after normal model setup performs anonymous search and source f
   delete env.ELECTRON_RUN_AS_NODE;
   let native;
   try {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env

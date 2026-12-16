@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
@@ -42,7 +42,7 @@ test("desktop references follow an original, independent of a copy of the same f
       FORMICAND_DESKTOP_BACKGROUND: "1",
       PI_OFFLINE: "1"
     });
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env,

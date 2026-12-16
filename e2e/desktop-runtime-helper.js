@@ -1,7 +1,10 @@
-import { expect } from "@playwright/test";
+import { expect, _electron } from "@playwright/test";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { developmentExecutable as brandExecutable } from "../scripts/desktop-dev.mjs";
 
 /**
@@ -19,6 +22,23 @@ export function ensureDesktopIcon() {
 export async function developmentExecutable(options) {
   ensureDesktopIcon();
   return brandExecutable(options);
+}
+
+/**
+ * Start the desktop app for a test. A foreground app registers the browser extension under
+ * HOME (desktop/browser-handoff.cjs), and a test that kept the person's HOME would point their
+ * extension at a temporary build. So a launch that brings no HOME of its own, or the person's,
+ * runs on `user-home` inside its desktop data directory.
+ */
+export async function launchDesktop({ env, ...options }) {
+  if (!env?.FORMICAND_DESKTOP_DATA)
+    throw new Error("A desktop test launches with its own FORMICAND_DESKTOP_DATA");
+  const home =
+    env.HOME && resolve(env.HOME) !== resolve(homedir())
+      ? env.HOME
+      : join(env.FORMICAND_DESKTOP_DATA, "user-home");
+  await mkdir(home, { recursive: true });
+  return _electron.launch({ ...options, env: { ...env, HOME: home } });
 }
 
 /** A slow boot also creates a transient diagnostics WebContentsView. Wait for the real backend page. */

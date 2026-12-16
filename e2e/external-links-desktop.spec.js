@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { createRequire } from "node:module";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
+import { launchDesktop } from "./desktop-runtime-helper.js";
 
 test("desktop response links use the system browser and backend URLs cannot open another window", async () => {
   test.setTimeout(90000);
@@ -31,7 +32,7 @@ test("desktop response links use the system browser and backend URLs cannot open
   let native;
   const errors = [];
   try {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: createRequire(import.meta.url)("electron"),
       args: ["--use-mock-keychain", resolve(".")],
       env,

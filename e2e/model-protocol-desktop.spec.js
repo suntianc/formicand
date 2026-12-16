@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import {
@@ -48,7 +48,7 @@ for (const reasoningEffort of ["off", "max"]) {
     let native;
     const providers = [];
     const launch = async () => {
-      native = await electron.launch({ executablePath, args: ["--use-mock-keychain", resolve(".")], env });
+      native = await launchDesktop({ executablePath, args: ["--use-mock-keychain", resolve(".")], env });
       return native.firstWindow();
     };
     try {

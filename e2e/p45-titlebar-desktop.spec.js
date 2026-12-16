@@ -1,12 +1,13 @@
-import { test, expect, _electron as electron } from "./renderer-test.js";
+import { test, expect } from "./renderer-test.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  developmentExecutable,
   dashboardWindow,
-  quitDesktop,
-  desktopExit
+  desktopExit,
+  developmentExecutable,
+  launchDesktop,
+  quitDesktop
 } from "./desktop-runtime-helper.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
@@ -33,7 +34,7 @@ async function bootDesktop({ dismissSetup = true } = {}) {
     PI_OFFLINE: "1"
   });
   const executablePath = await developmentExecutable();
-  const native = await electron.launch({
+  const native = await launchDesktop({
     executablePath,
     args: ["--use-mock-keychain", resolve(".")],
     env,

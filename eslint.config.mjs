@@ -242,6 +242,25 @@ export default [
     rules: { "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }] }
   },
   {
+    files: ["e2e/**/*.js"],
+    ignores: ["e2e/desktop-runtime-helper.js"],
+    // The app writes the browser-extension registration under HOME; launchDesktop keeps it off the person's.
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              importNames: ["_electron"],
+              message: "Start the desktop app with launchDesktop() from e2e/desktop-runtime-helper.js."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ["src/**/*.ts", ".pi/**/*.ts", "agent/**/*.ts"],
     languageOptions: { parser: tseslint.parser, globals: globals.node },
     rules: {

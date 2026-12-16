@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { addProviderThroughUi } from "./model-provider-ui.js";
@@ -13,7 +13,7 @@ test("fresh Keychain helpers preserve the existing Electron ciphertext format", 
   const data = await mkdtemp(join(tmpdir(), "formicand-keychain-compat-"));
   let native;
   try {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env: desktopSmokeEnvironment({ data })

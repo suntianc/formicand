@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
@@ -28,7 +28,7 @@ test("desktop appearance applies natively and preserves the live backend across 
   const executablePath = await developmentExecutable();
   let native;
   const launch = async () => {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath,
       args: ["--use-mock-keychain", resolve(".")],
       env,

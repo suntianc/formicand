@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PNG } from "pngjs";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 
 function iconPixels(png) {
@@ -75,7 +75,7 @@ test("macOS window paints an opaque per-theme backdrop, keeps opaque panels and 
   const executablePath = await developmentExecutable();
   let native;
   try {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath,
       args: ["--use-mock-keychain", resolve(".")],
       env,

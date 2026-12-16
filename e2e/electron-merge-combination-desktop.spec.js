@@ -1,8 +1,8 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
@@ -51,7 +51,7 @@ test("host authorization recovery preserves drafts through backend switches and 
     await dismissModelSetup(page, { wait: 10_000 });
   };
   const launch = async () => {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env,

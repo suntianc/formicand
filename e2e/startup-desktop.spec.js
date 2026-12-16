@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { withFileLock } from "../dist/src/storage/file-lock.js";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
-import { developmentExecutable, quitDesktop } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop, quitDesktop } from "./desktop-runtime-helper.js";
 
 // The sandboxed startup view has JavaScript disabled. Exercise its links with real mouse input.
 async function waitForStartupPage(native, text) {
@@ -68,7 +68,7 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
   let native;
   try {
     await withFileLock(join(root, "runtime", "backend-lifecycle"), async () => {
-      native = await electron.launch({
+      native = await launchDesktop({
         executablePath: await developmentExecutable(),
         args: ["--use-mock-keychain", resolve(".")],
         env: {

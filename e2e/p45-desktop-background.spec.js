@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { developmentExecutable } from "../scripts/desktop-dev.mjs";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
+import { launchDesktop } from "./desktop-runtime-helper.js";
 
 test.skip(process.platform !== "darwin", "background mode hides the Dock icon and activation on macOS");
 
@@ -21,7 +22,7 @@ test("desktop windows launched by tests stay out of the foreground but still dra
   expect(env.FORMICAND_DESKTOP_BACKGROUND).toBe("1");
   let native;
   try {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env,

@@ -1,10 +1,10 @@
 import { blockDraftSave } from "./draft-save-failure.js";
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
 test("desktop keeps drafts and selected file bytes with their backend", async () => {
@@ -81,7 +81,7 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await dismissModelSetup(page, { wait: 5_000 });
   };
   const launch = async () => {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: await developmentExecutable(),
       args: ["--use-mock-keychain", resolve(".")],
       env,

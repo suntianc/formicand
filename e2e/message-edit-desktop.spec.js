@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { openSettings, closeSettings } from "./settings-helper.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { addProviderThroughUi, checkProvider, leaveSettings, setupDialog } from "./model-provider-ui.js";
 
@@ -42,7 +42,7 @@ test("native edit restores an attachment-only message and survives relaunch with
   let native;
   const executablePath = await developmentExecutable();
   const launch = async () => {
-    native = await electron.launch({ executablePath, args: ["--use-mock-keychain", resolve(".")], env });
+    native = await launchDesktop({ executablePath, args: ["--use-mock-keychain", resolve(".")], env });
     return dashboardWindow(native);
   };
   try {

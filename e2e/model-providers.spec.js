@@ -1,9 +1,9 @@
-import { fixtureRequest, test, expect, _electron as electron } from "./renderer-test.js";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
@@ -110,7 +110,7 @@ for (const native of [false, true]) {
       for (const name of Object.keys(env))
         if (/^(?:FORMICAND_|FORMICAND_|PI_)/.test(name) && !keep.includes(name)) delete env[name];
       delete env.ELECTRON_RUN_AS_NODE;
-      app = await electron.launch({
+      app = await launchDesktop({
         executablePath: await developmentExecutable(),
         args: ["--use-mock-keychain", resolve(".")],
         env

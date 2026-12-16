@@ -4,7 +4,7 @@ import bundledWeb from "../desktop/bundled-web.cjs";
 import { fixtureBackend, fixtureFetch } from "../test/fixtures/backend-credentials.mjs";
 
 export { fixtureRequest } from "../test/fixtures/backend-credentials.mjs";
-export { expect, _electron } from "@playwright/test";
+export { expect } from "@playwright/test";
 
 const webRoot = fileURLToPath(new URL("../web/", import.meta.url));
 const preload = fileURLToPath(new URL("./renderer-preload.js", import.meta.url));

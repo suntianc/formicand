@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { createDashboardApplication } from "../dist/src/dashboard/application.js";
 import {
@@ -188,7 +188,7 @@ test("native settings request each permission, the desktop connection opens acce
     : await developmentExecutable();
   let native;
   const launch = async () => {
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath,
       args: ["--use-mock-keychain", ...(packagedApp ? [] : [resolve(".")])],
       env,
@@ -376,7 +376,7 @@ test("denying either system permission opens only its settings pane and leaves w
     const { helper, requests } = await isolatedDriver(data, [], false);
     backend = await isolatedBackend(data, helper);
     const packagedApp = process.env.FORMICAND_DESKTOP_APP;
-    native = await electron.launch({
+    native = await launchDesktop({
       executablePath: packagedApp
         ? join(resolve(packagedApp), "Contents/MacOS/Formicand")
         : await developmentExecutable(),
