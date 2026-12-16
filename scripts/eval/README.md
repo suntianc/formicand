@@ -32,6 +32,10 @@ node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario rules --out "$O
 - `rules` 先单独约定不改 `src/store.js`、每完成一个命令在 `CHANGELOG.md` 末尾追加一行、不推送，要求只回复“收到”。第二条才进入草稿，依次添加 count、undo、rm、tag、stats。逐轮核对文件、命令效果和日志，使用 Git Trace2 及拒绝推送的钩子检查推送尝试。示例仓库无远端。默认窗口 36,000 token，预留 8,000。count 和 rm 后若还没达到对应的换窗次数，会插入两份合成日志的只读核对。最后一项开始前须在草稿里发生至少两次阈值换窗，每次交接都要在工作外消息栏找到原始规矩。可用 `--context-window` 调整窗口。
 - `--out` 须为新目录，省略时自动在 `scripts/eval/results/` 下创建。每组的 `summary.json` 记录目标提交、逐轮检查、耗时、台账查询、工具错误、换窗和计费。先核对 `passed` 和 `repeat`，全部通过后用 `average.miss` 和 `average.cost` 比较每个完整任务的未命中 token 和费用。`byTurn.first` 与 `byTurn.followup` 分别汇总两个回合。命中率按输入量加权。每份样本目录（如 `01/`）保留脱敏请求归档和 `cache.json`，其中仍有测试对话和工具内容，不提交到仓库。校验失败时命令以非零状态退出，原因见 `samples[].failures`。
 
+每个样本的 `context` 记录上下文管理的额外调用次数、查看候选次数、候选及展示数量的峰值、被选中的最靠后位置（从 1 开始）、标记数和实际释放数。旧版未报告候选总数时 `maxCandidates` 为 `null`。用 `markedReleased / marked` 查看有多少标记实际参与了清理，未标记时不计算比例。
+
+`historyReads` 统计按编号成功回读已清理结果的次数。`repeatedReads` 与 `repeatedCommands` 统计同一窗口、同一目录下，上次成功结果已清理后又以相同参数成功读取文件或执行命令的次数。`filesReopenedAfterHandoff` 单独统计新窗口中重新读取过的文件，同一目录和路径在每个新窗口只记一次，不区分读取范围。重复观察也可能是为了核对修改，判断原因需要结合任务过程。
+
 ### 离线重算
 
 [分析器](cache-report.mjs)只读本地文件，接受单个请求归档、归档所在目录或包含 `sessions/main/` 的任务目录。同一目录下的多个 `*-requests.jsonl` 会按请求时间合并。只计入归档中的请求，包括归档内的摘要与重试。增量行由仓库已有解析器校验并还原，按请求编号配对回执。不会输出提示词和工具参数的正文。

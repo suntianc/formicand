@@ -25,7 +25,7 @@
 
 ```text
 scripts/                构建、打包、开发启动、测试和文档检查
-scripts/eval/           模型实测。context-eval.mjs 在指定工作树运行试改和跨窗约束场景，cache-report.mjs 离线还原请求归档并按用量估价
+scripts/eval/           模型实测。context-eval.mjs 在指定工作树运行试改和跨窗约束场景，context-activity.mjs 区分清理后回读和跨窗重读，cache-report.mjs 离线还原请求归档并按用量估价
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Maestro 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
@@ -76,7 +76,7 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 
 | 要改的                     | 先看                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Maestro 的提示词和上下文   | [Pi 入口](../.pi/runtime/extension.ts)、[交接页](../src/runtime/session-handoff.ts)、[会话笔记工具](../.pi/runtime/tools/session-history.ts)、[结果清理](../src/kit/session/context-windows.ts)、[保护规则](../.pi/runtime/session-context.ts)                                                                                                                 |
+| Maestro 的提示词和上下文   | [Pi 入口](../.pi/runtime/extension.ts)、[交接页](../src/runtime/session-handoff.ts)、[会话笔记工具](../.pi/runtime/tools/session-history.ts)、[结果清理](../src/kit/session/context-windows.ts)、[候选筛选](../src/kit/session/context-review.ts)、[保护规则](../.pi/runtime/session-context.ts)                                                               |
 | 新增一个 Maestro 工具      | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                                                                            |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                                                                                     |
@@ -239,9 +239,11 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 [会话笔记](../src/runtime/session-notes.ts)沿用旧版文件，换窗时与当前工作笔记分栏保留。`session_notes` 默认读写当前工作笔记，未选中工作时读写会话笔记。Maestro 在草稿、正式开发或主题中都可用 `scope: "session"` 读写会话笔记，当前工作保持不变。没有工作树时，用 `focus` 分开记录不同主题，`topic` 取 `new`、`list`、已有主题 ID 或 `session`。
 
-**局部整理。** Maestro 和子代理可用 [`clear_context`](../src/kit/session/context-windows.ts) 的 `inspect` 查看剩余容量和最多 12 条可标记的旧结果。每条显示编号、调用编号、预计节省的 token 数，读文件时附文件名，命令只预览首行前 80 个字符，遇到凭据字段就遮住余下内容。`fold` 接受同一会话分支内已完成的结果 `ids`，可跨工作选择。任何编号无效时整批拒绝。有效时把编号和可选的 `summary` 追加为 `formicand-context-mark` 自定义条目，重启后从当前分支恢复。标记不会改动旧消息，也不会单独触发清理。`window` 或省略动作时换窗。
+**局部整理。** Maestro 和子代理可用 [`clear_context`](../src/kit/session/context-windows.ts) 的 `inspect` 查看窗口用量、已标记与重复结果可节省的 token 数、可选总数、本次展示数和单批标记上限。一次最多展示 24 条。列表连同统计的预算取 1,024 个估算 token、剩余空间的 10% 和距 82% 用量的余量三者中的最小值。放不下候选时仅返回统计和继续工作的提示。推荐跳过已标记、重复、失败和预计节省不足 64 token 的结果。先看节省量，同一数量级内优先看命令和同参数返回不同内容的调用，再看具体大小和距今轮数。每条附结果与调用编号、预计节省量和后续同目录同参数的调用次数。文件显示相对当时工作目录的路径，目录外、用户主目录缩写和文件 URL 仅显示文件名。命令仅展示首行前 80 个字符，遇到凭据字段遮住余下内容。
 
-上下文用量超过 100,000 token 和窗口一半中的较小值时，清理一批至少能节省该门槛一半的结果。超过窗口的 82% 时允许较小的批次。优先处理已标记项，其次是重复结果、可重新获取的结果和其他输出，同组从旧到新。保留最近五条、技能、用户答复、尚未收到回调的派单和最近一次开发或预览记录。超过 75% 时由容量提醒引导标记。通过 `read_history` 按编号回读原文，编号未知时用 `search_history` 检索。旧配置中的 `contextTrim` 不再生效，模型设置不再返回该字段，原 `POST /api/model-settings/context-trim` 路由已移除。
+`action` 必填。`mark` 接受同一会话分支内已完成的结果 `ids`，单次最多 12 条，可跨工作选择。任何编号重复或无效时整批拒绝。在普通批次达到清理条件时，`inspect` 列出候选后会给模型一步选择时间。达到清理门槛后连续查看或用量超过 82% 时不再等待。标记有效时把编号追加为 `formicand-context-mark` 自定义条目，重启后从当前分支恢复。标记只影响清理顺序，不改动旧消息或触发清理。兼容旧调用 `fold`，忽略其 `summary`。重要结论通过 `session_notes` 保存。只有显式传入 `window` 才会请求手动换窗。
+
+上下文用量超过 100,000 token 和窗口一半中的较小值时，清理一批至少能节省该门槛一半的结果。超过窗口的 82% 时允许较小的批次。优先处理已标记项，其次是重复结果、可重新获取的结果和其他输出，同组从旧到新。保留最近五条、技能、用户答复、尚未收到回调的派单和最近一次开发或预览记录。容量首次超过 75% 时，运行时先检查自动清理后的用量。已标记或重复结果够下一小批时继续工作。只有标记能改变下一批释放对象时才建议查看一次候选，跳过不确定的结果，最多处理一批后继续任务。可释放量不足或清理后仍超过 82% 时提醒保存交接笔记。每个窗口最多给一次整理建议和一次笔记提醒。模型已经主动查看过候选时跳过重复的查看建议。通过 `read_history` 按编号回读原文，编号未知时用 `search_history` 检索。旧配置中的 `contextTrim` 不再生效，模型设置不再返回该字段，原 `POST /api/model-settings/context-trim` 路由已移除。
 
 **异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题恢复时仍按旧版回答文本展示。等候运行名额时只排队唤醒请求，新旧回答都保留在收件箱，待会话持久化后按消息 ID 确认送达。
 

@@ -9,6 +9,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { contextActivity } from "../scripts/eval/context-activity.mjs";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
 
 // The regular suite always uses a local model. See scripts/eval/README.md for the paid run.
@@ -51,7 +52,7 @@ function localModel(body, step) {
   if (step === 10) {
     const last = withoutMainState(providerText({ messages: body.messages.slice(-1) }));
     const picked = JSON.parse(last).candidates.find((item) => item.command === "cat settled.log");
-    return { name: "clear_context", arguments: { action: "fold", ids: [picked.id] } };
+    return { name: "clear_context", arguments: { action: "mark", ids: [picked.id] } };
   }
   if (step === 11) return { text: "Checked." };
   if (step <= 16)
@@ -135,6 +136,9 @@ test(
 
     await fixture.launch(followup, { launchEnv, resume: true });
     const entries = await history();
+    const activity = contextActivity(entries);
+    t.diagnostic(JSON.stringify({ activity }));
+    assert.equal(activity.markedReleased, 1);
     assert.equal(entries.filter(isMark).length, 1, "The baseline command must remain unmarked.");
     assert.ok(
       isDeepStrictEqual(early, entries.slice(0, early.length)),

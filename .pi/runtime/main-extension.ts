@@ -109,7 +109,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       : undefined,
     files
   );
-  const folding = registerSessionContext(pi, mainContextUsagePath(workspaceRoot, taskId));
+  const folding = registerSessionContext(pi, mainContextUsagePath(workspaceRoot, taskId), projectDirectory);
   // A stable task id gives the Main Run a stable Inbox across Pi restarts.
   // Override either value when deliberately starting a fresh run.
   const mainRunId = process.env.FORMICAND_RUN_ID ?? `main-${taskId}`;

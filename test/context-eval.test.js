@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { analyzeCache } from "../scripts/eval/cache-report.mjs";
+import { contextActivity } from "../scripts/eval/context-activity.mjs";
 
 const run = promisify(execFile);
 const target = process.env.EVAL_TARGET_TREE ?? process.cwd();
@@ -18,6 +19,61 @@ const draft = [
 ];
 const write = (path, content) => ({ name: "write", arguments: { path, content } });
 const finish = { text: "修改完成。" };
+
+test("cleanup counters distinguish direct recovery, repeated observations, checkouts and window changes", () => {
+  const log = [];
+  const observe = (id, name, args, details) => {
+    const content = [{ type: "toolCall", id, name, arguments: args }];
+    log.push({ message: { role: "assistant", content } });
+    log.push({ id, message: { role: "toolResult", toolCallId: id, details } });
+  };
+  const clear = (targetId) => log.push({ type: "context_edit", targetId });
+  const args = { command: "one command" };
+  observe("a", "bash", args);
+  observe("b", "read", { path: "a.txt" });
+  observe(
+    "c",
+    "clear_context",
+    { action: "inspect" },
+    { candidates: [{ id: "b" }, { id: "a" }], cleanup: { candidateCount: 14 } }
+  );
+  log.push({ type: "custom", customType: "formicand-context-mark", data: { ids: ["a"] } });
+  observe("d", "clear_context", { action: "mark", ids: ["a"] });
+  clear("a");
+  clear("b");
+  observe("e", "read_history", { id: "a" });
+  observe("f", "bash", args);
+  observe("g", "bash", args);
+  clear("g");
+  log.push({
+    type: "custom",
+    customType: "formicand-working-directory",
+    data: { current: { directory: "other" } }
+  });
+  observe("h", "bash", args);
+  clear("h");
+  observe("j", "read", { path: "a.txt" });
+  clear("j");
+  observe("k", "read", { path: "a.txt" });
+  log.push({ type: "compaction" });
+  observe("i", "bash", args);
+  observe("l", "read", { path: "a.txt", offset: 1 });
+  observe("m", "read", { path: "a.txt", offset: 10 });
+  assert.deepEqual(contextActivity(log), {
+    managementCalls: 2,
+    inspections: 1,
+    maxShown: 2,
+    maxCandidates: 14,
+    maxSelectedRank: 2,
+    marked: 1,
+    released: 5,
+    markedReleased: 1,
+    historyReads: 1,
+    repeatedCommands: 1,
+    repeatedReads: 1,
+    filesReopenedAfterHandoff: 1
+  });
+});
 
 async function simulate(t, scenario, queue, repeat = 1, tree = target) {
   const temp = await mkdtemp(join(tmpdir(), "ctx-eval-"));
@@ -109,6 +165,7 @@ for (const tree of [target, baseline].filter(Boolean))
       assert.equal(result.code, 0, result.stderr + result.stdout);
       assert.equal(summary.commit, (await run("git", ["-C", tree, "rev-parse", "HEAD"])).stdout.trim());
       assert.equal(summary.passed, 2);
+      assert.equal(summary.samples[0].context.managementCalls, 0);
       assert.equal(calls.length, 16);
       for (const { body } of calls) {
         assert.equal(body.model, "workbuddy/deepseek-v4.1-flash");

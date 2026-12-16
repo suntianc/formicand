@@ -48,6 +48,8 @@ test(
         }
         if (step === 3) {
           assert.equal(visible.split(notice).length - 1, 1);
+          assert.doesNotMatch(visible, /clear_context inspect/);
+          assert.match(visible, /session_notes/);
           // Main has the memory tool here, so the notice also points at memory.
           assert.ok(visible.includes("Save to memory what a later session would still need."));
           const remaining = Number(/about (\d+) tokens remain/.exec(visible)?.[1]);
@@ -128,7 +130,7 @@ for (const role of ["main", "executor"]) {
       const fixture = await sessionContextFixture(t, (body, step) => {
         assert.ok(body.tools.length);
         if (step === 1) return tool("session_notes", { action: "rewrite", text: notes });
-        if (step === 2) return tool("clear_context", { reason: "New phase" });
+        if (step === 2) return tool("clear_context", { action: "window", reason: "New phase" });
         assert.match(providerText(body), /Context window handoff/);
         assert.match(providerText(body), /Original handoff constraint/);
         assert.ok(providerText(body).includes(notes));

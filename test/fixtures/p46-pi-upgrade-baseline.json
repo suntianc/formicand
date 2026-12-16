@@ -255,6 +255,8 @@
       "name": "clear_context",
       "parameters": {
         "type": "object",
+        "required": ["action"],
+        "additionalProperties": false,
         "properties": {
           "action": {
             "anyOf": [
@@ -264,7 +266,7 @@
               },
               {
                 "type": "string",
-                "const": "fold"
+                "const": "mark"
               },
               {
                 "type": "string",
@@ -280,11 +282,6 @@
             },
             "minItems": 1,
             "maxItems": 12
-          },
-          "summary": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 600
           },
           "reason": {
             "type": "string",
