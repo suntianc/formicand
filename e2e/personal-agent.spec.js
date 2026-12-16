@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { exaMcpFixture } from "../test/exa-mcp-fixture.mjs";
+import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
@@ -409,6 +410,11 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".reply-sources-chip")).toHaveCount(0);
 
     // The pages a turn read are listed under its reply by the program, in a bubble over the conversation.
+    const previews = await mockSourcePreviews(page, (url) => {
+      if (url === "https://docs.example.org/") return "data:image/png;base64,YWJj";
+      if (url === "https://platform.example.org/") return "";
+      return siteIcon;
+    });
     await input.fill("查一下资料");
     await input.press("Enter");
     const read = conversation.locator(".chat-message.main").last();
@@ -416,12 +422,23 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const sourcesChip = read.getByRole("button", { name: "12 个来源" });
     const stack = sourcesChip.locator(".reply-source-stack");
     await expect(stack.locator(".reply-source-mark")).toHaveCount(7);
+    await expect(stack.locator("img")).toHaveCount(5);
+    await expect(stack.locator(".letter-mark")).toHaveText(["P", "D"]);
+    expect(previews).toHaveLength(7);
     await expect(stack.locator(".is-fading-2")).toHaveCSS("filter", /blur/);
     expect((await stack.boundingBox()).width).toBeLessThanOrEqual(80);
     await sourcesChip.click();
     await expect(read.locator(".reply-sources-menu a")).toHaveCount(12);
     const source = read.getByRole("link", { name: "Public paper" });
     await expect(source).toHaveAttribute("href", "https://example.org/paper");
+    await expect(source.locator("img")).toHaveAttribute("src", siteIcon);
+    await expect(
+      read.getByRole("link", { name: "Reference docs.example.org" }).locator(".letter-mark")
+    ).toHaveText("D");
+    const lastSource = read.getByRole("link", { name: "Reference tools.example.org" });
+    await lastSource.scrollIntoViewIfNeeded();
+    await expect(lastSource.locator("img")).toBeVisible();
+    expect(previews.filter((url) => url === "https://example.org/")).toHaveLength(1);
     await expect(sourcesChip).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
     await expect(source).toBeHidden();

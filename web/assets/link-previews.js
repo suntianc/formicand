@@ -1,15 +1,14 @@
 /**
- * Web link chips read the linked page's icon and title through the backend,
- * which fetches each page once and keeps what it read on disk.
+ * Web link chips and reply sources share one queue and in-flight requests.
+ * The backend reads each page and caches its title and icon on disk.
  *
  * Markdown rendering asks `linkPreview(url)` synchronously, so a chip that was
  * read once renders complete on every later pass. `hydrateLinkPreviews(roots)`
- * finds chips still missing their preview, reads each address once at a time
- * limit, and fills every chip for that address in place.
+ * fills visible chips in place as their previews arrive.
  */
 
 const previews = new Map();
-const queued = new Set();
+const pending = new Map();
 const waiting = [];
 let reader;
 let active = 0;
@@ -52,7 +51,7 @@ function apply(chip, preview) {
   }
 }
 
-// A server may label a broken file as an image. Keep the globe in place
+// A server may label a broken file as an image. Keep the placeholder in place
 // until we know the browser can display the icon, including on cached renders.
 async function readPreview(url) {
   const preview = await reader(url);
@@ -70,25 +69,43 @@ async function readPreview(url) {
   return { title, icon };
 }
 
+function requestPreview(url) {
+  if (previews.has(url)) return Promise.resolve(previews.get(url));
+  if (pending.has(url)) return pending.get(url);
+  const { promise, resolve } = Promise.withResolvers();
+  pending.set(url, promise);
+  waiting.push({ url, resolve });
+  pump();
+  return promise;
+}
+
 function pump() {
   while (active < CONCURRENCY && waiting.length) {
-    const url = waiting.shift();
+    const { url, resolve } = waiting.shift();
     active += 1;
     readPreview(url)
-      .then(
-        (preview) => previews.set(url, preview),
-        // An address that cannot be read keeps its globe and address.
-        () => previews.set(url, { title: "", icon: "" })
-      )
-      .finally(() => {
+      .catch((error) => {
+        // Do not log the page URL, which may include private paths or query parameters.
+        console.debug("Link preview unavailable", error.status ?? error.name);
+        return { title: "", icon: "" };
+      })
+      .then((preview) => {
         active -= 1;
-        queued.delete(url);
-        const preview = previews.get(url);
-        for (const chip of document.querySelectorAll(`a.link-chip[data-link-preview="${CSS.escape(url)}"]`))
-          apply(chip, preview);
+        pending.delete(url);
+        previews.set(url, preview);
+        resolve(preview);
         pump();
       });
   }
+}
+
+/** Reuse an inline link when available. A source alone only requests the site root. */
+export async function sourceIcon(url) {
+  if (!reader) return "";
+  const page = await (previews.get(url) ?? pending.get(url));
+  if (page?.icon) return page.icon;
+  const site = await requestPreview(new URL(url).origin + "/");
+  return site.icon;
 }
 
 function queueChip(chip) {
@@ -96,9 +113,9 @@ function queueChip(chip) {
   const known = previews.get(url);
   if (known) return apply(chip, known);
   chip.dataset.previewState = "loading";
-  if (queued.has(url)) return;
-  queued.add(url);
-  waiting.push(url);
+  requestPreview(url).then((preview) => {
+    if (chip.isConnected && chip.dataset.linkPreview === url) apply(chip, preview);
+  });
 }
 
 /** Long files defer uncached links until they approach the reader viewport. */
@@ -113,7 +130,6 @@ export function hydrateLinkPreviews(roots, viewport) {
           watch.unobserve(target);
           queueChip(target);
         }
-        pump();
       },
       { root: viewport, rootMargin: "160px 0px" }
     );
@@ -125,6 +141,5 @@ export function hydrateLinkPreviews(roots, viewport) {
       else queueChip(chip);
     }
   }
-  pump();
   return observer;
 }

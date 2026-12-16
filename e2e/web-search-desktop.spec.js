@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
@@ -8,6 +9,7 @@ import { openWebSearchSettings } from "./settings-helper.js";
 import { exaMcpFixture, sourceConversationFixture } from "../test/exa-mcp-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
+import { siteIcon } from "./source-preview-helper.js";
 
 test("native App after normal model setup performs anonymous search and source fetch without a search key", async () => {
   test.setTimeout(120_000);
@@ -78,12 +80,19 @@ test("native App after normal model setup performs anonymous search and source f
     await page.locator("#add-project-directory").fill(root);
     await page.locator("#add-project-submit").click();
     await expect(page.locator("#add-project-modal")).toBeHidden();
+    // Electron handles HTTP before Playwright routing. Exercise the actual preview
+    // service with a cached page in this test's isolated desktop profile.
+    const url = "https://example.org/paper";
+    const cache = join(root, "cache", "link-previews");
+    await mkdir(cache, { recursive: true });
+    await writeFile(
+      join(cache, createHash("sha256").update(url).digest("hex") + ".json"),
+      JSON.stringify({ url, title: "Public paper", icon: siteIcon, fetchedAt: Date.now() })
+    );
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
-    await expect(
-      page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first()
-    ).toBeVisible();
+    await expect(page.locator(`#conversation .markdown-body a[href="${url}"] img`).first()).toBeVisible();
     expect(exaServer.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
     // Exercise Electron's external link routing without launching the user's browser.
     await native.evaluate(({ shell }) => {
@@ -92,11 +101,10 @@ test("native App after normal model setup performs anonymous search and source f
     });
     const bar = page.locator("#conversation .reply-actions");
     const chip = bar.getByRole("button", { name: "1 个来源" });
+    await expect(chip.locator("img")).toHaveAttribute("src", siteIcon);
     await chip.click();
-    await bar.getByRole("link", { name: "Public paper" }).click();
-    await expect
-      .poll(() => native.evaluate(() => globalThis.openedSources))
-      .toEqual(["https://example.org/paper"]);
+    await bar.getByRole("link", { name: "Public paper" }).locator("img").click();
+    await expect.poll(() => native.evaluate(() => globalThis.openedSources)).toEqual([url]);
     await expect(chip).toHaveAttribute("aria-expanded", "false");
     const search = await openWebSearchSettings(page);
     const master = search.locator("[data-search-enabled]");
