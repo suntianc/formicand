@@ -54,8 +54,8 @@ export function registerContextWindows(
         ...rest
       }),
     capacityNotice: (remaining) =>
-      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large results. Mark finished ones with fold for priority cleanup. Save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
+      `Context capacity: about ${remaining} tokens remain. Use clear_context inspect to find large results. Mark finished ones with mark for priority cleanup. Save essential constraints and next steps with session_notes.${pi.getActiveTools().includes("memory") ? " Save to memory what a later session would still need." : ""}`,
     clearContextTool:
-      "inspect lists eligible result IDs, file or command previews, estimated savings and remaining tokens. fold marks completed results by ids from inspect for priority cleanup when space is needed. An optional summary is saved with the mark. Originals remain in read_history. window (default) starts a new window after this step. Save essential working notes first."
+      "Cleanup is automatic. inspect shows remaining capacity and recommended result IDs. Use mark with ids from inspect only for finished work. It changes priority, not capacity. Skip uncertain results and continue working after one batch. Recover originals via read_history. Use window explicitly for a fresh context after this step. Save essential notes in session_notes first."
   });
 }

@@ -128,7 +128,7 @@ for (const role of ["main", "executor"]) {
       const fixture = await sessionContextFixture(t, (body, step) => {
         assert.ok(body.tools.length);
         if (step === 1) return tool("session_notes", { action: "rewrite", text: notes });
-        if (step === 2) return tool("clear_context", { reason: "New phase" });
+        if (step === 2) return tool("clear_context", { action: "window", reason: "New phase" });
         assert.match(providerText(body), /Context window handoff/);
         assert.match(providerText(body), /Original handoff constraint/);
         assert.ok(providerText(body).includes(notes));

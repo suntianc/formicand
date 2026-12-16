@@ -186,7 +186,7 @@ for (const strategy of ["manual", "threshold", "overflow", "offline", "revised20
       offline: [],
       manual: [
         askTool("session_notes", { action: "append", text: "只测 SQLite，暂不提交。待核对列表预览。" }),
-        askTool("clear_context", { reason: "Diagnostic finished." })
+        askTool("clear_context", { action: "window", reason: "Diagnostic finished." })
       ],
       threshold: [askTool("read", { path: file }, 57000)],
       overflow: [{ error: { code: "context_length_exceeded", message: "maximum context length exceeded" } }]

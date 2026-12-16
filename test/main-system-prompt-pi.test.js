@@ -531,7 +531,7 @@ test(
         }
       },
       { name: "enable_tools", arguments: { groups: ["project_create", "agents"] } },
-      { name: "clear_context", arguments: { reason: "next phase" } },
+      { name: "clear_context", arguments: { action: "window", reason: "next phase" } },
       { text: "FIRST_DONE" },
       { text: "SECOND_DONE" }
     ]);

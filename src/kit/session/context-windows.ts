@@ -11,7 +11,7 @@ import {
   type TurnEndEvent
 } from "@earendil-works/pi-coding-agent";
 import { isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { decisionPreview, reviewResults } from "./context-review.js";
 import {
   CONTEXT_CAPACITY_NOTICE,
@@ -29,6 +29,15 @@ const NOTICE_THRESHOLD = 0.75;
 const RESULT_MARK = "formicand-context-mark";
 const MARK_LIMIT = 12;
 const PREVIEW_LIMIT = 12;
+
+const contextParameters = Type.Object(
+  {
+    action: Type.Union([Type.Literal("inspect"), Type.Literal("mark"), Type.Literal("window")]),
+    ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: MARK_LIMIT })),
+    reason: Type.Optional(Type.String({ description: "Why a fresh window is useful now." }))
+  },
+  { additionalProperties: false }
+);
 
 /**
  * A step of a window change, for an application that shows it while it runs.
@@ -201,22 +210,21 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
       label: "Manage context",
       description: options.clearContextTool,
       executionMode: "sequential",
-      parameters: Type.Object({
-        action: Type.Optional(
-          Type.Union([Type.Literal("inspect"), Type.Literal("fold"), Type.Literal("window")])
-        ),
-        ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: MARK_LIMIT })),
-        summary: Type.Optional(Type.String({ minLength: 1, maxLength: 600 })),
-        reason: Type.Optional(Type.String({ description: "Why a fresh window is useful now." }))
-      }),
+      parameters: contextParameters,
+      // Pi validates the returned object against contextParameters. Old calls in
+      // resumed conversations may still use fold with the retired summary field.
+      prepareArguments(args) {
+        if (args && typeof args === "object" && "action" in args && args.action === "fold")
+          return { action: "mark", ...("ids" in args && { ids: args.ids }) } as Static<
+            typeof contextParameters
+          >;
+        return args as Static<typeof contextParameters>;
+      },
       async execute(_id, params, _signal, _update, ctx) {
-        if (
-          params.action === "inspect" ||
-          params.action === "fold" ||
-          params.ids ||
-          params.summary !== undefined
-        ) {
-          if (!options.folding) throw new Error("Selective folding is unavailable in this session.");
+        if (params.action !== "mark" && params.ids)
+          throw new Error("Only the mark action accepts result ids.");
+        if (params.action !== "window") {
+          if (!options.folding) throw new Error("Result marking is unavailable in this session.");
           const { candidates, cleanup } = options.folding.review(ctx);
           if (params.action === "inspect") {
             const usage = ctx.getContextUsage();
@@ -234,21 +242,17 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
           // Inspect itself moves the boundary of the five most recent results.
           // Recheck eligibility against all candidates, not just the next preview.
           const selected = candidates.filter(({ id }) => ids.includes(id));
-          if (params.action !== "fold" || !ids.length || selected.length !== ids.length)
+          if (!ids.length || selected.length !== ids.length)
             throw new Error("Supply distinct eligible result IDs from inspect. Nothing was marked.");
           const tokens = selected.reduce((sum, item) => sum + item.savings, 0);
           // Append only after the whole batch is valid. A custom entry is branch-local
           // and durable, but never participates in Pi's model-facing projection.
-          const summary = params.summary?.trim();
-          pi.appendEntry(RESULT_MARK, { ids, ...(summary && { summary }) });
+          pi.appendEntry(RESULT_MARK, { ids });
           return {
             content: [
               {
                 type: "text",
-                text:
-                  ids.length === 1
-                    ? `Marked 1 result (~${tokens} tokens). It will be released first when space is needed.`
-                    : `Marked ${ids.length} results (~${tokens} tokens). They will be released first when space is needed.`
+                text: `Marked ${ids.length} result${ids.length === 1 ? "" : "s"} (~${tokens} tokens) for priority cleanup. Context remains unchanged until automatic cleanup runs.`
               }
             ],
             details: { marked: ids, tokens }

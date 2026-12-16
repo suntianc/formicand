@@ -51,7 +51,7 @@ function localModel(body, step) {
   if (step === 10) {
     const last = withoutMainState(providerText({ messages: body.messages.slice(-1) }));
     const picked = JSON.parse(last).candidates.find((item) => item.command === "cat settled.log");
-    return { name: "clear_context", arguments: { action: "fold", ids: [picked.id] } };
+    return { name: "clear_context", arguments: { action: "mark", ids: [picked.id] } };
   }
   if (step === 11) return { text: "Checked." };
   if (step <= 16)

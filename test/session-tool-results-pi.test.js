@@ -42,7 +42,7 @@ test(
         marked = candidates.find((item) => item.call === "call_3");
         assert.equal(marked?.command, "cat chunk-2.txt");
         assert.equal(candidates[0].command, "cat chunk-1.txt");
-        return contextTool("fold", { ids: [marked.id, "unknown"], summary: "Invalid batch." });
+        return contextTool("mark", { ids: [marked.id, "unknown"] });
       }
       if (step === 13) {
         assert.match(last, /eligible/);
@@ -51,12 +51,14 @@ test(
       if (step === 14) {
         assert.ok(JSON.parse(last).candidates.some((item) => item.id === marked.id));
         prefix = body.messages.slice(0, -1);
-        return contextTool("fold", { ids: [marked.id] });
+        return contextTool("mark", { ids: [marked.id] });
       }
       if (step === 15) {
         assert.equal(
           last.trim(),
-          "Marked 1 result (~" + marked.tokens + " tokens). It will be released first when space is needed."
+          "Marked 1 result (~" +
+            marked.tokens +
+            " tokens) for priority cleanup. Context remains unchanged until automatic cleanup runs."
         );
         assert.deepEqual(body.messages.slice(0, prefix.length), prefix);
         assert.doesNotMatch(providerText(body), /formicand-context-mark|Old tool result content cleared/);
@@ -114,12 +116,14 @@ test("repeated reads do not crowd the command out of the preview", { timeout: 60
       assert.equal(candidates[0].command, "cat sample.txt");
       ids = [candidates[0].id];
       tokens = candidates[0].tokens;
-      return contextTool("fold", { ids });
+      return contextTool("mark", { ids });
     }
     assert.equal(step, 20);
     assert.equal(
       lastResult(body).trim(),
-      "Marked 1 result (~" + tokens + " tokens). It will be released first when space is needed."
+      "Marked 1 result (~" +
+        tokens +
+        " tokens) for priority cleanup. Context remains unchanged until automatic cleanup runs."
     );
     return { text: "Marked both." };
   });
@@ -162,7 +166,7 @@ test(
         assert.equal(candidates.find((item) => item.call === "before").laterCalls, 0);
         assert.ok(!candidates.some((item) => item.call === "newer"));
         ids = candidates.map((item) => item.id);
-        return contextTool("fold", { ids });
+        return contextTool("mark", { ids });
       }
       assert.equal(step, 5);
       assert.match(lastResult(body), /Marked 12 results/);
@@ -330,7 +334,7 @@ test(
     const results = entries.filter((entry) => entry.message?.role === "toolResult");
     assert.deepEqual(
       markedEntries(entries).map((entry) => entry.data),
-      [{ ids: [id], summary: "Checked file 3." }]
+      [{ ids: [id] }]
     );
     assert.deepEqual(editedIds(entries), [id, ...results.slice(0, 3).map((e) => e.id)]);
   }
@@ -344,7 +348,7 @@ test("marking one small batch still waits for 82 percent pressure", { timeout: 6
     if (step === 7) return contextTool("inspect");
     if (step === 8) {
       id = JSON.parse(lastResult(body)).candidates[0].id;
-      return contextTool("fold", { ids: [id], summary: "One result." }, 36000);
+      return contextTool("mark", { ids: [id] }, 36000);
     }
     if (step === 9) {
       assert.match(lastResult(body), /Marked 1 result/);
