@@ -43,7 +43,8 @@ export async function leaveResidentBackend(record) {
   });
   try {
     const page = await dashboardWindow(native);
-    await expect(page.locator("#composer-input")).toBeAttached({ timeout: 90000 });
+    // The static textarea appears before the renderer can acknowledge a quit request.
+    await expect(page.locator("#composer-input")).toBeEditable({ timeout: 90000 });
   } finally {
     await quitDesktop(native);
   }
