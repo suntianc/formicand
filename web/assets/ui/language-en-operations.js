@@ -376,7 +376,6 @@ export default {
   运行名额: "Runtime capacity",
   成员与通道: "Members and channels",
   主题: "Theme",
-  毛玻璃背景: "Frosted glass background",
   减少动态效果: "Reduce motion",
   开启: "On",
   语言与区域: "Language and region",

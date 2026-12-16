@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron } from "./renderer-test.js";
 import { mkdtemp, rm } from "node:fs/promises";
-import { release, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   developmentExecutable,
@@ -304,40 +304,23 @@ test("Windows integrates native caption buttons, theme and the material setting"
     await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(false));
     await expect(page.locator("html")).toHaveAttribute("data-desktop-fullscreen", "false");
     await page.locator("#user-menu-button").click();
-    const acrylic = Number(release().split(".")[2]) >= 22621;
-    const tint = { light: "rgba(242, 242, 240, 0.85)", dark: "rgba(16, 17, 19, 0.8)" };
-    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-    if (acrylic) await page.locator("#window-material-toggle").click();
+    // Every Windows release paints the same opaque backdrop, and the host window behind it follows.
+    const themes = {
+      light: { page: "rgb(243, 242, 238)", window: "#f3f2ee" },
+      dark: { page: "rgb(16, 17, 19)", window: "#0b0b0c" }
+    };
+    await expect(page.locator("html")).not.toHaveAttribute("data-window-material");
     for (const theme of ["light", "dark"]) {
       await page.locator(`[data-appearance-value="${theme}"]`).click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      if (acrylic) {
-        await expect(page.locator("html")).toHaveCSS("background-color", tint[theme]);
-        // Composite a pixel from the empty title band over the same neutral grey in both themes.
-        const brightness = await native.evaluate(async ({ BrowserWindow }) => {
-          const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage({
-            x: 120,
-            y: 8,
-            width: 1,
-            height: 1
-          });
-          const [blue, green, red, alpha] = image.toBitmap();
-          return (red + green + blue) / 3 + 128 * (1 - alpha / 255);
-        });
-        if (theme === "light") expect(brightness).toBeGreaterThan(175);
-        else expect(brightness).toBeLessThan(80);
-      }
-    }
-    if (acrylic) {
-      const toggle = page.locator("#window-material-toggle");
-      await expect(page.locator("html")).toHaveAttribute("data-window-material", "acrylic");
-      await toggle.click();
-      await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-      await expect(page.locator("html")).toHaveCSS("background-color", "rgb(16, 17, 19)");
-      await toggle.click();
-      await expect(page.locator("html")).toHaveCSS("background-color", tint.dark);
-    } else {
-      await expect(page.locator("#window-material-row")).toBeHidden();
+      await expect(page.locator("html")).toHaveCSS("background-color", themes[theme].page);
+      await expect
+        .poll(() =>
+          native.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
+          )
+        )
+        .toBe(themes[theme].window);
     }
   } finally {
     await quitDesktop(native);
@@ -418,7 +401,6 @@ test("the desktop window has no title bar, panels reach the top and traffic ligh
       titleBar: "inset",
       controlsSide: "left",
       titlebarLayout: "standard",
-      material: "under-window",
       updates: "source",
       fileOpenWith: "full"
     });
@@ -512,11 +494,9 @@ test("the desktop window has no title bar, panels reach the top and traffic ligh
     await page.keyboard.press("Escape");
     await expect(page.locator("#session-menu")).toBeHidden();
 
-    const materials = await page.evaluate(() => ({
-      material: document.documentElement.dataset.windowMaterial,
-      platform: document.documentElement.dataset.desktopPlatform
-    }));
-    expect(materials).toEqual({ material: "none", platform: "darwin" });
+    expect(capabilities).not.toHaveProperty("material");
+    await expect(page.locator("html")).not.toHaveAttribute("data-window-material");
+    await expect(page.locator("html")).toHaveAttribute("data-desktop-platform", "darwin");
   } finally {
     await quitDesktop(native);
     await stopNativeBackend(root);

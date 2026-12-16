@@ -9,12 +9,12 @@
   color-scheme: inherit;
 }
 html[data-theme="light"] {
-  --ui-bg: #f7f7f8;
-  --ui-panel: #ffffff;
-  --ui-raised: #f3f3f4;
-  --ui-hover: #ebebed;
-  --ui-border: #e4e4e7;
-  --ui-border-hover: #c9c9ce;
+  --ui-bg: #f8f7f5;
+  --ui-panel: #fcfbf8;
+  --ui-raised: #f4f3f0;
+  --ui-hover: #ecebe8;
+  --ui-border: #e5e4e1;
+  --ui-border-hover: #cbc9c6;
   --ui-card-border: var(--ui-border);
   --ui-text: #242424;
   --ui-reading: #353539;
@@ -23,7 +23,7 @@ html[data-theme="light"] {
   --ui-faint: #6c6d73;
   --ui-accent: #262626;
   --ui-on-accent: #ffffff;
-  --ui-accent-soft: #ededee;
+  --ui-accent-soft: #eeedea;
   --ui-success: #42704f;
   --ui-warning: #8a632b;
   --ui-danger: #b34e46;

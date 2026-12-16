@@ -289,7 +289,7 @@ html[data-theme="dark"] .office-doc {
   height: 100%;
 }
 .office-sheet {
-  --office-gridline: #e3e6ea;
+  --office-gridline: #e7e6e2;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -329,10 +329,10 @@ html[data-theme="dark"] .office-doc {
   z-index: 4;
   left: 0;
   padding: 0 6px;
-  border-right: 1px solid #d5d9de;
-  border-bottom: 1px solid #d5d9de;
+  border-right: 1px solid #dad8d5;
+  border-bottom: 1px solid #dad8d5;
   color: #6b7280;
-  background: #f4f5f7;
+  background: #f6f5f2;
   font-size: 11px;
   font-weight: 400;
   text-align: right;

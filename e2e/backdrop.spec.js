@@ -30,13 +30,13 @@ const darkTokens = {
 };
 
 const lightTokens = {
-  "--color-bg": "#f2f2f0",
+  "--color-bg": "#f3f2ee",
   "--color-surface": "#fcfbf8",
   "--color-raised": "#eeede9",
   "--composer-fill": "#fcfbf8",
   "--color-surface-2": "#0000000a",
   "--color-surface-3": "#00000012",
-  "--color-line": "#e4e4e2",
+  "--color-line": "#e5e4e1",
   "--color-text": "#1b1b1c",
   "--color-text-2": "#515257",
   "--color-text-3": "#696b72",
@@ -50,8 +50,8 @@ const lightTokens = {
   "--color-danger-soft": "#fde5e5",
   "--color-review": "#326bbf",
   "--color-review-soft": "#1f6fb81a",
-  "--color-glass": "#ffffff99",
-  "--color-glass-edge": "#e4e4e2"
+  "--color-glass": "#fcfbf899",
+  "--color-glass-edge": "#e5e4e1"
 };
 
 // The Web page paints one solid colour per theme; only the opaque panels layer over it.
@@ -63,7 +63,7 @@ const dark = {
 };
 
 const light = {
-  page: "rgb(242, 242, 240)",
+  page: "rgb(243, 242, 238)",
   brand: "rgb(27, 27, 28)",
   conversation: { color: "rgb(247, 246, 242)", blur: "none" },
   taskPanel: { color: "rgb(247, 246, 242)", blur: "none" }
@@ -140,8 +140,8 @@ test("Web paints one solid per-theme backdrop under one token set, with opaque p
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-    // A browser has no window material and the page draws no canvas of its own.
+    await expect(page.locator("html")).not.toHaveAttribute("data-window-material");
+    // The page draws no canvas of its own.
     await expect(page.locator("canvas")).toHaveCount(0);
 
     expect(await tokens(page)).toEqual(darkTokens);
@@ -156,7 +156,7 @@ test("Web paints one solid per-theme backdrop under one token set, with opaque p
 
     expect(await tokens(page)).toEqual(lightTokens);
     expectSolidBackdrop(await surfaces(page), light);
-    expect(await corner(page)).toEqual(["242,242,240"]);
+    expect(await corner(page)).toEqual(["243,242,238"]);
 
     // Switching the existing preference back keeps the painted page solid.
     const reopened = await openSettings(page);

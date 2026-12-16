@@ -27,7 +27,6 @@ const layers = (page) =>
     const conversation = getComputedStyle(document.querySelector(".chat-pane"));
     const taskPanel = getComputedStyle(document.querySelector(".agent-pane"));
     return {
-      material: window.formicandDesktop.windowMaterial,
       title: document.title,
       html: read("html"),
       body: read("body"),
@@ -37,21 +36,27 @@ const layers = (page) =>
     };
   });
 
-// Both themes leave the page clear so the desktop shows through the material.
-const expectClearPage = (value) => {
-  for (const layer of [value.html, value.body, value.shell]) {
-    expect(layer.color).toBe("rgba(0, 0, 0, 0)");
+const themes = {
+  dark: { page: "rgb(16, 17, 19)", window: "#0b0b0c" },
+  light: { page: "rgb(243, 242, 238)", window: "#f3f2ee" }
+};
+
+// Both themes paint one opaque page colour; the shell forwards it and the panels add no blur.
+const expectSolidPage = (value, theme) => {
+  for (const layer of [value.html, value.body]) {
+    expect(layer.color).toBe(themes[theme].page);
     expect(layer.image).toBe("none");
   }
+  expect(value.shell.color).toBe("rgba(0, 0, 0, 0)");
+  expect(value.shell.image).toBe("none");
   for (const panel of [value.conversation, value.taskPanel]) {
-    // The system material shows through; a page blur cannot see it, so none is applied.
     expect(panel.blur).toBe("none");
     expect(panel.image).toBe("none");
   }
 };
 
-test("macOS window material shows the desktop through the page, keeps opaque panels and names Formicand while packages stay", async () => {
-  test.skip(process.platform !== "darwin", "Native window material acceptance requires macOS");
+test("macOS window paints an opaque per-theme backdrop, keeps opaque panels and names Formicand while packages stay", async () => {
+  test.skip(process.platform !== "darwin", "Native window acceptance requires macOS");
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-backdrop-desktop-"));
   const env = Object.fromEntries(
@@ -82,13 +87,9 @@ test("macOS window material shows the desktop through the page, keeps opaque pan
     });
     const page = await dashboardWindow(native);
     await expect(page.locator("#composer-input")).toBeAttached();
-    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-    await expect(page.locator("html")).toHaveCSS("background-color", "rgb(242, 242, 240)");
-    await page.locator("#user-menu-button").click();
-    await page.locator("#window-material-toggle").click();
-    await expect(page.locator("html")).toHaveAttribute("data-window-material", "under-window");
-    await page.locator("#settings-back").click();
-    // The page adds no canvas layer over the native material.
+    await expect(page.locator("html")).not.toHaveAttribute("data-window-material");
+    await expect(page.locator("html")).toHaveCSS("background-color", themes.light.page);
+    // The page adds no canvas layer over its backdrop.
     await expect(page.locator("canvas")).toHaveCount(0);
 
     const window = await native.evaluate(({ app, BrowserWindow }) => {
@@ -102,9 +103,8 @@ test("macOS window material shows the desktop through the page, keeps opaque pan
     });
     expect(window.name).toBe("Formicand");
     expect(window.title).toBe("Formicand");
-    // The clear canvas is what lets the macOS material show through. Electron
-    // reports a fully transparent color without its alpha channel.
-    expect(window.background).toBe("#000000");
+    // The first paint before the page loads matches the light backdrop.
+    expect(window.background).toBe(themes.light.window);
     expect(window.userData).toBe(root);
 
     const icon = PNG.sync.read(await readFile("build/formicand-icon.png"));
@@ -129,15 +129,21 @@ test("macOS window material shows the desktop through the page, keeps opaque pan
     expect(builder.default.productName).toBe("Formicand");
     expect(builder.default.dmg.title).toContain("Formicand");
 
-    // The real host exposes the material and switches appearance through IPC.
+    // The real host switches appearance through IPC and repaints the window behind the page.
     for (const theme of ["dark", "light"]) {
       await page.evaluate((value) => window.formicandDesktop.appearance.set(value), theme);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await expect(page.locator("html")).toHaveAttribute("data-window-material", "under-window");
+      await expect(page.locator("html")).toHaveCSS("background-color", themes[theme].page);
       const value = await layers(page);
-      expect(value.material).toEqual({ material: "under-window" });
       expect(value.title).toBe("Formicand");
-      expectClearPage(value);
+      expectSolidPage(value, theme);
+      await expect
+        .poll(() =>
+          native.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
+          )
+        )
+        .toBe(themes[theme].window);
       await expect(page.locator("canvas")).toHaveCount(0);
     }
   } finally {

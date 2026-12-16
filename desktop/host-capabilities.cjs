@@ -11,7 +11,7 @@ function desktopCapabilities({
   tray,
   development
 }) {
-  const { titleBar, controlsSide, titlebarLayout, material } = policy;
+  const { titleBar, controlsSide, titlebarLayout } = policy;
   return {
     platform,
     arch,
@@ -20,7 +20,6 @@ function desktopCapabilities({
     titleBar,
     controlsSide,
     titlebarLayout,
-    material,
     nativeMotion,
     nativeMotionKinds,
     notifications,

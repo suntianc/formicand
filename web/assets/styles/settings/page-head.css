@@ -67,9 +67,6 @@
 .settings-panel-body .settings-row-label {
   font-weight: 500;
 }
-.settings-panel-body > .settings-group:has(> .settings-rows > #window-material-row[hidden]:only-child) {
-  display: none;
-}
 /* Live theme previews keep a fixed palette while the surrounding controls react. */
 .settings-panel-body > .appearance-gallery {
   margin-top: 48px;
@@ -114,9 +111,9 @@
   background: linear-gradient(to right, var(--sample-body) 50%, var(--light-panel-fill) 50%);
 }
 [data-appearance-value="light"] .theme-preview {
-  --sample-side: #eaeaea;
+  --sample-side: #ebeae7;
   --sample-body: var(--light-panel-fill);
-  --sample-composer: #e7e7e6;
+  --sample-composer: #e8e7e4;
 }
 .theme-preview::before {
   content: "";

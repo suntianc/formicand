@@ -249,7 +249,6 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
         }
       }
     : undefined,
-  windowMaterial: capabilities ? { material: capabilities.material } : null,
   transportNonce,
   language: {
     initial: initialLanguage,

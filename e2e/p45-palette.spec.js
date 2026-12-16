@@ -104,7 +104,7 @@ for (const theme of ["dark", "light"])
       expect(result.stop.alpha).toBeLessThan(0.25);
 
       expect(result.layers).toEqual({ main: 1, side: 1, composer: 1 });
-      expect(result.selected.background).toBe(theme === "dark" ? "rgb(40, 41, 45)" : "rgb(229, 229, 228)");
+      expect(result.selected.background).toBe(theme === "dark" ? "rgb(40, 41, 45)" : "rgb(230, 229, 226)");
       expect(result.selected.shadow).not.toMatch(/rgba\(0, 0, 0, 0\.\d+\) 0px [1-9]/);
     } finally {
       await dashboard.stop();

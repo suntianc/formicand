@@ -142,12 +142,7 @@ test("Windows Composition draws the working conversation, controls and requireme
       priorHash = frame.hash;
     }
     samples.conversationScroll = changes;
-    // Pixel-for-pixel comparisons need an opaque backdrop. The sustained ring
-    // above used the default material; use the app preference for the remaining controls.
-    await page.locator("#window-material-toggle").evaluate((toggle) => {
-      if (toggle.getAttribute("aria-checked") === "true") toggle.click();
-    });
-    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
+    // Pixel-for-pixel comparisons need an opaque backdrop, which every window now paints.
     samples.gravity = await sampleGravity({ app, page, probe, info, native: nativeSymbols });
     samples.coveredGravity = await sampleOccludedGlyph({ app, page, probe }, "formicand-thinking");
 

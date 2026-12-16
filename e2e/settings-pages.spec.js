@@ -98,8 +98,8 @@ test("general preferences take effect, survive a reload and stay in their sectio
     await page.locator('[data-appearance-value="dark"]').click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
-    // A browser has no native window material, so the row is not offered.
-    await expect(page.locator("#window-material-row")).toBeHidden();
+    // The page is always opaque, so there is no window material setting.
+    await expect(page.locator("#window-material-row")).toHaveCount(0);
 
     // Reduced motion: on stops rendered animation, off restores it, both persist.
     await page.locator("#reduced-motion-choices").selectOption("on");

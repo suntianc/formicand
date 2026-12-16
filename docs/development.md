@@ -157,17 +157,17 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 原生窗口观察和等待由 [ComputerUse](../src/kit/computer/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，点击时箭头下压并扩散一圈波纹，会话释放时关闭。[辅助功能匹配](../src/kit/computer/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
-桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口从 `formicand:initial-state` 启动快照的 `capabilities` 字段取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
+桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏和菜单。可信主窗口从 `formicand:initial-state` 启动快照的 `capabilities` 字段取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
 Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，再检测图形捕获。它不切换桌面、不请求身份验证，也不签发访问权限；返回 `desktop_unavailable` 表示不能确认当前是已解锁的交互桌面。
 
-| 主窗口  | 标题栏模式            | 菜单栏           | 窗口材质                                             |
-| ------- | --------------------- | ---------------- | ---------------------------------------------------- |
-| macOS   | `inset`，按钮在左侧   | 系统应用菜单     | under-window                                         |
-| Windows | `overlay`，按钮在右侧 | 隐藏，保留快捷键 | Windows 11 22H2 起支持 Acrylic，较早版本使用主题实色 |
-| Linux   | `native`，系统标题栏  | Electron 默认    | 主题实色                                             |
+| 主窗口  | 标题栏模式            | 菜单栏           |
+| ------- | --------------------- | ---------------- |
+| macOS   | `inset`，按钮在左侧   | 系统应用菜单     |
+| Windows | `overlay`，按钮在右侧 | 隐藏，保留快捷键 |
+| Linux   | `native`，系统标题栏  | Electron 默认    |
 
-新装后第一次启动时，[外观宿主](../desktop/appearance.cjs)以浅色启动并把它写进外观偏好文件；之前装过、从没选过外观的没有这个文件，继续跟随系统。两者靠数据版本记录区分：外观在启动时写入这份记录之前读取。已有的浅色、深色或跟随系统选择优先。渲染器默认绘制实色背景，在支持材质的平台上可从设置开启透明效果。[首次使用](../web/assets/controllers/first-use.js)提供连接模型与添加项目的入口，[新会话页](../web/assets/controllers/new-session.js)复用对话输入框，展示最近两条未归档会话。[节点与名额](../web/assets/controllers/settings-nodes.js)在页面可见时读取本机资源与 Maestro 并行名额。
+新装后第一次启动时，[外观宿主](../desktop/appearance.cjs)以浅色启动并把它写进外观偏好文件；之前装过、从没选过外观的没有这个文件，继续跟随系统。两者靠数据版本记录区分：外观在启动时写入这份记录之前读取。已有的浅色、深色或跟随系统选择优先。三个平台的窗口都不透明，渲染器按主题绘制实色背景，宿主的窗口底色与浅色、深色主题的底色一致，切换主题时一起更新。[首次使用](../web/assets/controllers/first-use.js)提供连接模型与添加项目的入口，[新会话页](../web/assets/controllers/new-session.js)复用对话输入框，展示最近两条未归档会话。[节点与名额](../web/assets/controllers/settings-nodes.js)在页面可见时读取本机资源与 Maestro 并行名额。
 
 Windows 的窗口策略启用 `closeToTray`。主窗口和[系统托盘](../desktop/tray.cjs)使用[品牌图标](../web/assets/brand/formicand-icon.png)。托盘创建成功后，关窗隐藏主窗口，托盘的「退出」走原有的草稿保存与退出流程。托盘不可用时，关闭最后一个窗口按原流程退出客户端。macOS 菜单栏的两个图标都是 18 pt 的单色模板，由系统按背景明暗着色。Formicand 使用带圆点的[三段环](../web/assets/brand/tray-template.svg)，改图形时一并导出 18×18 的 [PNG](../web/assets/brand/trayTemplate.png) 和 36×36 的 [@2x PNG](../web/assets/brand/trayTemplate@2x.png)。Queen 使用[蚂蚁图标](../agent/native/macos-menu.svg)，由 `scripts/build-agent-host.mjs` 复制到 `dist/agent/native/`，AppKit 直接加载 SVG。
 

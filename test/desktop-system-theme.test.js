@@ -6,21 +6,24 @@ const { windowBackground, followNativeTheme } = createRequire(import.meta.url)("
 
 const { windowPolicy } = createRequire(import.meta.url)("../desktop/window-policy.cjs");
 
-test("Windows caption symbols follow appearance while the acrylic background stays clear", () => {
+test("Windows caption symbols and the painted background follow appearance", () => {
   const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
   const overlays = [];
+  const colors = [];
   const window = Object.assign(new EventEmitter(), {
     webContents: Object.assign(new EventEmitter(), { ipc: { handle() {} } }),
     isDestroyed: () => false,
-    setTitleBarOverlay: (overlay) => overlays.push(overlay)
+    setTitleBarOverlay: (overlay) => overlays.push(overlay),
+    setBackgroundColor: (color) => colors.push(color)
   });
-  followNativeTheme(window, nativeTheme, windowPolicy("win32", "10.0.22621"));
+  followNativeTheme(window, nativeTheme, windowPolicy("win32"));
   nativeTheme.shouldUseDarkColors = false;
   nativeTheme.emit("updated");
   assert.deepEqual(overlays, [
     { height: 44, color: "#00000000", symbolColor: "#ffffff" },
     { height: 44, color: "#00000000", symbolColor: "#171717" }
   ]);
+  assert.deepEqual(colors, ["#0b0b0c", "#f3f2ee"]);
   window.emit("closed");
   assert.equal(nativeTheme.listenerCount("updated"), 0);
 });
@@ -36,10 +39,11 @@ test("only a trusted image preview can cover the caption, and renderer loss rest
     minimizable: true,
     maximizable: false,
     closable: true,
-    setTitleBarOverlay: (overlay) => (caption = overlay)
+    setTitleBarOverlay: (overlay) => (caption = overlay),
+    setBackgroundColor() {}
   });
   const trusted = {};
-  followNativeTheme(window, nativeTheme, windowPolicy("win32", "10.0.22621"), (event) => {
+  followNativeTheme(window, nativeTheme, windowPolicy("win32"), (event) => {
     if (event !== trusted) throw new Error("Untrusted sender");
   });
   const preview = handlers.get("formicand:image-preview");
@@ -64,13 +68,13 @@ test("painted window background follows initial native appearance and updates un
     setBackgroundColor: (color) => colors.push(color)
   });
   const colors = [];
-  assert.equal(windowBackground(nativeTheme, windowPolicy("linux")), "#f2f2f4");
+  assert.equal(windowBackground(nativeTheme), "#f3f2ee");
   followNativeTheme(window, nativeTheme, windowPolicy("linux"));
   nativeTheme.shouldUseDarkColors = true;
   nativeTheme.emit("updated");
   nativeTheme.shouldUseDarkColors = false;
   nativeTheme.emit("updated");
-  assert.deepEqual(colors, ["#f2f2f4", "#0b0b0c", "#f2f2f4"]);
+  assert.deepEqual(colors, ["#f3f2ee", "#0b0b0c", "#f3f2ee"]);
   window.emit("closed");
   assert.equal(nativeTheme.listenerCount("updated"), 0);
   nativeTheme.emit("updated");

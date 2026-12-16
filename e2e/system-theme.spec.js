@@ -410,7 +410,7 @@ test("manual appearance persists, ignores OS overrides and can return to system 
     ])
       await expect(page.locator(`[data-appearance-value="${value}"]`)).toContainText(label);
     await chooseAppearance(page, "light");
-    expect(await surface()).toEqual({ color: "rgb(242, 242, 240)", image: "none" });
+    expect(await surface()).toEqual({ color: "rgb(243, 242, 238)", image: "none" });
     await chooseAppearance(page, "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.emulateMedia({ colorScheme: "light" });

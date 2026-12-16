@@ -1,9 +1,9 @@
 // Appearance owns Electron's selected theme; keep the window's first paint in sync.
 const DARK_BACKGROUND = "#0b0b0c";
-const LIGHT_BACKGROUND = "#f2f2f4";
+// Matches the light theme's --color-bg, so the first paint has no seam.
+const LIGHT_BACKGROUND = "#f3f2ee";
 
-function windowBackground(nativeTheme, policy) {
-  if (policy.material !== "none") return "#00000000";
+function windowBackground(nativeTheme) {
   return nativeTheme.shouldUseDarkColors ? DARK_BACKGROUND : LIGHT_BACKGROUND;
 }
 function titleBarOverlay(nativeTheme, covered = false) {
@@ -14,13 +14,12 @@ function titleBarOverlay(nativeTheme, covered = false) {
   };
 }
 function followNativeTheme(window, nativeTheme, policy, trust) {
-  if (policy.material !== "none" && policy.titleBar !== "overlay") return;
   let savedButtons;
   const update = () => {
     if (window.isDestroyed()) return;
     if (policy.titleBar === "overlay")
       window.setTitleBarOverlay(titleBarOverlay(nativeTheme, Boolean(savedButtons)));
-    if (policy.material === "none") window.setBackgroundColor(windowBackground(nativeTheme, policy));
+    window.setBackgroundColor(windowBackground(nativeTheme));
   };
   nativeTheme.on("updated", update);
   window.once("closed", () => nativeTheme.removeListener("updated", update));

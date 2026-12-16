@@ -1,8 +1,9 @@
 /* Formicand visual foundation: light and dark tokens, surfaces, brand and motion.
    The entry shell and product controls consume these tokens. */
 
-/* The two palettes in the Pen document share geometry. Keep the window and
-   reading surfaces opaque, including over a native window material. */
+/* The two palettes in the Pen document share geometry. The window and
+   reading surfaces are opaque. In the light palette every surface shares one
+   warm hue and differs only in lightness. */
 :root {
   color-scheme: dark;
   --color-bg: #101113;
@@ -11,7 +12,6 @@
   --color-action-soft: #3c271d;
   --color-card: #1c1d20;
   --color-raised: #242529;
-  --acrylic-tint: rgb(16 17 19 / 80%);
   --color-surface: var(--color-card);
   --color-surface-2: #ffffff0f;
   --color-surface-3: #ffffff1a;
@@ -96,7 +96,7 @@
 
 html[data-theme="light"] {
   color-scheme: light;
-  --color-bg: #f2f2f0;
+  --color-bg: #f3f2ee;
   --color-action: #c1440d;
   --color-hot: #f25918;
   --color-action-soft: #ffeee4;
@@ -105,11 +105,10 @@ html[data-theme="light"] {
   --color-accent: var(--color-text);
   --color-raised: #eeede9;
   --control-fill: var(--color-raised);
-  --acrylic-tint: rgb(242 242 240 / 85%);
   --color-surface-2: #0000000a;
   --color-surface-3: #00000012;
-  --color-line: #e4e4e2;
-  --color-line-strong: #dadbdd;
+  --color-line: #e5e4e1;
+  --color-line-strong: #dcdbd8;
   --color-text: #1b1b1c;
   --color-text-2: #515257;
   --color-text-3: #696b72;
@@ -130,17 +129,17 @@ html[data-theme="light"] {
   --color-review-soft: #1f6fb81a;
   --color-violet: #815bb5;
   --color-veil: #11141938;
-  --color-glass: #ffffff99;
+  --color-glass: #fcfbf899;
   --panel-fill: var(--light-panel-fill);
   --popover-fill: var(--color-card);
   --popover-shadow: 0 12px 32px #20212519, 0 2px 6px #2021250f;
   --hover-fill: #0000000a;
   --pressed-fill: #00000012;
-  --selected-fill: #e5e5e4;
+  --selected-fill: #e6e5e2;
   --scope-current: #00000012;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2352525b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 
-  --code-bg: #f6f6f5;
+  --code-bg: #f7f6f3;
   --code-keyword: #c2410c;
   --code-string: #15803d;
   --code-number: #a16207;
@@ -198,16 +197,6 @@ html[data-theme] body {
 body::before {
   display: none;
 }
-/* A native window material replaces the painted backdrop; the page stays clear. */
-html[data-window-material]:not([data-window-material="none"]),
-html[data-window-material]:not([data-window-material="none"]) body {
-  background-color: transparent;
-  background-image: none;
-}
-/* Tint the native Windows blur once, beneath both the title bar and sidebar. */
-html[data-theme][data-window-material="acrylic"] {
-  background-color: var(--acrylic-tint);
-}
 
 /* The page paints the backdrop; the shell only forwards it while chrome and the
    conversation and task panels float above. */
@@ -234,9 +223,8 @@ html[data-theme] .conversation-sidebar {
   height: auto;
   min-height: 0;
 }
-/* The main panels are not frosted: behind them is the page's flat colour or
-   the system's own window material, which a backdrop filter cannot see, so
-   the blur changed nothing on screen. It cost a re-blur of the whole panel on
+/* The main panels are not frosted: behind them is the page's flat colour,
+   so a blur would change nothing on screen. It cost a re-blur of the whole panel on
    every frame anything inside it moved, about 80% of a core in the GPU
    process while Main waited (e2e/perf/waiting.perf.js). */
 html[data-theme] .chat-pane {
