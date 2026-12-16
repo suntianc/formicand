@@ -43,8 +43,11 @@
     ${AndIf} ${FileExists} "$WINDIR\Sysnative\tar.exe"
       ; Older system tar builds lack LZMA. Decode one small shipped file to
       ; stdout and check the exit code, including when no console is attached.
-      nsExec::Exec '"$WINDIR\Sysnative\tar.exe" -xqOf "$PLUGINSDIR\runtime.7z" LICENSE.electron.txt'
+      ; Keep non-ASCII temporary paths out of tar's command line.
+      SetOutPath "$PLUGINSDIR"
+      nsExec::Exec '"$WINDIR\Sysnative\tar.exe" -xqOf runtime.7z LICENSE.electron.txt'
       Pop $2
+      SetOutPath "$INSTDIR"
     ${EndIf}
     ${If} $2 == "0"
       !insertmacro formicandExtractStaged

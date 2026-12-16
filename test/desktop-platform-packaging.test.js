@@ -134,7 +134,11 @@ test(
       ],
       { ...options, env: { ...process.env, ...nsis.env } }
     );
-    execFileSync(join(root, "recovery.exe"), ["/S"], options);
+    // The decoder probe must also work when NSIS unpacks its files under a non-ASCII TEMP.
+    execFileSync(join(root, "recovery.exe"), ["/S"], {
+      ...options,
+      env: { ...process.env, TEMP: root, TMP: root }
+    });
     const installed = join(root, "installed");
     assert.equal(await readFile(join(installed, "Formicand.exe"), "utf8"), "runtime");
     assert.equal(await readFile(join(installed, "resources/app/desktop/main.cjs"), "utf8"), "desktop");
@@ -172,6 +176,7 @@ test(
       );
     const stage = await mkdtemp(join(root, "install "));
     extract(stage);
+    assert.deepEqual((await readdir(stage)).sort(), ["Formicand.exe", "resources"]);
     for (const [part, file] of Object.entries(files)) {
       assert.equal(await readFile(join(stage, file), "utf8"), part);
       const archive = join(root, part + ".7z");
@@ -181,6 +186,8 @@ test(
       assert.throws(() => extract(failed), /tar failed/);
       const other = part === "runtime" ? "resources" : "runtime";
       assert.equal(await readFile(join(failed, files[other]), "utf8"), other);
+      assert.deepEqual(await readdir(failed), [files[other].split("/")[0]]);
+      assert.equal(await readFile(archive, "utf8"), "broken");
       await writeFile(archive, intact);
     }
   }
