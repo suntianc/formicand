@@ -164,6 +164,8 @@ test(
         assert.equal(first.laterCalls, 1);
         assert.equal(first.contentChanged, true);
         assert.equal(candidates.find((item) => item.call === "b").file, "client/index.ts");
+        for (const key of ["absolute", "home", "uri", "drive", "at"])
+          assert.equal(candidates.find((item) => item.call === key).file, key + ".txt");
         assert.equal(candidates.find((item) => item.call === "before").laterCalls, 0);
         assert.ok(!candidates.some((item) => item.call === "newer"));
         ids = candidates.slice(-cleanup.markLimit).map((item) => item.id);
@@ -190,7 +192,12 @@ test(
         timestamp: Date.now()
       });
     }
-    for (let i = 0; i < 24; i++) add("old" + i, i + ".txt", 500);
+    for (let i = 0; i < 19; i++) add("old" + i, i + ".txt", 500);
+    add("absolute", join(fixture.root, "NEVER_INCLUDE", "absolute.txt"), 1500);
+    add("home", "~/NEVER_INCLUDE/home.txt", 1500);
+    add("uri", "file:///NEVER_INCLUDE/uri.txt?NEVER_INCLUDE", 1500);
+    add("drive", "Z:\\NEVER_INCLUDE\\drive.txt", 1500);
+    add("at", "@" + join(fixture.root, "NEVER_INCLUDE", "at.txt"), 1500);
     add("a", join(fixture.project, "server/index.ts"), 8000);
     add("b", "client/index.ts", 7000);
     add("build", null, 12000);

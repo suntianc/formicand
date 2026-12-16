@@ -1,5 +1,5 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep, win32 } from "node:path";
 import { containsFilePath } from "../file-path.js";
 
 export const MARK_LIMIT = 12;
@@ -59,8 +59,16 @@ function commandPreview(call: ToolCall) {
 function filePreview({ call, cwd }: ReviewResult) {
   const path = call.arguments.path;
   if (call.name !== "read" || typeof path !== "string") return;
-  const full = isAbsolute(path) ? path : resolve(cwd, path);
-  const file = containsFilePath(cwd, full) ? relative(cwd, full) : basename(full);
+  // Pi accepts @-prefixed paths, home-relative paths and file URLs. Resolve
+  // project paths locally, but never infer a past machine's home or drive.
+  const name = path.replace(/^@/, "");
+  const uri = /^file:\/\//i.test(name);
+  const external = uri || /^~[\\/]/.test(name) || (!isAbsolute(name) && win32.isAbsolute(name));
+  const full = resolve(cwd, name);
+  const file =
+    !external && containsFilePath(cwd, full)
+      ? relative(cwd, full)
+      : win32.basename(uri ? name.split(/[?#]/, 1)[0] : name);
   return file
     .split(sep)
     .join("/")
