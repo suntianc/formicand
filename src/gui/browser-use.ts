@@ -220,7 +220,10 @@ export class BrowserUse {
           const target = binding.target;
           try {
             if (action.type === "click") {
-              await target.click({ trial: true, timeout: remaining(), signal: combined });
+              // A trial click can still reach an early window capture listener.
+              // Prepare without input, then verify the binding after any scroll.
+              await target.waitForElementState("enabled", { timeout: remaining(), signal: combined });
+              await target.scrollIntoViewIfNeeded({ timeout: remaining(), signal: combined });
               await binding.validate();
               const listening = new AbortController();
               let received: Download | undefined;

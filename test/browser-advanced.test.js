@@ -479,6 +479,8 @@ test(
     await click(role("Load entry"));
     const saved = await click(target);
     assert.match(saved.observation.ariaSnapshot, /Commits 1/);
+    // The opener and save must each be seen once, even by an early capture listener.
+    assert.match(saved.observation.ariaSnapshot, /Window clicks 2/);
     assert.equal(saved.dispatchStatus, "sent");
   }
 );

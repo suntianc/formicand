@@ -61,6 +61,13 @@ export async function browserFixture() {
             <option value="date">Date</option><option value="size">Size</option>
           </select></label>
         </section>
+        <output id="click-log">Window clicks 0</output>
+        <script>
+          let clicks=0;
+          window.addEventListener('click', e => {
+            if (e.isTrusted) document.querySelector('#click-log').textContent='Window clicks '+(++clicks);
+          }, true);
+        </script>
         <script>
           const board=document.querySelector('canvas'), status=document.querySelector('#pointer');
           let startX=0;
