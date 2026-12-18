@@ -116,6 +116,20 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
       assert.equal(schema.safeParse(cmd).success, false, JSON.stringify(cmd));
   });
 
+test("only a live original on the same connection can resolve a working copy's source", () => {
+  const input = { operation: "observe", pageId: "copy", target: "source" };
+  const capabilities = ["pageIdentity", "scopedObserve", "sourceRead"];
+  const pages = new Map([["copy", { pageId: "copy", pageKind: "working", sourcePageId: "a" }]]);
+  const denied = () => checkPageCommand(input, capabilities, pages);
+  assert.equal(denied().sourcePageId, undefined);
+  pages.set("a", { pageId: "a", pageKind: "working" });
+  assert.equal(denied().sourcePageId, undefined);
+  pages.set("a", { pageId: "a", pageKind: "source" });
+  assert.equal(denied().errorCode, "source_required");
+  assert.equal(denied().sourcePageId, "a");
+  assert.equal(checkPageCommand(input, ["pageIdentity"], pages).sourcePageId, undefined);
+});
+
 test("new working-page queries fail before dispatch on an old peer or an unintended tab", () => {
   const old = ["pageIdentity", "scopedObserve", "sourceRead"];
   const pages = new Map([

@@ -508,9 +508,11 @@ test(
             arguments: {
               code: `
          const p=state.page;
-         const memo=await p.observe({query:{read:"value",name:"Notes"}});
+         const rebound=cua.chrome.use(p.pageId);
+         const orig=await rebound.observe({target:"source",query:{read:"value",name:"Notes"}});
+         const memo=await rebound.observe({query:{read:"value",name:"Notes"}});
          const checked=await p.waitFor({role:"checkbox",name:"Remind"},{checked:true,timeoutMs:1000});
-         return {working:p.pageId,memo:memo.value,checked:checked.status};`
+         return {working:rebound.pageId,original:orig.pageId,draft:orig.value,memo:memo.value,checked:checked.status};`
             }
           };
         default:
@@ -537,6 +539,8 @@ test(
     assert.equal(resumed.vmReset, false, JSON.stringify(resumed));
     assert.deepEqual(resumed.value, {
       working: script.value.working,
+      original: sourceId,
+      draft: "unsaved test draft",
       memo: "working memo",
       checked: "condition_met"
     });

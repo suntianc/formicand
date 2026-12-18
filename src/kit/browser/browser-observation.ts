@@ -135,7 +135,17 @@ export function checkPageCommand(
     if (issue) return fail("invalid_argument", issue);
     if (input.target === "source") {
       if (!capabilities.includes("sourceRead")) return unsupported("sourceRead");
-      if (page?.pageKind !== "source") return fail("source_required", "请从 list 指定要读取的原页。");
+      if (page?.pageKind !== "source") {
+        const id = page?.pageKind === "working" && page.sourcePageId;
+        // Only this connection's current copy-to-source link can identify a
+        // requested original. A matching title or URL is insufficient.
+        if (id && pages.get(id)?.pageKind === "source")
+          return {
+            ...fail("source_required", "请用 sourcePageId 读取关联的原页。"),
+            sourcePageId: id
+          };
+        return fail("source_required", "请从 list 指定要读取的原页。");
+      }
     } else if (input.query?.read === "value") {
       if (!capabilities.includes("workingValue")) return unsupported("workingValue");
       if (page?.pageKind !== "working")

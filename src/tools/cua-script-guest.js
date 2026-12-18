@@ -418,6 +418,11 @@ export function installCuaGuest() {
     // fresh named lookup on this copy may recover that specific failure.
     #fieldMiss;
     #lookup;
+    #readSource(pageId, request) {
+      const original = new ChromePage(pageId);
+      original.pageKind = "source";
+      return original.observe(request);
+    }
     #lookupError(errorCode, message) {
       const error = Object.assign(new GuestError(message), { errorCode, dispatchStatus: "not_sent" });
       if (this.#lookup && this.#lookup.pageId === this.pageId && this.#lookup.snapshot === this.snapshot)
@@ -437,7 +442,7 @@ export function installCuaGuest() {
       if (request.target === "source") {
         // A read of the linked original cannot refresh the working snapshot or its input permissions.
         if (this.pageKind === "working" && this.sourcePageId)
-          return new ChromePage(this.sourcePageId).observe(request);
+          return this.#readSource(this.sourcePageId, request);
         if (request.query === undefined && request.cursor === undefined) request.query = { read: "text" };
       }
       if (request.query) {
@@ -522,7 +527,27 @@ export function installCuaGuest() {
           pollFloor = 32;
         }
       }
-      let { value, snapshot, lookupId } = await read(first).catch((error) => {
+      let observed;
+      try {
+        observed = await read(first);
+      } catch (error) {
+        // After a rebind the handle may not yet know it is a copy. Follow
+        // exactly one verified link, without consuming a working-page gate.
+        if (
+          request.target === "source" &&
+          !this.pageKind &&
+          error.errorCode === "source_required" &&
+          error.dispatchStatus === "not_sent" &&
+          !error.requiresObservation &&
+          error.sourcePageId &&
+          error.sourcePageId !== pageId
+        ) {
+          const original = await this.#readSource(error.sourcePageId, request);
+          this.pageKind = "working";
+          this.sourcePageId = original.pageId;
+          this.requiresObservation = pending;
+          return original;
+        }
         if (
           field &&
           this.pageKind === "working" &&
@@ -533,7 +558,8 @@ export function installCuaGuest() {
         )
           this.#fieldMiss = { pageId, within: query.within };
         throw error;
-      });
+      }
+      let { value, snapshot, lookupId } = observed;
       // Recheck at most once. With no prior text, the same unique button is
       // the only sign of the old view. A disabled button can signal work in progress.
       if (settling && snapshot && !snapshot.coverage?.scanLimited && !snapshot.coverage?.ambiguousWithin) {

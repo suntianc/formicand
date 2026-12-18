@@ -9,6 +9,50 @@ function controller(t) {
   return vm;
 }
 
+test("a rebound source read follows only one link and preserves uncertain input on the copy", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("working");
+        await p.press("Enter").catch(()=>{});
+        const source=await p.observe({target:"source"});
+        const blocked=await p.press("Enter").catch(e=>e.errorCode);
+        const stale=await cua.chrome.use("gone").observe({target:"source"}).catch(e=>e.errorCode);
+        return [p.pageId,source.pageId,blocked,stale];`
+    },
+    async (_, { operation, pageId, target }) => {
+      trace.push([operation, pageId]);
+      if (operation === "press")
+        return {
+          content: [],
+          isError: true,
+          details: { dispatchStatus: "unknown", requiresObservation: true }
+        };
+      assert.equal(target, "source");
+      if (pageId === "original")
+        return { content: [], details: { pageId, pageKind: "source", text: '{"text":"A"}' } };
+      return {
+        content: [],
+        isError: true,
+        details: {
+          errorCode: "source_required",
+          dispatchStatus: "not_sent",
+          sourcePageId: pageId === "gone" ? "stale" : "original"
+        }
+      };
+    }
+  );
+  assert.deepEqual(result.details.value, ["working", "original", "observation_required", "source_required"]);
+  assert.deepEqual(trace, [
+    ["press", "working"],
+    ["observe", "working"],
+    ["observe", "original"],
+    ["observe", "gone"],
+    ["observe", "stale"]
+  ]);
+});
+
 test("a missing Chrome pageId fails at use and can be corrected without listing twice", async (t) => {
   const vm = controller(t);
   const trace = [];
