@@ -173,7 +173,7 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 纯文本模型使用语义操作。[脚本执行器](../src/tools/cua-script.ts)与直接工具共用[输入分类](../src/kit/computer/input-effects.ts)，按宿主回执汇总每一步。失败回执的 `dispatchStatus` 汇总本段脚本的输入派发情况。`requiresObservation` 还保留失败目标的观察要求。上一段输入的结果待核对时，本次可能同时返回 `not_sent` 和 `requiresObservation: true`，先观察对应目标再继续。Chrome 的 `waitFor` 超时会把这项要求同时带入异常和 `allowTimeout` 返回值。脚本从排队开始用单调时钟计时，向窗口执行端传递剩余的整毫秒数。超过 20,000 字符的结果保留[操作摘要](../src/kit/session/computer-preview.ts)和 `read_history` 入口。[差分观察](../src/kit/computer/computer-view.ts)只依赖交付给模型的有效观察。
 
-隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
+隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。直接工具与脚本查找目标和容器时都支持 Playwright `getByRole` 的角色，包括表头、导航区和工具栏。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
 
 隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
 
@@ -182,6 +182,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。列表沿用页面观察中的 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 
 脚本捕获隔离浏览器的定位错误时，若回执明确为 `dispatchStatus:"not_sent"` 且 `requiresObservation:false`，可直接指定新的语义目标。浏览器重新定位，不重放上一次动作。空的框架 ID 和显式传入的空截图 ID 会在发送前报错。
+
+脚本调用不存在的方法时，QuickJS 常返回 `not a function`。这类 `script_error` 的 `apiHint` 列出常用对象的调用方式，`nextStep` 仍优先用于核实已发送或结果不确定的输入。
 
 脚本绑定已有页面或窗口时校验 `pageId` 或 `sessionId`。隔离浏览器的单页 `tab.close()` 在宿主派发前再次检查目标，防止标识在序列化时丢失，误触发直接工具 `browser_close({})` 的全关语义。
 

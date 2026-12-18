@@ -67,6 +67,45 @@ test(
 );
 
 test(
+  "observed table headers and landmark roles work in waits and nested action scopes",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const page = controller.context.pages()[0];
+    await page.setContent(`
+      <nav aria-label="Pages"><button onclick="out.textContent='wrong'">Next</button></nav>
+      <section role="toolbar" aria-label="Reader"><button onclick="out.textContent='advanced'">Next</button></section>
+      <table><tr><th scope="col">Subject</th></tr><tr><th scope="row">Guide</th></tr></table>
+      <output id="out"></output>`);
+    const observed = await controller.execute("browser_observe", { pageId, observation: "aria" });
+    for (const [kind, name] of [
+      ["columnheader", "Subject"],
+      ["rowheader", "Guide"]
+    ]) {
+      assert.match(observed.ariaSnapshot, new RegExp(kind + ' "' + name + '"'));
+      const waited = await controller.execute("browser_wait", {
+        pageId,
+        observation: "none",
+        condition: { type: "element", state: "visible", target: role(name, kind) }
+      });
+      assert.equal(waited.status, "condition_met");
+    }
+    const action = (scope) => ({
+      pageId,
+      observation: "aria",
+      action: { type: "click", target: { ...role("Next"), scope } }
+    });
+    await assert.rejects(
+      controller.execute("browser_act", action([role("Reader", "made-up")])),
+      error("invalid_argument")
+    );
+    await assert.rejects(controller.execute("browser_act", action([])), error("ambiguous_target"));
+    const advanced = await controller.execute("browser_act", action([role("Reader", "toolbar")]));
+    assert.match(advanced.observation.ariaSnapshot, /advanced/);
+  }
+);
+
+test(
   "semantic scopes and explicit nth disambiguate without silently choosing a duplicate",
   browserTestOptions,
   async (t) => {

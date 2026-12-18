@@ -62,6 +62,36 @@ test("no return hint for intentional null, logged output, images or dispatched a
   }
 });
 
+test("an unsupported method reveals the SDK surface without hiding the last action or retrying it", async (t) => {
+  const vm = controller(t);
+  const calls = [];
+  const failed = await vm.execute(
+    {
+      code: `const t=cua.browser.use("page");
+      await t.getByRole("button",{name:"Save"}).click();
+      return await t.getByText("Done").unknown();`
+    },
+    async (name) => {
+      calls.push(name);
+      return result({ dispatchStatus: "sent" });
+    }
+  );
+  assert.deepEqual(calls, ["browser_act"]);
+  assert.equal(failed.details.errorCode, "script_error");
+  assert.equal(failed.details.vmReset, true);
+  assert.equal(failed.details.dispatchStatus, "sent");
+  assert.equal(failed.details.requiresObservation, true);
+  assert.match(failed.details.nextStep, /Do not replay/);
+  const feedback = JSON.parse(failed.content[0].text);
+  assert.match(feedback.apiHint, /ariaSnapshot/);
+  assert.match(feedback.apiHint, /waitFor/);
+  assert.match(feedback.apiHint, /pages/);
+  const syntax = await vm.execute({ code: "return !;" }, unavailable);
+  assert.equal(syntax.details.apiHint, undefined);
+  const ok = await vm.execute({ code: "return 42;" }, unavailable);
+  assert.equal(ok.details.apiHint, undefined);
+});
+
 test("QuickJS counts UTF-8 receipt bytes without dispatch and never splits a character", async (t) => {
   const vm = controller(t);
   const sample = "A\u007f\u0080\u07ff\u0800差异😀\ud800!\udc00\u{10ffff}";

@@ -766,6 +766,17 @@ export class CuaScriptController {
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),
+        // QuickJS omits the method name in this TypeError. Offer the SDK
+        // shapes only on failure, independently of the input recovery rules.
+        ...(errorCode === "script_error" &&
+          failure.message === "not a function" && {
+            apiHint:
+              "Check the receiver. await cua.browser.list() and await cua.chrome.list() return {pages}. " +
+              "For an isolated tab, use const t=cua.browser.use(pageId), (await t.observe()).ariaSnapshot or await t.close(). " +
+              "On a locator from t.getByRole, getByLabel, getByText or getByTestId use nth, waitFor, click, fill, press or select. " +
+              "For Chrome use const p=cua.chrome.use(pageId), await p.observe(), (await p.find(query)).count or await p.waitFor(query). " +
+              "The window from cua.computer.use(sessionId) has observe, wait, act and release."
+          }),
         ...(recovery && {
           recovery,
           nextStep:
