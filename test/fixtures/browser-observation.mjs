@@ -207,6 +207,37 @@ async function verifyWorkingFields(tab, run, inspect) {
   assert.ok(await tab.evaluate(() => changed.every((kind) => kind === "focusin")));
 }
 
+async function verifyControlOrder(tab, run, inspect) {
+  await tab.evaluate(() => {
+    document.body.innerHTML = `<ul>
+      <li aria-label="North"><button>Open</button></li>
+      <li aria-label="South"><button>Open</button></li>
+      <li aria-label="West"><button>Open</button></li>
+    </ul>`;
+    window.hits = [];
+    for (const button of document.querySelectorAll("button"))
+      button.onclick = () => hits.push(button.parentElement.getAttribute("aria-label"));
+  });
+  const query = { role: "button", name: "Open" };
+  const labels = (page) => page.controls.map((c) => c.row);
+  const initial = await inspect({ query });
+  assert.deepEqual(labels(initial), ["North", "South", "West"]);
+  await tab.getByRole("button").last().focus();
+  const complete = await inspect({});
+  assert.deepEqual(labels(complete), labels(initial));
+  assert.equal(complete.controls[2].focused, true);
+  const result = await run({ operation: "click", elementId: complete.controls[0].id });
+  assert.equal(result.dispatchStatus, "sent", result.text);
+  assert.deepEqual(await tab.evaluate(() => hits), ["North"]);
+  await tab.getByRole("button").last().focus();
+  assert.deepEqual(labels(await inspect({ query })), labels(initial));
+  const limited = await inspect({ query: { ...query, limit: 1 } });
+  assert.deepEqual(labels(limited), ["West"]);
+  assert.deepEqual(labels(await inspect({ cursor: limited.nextCursor })), ["North"]);
+  const exact = await inspect({ query: { ...query, within: { role: "listitem", name: "South" } } });
+  assert.deepEqual(labels(exact), ["South"]);
+}
+
 export async function verifyWorkingPage({ execute, tab, pageId }) {
   const run = (fields) => execute({ pageId, ...fields });
   const inspect = async (fields) => {
@@ -217,6 +248,7 @@ export async function verifyWorkingPage({ execute, tab, pageId }) {
   };
   await verifyWorkingFields(tab, run, inspect);
   await verifyModalScope(tab, run, inspect, pageId);
+  await verifyControlOrder(tab, run, inspect);
   await tab.evaluate(() => {
     document.body.innerHTML = `<div id="settings">
      <input type="checkbox" aria-label="Mixed">

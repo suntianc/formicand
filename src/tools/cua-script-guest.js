@@ -659,6 +659,14 @@ export function installCuaGuest() {
       const partial = coverage?.scanLimited || coverage?.matches > this.snapshot.controls?.length;
       if (coverage?.ambiguousWithin || (partial && nth === undefined))
         throw this.#lookupError("ambiguous_target", "Target range incomplete or ambiguous; narrow the query");
+      if (nth === undefined && matches.length > 1 && matches.some((control) => control.row))
+        throw this.#lookupError(
+          "ambiguous_target",
+          matches.length +
+            " controls match " +
+            stringify(target) +
+            '. Inspect control.row and use within:{role:"row",name:control.row} (role:"listitem" for lists), or use a fresh control ID.'
+        );
       if (!matches[index] || (nth === undefined && matches.length > 1))
         throw this.#lookupError(
           matches.length ? "ambiguous_target" : "element_not_found",
@@ -670,7 +678,7 @@ export function installCuaGuest() {
                   .slice(0, 8)
                   .map((control) => control.role + " " + stringify(control.name))
                   .join(", ") +
-                "; add role, exact or nth"
+                ". Narrow by role, exact name, within or zero-based nth in the latest matches."
               : " in the latest observation")
         );
       if (!matches[index].id || matches[index].disabled || matches[index].ambiguous)

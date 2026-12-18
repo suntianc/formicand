@@ -153,6 +153,26 @@ test("a miss uses the failed working view even when the last host call read anot
   assert.deepEqual(resumed.details.value, ["undefined", "A"]);
 });
 
+test("duplicate row actions suggest a scoped lookup without copying row labels into errors", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const result = await vm.execute(
+    { code: 'await cua.chrome.use("page").click({role:"button",name:"Open",exact:true})' },
+    async (_, args) => {
+      trace.push(args.operation);
+      return view("page", [
+        { role: "button", name: "Open", row: "Private A", id: "a" },
+        { role: "button", name: "Open", row: "Private B", id: "b" }
+      ]);
+    }
+  );
+  assert.deepEqual(trace, ["observe"]);
+  assert.equal(result.details.errorCode, "ambiguous_target");
+  assert.equal(result.details.dispatchStatus, "not_sent");
+  assert.match(result.details.error, /within/);
+  assert.doesNotMatch(JSON.stringify(result.details), /Private [AB]/);
+});
+
 test("a scoped or truncated view never suggests broadening the lookup or repeating an input", async (t) => {
   const vm = controller(t);
   const out = await vm.execute(

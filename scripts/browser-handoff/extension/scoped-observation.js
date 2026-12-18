@@ -446,6 +446,7 @@
           rows.push({
             el,
             valid,
+            order: rows.length,
             priority,
             identity,
             rowName,
@@ -563,6 +564,13 @@
               uniqueTarget(item, query),
             checked: control.checked
           });
+      }
+      // Prioritize focus and changes when choosing a subset. If all controls fit,
+      // keep document order so returning focus cannot renumber a list of peers.
+      if (!query.scope && !coverage.scanLimited && controls.length === rows.length) {
+        const ordered = [];
+        for (const [index, control] of controls.entries()) ordered[rows[index].order] = control;
+        data.controls = ordered;
       }
       data.text = raw.slice(start, start + 7000);
       while (size() > 10600 && data.text.length)
