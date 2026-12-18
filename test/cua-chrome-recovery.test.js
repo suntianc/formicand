@@ -61,6 +61,43 @@ const view = (pageId, controls, extra = {}) => ({
 });
 const missing = 'await state.a.click({role:"button",name:"Missing",exact:true})';
 
+test("a Chrome wait timeout reports the same observation requirement as the live handle", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const rpc = async (_, params) => {
+    trace.push(params.operation);
+    if (params.operation === "observe") return view("A", params.query?.name === "Later" ? [] : [back]);
+    return { content: [], details: { dispatchStatus: "sent" } };
+  };
+  const failed = await vm.execute(
+    {
+      code: 'const p=cua.chrome.use("A");await p.waitFor({name:"Later"},{timeoutMs:30});await p.click("stale")'
+    },
+    rpc
+  );
+  const tolerant = await vm.execute(
+    {
+      code: 'const p=state.p=cua.chrome.use("A");const w=await p.waitFor({name:"Later"},{timeoutMs:30,allowTimeout:true});return [w.status,w.requiresObservation,await p.click("stale").catch(e=>e.errorCode)]'
+    },
+    rpc
+  );
+  assert.ok(trace.every((op) => op === "observe"));
+  assert.equal(failed.details.errorCode, "wait_timeout");
+  assert.equal(failed.details.dispatchStatus, "not_sent");
+  assert.equal(failed.details.requiresObservation, true);
+  assert.match(failed.details.nextStep, /observe/i);
+  assert.equal(tolerant.details.vmReset, false);
+  assert.deepEqual(tolerant.details.value, ["timeout", true, "observation_required"]);
+  const resumed = await vm.execute(
+    {
+      code: 'const p=state.p;await p.observe();return (await p.click({name:"Back to inbox",exact:true})).dispatchStatus'
+    },
+    rpc
+  );
+  assert.equal(resumed.details.value, "sent");
+  assert.equal(trace.filter((op) => op === "click").length, 1);
+});
+
 test("a miss uses the failed working view even when the last host call read another tab", async (t) => {
   const vm = controller(t);
   const calls = [];

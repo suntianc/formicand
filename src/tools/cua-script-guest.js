@@ -158,6 +158,7 @@ export function installCuaGuest() {
       throw Object.assign(new GuestError("CUA wait condition was not met"), {
         errorCode: "wait_timeout",
         status: value.status,
+        ...(value.requiresObservation && { requiresObservation: true }),
         ...(value.timeoutReason ? { timeoutReason: value.timeoutReason } : {}),
         dispatchStatus: "not_sent"
       });
@@ -589,7 +590,7 @@ export function installCuaGuest() {
         const remaining = end - Date.now();
         if (remaining <= 0) {
           this.requiresObservation = true;
-          return waited({ ...found, status: "timeout" }, options);
+          return waited({ ...found, status: "timeout", requiresObservation: true }, options);
         }
         // Once located, a control can become enabled or checked quickly.
         // Spread very long waits across the cell's host-call budget.
