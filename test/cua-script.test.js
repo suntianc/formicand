@@ -21,6 +21,47 @@ function controller(t) {
   return value;
 }
 
+test("a silent Chrome lookup can return selected state without listing tabs again", async (t) => {
+  const vm = controller(t);
+  let reads = 0;
+  const first = await vm.execute(
+    { code: "const r=await cua.chrome.list(); state.pages=r.pages; r.pages.map(p=>p.title);" },
+    async (_, params) => {
+      assert.equal(params.operation, "list");
+      reads++;
+      return result({ pages: [{ title: "Example", url: "https://private.invalid/" }] });
+    }
+  );
+  assert.equal(first.details.vmReset, false);
+  assert.equal(first.details.value, null);
+  assert.match(first.details.nextStep, /return/);
+  assert.match(first.details.nextStep, /state/);
+  assert.doesNotMatch(JSON.stringify(first.content), /private\.invalid|Example/);
+  const selected = await vm.execute({ code: "return state.pages.map(p=>p.title);" }, unavailable);
+  assert.deepEqual(selected.details.value, ["Example"]);
+  assert.equal(reads, 1);
+  assert.ok(!("nextStep" in selected.details));
+});
+
+test("no return hint for intentional null, logged output, images or dispatched actions", async (t) => {
+  const vm = controller(t);
+  for (const code of [
+    "return null;",
+    "console.log(42);",
+    `await cua.emitImage("${imageRef}");`,
+    'await cua.chrome.use("work").click("button-id");'
+  ]) {
+    const out = await vm.execute({ code }, async (name) =>
+      name === "read_image"
+        ? result({}, [{ type: "image", data: image, mimeType: "image/png" }])
+        : result({ dispatchStatus: "sent" })
+    );
+    assert.equal(out.details.vmReset, false, out.details.error);
+    assert.equal(out.details.value, null);
+    assert.ok(!("nextStep" in out.details), code);
+  }
+});
+
 test("QuickJS counts UTF-8 receipt bytes without dispatch and never splits a character", async (t) => {
   const vm = controller(t);
   const sample = "A\u007f\u0080\u07ff\u0800差异😀\ud800!\udc00\u{10ffff}";

@@ -33,7 +33,7 @@ Formicand opens a throwaway Chromium per task, fully separate from the user's br
 - **Coordinate actions** (click, drag, scroll) must carry the `observationId` of the current screenshot.
 - **Observation modes** are `both`, `aria`, `screenshot` and `none`. Text models use `aria`. For visual models, scripted semantic actions and waits default to `aria`. Opening a page or explicitly observing it defaults to `both`. Request `observation:"both"` on an action when you need that step's image. Known consecutive steps can use `none` and observe at the next checkpoint.
 - **Waits** are explicit conditions: `browser_wait` returns `condition_met` or `timeout`, so a step never rests on a guessed sleep.
-- **Downloads** need `expectDownload: true` on the click. Files land in the task's `visual/downloads/` with path, size and SHA-256, up to 20 MiB each. For text, pass the task-relative `download.path` to `browse_workspace` in `read` mode or resolve it against the task directory before calling `read`.
+- **Downloads** need `expectDownload: true` on the click. Files land in the task's `visual/downloads/` with path, size and SHA-256, up to 20 MiB each. Return `download.path` from the script. To read text outside the script, give this task-relative path to the `browse_workspace` tool in `read` mode or resolve it against the task directory for the `read` tool.
 - **Logins** last only while that throwaway browser lives. Closing, cancelling or restarting means logging in again.
 - At most 8 pages per task in a 1280×800 window.
 
@@ -81,17 +81,19 @@ Window access covers window operations only. It is not a system sandbox for the 
 
 ### CUA scripts
 
-`cua_script({ code, timeoutMs? })` runs asynchronous JavaScript in an isolated QuickJS and turns a settled sequence of steps into one call. It opens together with the `chrome`, `attached_browser`, `browser` or `computer` group. It can only reach the browser and window tools already open, and their checks still apply. A script cannot open a tool group. `cua_reset({})` clears its variables and objects.
+`cua_script({ code, timeoutMs? })` runs asynchronous JavaScript in an isolated QuickJS and turns a settled sequence of steps into one call. It opens together with the `chrome`, `attached_browser`, `browser` or `computer` group. It can only reach the browser and window tools already open, and their checks still apply. Use an explicit `return` to show results. A successful read-only call with no returned value, log or image includes a `nextStep` hint. Return only the needed fields from `state` if already saved. A script cannot open a tool group. `cua_reset({})` clears its variables and objects.
 
 ```javascript
 // First segment: open the page and keep the object in state for later segments.
 state.tab = await cua.browser.open("https://example.com");
+return state.tab.pageId;
 ```
 
 ```javascript
 // After looking at the page and confirming the button name.
 await state.tab.getByLabel("File name").fill("report");
-await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownload: true });
+const result = await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownload: true });
+return result.download?.path ?? result;
 ```
 
 | Object         | Maestro methods                                                                                                                                            |

@@ -524,7 +524,7 @@ export class CuaScriptController {
         runtime = this.runtime!;
       const evaluated = this.slice(cell, () =>
         context.evalCode(
-          `(async () => { try { const value = await (async () => {\n${input.code}\n})(); return __cuaResult({ok:true,value:value === undefined ? null : value}); } catch(error) { return __cuaFailure(error); } })()`,
+          `(async () => { try { const value = await (async () => {\n${input.code}\n})(); return __cuaResult({ok:true,value}); } catch(error) { return __cuaFailure(error); } })()`,
           "cua-cell.js"
         )
       );
@@ -570,8 +570,19 @@ export class CuaScriptController {
             );
           if (Buffer.byteLength(json) + cell.outputBytes > CUA_SCRIPT_LIMITS.outputBytes)
             throw new ScriptFailure("output_limit", "CUA output exceeds the limit");
+          // JSON omits undefined. Keep the public null while distinguishing an
+          // explicit return null from a silent lookup. Never echo guest state.
+          const silent =
+            reply.value === undefined &&
+            !cell.logs.length &&
+            !cell.images.length &&
+            cell.calls.every((call) => call.status === "completed" && !mutates(call));
           const details = {
-            value: reply.value,
+            value: reply.value ?? null,
+            ...(silent && {
+              nextStep:
+                "Use an explicit return to show a result. If saved in state, return just the needed fields."
+            }),
             logs: cell.logs,
             calls: cell.calls.map((call) => ({ ...call })),
             dispatchStatus: certainty(cell),
