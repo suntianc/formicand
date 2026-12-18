@@ -47,7 +47,9 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   );
   const handoffGroups = registerBrowserHandoff(cuaBridge.capturePi, toolContext);
   browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
-  pi.on("agent_end", async () => {
+  // Pi emits agent_end before an automatic retry. Keep the connection and its page IDs
+  // until the turn settles, including on cancellation or exhausted retries.
+  pi.on("agent_settled", async () => {
     await browserTools.releaseHandoff();
   });
   const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);

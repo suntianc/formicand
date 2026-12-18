@@ -421,7 +421,7 @@ test(
 );
 
 test(
-  "text-only Main enables cua, lists tabs in the first script and reads a draft before a guarded switch",
+  "text-only Main lists tabs, reads the original draft and retains the working copy across a model retry",
   { timeout: 60000, skip: process.platform !== "darwin" },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-original-pi-"));
@@ -450,7 +450,7 @@ test(
     await original.goto(url);
     await original.getByLabel("Notes").fill("unsaved test draft");
     const before = context.pages().length;
-    let sourceId, read, afterRead;
+    let sourceId, read, afterRead, script;
     const provider = await modelProtocolFixture("openai-completions", (body, requests) => {
       const last = body.messages.findLast((m) => m.role === "tool");
       const result = last && JSON.parse(withoutMainState(last.content));
@@ -481,7 +481,7 @@ test(
             name: "cua_script",
             arguments: {
               code: `
-         const p=cua.chrome.use("${sourceId}");
+         const p=state.page=cua.chrome.use("${sourceId}");
          const source=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
          const { text }=await p.observe({query:{read:"text",scope:"viewport"}});
          const fields=await p.find({role:"textbox",name:"Notes"});
@@ -499,12 +499,26 @@ test(
          return {text,match:fill.valueMatchesInput,current:current.value,kind:current.pageKind,partial:partial.status,fields:fields.controls.map(c=>c.name),source:source.value,linkedText:linked.text,draft:draft.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
             }
           };
+        case 5:
+          script = result;
+          return { status: 503, error: { message: "Synthetic service temporarily unavailable" } };
+        case 6:
+          return {
+            name: "cua_script",
+            arguments: {
+              code: `
+         const p=state.page;
+         const memo=await p.observe({query:{read:"value",name:"Notes"}});
+         const checked=await p.waitFor({role:"checkbox",name:"Remind"},{checked:true,timeoutMs:1000});
+         return {working:p.pageId,memo:memo.value,checked:checked.status};`
+            }
+          };
         default:
           return { text: "DONE" };
       }
     });
     t.after(() => provider.close());
-    await runBrowserMain({
+    const { stdout } = await runBrowserMain({
       executable: chromium.executablePath(),
       root,
       project,
@@ -518,7 +532,15 @@ test(
     assert.equal(read.pageKind, "source", JSON.stringify(read));
     assert.equal(JSON.parse(read.text).value, "unsaved test draft");
     const messages = provider.requests.at(-1).body.messages;
-    const script = JSON.parse(withoutMainState(messages.findLast((m) => m.role === "tool").content));
+    const resumed = JSON.parse(withoutMainState(messages.findLast((m) => m.role === "tool").content));
+    assert.ok(stdout.includes('"type":"auto_retry_start"'), "Pi must retry the failed request");
+    assert.equal(resumed.vmReset, false, JSON.stringify(resumed));
+    assert.deepEqual(resumed.value, {
+      working: script.value.working,
+      memo: "working memo",
+      checked: "condition_met"
+    });
+    assert.equal(context.pages().length, before + 1);
     assert.equal(script.vmReset, false, JSON.stringify(script));
     assert.match(script.value.text, /Preferences/);
     assert.deepEqual(script.value.fields, ["Notes"]);
