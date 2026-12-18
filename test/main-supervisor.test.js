@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hostname } from "node:os";
-import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
@@ -130,6 +130,57 @@ test("a task with nothing addressed to it is not resumed", async (t) => {
   const result = await supervisor.runCycle();
   assert.equal(result.decisions[0].reason, "no_pending_work");
   assert.deepEqual(launches, []);
+});
+
+/** A job record as start_job leaves it, for a process this test chooses. */
+async function recordJob(root, taskId, pid) {
+  const directory = join(root, taskId, "runs", RUN, "agents", "main", "jobs");
+  await mkdir(directory, { recursive: true });
+  const logPath = join(directory, "job-1.log");
+  await writeFile(logPath, "epoch 3 of 3\n");
+  await writeFile(
+    join(directory, "job-1.json"),
+    JSON.stringify({ jobId: "job-1", command: "train", cwd: root, logPath, pid, startedAt: now() })
+  );
+}
+
+test("a job that ended while no Main ran is reported and brings Main back", async (t) => {
+  const { root, taskId } = await workspace(t, { status: "waiting" });
+  // A pid no running process can have: the job and the Main that started it are gone.
+  await recordJob(root, taskId, 2 ** 30);
+  const { supervisor, launches } = supervisorFor(root);
+
+  assert.equal((await supervisor.runCycle()).resumed, 1);
+  assert.deepEqual(launches, [{ taskId, runId: RUN }]);
+  const [report] = await inboxFor(root, taskId).list("main");
+  assert.equal(report.messageId, "job-finished-job-1");
+  assert.equal(report.payload.type, "job.finished");
+  assert.match(report.payload.tail, /epoch 3 of 3/);
+  assert.ok(report.payload.note, "with its parent gone the job has no exit status, and says so");
+
+  // The next look finds the report already queued and adds none.
+  await supervisor.runCycle();
+  assert.equal((await inboxFor(root, taskId).list("main")).length, 1);
+});
+
+test("a job's end is left to its live Main, and a running job is not news", async (t) => {
+  const { root, taskId } = await workspace(t, { status: "waiting" });
+  await recordJob(root, taskId, 2 ** 30);
+  await writeHeartbeat(root, taskId, RUN);
+  const { supervisor, launches } = supervisorFor(root);
+  assert.equal((await supervisor.runCycle()).decisions[0].reason, "no_pending_work");
+  assert.deepEqual(
+    await inboxFor(root, taskId).list("main"),
+    [],
+    "the live Main is the one that can report the exit code"
+  );
+
+  // This process stands in for a job that is still running.
+  await recordJob(root, taskId, process.pid);
+  const idle = supervisorFor(root, { nowMs: () => Date.now() + HEARTBEAT_STALE_MS * 2 });
+  assert.equal((await idle.supervisor.runCycle()).decisions[0].reason, "no_pending_work");
+  assert.deepEqual(await inboxFor(root, taskId).list("main"), []);
+  assert.deepEqual([...launches, ...idle.launches], []);
 });
 
 test("an already consumed callback is not work", async (t) => {

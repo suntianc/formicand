@@ -622,6 +622,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       );
     });
     await lifecycle.close();
+    jobs.stopWatching();
     await cuaScripts.dispose();
     await browserTools.dispose();
     await persistence.pendingWrites;

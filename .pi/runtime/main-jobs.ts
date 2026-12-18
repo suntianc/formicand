@@ -1,9 +1,12 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { reportFinishedJobs } from "../../dist/src/runtime/job-notices.js";
 import { InboxStore } from "../../dist/src/runtime/scheduler.js";
-import { listJobs } from "../../dist/src/tools/jobs.js";
 import { LocalWorkspaceStore } from "../../dist/src/workspace/workspace-store.js";
-import type { RuntimeToolResult } from "./helpers.ts";
+import { errorMessage, type RuntimeToolResult } from "./helpers.ts";
+
+/** How often a Main looks at jobs it did not start itself while any still runs. */
+const JOB_WATCH_MS = 2_000;
 
 /** Local job tools and their durable completion notifications for one Main Run. */
 export function createMainJobs(
@@ -45,71 +48,41 @@ export function createMainJobs(
     await mkdir(directory, { recursive: true }).catch(() => {});
     return directory;
   };
-  /**
-   * Jobs whose exit Main has already been told about.
-   *
-   * A finished job is Main's cue to decide what comes next, so it arrives the
-   * same way a Subagent's result does — through the Inbox, which wakes Main —
-   * rather than being something Main has to remember to poll for. The set only
-   * suppresses duplicate wakes within a process; the Inbox message id is what
-   * makes the delivery itself idempotent across a restart.
-   */
-  const observedJobs = new Set<string>();
   const mainInbox = new InboxStore(
     join(taskWorkspace, "runs", mainRunId, "agents", "main", "inbox-store.json")
   );
+  const reported = new Set<string>();
+  let watch: NodeJS.Timeout | undefined;
+  // A check that keeps failing the same way is logged once.
+  let lastFailure: string | undefined;
+  const logFailure = (error: unknown) => {
+    const message = errorMessage(error);
+    if (message === lastFailure) return;
+    lastFailure = message;
+    console.error(`[Formicand] Reporting finished background jobs failed: ${message}`);
+  };
 
-  /** Count running jobs and queue a wake for any that finished since the last check. */
+  /**
+   * Count running jobs and queue a wake for any that ended since the last check.
+   *
+   * Main is told the moment a job it started ends (`jobExited`). A job a
+   * previous Main of this Run started has no exit handler here, so while any
+   * job runs this process also looks every few seconds; a job that ended
+   * between two processes is found on the first look.
+   */
   const pollJobs = async (): Promise<number> => {
-    // A jobs folder that does not exist yet lists as empty; a failed read is
-    // not taken for "no running jobs".
-    const jobs = await listJobs({ directory: jobsDirectory });
-    let running = 0;
-    for (const job of jobs) {
-      if (job.state === "running") {
-        running += 1;
-        observedJobs.add(job.jobId);
-        continue;
-      }
-      if (!observedJobs.has(job.jobId)) continue;
-      // Liveness comes from the pid, but the exit code is written by the
-      // spawning process's exit handler, so a job reads as exited a tick
-      // before its outcome lands. Waking Main with "finished, code unknown"
-      // would report a success and a crash identically. An orphan carries a
-      // note instead of a code and is reported as it is, since no later pass
-      // will fill one in.
-      if (job.exitCode === undefined && job.signal === undefined && !job.note) {
-        running += 1;
-        continue;
-      }
-      observedJobs.delete(job.jobId);
-      await mainInbox
-        .enqueue({
-          messageId: `job-finished-${job.jobId}`,
-          recipientAgentId: "main",
-          kind: "external_event",
-          eventId: `event-job-${job.jobId}`,
-          // Below a Subagent question, above an ordinary callback: a finished job
-          // is usually what Main's next decision depends on.
-          priority: 10,
-          state: "ready",
-          payload: {
-            type: "job.finished",
-            jobId: job.jobId,
-            command: job.command,
-            exitCode: job.exitCode,
-            signal: job.signal,
-            elapsedMs: job.elapsedMs,
-            logPath: job.logPath,
-            tail: job.tail,
-            ...(job.note ? { note: job.note } : {})
-          },
-          createdAt: new Date().toISOString()
-        })
-        // eslint-disable-next-line no-restricted-syntax -- 入队失败只丢失这次唤醒通知，作业与日志仍在磁盘上，轮询继续
-        .catch(() => undefined);
-    }
+    const { running } = await reportFinishedJobs({ jobsDirectory, inbox: mainInbox, reported });
+    lastFailure = undefined;
+    if (running && !watch) {
+      watch = setInterval(() => void pollJobs().catch(logFailure), JOB_WATCH_MS);
+      watch.unref();
+    } else if (!running && watch) stopWatching();
     return running;
   };
-  return { jobsDirectory, jobCwd, pollJobs, observedJobs, refuseWithoutLongRunning };
+  const jobExited = () => void pollJobs().catch(logFailure);
+  const stopWatching = () => {
+    clearInterval(watch);
+    watch = undefined;
+  };
+  return { jobsDirectory, jobCwd, pollJobs, jobExited, stopWatching, refuseWithoutLongRunning };
 }

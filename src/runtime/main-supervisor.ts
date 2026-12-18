@@ -10,6 +10,7 @@ import { id, now } from "../domain/types.js";
 import { mainIsAlive, readHeartbeat } from "./main-heartbeat.js";
 import { clearSleep, readSleep } from "./main-sleep.js";
 import { isCancelledCallback } from "./main-inbox-delivery.js";
+import { reportFinishedJobs } from "./job-notices.js";
 
 /**
  * Restarts a Main that stopped while work was still addressed to it.
@@ -185,9 +186,26 @@ export class MainSupervisor {
     // a Task sleeps means the condition it parked on has been met.
     // A cancelled Subagent's callback records a stop; it is read with the next
     // turn and never starts one, so it does not bring a Main back either.
-    const pending = (await inbox.list("main")).filter(
-      (entry) => entry.state !== "consumed" && !isCancelledCallback(entry)
-    );
+    const unread = async () =>
+      (await inbox.list("main")).filter((entry) => entry.state !== "consumed" && !isCancelledCallback(entry));
+    let pending = await unread();
+    // A Main reports the end of the background jobs its Run started. One that
+    // ended while no Main was running has nobody else to report it; the report
+    // queued here brings a Main back to read it like any other message. Only a
+    // Main that is gone is stood in for: a live one is about to write the
+    // job's exit code, which a reader without that process cannot see.
+    if (
+      pending.length === 0 &&
+      !this.options.isRunning?.(taskId) &&
+      !mainIsAlive(await readHeartbeat(this.options.workspaceRoot, taskId), this.options.nowMs?.()) &&
+      (
+        await reportFinishedJobs({
+          jobsDirectory: join(this.options.workspaceRoot, taskId, "runs", runId, "agents", "main", "jobs"),
+          inbox
+        })
+      ).queued
+    )
+      pending = await unread();
     if (pending.length === 0) {
       if (parked) return { taskId, action: "skipped", reason: "parked" };
       return { taskId, action: "skipped", reason: "no_pending_work" };

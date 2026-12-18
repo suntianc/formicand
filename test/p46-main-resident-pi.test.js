@@ -53,13 +53,11 @@ function reasoningStop(response) {
 }
 
 /** Answer with a tool call so one turn spans more than one model request. */
-function toolCall(response, name, args) {
+function toolCall(response, name, args, id = "resident-call") {
   response.writeHead(200, { "content-type": "text/event-stream" });
   stream(response, { role: "assistant" });
   stream(response, {
-    tool_calls: [
-      { index: 0, id: "resident-call", type: "function", function: { name, arguments: JSON.stringify(args) } }
-    ]
+    tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }]
   });
   stream(response, {}, "tool_calls");
   response.end("data: [DONE]\n\n");
@@ -358,6 +356,92 @@ test(
     await f.api(`/api/tasks/${id}/run`, { prompt: "DEAD_OWNER_INPUT" });
     assert.equal((await f.settleTurn(id)).task.status, "completed");
     assert.deepEqual(await readdir(owed), [], "the stale record is retired");
+  }
+);
+
+/**
+ * A model that starts one background job, then answers. The job prints a word
+ * its command does not spell out, so only its report can show it to the model.
+ */
+function jobModel(runsForMs) {
+  const command = `"${process.execPath}" -e "setTimeout(() => console.log('JOB' + '_DONE'), ${runsForMs})"`;
+  const steps = [
+    ["grant_capabilities", { longRunning: true, reason: "a long build" }],
+    ["enable_tools", { groups: ["jobs"] }],
+    ["start_job", { command }]
+  ];
+  let step = 0;
+  return ({ body, response }) => {
+    if (JSON.stringify(body.messages).includes("JOB_DONE")) return complete(response, "JOB_REPORTED");
+    if (step < steps.length) {
+      const [name, args] = steps[step];
+      step += 1;
+      return toolCall(response, name, args, `job-call-${step}`);
+    }
+    return complete(response, "JOB_STARTED");
+  };
+}
+
+const sawJobReport = (requests) =>
+  requests.some((body) => JSON.stringify(body.messages).includes("JOB_DONE"));
+
+async function jobReport(f, taskId, runId) {
+  return (await f.readInbox(taskId, runId)).find((message) => message.messageId === "job-finished-job-1");
+}
+
+test(
+  "a job that ends while the resident Main is idle wakes it to report",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, { handle: jobModel(3_000) });
+    const id = "job-ends-idle";
+    await f.createTask(id, "Run a job");
+    const run = await f.api(`/api/tasks/${id}/run`, { prompt: "JOB_FIRST_INPUT" });
+    const waiting = await f.settleTurn(id);
+    assert.equal(waiting.task.status, "waiting", "a running job is outstanding work");
+    assert.equal(waiting.jobs[0].state, "running");
+    const record = await f.mainRecord(id);
+
+    // Nothing but the job's end happens from here on.
+    await waitFor(() => sawJobReport(f.requests), "Main to be told the job ended", 60_000);
+    const completed = await waitFor(async () => {
+      const value = await f.detail(id);
+      return !value.runtime.active && value.task.status === "completed" ? value : undefined;
+    }, "the Task to complete after the report");
+    assert.equal(completed.task.activeRunId, run.runId);
+    assert.equal((await f.mainRecord(id)).pid, record.pid, "the idle Main itself was woken");
+    const report = await jobReport(f, id, run.runId);
+    assert.equal(report.payload.exitCode, 0, "the Main that started the job reports how it ended");
+    assert.equal(report.state, "consumed");
+  }
+);
+
+test(
+  "a Main that takes over a Run is told when a job the previous Main started ends",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, { handle: jobModel(10_000) });
+    const id = "job-taken-over";
+    await f.createTask(id, "Run a job");
+    const run = await f.api(`/api/tasks/${id}/run`, { prompt: "JOB_FIRST_INPUT" });
+    await f.settleTurn(id);
+    const first = await f.mainRecord(id);
+    await killFixtureMain(first);
+    await idleExit(f, id, first.pid);
+
+    // The job outlives the Main that started it. The next message starts
+    // another Main on the same Run, which has no exit handler for it.
+    const next = await f.api(`/api/tasks/${id}/run`, { prompt: "JOB_SECOND_INPUT" });
+    assert.equal(next.runId, run.runId);
+    const waiting = await f.settleTurn(id);
+    assert.equal(waiting.jobs[0].state, "running", "the job is still running");
+    const second = await f.mainRecord(id);
+    assert.notEqual(second.pid, first.pid);
+
+    await waitFor(() => sawJobReport(f.requests), "the new Main to be told the job ended", 60_000);
+    assert.equal((await f.mainRecord(id)).pid, second.pid, "the Main watching the job read its report");
+    const report = await jobReport(f, id, run.runId);
+    assert.ok(report.payload.note, "with its parent gone the job has no exit status, and says so");
   }
 );
 

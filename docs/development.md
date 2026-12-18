@@ -235,6 +235,8 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 **完成判定由程序做。** 状态和输出落盘后才算完成，不能拿最后一条回复代替。完成判定会检查有没有没结束的派单、后台任务、待回答的提问和未读消息。
 
+**后台任务结束会叫醒 Maestro。** 用 `start_job` 开的后台任务一结束，就有一条 `job.finished` 消息进 Maestro 的收件箱，带退出码和日志末尾（[结束报告](../src/runtime/job-notices.ts)）。开任务的 Maestro 在任务结束时立刻写；任务比开它的进程活得久时，同一 Run 的新 Maestro 在还有任务运行时每 2 秒看一次；结束时没有 Maestro 在跑的，由守护补写，这条消息再把 Maestro 拉起来。后两种拿不到退出码，消息里会说明。
+
 **会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。[工作记录](../src/runtime/session-work.ts)从当前 Pi 分支重建消息、工作树和派单归属。在线换窗和[离线换窗](../src/runtime/main-message-edit.ts)共用[交接页](../src/runtime/session-handoff.ts)。接口已报超限时直接按持久记录交接。
 
 交接页优先保留当前工作的最初要求、最近更正和有修改记录的请求。未归属工作的消息从最新一条开始选取完整原文，按原顺序展示。超出预算时列出省略条数、最早和最新的消息编号。其他工作按最近一次用户请求的时间倒序排列，空间内每项占一行，只列名称、条数和最新编号。可用 `read_history` 按编号回读或用 `search_history` 检索。用户后续更正优先，旧的交付指示不自动授权新工作。

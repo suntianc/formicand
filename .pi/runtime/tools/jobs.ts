@@ -103,11 +103,9 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
             ? resolve(await context.jobCwd(), requested)
             : await context.jobCwd(),
         directory: context.jobsDirectory,
-        shell: true
+        shell: true,
+        onExit: context.jobExited
       });
-      // Record it as seen so the wake only fires for the exit, not for a job
-      // this call has already reported back to Main.
-      context.observedJobs.add(started.jobId);
       const payload = {
         ...started,
         note: "Running in the background. You will be told when it exits; read the log with check_job when you want progress before then."

@@ -71,7 +71,19 @@ export interface StartJobInput extends JobsOptions {
   cwd: string;
   shell?: boolean;
   env?: NodeJS.ProcessEnv;
+  /** Called once the job has ended and its exit is on disk. It must not throw. */
+  onExit?: () => void;
 }
+
+/**
+ * Jobs this process started whose exit it has not written yet.
+ *
+ * Node reaps a child before the exit handler can write its record, so for that
+ * moment the pid is gone and the record says nothing: read from disk alone the
+ * job would look like one that ended unobserved, with its exit code lost. The
+ * process that will write the code knows better and reads it as still running.
+ */
+const exitsToRecord = new Set<string>();
 
 export async function startJob(
   input: StartJobInput
@@ -145,6 +157,8 @@ export async function startJob(
     closeSync(log);
   }
   record.pid = child.pid;
+  const path = recordPath(input.directory, jobId);
+  exitsToRecord.add(path);
   const recorded = writeRecord(input.directory, record);
   // Subscribe before awaiting disk I/O: a short job can exit while its initial
   // record is being written. Persist its exit after that write, in order.
@@ -160,6 +174,10 @@ export async function startJob(
       // eslint-disable-next-line no-restricted-syntax -- 退出记录写失败时日志与 pid 检查仍是权威证据，不能让它变成未处理的 rejection
       .catch(() => {
         /* the log and the pid check remain authoritative */
+      })
+      .finally(() => {
+        exitsToRecord.delete(path);
+        input.onExit?.();
       });
   });
   await recorded;
@@ -197,7 +215,10 @@ export async function jobStatus(
   }
 
   const recordedExit = record.finishedAt !== undefined;
-  const alive = !recordedExit && record.pid !== undefined && pidAlive(record.pid);
+  const alive =
+    !recordedExit &&
+    record.pid !== undefined &&
+    (exitsToRecord.has(recordPath(input.directory, record.jobId)) || pidAlive(record.pid));
   const finishedMs = record.finishedAt ? Date.parse(record.finishedAt) : undefined;
   return {
     jobId: record.jobId,
