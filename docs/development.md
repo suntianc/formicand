@@ -175,11 +175,11 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。直接工具与脚本查找目标和容器时都支持 Playwright `getByRole` 的角色，包括表头、导航区和工具栏。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
 
-隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
+隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本和直接工具的角色名称、标签、文本默认完整匹配，显式传 `exact:false` 可做不区分大小写的子串匹配，例如 `getByText("处理中",{exact:false})`。容器和目标分别指定，`testId` 始终完整匹配。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
 
 复选框和开关用 `desiredChecked` 指定目标状态，仅适用于单次左键点击。已经符合时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
 
-隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。列表沿用页面观察中的 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
+隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。每次 `open` 都新建标签。观察和列表都返回从 1 开始的 `openedOrder`，同网址的页面可以按打开顺序区分，关闭标签后保留原顺序号。列表还包含 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 
 脚本捕获隔离浏览器的定位错误时，若回执明确为 `dispatchStatus:"not_sent"` 且 `requiresObservation:false`，可直接指定新的语义目标。浏览器重新定位，不重放上一次动作。空的框架 ID 和显式传入的空截图 ID 会在发送前报错。
 

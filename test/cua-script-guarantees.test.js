@@ -198,6 +198,75 @@ test("a missing SDK frame ID never falls back to a control on the main page", as
 });
 
 test(
+  "isolated locators honor explicit partial text without silently choosing a duplicate",
+  browserTestOptions,
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-sdk-partial-"));
+    const fixture = await browserFixture();
+    const browser = new BrowserUse({ taskDirectory: root });
+    const vm = new CuaScriptController();
+    t.after(async () => {
+      await vm.dispose();
+      await browser.dispose();
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const opened = await browser.execute("browser_open", { url: fixture.url, observation: "aria" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+      <p>Current count 24</p>
+      <button onclick="record('exact')">Export</button>
+      <section aria-label="Primary account">
+        <label>Color scheme<select><option>Dark</option><option>Light</option></select></label>
+        <button onclick="record('scoped')">Export CSV</button>
+      </section>
+      <script>window.hits=[];function record(key){window.hits.push(key)}</script>`);
+    const dispatch = async (name, params, signal) => result(await browser.execute(name, params, signal));
+    const prefix = `const t=cua.browser.use(${JSON.stringify(opened.pageId)});`;
+    const out = await vm.execute(
+      {
+        code:
+          prefix +
+          `
+      const status=await t.getByText("current count",{exact:false}).waitFor({timeoutMs:300,observation:"none"});
+      const errors=[];
+      for(const action of [
+        ()=>t.getByText("Export",{exact:false}).click(),
+        ()=>t.getByRole("button",{name:"export",exact:false}).click(),
+        ()=>t.getByLabel("Color",{exact:undefined}).click(),
+        ()=>t.getByText("Export",{exat:false}).click(),
+        ()=>t.getByTestId("Export",{exact:false}).click(),
+      ]){try{await action()}catch(e){errors.push([e.errorCode,e.dispatchStatus])}}
+      await t.getByText("Export").click({observation:"none"});
+      const section=t.getByRole("region",{name:"primary",exact:false});
+      await section.getByLabel("scheme",{exact:false}).select("Light",{observation:"none"});
+      await section.getByRole("button",{name:"CSV",exact:false}).click({observation:"aria"});
+      return {match:status.status,errors};`
+      },
+      dispatch
+    );
+    assert.equal(out.isError, undefined, JSON.stringify(out.details));
+    assert.equal(out.details.value.match, "condition_met");
+    assert.deepEqual(out.details.value.errors, [
+      ["ambiguous_target", "not_sent"],
+      ["ambiguous_target", "not_sent"],
+      ["invalid_argument", "not_sent"],
+      ["invalid_argument", "not_sent"],
+      ["invalid_argument", "not_sent"]
+    ]);
+    assert.deepEqual(await page.evaluate(() => window.hits), ["exact", "scoped"]);
+    assert.equal(await page.locator("select").inputValue(), "Light");
+    await assert.rejects(
+      browser.execute("browser_act", {
+        pageId: opened.pageId,
+        action: { type: "click", target: { kind: "text", text: "  ", exact: false, nth: 0 } }
+      }),
+      (e) => e.errorCode === "invalid_argument" && e.dispatchStatus === "not_sent"
+    );
+  }
+);
+
+test(
   "real Chromium SDK composes scoped/nth/frame locators, cheap actions and fresh coordinate input",
   browserTestOptions,
   async (t) => {

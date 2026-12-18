@@ -166,13 +166,14 @@ test(
     assert.equal(results[6].calls[0].operation, "list");
     assert.equal(results[6].calls[0].toolName, "browser_observe");
     assert.deepEqual(results[6].value, {
-      pages: [{ pageId, url: fixture.url }],
+      pages: [{ pageId, openedOrder: 1, url: fixture.url }],
       keys: [],
       process: "undefined",
       require: "undefined",
       fetch: "undefined"
     });
     assert.equal(results[7].pageId, pageId);
+    assert.equal(results[7].openedOrder, 1);
     assert.ok(results[7].ariaSnapshot.includes("Saved Script Flow"));
     assert.equal(results[7].ariaSnapshot.includes("incorrect duplicate"), false);
     const download = results[3].value.download;

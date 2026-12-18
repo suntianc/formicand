@@ -231,19 +231,26 @@ export function installCuaGuest() {
       return call("computer_release", { sessionId: this.sessionId });
     }
   }
-  function roleTarget(role, options) {
-    if (options === undefined) return { kind: "role", role };
-    const { settings, rest } = splitInput(options, ["name", "nth", "exact"]);
+  function locatorTarget(kind, value, options = {}) {
+    const { settings, rest } = splitInput(
+      options,
+      kind === "role" ? ["name", "nth", "exact"] : ["nth", "exact"]
+    );
     if (
       ownKeys(rest).length ||
-      (hasOwn(settings, "exact") && settings.exact !== true) ||
-      (!hasOwn(settings, "name") && !hasOwn(settings, "nth"))
+      (hasOwn(settings, "exact") && typeof settings.exact !== "boolean") ||
+      (kind === "testId" && settings.exact === false)
     )
       invalidTarget(
-        "Use getByRole(role) or getByRole(role, {name, nth}) with an exact name. Chain locators to narrow the scope."
+        "Use name for roles, exact:false for partial names, labels or text, and zero-based nth for a known match. Test IDs are exact."
       );
     if (hasOwn(settings, "name")) requiredText(settings.name, "Use a nonempty control name.");
-    return { kind: "role", role, ...optionsFor(settings, ["name", "nth"]) };
+    return {
+      kind,
+      ...(kind === "role" ? { role: value } : { text: value }),
+      ...optionsFor(settings, ["name", "nth"]),
+      ...(settings.exact === false ? { exact: false } : {})
+    };
   }
   // JSON drops undefined properties. Check the optional constraints before
   // crossing the bridge so a narrow request cannot become a broader one.
@@ -294,16 +301,16 @@ export function installCuaGuest() {
       return new Locator(this.tab, { ...target, scope: [...scope, atom], ...(frameId ? { frameId } : {}) });
     }
     getByRole(role, options) {
-      return this.locator(roleTarget(role, options));
+      return this.locator(locatorTarget("role", role, options));
     }
-    getByLabel(text) {
-      return this.locator({ kind: "label", text });
+    getByLabel(text, options) {
+      return this.locator(locatorTarget("label", text, options));
     }
-    getByText(text) {
-      return this.locator({ kind: "text", text });
+    getByText(text, options) {
+      return this.locator(locatorTarget("text", text, options));
     }
-    getByTestId(text) {
-      return this.locator({ kind: "testId", text });
+    getByTestId(text, options) {
+      return this.locator(locatorTarget("testId", text, options));
     }
     click(options = {}) {
       return this.tab.act({ type: "click", target: this.target }, options);
@@ -428,16 +435,16 @@ export function installCuaGuest() {
       return new Locator(this, { ...target, ...(this.frameId ? { frameId: this.frameId } : {}) });
     }
     getByRole(role, options) {
-      return this.locator(roleTarget(role, options));
+      return this.locator(locatorTarget("role", role, options));
     }
-    getByLabel(text) {
-      return this.locator({ kind: "label", text });
+    getByLabel(text, options) {
+      return this.locator(locatorTarget("label", text, options));
     }
-    getByText(text) {
-      return this.locator({ kind: "text", text });
+    getByText(text, options) {
+      return this.locator(locatorTarget("text", text, options));
     }
-    getByTestId(text) {
-      return this.locator({ kind: "testId", text });
+    getByTestId(text, options) {
+      return this.locator(locatorTarget("testId", text, options));
     }
   }
   // Some scripts follow the outer tool's result.value convention. Keep it out

@@ -66,7 +66,7 @@ test(
             pageId,
             condition: {
               type: "element",
-              target: { kind: "text", text: "Saved Pi Chromium" },
+              target: { kind: "text", text: "saved pi", exact: false },
               state: "visible"
             },
             timeoutMs: 500
@@ -197,13 +197,13 @@ test(
           arguments: {
             code: `
     const tab=await cua.browser.open(${JSON.stringify(fixture.url)});
-    await tab.getByLabel('Name').fill('No pixels');
+    await tab.getByLabel('ame',{exact:false}).fill('No pixels');
     await tab.getByRole('button',{name:'Save'}).click();
     const saved=tab.observation.ariaSnapshot;
     const {pages}=await cua.browser.list();
     const refused=await tab.clickAt(4,4).catch(e=>e.errorCode);
     const image=await cua.emitImage('img_11111111-1111-4111-8111-111111111111').catch(e=>e.errorCode);
-    return {saved,refused,image,listed:pages.length===1&&pages[0].pageId===tab.pageId};`
+    return {saved,refused,image,listed:pages.length===1&&pages[0].openedOrder===1&&pages[0].pageId===tab.pageId};`
           }
         };
       return { text: "TEXT_BROWSER_VERIFIED" };

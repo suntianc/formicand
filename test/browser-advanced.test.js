@@ -44,7 +44,8 @@ test(
     ]) {
       await assert.rejects(controller.execute("browser_observe", invalid), error("invalid_argument"));
     }
-    assert.deepEqual(await list(), { pages: [{ pageId, url: opened.url }] });
+    assert.equal(opened.openedOrder, 1);
+    assert.deepEqual(await list(), { pages: [{ pageId, openedOrder: 1, url: opened.url }] });
     await controller.execute("browser_act", {
       pageId,
       observationId: opened.observationId,
@@ -60,7 +61,17 @@ test(
       [pageId, extra.pageId]
     );
     await controller.execute("browser_close", { pageId });
-    assert.deepEqual(await list(), { pages: [{ pageId: extra.pageId, url: extra.url }] });
+    assert.deepEqual(await list(), { pages: [{ pageId: extra.pageId, openedOrder: 2, url: extra.url }] });
+    const duplicate = await controller.execute("browser_open", { url: extra.url, observation: "none" });
+    assert.deepEqual((await list()).pages, [
+      { pageId: extra.pageId, openedOrder: 2, url: extra.url },
+      { pageId: duplicate.pageId, openedOrder: 3, url: extra.url }
+    ]);
+    assert.equal(
+      (await controller.execute("browser_observe", { pageId: extra.pageId, observation: "aria" }))
+        .openedOrder,
+      2
+    );
     await controller.reset();
     assert.deepEqual(await list(), { pages: [] });
   }

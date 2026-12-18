@@ -70,7 +70,8 @@ export class BrowserUse {
   private disposed = false;
   private generation = 0;
   private readonly pages = new Map<string, Page>();
-  private readonly pageIds = new WeakMap<Page, string>();
+  private readonly pageInfo = new WeakMap<Page, { pageId: string; openedOrder: number }>();
+  private nextOpenOrder = 1;
   private readonly openers = new Map<string, string>();
   private readonly frameIds = new WeakMap<Frame, string>();
   private readonly observationEpochs = new WeakMap<Page, number>();
@@ -158,7 +159,7 @@ export class BrowserUse {
               "Browser Use supports at most 8 pages per Task controller"
             );
           const page = await this.context!.newPage();
-          const pageId = this.pageIds.get(page) ?? this.registerPage(page);
+          const pageId = this.registerPage(page);
           if (!pageId || page.isClosed())
             throw new BrowserUseError("page_limit", "Browser page limit reached");
           try {
@@ -426,14 +427,15 @@ export class BrowserUse {
   private pageList() {
     return [...this.pages].map(([pageId, page]) => ({
       pageId,
+      openedOrder: this.pageInfo.get(page)?.openedOrder,
       ...(this.openers.has(pageId) ? { openerPageId: this.openers.get(pageId) } : {}),
       url: page.url().slice(0, 8192),
       ...(page.url().length > 8192 ? { urlTruncated: true } : {})
     }));
   }
   private registerPage(page: Page): string | undefined {
-    const existing = this.pageIds.get(page);
-    if (existing) return existing;
+    const existing = this.pageInfo.get(page);
+    if (existing) return existing.pageId;
     if (this.pages.size >= 8 || this.disposed) {
       this.event({ type: "popup", status: "closed_page_limit", url: page.url().slice(0, 2048) });
       // eslint-disable-next-line no-restricted-syntax -- 超出页面上限的弹出页只做关闭清理，关闭失败不影响已记录 closed_page_limit 事件与后续登记流程
@@ -444,7 +446,7 @@ export class BrowserUse {
     }
     const pageId = `page_${randomUUID()}`;
     this.pages.set(pageId, page);
-    this.pageIds.set(page, pageId);
+    this.pageInfo.set(page, { pageId, openedOrder: this.nextOpenOrder++ });
     this.observationEpochs.set(page, 0);
     const invalidate = () => {
       this.observationEpochs.set(page, (this.observationEpochs.get(page) ?? 0) + 1);
@@ -469,7 +471,7 @@ export class BrowserUse {
     const registration = page
       .opener()
       .then((opener) => {
-        const openerPageId = opener && this.pageIds.get(opener);
+        const openerPageId = opener && this.pageInfo.get(opener)?.pageId;
         if (openerPageId && this.pages.has(pageId)) {
           this.openers.set(pageId, openerPageId);
           this.event({ type: "popup", status: "opened", url: page.url().slice(0, 2048) });
@@ -593,21 +595,22 @@ export class BrowserUse {
     await this.launching;
     signal.throwIfAborted();
   }
-  private byLabel(root: Frame | Locator, text: string): Locator {
+  private byLabel(root: Frame | Locator, text: string, exact: boolean): Locator {
     // A wrapping label includes the option strings in its text but the select's
     // accessible name excludes them. Union before applying uniqueness or nth.
-    const options = { name: text, exact: true };
+    const options = { name: text, exact };
     const selects = root.getByRole("combobox", options).or(root.getByRole("listbox", options));
-    return root.getByLabel(text, { exact: true }).or(selects.and(root.locator("label select")));
+    return root.getByLabel(text, { exact }).or(selects.and(root.locator("label select")));
   }
   private atom(root: Frame | Locator, target: BrowserLocatorAtom): Locator {
+    const exact = target.kind === "testId" || target.exact !== false;
     const locator =
       target.kind === "role"
-        ? root.getByRole(target.role, { name: target.name, exact: true })
+        ? root.getByRole(target.role, { name: target.name, exact })
         : target.kind === "label"
-          ? this.byLabel(root, target.text)
+          ? this.byLabel(root, target.text, exact)
           : target.kind === "text"
-            ? root.getByText(target.text, { exact: true })
+            ? root.getByText(target.text, { exact })
             : root.getByTestId(target.text);
     return target.nth === undefined ? locator : locator.nth(target.nth);
   }
@@ -753,6 +756,7 @@ export class BrowserUse {
     const frames = page.frames();
     return {
       pageId,
+      openedOrder: this.pageInfo.get(page)?.openedOrder,
       frameId: this.frameId(frame),
       observationMode: mode,
       observationStatus: mode === "none" ? "omitted" : "captured",

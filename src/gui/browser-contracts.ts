@@ -93,11 +93,13 @@ const role = z.enum([
   "treeitem"
 ]);
 const nth = z.number().int().min(0).max(10000).optional();
+const matchText = text.regex(/\S/, "Use nonblank locator text");
+const match = { exact: z.boolean().optional(), nth };
 const atoms = [
-  z.object({ kind: z.literal("role"), role, name: text.optional(), nth }).strict(),
-  z.object({ kind: z.literal("label"), text, nth }).strict(),
-  z.object({ kind: z.literal("text"), text, nth }).strict(),
-  z.object({ kind: z.literal("testId"), text, nth }).strict()
+  z.object({ kind: z.literal("role"), role, name: matchText.optional(), ...match }).strict(),
+  z.object({ kind: z.literal("label"), text: matchText, ...match }).strict(),
+  z.object({ kind: z.literal("text"), text: matchText, ...match }).strict(),
+  z.object({ kind: z.literal("testId"), text: matchText, nth }).strict()
 ] as const;
 const atom = z.discriminatedUnion("kind", atoms);
 const context = { scope: z.array(atom).max(4).optional(), frameId: text.optional() };
