@@ -197,6 +197,177 @@ test("a missing SDK frame ID never falls back to a control on the main page", as
   assert.deepEqual(calls, []);
 });
 
+async function isolatedFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "formicand-sdk-locator-"));
+  const fixture = await browserFixture();
+  const browser = new BrowserUse({ taskDirectory: root });
+  const vm = new CuaScriptController();
+  t.after(async () => {
+    await vm.dispose();
+    await browser.dispose();
+    await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const calls = [];
+  const dispatch = async (name, params, signal) => {
+    calls.push({ name, params });
+    return result(await browser.execute(name, params, signal));
+  };
+  return { browser, vm, fixture, calls, dispatch };
+}
+
+test(
+  "isolated tab shortcuts respect explicit scopes, field labels, frame IDs and duplicate guards",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, calls, dispatch } = await isolatedFixture(t);
+    const output = await vm.execute(
+      {
+        code: `const t=await cua.browser.open(${JSON.stringify(fixture.url)}+'advanced',{observation:"aria"});
+    const frame=t.frame(t.observation.frames.find(f=>f.name==="editor").frameId);
+    const q={role:"button",name:"Save"};
+    const errors=[];
+    for(const act of [
+      ()=>t.click({...q,within:undefined}),
+      ()=>t.click({...q,within:{role:"region",name:undefined}}),
+      ()=>t.click({...q,within:{role:"region"},scope:[]}),
+      ()=>t.click({...q,name:()=>"Save",nth:0}),
+      ()=>t.click({...q,name:/save/i,nth:0}),
+      ()=>t.click({...q,nth:undefined}),
+      ()=>frame.click(t.getByRole("button",{name:"Save",nth:0})),
+      ()=>t.click(q)
+    ]){try{await act();errors.push("miss")}catch(e){errors.push([e.errorCode,e.dispatchStatus])}}
+    const second={...q,within:{role:"region",name:"Second"}};
+    await t.waitFor(second,{state:"enabled"});
+    const r=await t.click(second,{observation:"aria"});
+    const child=await frame.click(q,{observation:"aria"});
+    await t.select({kind:"label",text:"Sort by"},"size");
+    const field={role:"textbox",name:"Deferred notes"};
+    await t.click({role:"button",name:"Unlock notes"});
+    await t.fill(field,"Draft");
+    await t.press(field,"End");
+    return {errors,one:r.observation.ariaSnapshot,two:child.observation.ariaSnapshot};`
+      },
+      dispatch
+    );
+    assert.equal(output.isError, undefined, JSON.stringify(output.details));
+    assert.deepEqual(output.details.value.errors, [
+      ...Array(7).fill(["invalid_argument", "not_sent"]),
+      ["ambiguous_target", "not_sent"]
+    ]);
+    assert.match(output.details.value.one, /Second saved/);
+    assert.match(output.details.value.two, /Frame saved/);
+    const page = browser.context.pages()[0];
+    assert.equal(await page.locator("select").inputValue(), "size");
+    assert.equal(await page.locator("input#deferred-edit").inputValue(), "Draft");
+    assert.deepEqual(
+      calls.filter((c) => c.name === "browser_act").map((c) => c.params.action.type),
+      ["click", "click", "click", "select", "click", "fill", "press"]
+    );
+  }
+);
+
+test(
+  "isolated waits share live tab, frame and scoped locator targets without guessing a duplicate",
+  browserTestOptions,
+  async (t) => {
+    const { vm, fixture, calls, dispatch } = await isolatedFixture(t);
+    const read = await vm.execute(
+      {
+        code: `
+      const t=state.tab=await cua.browser.open(${JSON.stringify(fixture.url)}+'advanced',{observation:"aria"});
+      const f=t.frame(t.observation.frames.find(x=>x.name==="editor").frameId);
+      const all=t.getByRole("button",{name:"Save"});
+      const first=t.getByRole("region",{name:"First"}).getByRole("button",{name:"Save"});
+      const counts=[await all.count(), await first.count(),await f.getByRole("button",{name:"Save"}).count(),await t.getByText("Nonexistent").count()];
+      const matched=await t.waitFor({role:"combobox"},{timeoutMs:500});
+      const ready=await t.waitFor(first,{state:"enabled"});
+      const child=await f.waitFor({kind:"text",text:"ready",exact:false});
+      const absent=await t.getByRole("button",{name:"Commit entry"}).waitFor({count:0});
+      const duplicate=await t.waitFor({role:"button",name:"Save"}).catch(e=>e.errorCode);
+      return {counts,match:matched.status,enabled:ready.status,child:child.observation.ariaSnapshot,absent:absent.count,duplicate};`
+      },
+      dispatch
+    );
+    assert.equal(read.isError, undefined, JSON.stringify(read.details));
+    assert.deepEqual(read.details.value.counts, [2, 1, 1, 0]);
+    assert.equal(read.details.value.match, "condition_met");
+    assert.equal(read.details.value.enabled, "condition_met");
+    assert.match(read.details.value.child, /Frame ready/);
+    assert.equal(read.details.value.absent, 0);
+    assert.equal(read.details.value.duplicate, "ambiguous_target");
+    assert.equal(calls.filter((c) => c.name === "browser_act").length, 0);
+    assert.ok(calls.slice(1, 5).every((c) => c.params.observation === "none"));
+    const again = await vm.execute(
+      {
+        code: `const t=state.tab;
+      await t.observe({observation:"aria"});
+      await t.getByRole("button",{name:"Load entry"}).click({observation:"aria"});
+      const pending=t.getByRole("button",{name:"Commit entry"});
+      const found=await pending.waitFor({count:1,timeoutMs:3000,observation:"aria"});
+      const expired=await pending.waitFor({count:2,timeoutMs:140,allowTimeout:true});
+      return [found.status,found.count,expired.status,expired.count];`
+      },
+      dispatch
+    );
+    assert.deepEqual(again.details.value, ["condition_met", 1, "timeout", 1], JSON.stringify(again.details));
+    const guarded = await vm.execute(
+      {
+        code: `const save=state.tab.getByRole("button",{name:"Commit entry"});
+      await save.waitFor({count:2,timeoutMs:140});
+      await save.click();`
+      },
+      dispatch
+    );
+    assert.equal(guarded.details.errorCode, "wait_timeout");
+    assert.equal(calls.filter((c) => c.name === "browser_act").length, 1);
+  }
+);
+
+test("isolated waits retain the requested count and reject incompatible bindings before action", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  const sent = [];
+  const output = await vm.execute(
+    {
+      code: `const t=cua.browser.use("one");
+    const b=t.getByRole("button",{name:"Save"});
+    const other=cua.browser.use("two");
+    const f=t.frame("frameB");
+    const errors=[];
+    for (const action of [
+      ()=>other.waitFor(b),
+      ()=>f.waitFor(b),
+      ()=>t.waitFor({role:"button",name:undefined}),
+      ()=>b.waitFor({count:undefined}),
+      ()=>b.waitFor({count:()=>2}),
+      ()=>b.waitFor({count:-1}),
+      ()=>t.waitFor({role:"button",count:1},{count:2}),
+      ()=>b.waitFor({count:0,state:"visible"}),
+      ()=>b.waitFor({cout:2})
+    ]){try{await action(); errors.push("missed")}catch(e){errors.push([e.errorCode,e.dispatchStatus])}}
+    const w=await b.waitFor({count:2,timeoutMs:150});
+    return {errors,count:w.count};`
+    },
+    async (name, params) => {
+      sent.push([name, params]);
+      return result({ status: "condition_met", count: 2 });
+    }
+  );
+  assert.deepEqual(output.details.value.errors, Array(9).fill(["invalid_argument", "not_sent"]));
+  assert.equal(output.details.value.count, 2);
+  assert.deepEqual(sent, [
+    [
+      "browser_wait",
+      {
+        pageId: "one",
+        condition: { type: "count", target: { kind: "role", role: "button", name: "Save" }, value: 2 },
+        timeoutMs: 150
+      }
+    ]
+  ]);
+});
+
 test(
   "isolated locators honor explicit partial text without silently choosing a duplicate",
   browserTestOptions,

@@ -46,6 +46,8 @@ test("CUA dispatch uses the registered tool with this cell's context and recheck
     f.ctx
   );
   assert.equal(unavailable.details.errorCode, "tool_unavailable");
+  assert.match(unavailable.details.error, /enable_tools.*browser/);
+  assert.equal(unavailable.details.dispatchStatus, "not_sent");
   assert.equal(calls.length, 0);
   f.active.add("browser_open");
   const controller = new AbortController();

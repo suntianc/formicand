@@ -772,8 +772,8 @@ export class CuaScriptController {
           failure.message === "not a function" && {
             apiHint:
               "Check the receiver. await cua.browser.list() and await cua.chrome.list() return {pages}. " +
-              "For an isolated tab, use const t=cua.browser.use(pageId), (await t.observe()).ariaSnapshot or await t.close(). " +
-              "On a locator from t.getByRole, getByLabel, getByText or getByTestId use nth, waitFor, click, fill, press or select. " +
+              "For an isolated tab, use const t=cua.browser.use(pageId), (await t.observe()).ariaSnapshot or await t.close(). Wait with await t.waitFor({role,name}). " +
+              "On a locator from t.getByRole, getByLabel, getByText or getByTestId use count, nth, waitFor, click, fill, press or select. " +
               "For Chrome use const p=cua.chrome.use(pageId), await p.observe(), (await p.find(query)).count or await p.waitFor(query). " +
               "The window from cua.computer.use(sessionId) has observe, wait, act and release."
           }),

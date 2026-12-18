@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CuaScriptController, CUA_SCRIPT_LIMITS } from "../dist/src/tools/cua-script.js";
 import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
+import { handoffFeedback } from "../dist/src/kit/browser/browser-observation.js";
 
 const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const imageRef = "img_11111111-1111-4111-8111-111111111111";
@@ -1056,6 +1057,39 @@ test("Chrome list exposes the same pages through either result shape without a s
     result({ ...listing, value: "supplied" })
   );
   assert.equal(occupied.details.value, "supplied");
+});
+
+test("reading original text distinguishes field values without an extra read", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const output = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("original");
+    const page=await p.observe({target:"source"});
+    const selected=await p.observe({target:"source",query:{read:"selection"}});
+    const draft=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
+    const work=await p.observe();
+    return [page.text,page.fieldReadHint,"value" in page,selected.fieldReadHint||null,draft.fieldReadHint||null,draft.value,work.fieldReadHint||null];`
+    },
+    async (_, params) => {
+      trace.push(params.query?.read);
+      return result(
+        handoffFeedback(params, {
+          ok: true,
+          pageKind: params.target === "source" ? "source" : "working",
+          pageId: params.target === "source" ? "original" : "copy",
+          text: JSON.stringify(
+            params.query?.read === "value" ? { value: "only after a named read" } : { text: "Notes" }
+          )
+        })
+      );
+    }
+  );
+  const [text, hint, ...rest] = output.details.value;
+  assert.equal(text, "Notes");
+  assert.match(hint, /target.*source.*query.*read.*value.*name.*limit/);
+  assert.deepEqual(rest, [false, null, null, "only after a named read", null]);
+  assert.deepEqual(trace, ["text", "selection", "value", undefined]);
 });
 
 test("working observations expose their payload once and preserve original field values", async (t) => {

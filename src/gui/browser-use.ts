@@ -34,6 +34,7 @@ export interface BrowserUseOptions {
   headless?: boolean;
   maxDownloadBytes?: number;
 }
+type ConditionSample = { met: boolean; count?: number };
 type Dispatch = "not_sent" | "sent" | "unknown";
 const MAX_SNAPSHOT_CHARS = 64_000;
 
@@ -187,16 +188,21 @@ export class BrowserUse {
           if (condition.type === "url") browserUrl(condition.url);
           else if (value.frameId) condition.target.frameId ??= value.frameId;
           const started = Date.now();
-          let met = false;
+          let sample: ConditionSample;
           for (;;) {
             combined.throwIfAborted();
-            met = await this.matches(page, condition);
-            if (met || Date.now() >= end) break;
+            sample = await this.checkCondition(page, condition);
+            if (sample.met || Date.now() >= end) break;
             await delay(Math.min(50, remaining()), undefined, { signal: combined });
           }
           return await this.after(
             value.pageId!,
-            { status: met ? "condition_met" : "timeout", elapsedMs: Date.now() - started, condition },
+            {
+              status: sample.met ? "condition_met" : "timeout",
+              elapsedMs: Date.now() - started,
+              condition,
+              ...(sample.count !== undefined ? { count: sample.count } : {})
+            },
             remaining(),
             combined,
             mode,
@@ -689,21 +695,23 @@ export class BrowserUse {
       throw error;
     }
   }
-  private async matches(page: Page, condition: BrowserCondition) {
-    if (condition.type === "url") return page.url() === browserUrl(condition.url);
+  private async checkCondition(page: Page, condition: BrowserCondition): Promise<ConditionSample> {
+    if (condition.type === "url") return { met: page.url() === browserUrl(condition.url) };
     const target = await this.locator(page, condition.target),
       count = await target.count();
+    if (condition.type === "count")
+      return { met: condition.value === undefined || count === condition.value, count };
     if (count > 1)
       throw new BrowserUseError(
         "ambiguous_target",
         "Wait locator matched multiple elements; specify one unique target"
       );
-    if (condition.state === "detached") return count === 0;
-    if (condition.state === "hidden") return count === 0 || !(await target.isVisible());
-    if (!count) return false;
-    if (condition.state === "attached") return true;
-    if (condition.state === "enabled") return target.isEnabled();
-    return target.isVisible();
+    if (condition.state === "detached") return { met: count === 0 };
+    if (condition.state === "hidden") return { met: count === 0 || !(await target.isVisible()) };
+    if (!count) return { met: false };
+    if (condition.state === "attached") return { met: true };
+    if (condition.state === "enabled") return { met: await target.isEnabled() };
+    return { met: await target.isVisible() };
   }
   private async observe(
     pageId: string,

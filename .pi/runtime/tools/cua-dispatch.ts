@@ -95,8 +95,13 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
     if (name === "read_image" && !ctx.model?.input.includes("image"))
       return failed("image_input_required", "当前模型不接收图片，请使用语义观察。");
     const tool = tools.get(name);
-    if (!tool || !pi.getActiveTools().includes(name))
-      return failed("tool_unavailable", `${name} 当前未启用；脚本不能启用工具或扩大授权`);
+    if (!tool || !pi.getActiveTools().includes(name)) {
+      const hint =
+        tool && name.startsWith("browser_") && name !== "browser_handoff"
+          ? "在脚本外用 enable_tools 选择 browser 启用隔离浏览器，并保留仍需的分组。"
+          : "脚本只能调用当前已启用的工具。";
+      return failed("tool_unavailable", `${name} 当前未启用。${hint}`);
+    }
     // Scripts may emit archived pixels, but have no file-reading bridge.
     if (
       name === "read_image" &&

@@ -64,7 +64,7 @@ const GROUPS = {
   },
   cua: {
     description:
-      "Run bounded JavaScript with persistent state. Selecting cua alone includes the registered Chrome or Edge extension tool. Browser and computer groups also include scripts. Scripts use active tools only.",
+      "Run bounded JavaScript with persistent state. cua alone includes the registered Chrome or Edge extension. Choose browser for cua.browser. Browser and computer groups already include scripts. Scripts use active tools only.",
     tools: ["cua_script", "cua_reset"]
   },
   computer: {
@@ -326,7 +326,7 @@ export function registerCapabilityTools(
     executionMode: "sequential",
     label: "Load Task Tools",
     description:
-      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. Use chrome first for signed-in tabs and favourites on macOS (text supported), attached_browser on Windows. browser uses isolated Chromium, computer native windows, setup manages skills and MCP. cua alone loads scripting with the registered browser extension. Job and desktop grants still apply.",
+      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. For signed-in tabs and favourites (cua.chrome) use chrome on macOS, attached_browser on Windows. For isolated Chromium (cua.browser) use browser. For native windows use computer. Each includes scripts. cua alone loads scripts with the registered browser extension. setup manages skills and MCP. Job and desktop grants still apply.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),

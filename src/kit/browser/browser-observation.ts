@@ -190,9 +190,21 @@ export function handoffDescription(windows = false) {
 }
 
 export function handoffFeedback(
-  input: { operation: string; pageId?: string; expectDownload?: boolean },
+  input: { operation: string; pageId?: string; expectDownload?: boolean } & ObservationOptions,
   result: Record<string, unknown>
 ): Record<string, unknown> {
+  if (
+    input.operation === "observe" &&
+    input.target === "source" &&
+    (input.query?.read ?? "text") === "text" &&
+    result.ok === true &&
+    result.pageKind === "source"
+  )
+    return {
+      ...result,
+      fieldReadHint:
+        "原页正文不含表单值。读取指定草稿时保留 target:'source'，用 query:{read:'value',name:'完整字段名'}，省略 limit。"
+    };
   if (!maySendInput("browser_handoff", input.operation) || input.operation === "release") return result;
   const dispatchStatus = result.dispatchStatus ?? (result.ok ? "sent" : "unknown");
   const pageId =

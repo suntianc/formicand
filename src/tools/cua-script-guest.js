@@ -244,7 +244,8 @@ export function installCuaGuest() {
       invalidTarget(
         "Use name for roles, exact:false for partial names, labels or text, and zero-based nth for a known match. Test IDs are exact."
       );
-    if (hasOwn(settings, "name")) requiredText(settings.name, "Use a nonempty control name.");
+    if (hasOwn(settings, "name"))
+      requiredText(settings.name, "Use a nonempty name string. For a substring use exact:false.");
     return {
       kind,
       ...(kind === "role" ? { role: value } : { text: value }),
@@ -252,13 +253,16 @@ export function installCuaGuest() {
       ...(settings.exact === false ? { exact: false } : {})
     };
   }
-  // JSON drops undefined properties. Check the optional constraints before
+  // JSON drops non-serializable properties. Check the optional constraints before
   // crossing the bridge so a narrow request cannot become a broader one.
   function checkLocator(target) {
     if (!target) return;
     if (hasOwn(target, "frameId")) requiredText(target.frameId, "Use a frame ID from the page observation.");
     for (const atom of [target, ...(Array.isArray(target.scope) ? target.scope : [])]) {
-      if (atom && typeof atom === "object" && ownKeys(atom).some((key) => atom[key] === undefined))
+      if (!atom || typeof atom !== "object") continue;
+      if (hasOwn(atom, "name"))
+        requiredText(atom.name, "Use a nonempty name string. For a substring use exact:false.");
+      if (ownKeys(atom).some((key) => ["undefined", "symbol", "function"].includes(typeof atom[key])))
         invalidTarget("Missing locator value. Check the name, frame ID and zero-based nth.");
     }
   }
@@ -285,6 +289,7 @@ export function installCuaGuest() {
     }
     return input;
   }
+  const waitKeys = ["state", "count", "timeoutMs", "observation", "allowTimeout"];
   class Locator {
     constructor(tab, target) {
       this.tab = tab;
@@ -324,11 +329,22 @@ export function installCuaGuest() {
     select(value, options = {}) {
       return this.tab.act({ type: "select", target: this.target, value }, options);
     }
-    waitFor(options = {}) {
-      return this.tab.wait(
-        { type: "element", target: this.target, state: options.state || "visible" },
-        options
-      );
+    async count() {
+      const value = await this.tab.wait({ type: "count", target: this.target }, { observation: "none" });
+      return value.count;
+    }
+    async waitFor(options = {}) {
+      const { settings, rest } = splitInput(options, waitKeys);
+      if (ownKeys(rest).length || (hasOwn(settings, "state") && hasOwn(settings, "count")))
+        invalidTarget("Use one state or count with timeoutMs, observation and allowTimeout.");
+      const condition = hasOwn(settings, "count")
+        ? { type: "count", target: this.target, value: settings.count }
+        : {
+            type: "element",
+            target: this.target,
+            state: hasOwn(settings, "state") ? settings.state : "visible"
+          };
+      return this.tab.wait(condition, settings);
     }
   }
   class Tab {
@@ -398,7 +414,52 @@ export function installCuaGuest() {
     scroll(x, y, deltaX, deltaY, options = {}) {
       return this.act({ type: "scroll", x, y, deltaX, deltaY }, options);
     }
+    // Role shorthand uses the same host locator and action checks as chained calls.
+    #resolve(query) {
+      if (query instanceof Locator) {
+        if (query.tab.pageId !== this.pageId || (this.frameId && query.target.frameId !== this.frameId))
+          invalidTarget("Use a locator on this tab and frame.");
+        return this.locator(query.target);
+      }
+      const { settings, rest } = splitInput(query, ["within"]);
+      if (hasOwn(settings, "within")) {
+        const container = settings.within;
+        if (hasOwn(rest, "scope") || !container || typeof container !== "object" || Array.isArray(container))
+          invalidTarget("Use one within container or an explicit scope.");
+        rest.scope = [{ kind: "role", ...container }];
+      }
+      return this.locator({ kind: "role", ...rest });
+    }
+    async click(query, options) {
+      return this.#resolve(query).click(options);
+    }
+    async fill(query, value, options) {
+      return this.#resolve(query).fill(value, options);
+    }
+    async press(query, key, options) {
+      return this.#resolve(query).press(key, options);
+    }
+    async select(query, value, options) {
+      return this.#resolve(query).select(value, options);
+    }
+    async waitFor(query, options = {}) {
+      if (query instanceof Locator) return this.#resolve(query).waitFor(options);
+      const { settings, rest } = splitInput(query, waitKeys);
+      const extra = splitInput(options, waitKeys);
+      if (
+        ownKeys(extra.rest).length ||
+        ownKeys(extra.settings).some((key) => hasOwn(settings, key) && settings[key] !== extra.settings[key])
+      )
+        invalidTarget("Use one set of wait options with a role or locator.");
+      return this.#resolve(rest).waitFor({ ...settings, ...extra.settings });
+    }
     async wait(condition, options = {}) {
+      if (
+        condition.type === "count" &&
+        hasOwn(condition, "value") &&
+        (!Number.isSafeInteger(condition.value) || condition.value < 0)
+      )
+        invalidTarget("Use a nonnegative integer for count.");
       checkLocator(condition.target);
       const wasRequired = this.requiresObservation;
       this.observation = null;
@@ -734,7 +795,13 @@ export function installCuaGuest() {
         (value.pageId !== editedField.pageId || value.sourcePageId !== editedField.sourcePageId)
       )
         editedField = undefined;
-      const identity = optionsFor(value, ["pageKind", "sourcePageId", "stateOrigin", "urlDiverged"]);
+      const identity = optionsFor(value, [
+        "pageKind",
+        "sourcePageId",
+        "stateOrigin",
+        "urlDiverged",
+        "fieldReadHint"
+      ]);
       if (
         request.target === "source" &&
         (value.pageKind !== "source" || (value.pageId !== undefined && value.pageId !== this.pageId))

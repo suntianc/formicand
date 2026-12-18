@@ -175,6 +175,14 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。直接工具与脚本查找目标和容器时都支持 Playwright `getByRole` 的角色，包括表头、导航区和工具栏。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
 
+原页正文的成功回执用 `fieldReadHint` 说明如何按名称单独读取用户指定的普通字段。提示来自宿主，不附带字段值，也不会再次读取页面。
+
+`enable_tools` 的 `browser` 分组提供隔离浏览器和脚本。单选 `cua` 时仅加载脚本和已注册的浏览器扩展。缺少隔离工具时，调度器返回 `tool_unavailable` 和启用分组的提示。
+
+隔离页的 `tab.click`、`fill`、`press`、`select`、`waitFor` 接受同页定位器或 `{role,name,within}` 等定位条件。`within` 对应一层容器，需要多层时用 `scope`。动作选项放在独立参数中。名称使用字符串，查找部分文字用 `exact:false`。快捷写法仍按框架、容器和目标逐层定位，重复命中时停止输入。
+
+隔离页可用 `tab.waitFor({role,name})`、`tab.waitFor(locator)` 或 `locator.waitFor()` 等待目标，默认等到唯一可见。`locator.count()` 立即读取匹配数量，`locator.waitFor({count:2})` 等待恰好两个，`count` 和 `state` 分开使用。直接工具用 `browser_wait` 的 `condition:{type:"count",target}` 读取数量，加 `value` 等待指定数量。计数沿用原有的框架、容器、序号和名称匹配规则，容器仍须唯一。超时返回最后一次的数量，脚本默认抛出超时错误，可传 `allowTimeout:true` 检查结果。
+
 隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本和直接工具的角色名称、标签、文本默认完整匹配，显式传 `exact:false` 可做不区分大小写的子串匹配，例如 `getByText("处理中",{exact:false})`。容器和目标分别指定，`testId` 始终完整匹配。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
 
 复选框和开关用 `desiredChecked` 指定目标状态，仅适用于单次左键点击。已经符合时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。

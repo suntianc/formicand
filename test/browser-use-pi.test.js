@@ -111,8 +111,18 @@ test(
           name: "browser_act",
           arguments: { pageId, observationId, action: { type: "click_at", x: 50, y: 330 } }
         };
-      if (index === 12) return { name: "browser_close", arguments: {} };
-      if (index === 13 && process.platform === "darwin")
+      if (index === 12)
+        return {
+          name: "browser_wait",
+          arguments: {
+            pageId,
+            condition: { type: "count", target: { kind: "role", role: "button", name: "Save" }, value: 2 },
+            timeoutMs: 500,
+            observation: "none"
+          }
+        };
+      if (index === 13) return { name: "browser_close", arguments: {} };
+      if (index === 14 && process.platform === "darwin")
         return { name: "browser_handoff", arguments: { operation: "release" } };
       return { text: "BROWSER_PI_VERIFIED" };
     });
@@ -127,16 +137,19 @@ test(
       prompt: "Open the test page, save input, wait for result, download and verify its screenshot."
     });
     assert.ok(stdout.includes("BROWSER_PI_VERIFIED"), stderr);
-    assert.equal(provider.requests.length, process.platform === "darwin" ? 14 : 13);
+    assert.equal(provider.requests.length, process.platform === "darwin" ? 15 : 14);
     const results = provider.requests.slice(1).map((request) => {
       const message = request.body.messages.findLast((entry) => entry.role === "tool");
       return message?.content.startsWith("{") ? JSON.parse(withoutMainState(message.content)) : undefined;
     });
     if (process.platform === "darwin") {
-      assert.ok(provider.requests[12].body.tools.some((tool) => tool.function.name === "browser_handoff"));
+      assert.ok(provider.requests[13].body.tools.some((tool) => tool.function.name === "browser_handoff"));
       assert.equal(results.at(-1).transport, "extension");
       assert.equal(results.at(-1).released, true);
     }
+    assert.equal(results[11].count, 2);
+    assert.equal(results[11].status, "condition_met");
+    assert.equal(results[11].observationStatus, "omitted");
     assert.equal(results[2].observationStatus, "omitted");
     assert.equal(results[2].observation, undefined);
     assert.equal(results[3].observation.imageRef, undefined);
@@ -199,11 +212,12 @@ test(
     const tab=await cua.browser.open(${JSON.stringify(fixture.url)});
     await tab.getByLabel('ame',{exact:false}).fill('No pixels');
     await tab.getByRole('button',{name:'Save'}).click();
-    const saved=tab.observation.ariaSnapshot;
+    const count=await tab.getByRole("button",{name:"Duplicate"}).count();
+    const saved=(await tab.waitFor({role:"status"})).observation.ariaSnapshot;
     const {pages}=await cua.browser.list();
     const refused=await tab.clickAt(4,4).catch(e=>e.errorCode);
     const image=await cua.emitImage('img_11111111-1111-4111-8111-111111111111').catch(e=>e.errorCode);
-    return {saved,refused,image,listed:pages.length===1&&pages[0].openedOrder===1&&pages[0].pageId===tab.pageId};`
+    return {saved,count,refused,image,listed:pages.length===1&&pages[0].openedOrder===1&&pages[0].pageId===tab.pageId};`
           }
         };
       return { text: "TEXT_BROWSER_VERIFIED" };
@@ -229,6 +243,7 @@ test(
     );
     assert.equal(script.vmReset, false, JSON.stringify(script));
     assert.match(script.value.saved, /Saved No pixels/);
+    assert.equal(script.value.count, 2);
     assert.equal(script.value.listed, true);
     assert.equal(script.value.refused, "image_input_required");
     assert.equal(script.value.image, "image_input_required");
