@@ -20,7 +20,7 @@ const descriptions: Record<BrowserOperation, string> = {
   browser_open:
     "Open an HTTP(S) URL in a new headless Chromium page owned by this Task; it never touches the user's own browser profiles. observation (both by default for visual models, aria for text, screenshot or none) sets the feedback. Returns pageId, frames and pages. Reuse this pageId with browser_observe, browser_act or cua.browser.use(pageId) in a script. cua.chrome accesses a different browser. Up to 8 pages (including popups) share cookies in this Task until reset.",
   browser_observe:
-    "Observe a Task-owned page with observation=both (default for visual models), aria (default for text), screenshot or none; frameId picks the ARIA frame. visualFeedback.imageIncluded indicates whether the tool result includes a screenshot. A screenshot returns an observationId good for one coordinate action within 30 seconds. Select popups and frames explicitly by their ids.",
+    "Pass {list:true} alone to list this Task's isolated pages and popups, including pageId, url and openerPageId. Or pass pageId to observe a page with observation=both (default for visual models), aria (default for text), screenshot or none. frameId picks the ARIA frame. visualFeedback.imageIncluded indicates a screenshot. Its observationId permits one coordinate action within 30 seconds.",
   browser_act:
     "Act in the isolated browser. Example: {pageId,action:{type:'click',target:{kind:'role',role:'button',name:'Save'}}}. Use fill, press or select with the same target format. Waits for one match within timeoutMs. Use role alone for a unique control or narrow with name, scope or zero-based nth. frameId scopes the target and ARIA feedback. target.frameId overrides the input frame. For navigate use url. click_at, drag and scroll consume a screenshot observationId under 30 seconds old and use CSS viewport pixels. Use desiredChecked on click to set a checkbox or switch once, or expectDownload to save a file to the Task. Check dispatchStatus and verify the page or file. After failed feedback or sent/unknown errors, observe or wait before another action.",
   browser_wait:
@@ -31,7 +31,7 @@ const descriptions: Record<BrowserOperation, string> = {
 
 const snippets: Record<BrowserOperation, string> = {
   browser_open: "Open a URL in a Task-owned browser page",
-  browser_observe: "Observe a browser page",
+  browser_observe: "List isolated tabs or observe a page",
   browser_act: "Act on a browser page",
   browser_wait: "Wait for a browser page condition",
   browser_close: "Close browser pages"
@@ -132,6 +132,7 @@ export function registerBrowserTools(pi: ExtensionAPI, context: FormicandToolCon
           const mode = "observation" in parsed.data ? parsed.data.observation : undefined;
           const ariaOnly =
             operation !== "browser_close" &&
+            !("list" in parsed.data) &&
             ((!supportsImages && (!mode || mode === "both")) ||
               (_id.startsWith("cua-rpc-") &&
                 !mode &&

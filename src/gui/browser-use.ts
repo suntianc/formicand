@@ -106,6 +106,9 @@ export class BrowserUse {
       if (generation !== this.generation)
         throw new BrowserUseError("session_changed", "Browser session changed; reopen a current Task page");
       if (signal?.aborted) throw new BrowserUseError("cancelled", "Browser operation cancelled");
+      // The queue already owns this Task's live tab map. Listing must not launch
+      // a browser, capture a page or clear a pending observation requirement.
+      if ("list" in parsed.data && parsed.data.list) return { pages: this.pageList() };
       const local = new AbortController();
       this.active = local;
       const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
@@ -411,7 +414,7 @@ export class BrowserUse {
     if (!page || page.isClosed())
       throw new BrowserUseError(
         "page_not_found",
-        "Unknown or closed pageId; use this Task's browser_open result"
+        "Unknown or closed pageId. List this Task's pages with browser_observe({list:true}) or cua.browser.list()."
       );
     return page;
   }

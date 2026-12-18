@@ -126,7 +126,12 @@ export const browserInputs = {
   browser_open: z
     .object({ url: text, timeoutMs: timeout, observation: browserObservationSchema.optional() })
     .strict(),
-  browser_observe: z.object({ pageId: text, ...observationOptions }).strict(),
+  browser_observe: z
+    .strictObject({ pageId: text.optional(), list: z.literal(true).optional(), ...observationOptions })
+    .refine(
+      (input) => (input.list ? Object.keys(input).length === 1 : input.pageId !== undefined),
+      "Pass {list:true} alone, or a pageId with observation options."
+    ),
   browser_act: z
     .object({
       pageId: text,

@@ -17,10 +17,10 @@ export function registerCuaScriptTools(
     label: "CUA JavaScript",
     description:
       "Async QuickJS. Use return for results, state for reuse. Batch actions with checks. Stop on mismatch. " +
-      "Chrome tabs via const {pages}=await cua.chrome.list(). For a chosen tab use const p=state.page=cua.chrome.use(tab.pageId) (sync) or await cua.chrome.open(url). const {pageId,text,controls}=await p.observe() binds the copy. Read originals without prompts via await p.observe({target:'source'}), drafts via (await p.observe({target:'source',query:{read:'value',name}})).value. Use read:'selection' for selections. Omit target on copies. " +
+      "Chrome tabs via const {pages}=await cua.chrome.list(). Bind with const p=state.page=cua.chrome.use(tab.pageId) or await cua.chrome.open(url). const {pageId,text,controls}=await p.observe() binds the copy. Read originals without prompts via await p.observe({target:'source'}), drafts via (await p.observe({target:'source',query:{read:'value',name}})).value. Use read:'selection' for selections. Omit target on copies. " +
       "Await p.waitFor(q,{checked,timeoutMs}), p.click(q,{desiredChecked,expectDownload}), p.fill(q,text), p.select(q,value), press, scroll, paste, show. Use q={role,name,exact:true}, exact:false for substrings, within or nth to narrow. Optional controls via (await p.find(q)).count. Discard old control IDs. Check valueMatchesInput, selectedOptions or check.status. After buttons await p.observe() in the same script. Return download.path unchanged. Outside JS use browse_workspace (mode 'read', Task-relative path) or read (absolute path). " +
-      "Isolate via await cua.browser.open(url), getByRole/Label/Text/TestId. Use const win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
-      "Timeouts throw unless allowTimeout:true. vmReset clears state. Rebind a known pageId and observe. List if missing or stale. Check dispatchStatus and requiresObservation. Verify sent/unknown input before retrying. No files, shell, Node or network. 64 MiB, 64 calls + 32 Chrome checks, 15 s default, 60 s max.",
+      "Isolated t=await cua.browser.open(url), t.getByRole/Label/Text/TestId. Recover via cua.browser.list() and .use(pageId). Native win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
+      "Timeouts throw unless allowTimeout:true. vmReset clears state. Rebind and observe. Check dispatchStatus and requiresObservation. Verify sent/unknown input before retrying. No files, shell, Node or network. 64 MiB, 64 calls + 32 Chrome checks, 15 s default, 60 s max.",
     parameters: Type.Object(
       {
         code: Type.String({ maxLength: 65536 }),

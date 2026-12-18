@@ -1041,6 +1041,7 @@ export function installCuaGuest() {
         use: (sessionId) => new Window(sessionId)
       }),
       browser: Object.freeze({
+        list: () => call("browser_observe", { list: true }),
         async open(url, options = {}) {
           const value = await call("browser_open", { url, ...options });
           if (!value.pageId) throw new Error("browser_open did not return a pageId");

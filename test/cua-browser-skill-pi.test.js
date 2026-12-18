@@ -86,11 +86,12 @@ test(
           return {
             name: "cua_script",
             arguments: {
-              code: `return {keys: Object.keys(state), process: typeof process, require: typeof require, fetch: typeof fetch};`
+              code: `const {pages}=await cua.browser.list();
+                return {pages,keys: Object.keys(state), process: typeof process, require: typeof require, fetch: typeof fetch};`
             }
           };
         case 8:
-          return { name: "browser_observe", arguments: { pageId } };
+          return { name: "browser_observe", arguments: { pageId: results[6].value?.pages?.[0]?.pageId } };
         default:
           return { text: "SCRIPT_BROWSER_SKILL_VERIFIED" };
       }
@@ -162,7 +163,10 @@ test(
     assert.equal(results[5].errorCode, "ambiguous_target");
     assert.equal(results[5].dispatchStatus, "not_sent");
     assert.equal(results[5].vmReset, true);
+    assert.equal(results[6].calls[0].operation, "list");
+    assert.equal(results[6].calls[0].toolName, "browser_observe");
     assert.deepEqual(results[6].value, {
+      pages: [{ pageId, url: fixture.url }],
       keys: [],
       process: "undefined",
       require: "undefined",

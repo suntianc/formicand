@@ -177,6 +177,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器 `click` 和脚本定位器共用 `desiredChecked`。复选框和开关已经符合目标状态时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
 
+隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。列表沿用页面观察中的 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
+
 脚本绑定已有页面或窗口时校验 `pageId` 或 `sessionId`。隔离浏览器的单页 `tab.close()` 在宿主派发前再次检查目标，防止标识在序列化时丢失，误触发直接工具 `browser_close({})` 的全关语义。
 
 用工作页 ID 重新绑定脚本后，若用户要求查看原页，接收端在 `source_required` 中返回同一连接仍然有效的 `sourcePageId`。脚本用原查询沿这条关联只读一次，保留工作页待核对的输入。关联丢失时重新列页，不能按标题或网址猜测。

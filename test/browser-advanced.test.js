@@ -23,6 +23,50 @@ async function setup(t) {
 }
 
 test(
+  "isolated tab listing only includes live pages in its Task and preserves input evidence",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId, fixture, opened } = await setup(t);
+    const root = await mkdtemp(join(tmpdir(), "formicand-empty-browser-"));
+    const other = new BrowserUse({ taskDirectory: root, executablePath: join(root, "absent") });
+    t.after(async () => {
+      await other.dispose();
+      await rm(root, { recursive: true, force: true });
+    });
+    const list = () => controller.execute("browser_observe", { list: true });
+    assert.deepEqual(await other.execute("browser_observe", { list: true }), { pages: [] });
+    for (const invalid of [
+      {},
+      { list: true, pageId },
+      { list: true, frameId: "other" },
+      { list: true, observation: "screenshot" },
+      { list: false }
+    ]) {
+      await assert.rejects(controller.execute("browser_observe", invalid), error("invalid_argument"));
+    }
+    assert.deepEqual(await list(), { pages: [{ pageId, url: opened.url }] });
+    await controller.execute("browser_act", {
+      pageId,
+      observationId: opened.observationId,
+      action: { type: "click_at", x: 2, y: 2 },
+      observation: "aria"
+    });
+    const extra = await controller.execute("browser_open", {
+      url: fixture.url + "popup",
+      observation: "aria"
+    });
+    assert.deepEqual(
+      (await list()).pages.map((p) => p.pageId),
+      [pageId, extra.pageId]
+    );
+    await controller.execute("browser_close", { pageId });
+    assert.deepEqual(await list(), { pages: [{ pageId: extra.pageId, url: extra.url }] });
+    await controller.reset();
+    assert.deepEqual(await list(), { pages: [] });
+  }
+);
+
+test(
   "semantic scopes and explicit nth disambiguate without silently choosing a duplicate",
   browserTestOptions,
   async (t) => {
@@ -158,6 +202,8 @@ test(
       set(role("Locked", "checkbox"), true),
       (err) => err.dispatchStatus !== "not_sent" && err.requiresObservation
     );
+    const listed = await controller.execute("browser_observe", { list: true });
+    assert.ok(listed.pages.some((p) => p.pageId === pageId));
     await assert.rejects(set(box, true), error("observation_required"));
     const after = await controller.execute("browser_observe", { pageId, observation: "aria" });
     assert.match(after.ariaSnapshot, /Window clicks 3/);

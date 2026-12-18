@@ -341,6 +341,9 @@ export class CuaScriptController {
         "type" in action &&
         typeof action.type === "string" && { action: action.type.slice(0, 32) }),
       toolName,
+      ...(toolName === "browser_observe" &&
+        "list" in params &&
+        params.list === true && { operation: "list" }),
       ...(toolName === "browser_handoff" && typeof operation === "string"
         ? { operation: operation.slice(0, 32) }
         : {}),

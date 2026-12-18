@@ -200,9 +200,10 @@ test(
     await tab.getByLabel('Name').fill('No pixels');
     await tab.getByRole('button',{name:'Save'}).click();
     const saved=tab.observation.ariaSnapshot;
+    const {pages}=await cua.browser.list();
     const refused=await tab.clickAt(4,4).catch(e=>e.errorCode);
     const image=await cua.emitImage('img_11111111-1111-4111-8111-111111111111').catch(e=>e.errorCode);
-    return {saved,refused,image};`
+    return {saved,refused,image,listed:pages.length===1&&pages[0].pageId===tab.pageId};`
           }
         };
       return { text: "TEXT_BROWSER_VERIFIED" };
@@ -228,6 +229,7 @@ test(
     );
     assert.equal(script.vmReset, false, JSON.stringify(script));
     assert.match(script.value.saved, /Saved No pixels/);
+    assert.equal(script.value.listed, true);
     assert.equal(script.value.refused, "image_input_required");
     assert.equal(script.value.image, "image_input_required");
     assert.equal(script.visualFeedback.delivered, 0);
