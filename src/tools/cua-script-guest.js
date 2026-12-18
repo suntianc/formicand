@@ -320,6 +320,8 @@ export function installCuaGuest() {
       return this.locator({ kind: "testId", text });
     }
   }
+  // Only the next target in this cell may use evidence from a button just clicked.
+  let lastButton;
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
   class ChromePage {
@@ -419,6 +421,8 @@ export function installCuaGuest() {
     }
     async control(target) {
       if (this.requiresObservation) throw observationRequired();
+      const button = lastButton;
+      lastButton = undefined;
       if (typeof target === "string") return target;
       const { name, role, exact = false, nth } = target;
       const explicit = target.within || target.scope || target.query;
@@ -432,21 +436,45 @@ export function installCuaGuest() {
       let matches = (this.snapshot.controls || []).filter(matchesTarget);
       const previous = this.observedQuery;
       const clipped = this.snapshot.coverage?.matches > this.snapshot.controls?.length;
+      // A button can finish dispatch before a new list renders. On identical
+      // working-page text, allow one delayed read for an exact missing target.
+      const settling =
+        button?.page === this &&
+        button.pageId === this.pageId &&
+        this.pageKind === "working" &&
+        button.text === this.snapshot.text &&
+        !matches.length &&
+        exact === true &&
+        role &&
+        name &&
+        nth === undefined &&
+        !clipped &&
+        !this.snapshot.coverage?.scanLimited &&
+        !previous?.role &&
+        !previous?.name;
       // A find/waitFor snapshot can exclude a sibling. Retry only the read, once,
       // keeping container and viewport boundaries. Server-side names match exactly.
       if (
         !explicit &&
         previous &&
         !this.snapshot.coverage?.ambiguousWithin &&
-        ((exact && name && clipped) ||
+        (settling ||
+          (exact && name && clipped) ||
           (!matches.length && (name || role) && (previous.name || previous.role)))
       ) {
-        await this.find({
-          scope: previous.scope ?? "document",
-          within: previous.within,
-          role,
-          ...(exact && { name })
-        });
+        await this.find(
+          {
+            scope: previous.scope ?? "document",
+            within: previous.within,
+            role,
+            ...(exact && { name })
+          },
+          settling ? 250 : false
+        );
+        if (settling && (this.pageId !== button.pageId || this.pageKind !== "working")) {
+          this.requiresObservation = true;
+          throw observationRequired();
+        }
         matches = (this.snapshot.controls || []).filter(matchesTarget);
       }
       const index = nth === undefined ? 0 : nth;
@@ -482,12 +510,25 @@ export function installCuaGuest() {
     }
     async input(fields) {
       if (this.requiresObservation) throw observationRequired();
+      lastButton = undefined;
+      const button =
+        fields.operation === "click" &&
+        !fields.expectDownload &&
+        !fields.double &&
+        (!fields.button || fields.button === "left") &&
+        fields.desiredChecked === undefined &&
+        this.pageKind === "working" &&
+        this.snapshot?.text &&
+        this.snapshot.controls?.some((c) => c.id === fields.elementId && c.role === "button")
+          ? { page: this, pageId: this.pageId, text: this.snapshot.text }
+          : undefined;
       this.snapshot = null;
       this.requiresObservation = true;
       try {
         const result = await call("browser_handoff", { ...fields, pageId: this.pageId });
         if (result.pageId) this.pageId = result.pageId;
         this.requiresObservation = Boolean(result.requiresObservation);
+        if (result.dispatchStatus === "sent" && !this.requiresObservation) lastButton = button;
         return result;
       } catch (error) {
         if (error.dispatchStatus === "not_sent" && !error.requiresObservation)
@@ -589,7 +630,10 @@ export function installCuaGuest() {
   });
   // Capture JSON builtins so a cell cannot replace host-result parsing or serialization.
   Object.defineProperty(globalThis, "__cuaResult", {
-    value: boundedStringify,
+    value(result) {
+      lastButton = undefined;
+      return boundedStringify(result);
+    },
     writable: false,
     configurable: false
   });

@@ -999,6 +999,106 @@ test("a Chrome requery refuses ambiguity, stale continuations and missing target
   assert.equal(out.details.dispatchStatus, "not_sent");
 });
 
+function pageTurnFixture(options = {}) {
+  const clicks = [],
+    reads = [];
+  const dispatch = async (_, p) => {
+    if (p.operation === "click") {
+      clicks.push(p.elementId);
+      return result({ dispatchStatus: options.dispatch ?? "sent" });
+    }
+    assert.equal(p.operation, "observe");
+    reads.push(p);
+    const refreshed = reads.length > 2;
+    const controls = refreshed
+      ? Array.from({ length: options.count ?? 1 }, (_, i) => ({
+          id: "row" + i,
+          role: "button",
+          name: "Open"
+        }))
+      : [{ id: "page", role: "button", name: "Next" }];
+    return result({
+      pageKind: "working",
+      pageId: refreshed && options.changed ? "other" : "copy",
+      text: JSON.stringify({
+        text: refreshed ? "Second" : reads.length === 2 && options.loaded ? "Different list" : "First",
+        controls
+      })
+    });
+  };
+  return { clicks, reads, dispatch };
+}
+const turnPage = `const p=state.p=cua.chrome.use("copy");
+  await p.click({role:"button",name:"Next",exact:true});
+  await p.observe();`;
+const openItem = 'return await p.click({role:"button",name:"Open",exact:true});';
+
+test("Chrome rechecks an unchanged page after a button click and dispatches each input once", async (t) => {
+  const vm = controller(t);
+  const { clicks, reads, dispatch } = pageTurnFixture();
+  const out = await vm.execute({ code: turnPage + openItem }, dispatch);
+  assert.equal(out.details.value?.dispatchStatus, "sent", out.details.error);
+  assert.deepEqual(clicks, ["page", "row0"]);
+  assert.equal(reads.length, 3);
+  assert.deepEqual(reads[2].query, { scope: "document", role: "button", name: "Open" });
+});
+
+test("Chrome stops on a missing, ambiguous or replaced page after one post-click recheck", async (t) => {
+  const vm = controller(t);
+  for (const [options, code] of [
+    [{ count: 0 }, "element_not_found"],
+    [{ count: 2 }, "ambiguous_target"],
+    [{ changed: true }, "observation_required"]
+  ]) {
+    const { clicks, reads, dispatch } = pageTurnFixture(options);
+    const out = await vm.execute({ code: turnPage + openItem }, dispatch);
+    assert.equal(out.details.errorCode, code);
+    assert.equal(out.details.dispatchStatus, "sent");
+    assert.deepEqual(clicks, ["page"]);
+    assert.equal(reads.length, 3);
+  }
+});
+
+test("Chrome skips the post-click recheck across cells and on changed or uncertain targets", async (t) => {
+  const vm = controller(t);
+  for (const options of [
+    { loaded: true },
+    { dispatch: "not_sent" },
+    { dispatch: "unknown" },
+    { nextCell: true },
+    { partial: true }
+  ]) {
+    const { clicks, reads, dispatch } = pageTurnFixture(options);
+    if (options.nextCell) await vm.execute({ code: turnPage }, dispatch);
+    const code =
+      (options.nextCell ? "const p=state.p;" : turnPage) +
+      (options.partial ? openItem.replace("exact:true", "exact:false") : openItem);
+    const out = await vm.execute({ code }, dispatch);
+    assert.equal(out.details.errorCode, "element_not_found");
+    assert.equal(reads.length, 2);
+    assert.deepEqual(clicks, ["page"]);
+  }
+});
+
+test("cancelling a Chrome post-click recheck prevents the dependent input", async (t) => {
+  const vm = controller(t);
+  const abort = new AbortController();
+  const { clicks, reads, dispatch } = pageTurnFixture();
+  const out = await vm.execute(
+    { code: turnPage + openItem },
+    async (name, p) => {
+      const response = await dispatch(name, p);
+      if (reads.length === 2) setTimeout(() => abort.abort(), 20);
+      return response;
+    },
+    abort.signal
+  );
+  assert.equal(out.details.errorCode, "cancelled");
+  assert.equal(out.details.dispatchStatus, "sent");
+  assert.equal(reads.length, 2);
+  assert.deepEqual(clicks, ["page"]);
+});
+
 test("Chrome wait polls observations only, keeps ambiguity and refuses a dependent click", async (t) => {
   const vm = controller(t);
   let attempts = 0;
