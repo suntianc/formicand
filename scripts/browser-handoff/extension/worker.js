@@ -1,4 +1,5 @@
 import { createBrowserGrant } from "./browser-grant.js";
+import { readVisiblePage } from "./source-read.js";
 import { identity, pageResult } from "./page-identity.js";
 import { connectConversations } from "./browser-connection.js";
 import {
@@ -367,6 +368,18 @@ async function bind(s) {
       return;
     }
     if (message.type !== "reply" || s.current !== message.id) return;
+    const field = message.result?.fieldQuery;
+    if (field) {
+      const owned = (tab) =>
+        current() &&
+        s.working &&
+        s.page === port &&
+        s.current === message.id &&
+        owners.get(tab.id) === s &&
+        tab.groupId === s.groupId;
+      void readVisiblePage(s, field, owned, target.documentId).then((result) => reply(s, message.id, result));
+      return;
+    }
     if (message.input) {
       void trustedInput(s, message.id, message.input, s.epoch);
       return;

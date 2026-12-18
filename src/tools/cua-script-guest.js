@@ -320,7 +320,7 @@ export function installCuaGuest() {
       return this.locator({ kind: "testId", text });
     }
   }
-  // Only the next target in this cell may use evidence from a button just clicked.
+  // Only the next working observation in this cell can use a click as evidence.
   let lastButton;
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
@@ -339,7 +339,7 @@ export function installCuaGuest() {
         if (request.query === undefined && request.cursor === undefined) request.query = { read: "text" };
       }
       if (request.query) {
-        // Snapshot the actual scope. Working-page name queries already match exactly.
+        // Omit the default exact mode for compatibility with older extensions.
         request.query = parse(boundedStringify(request.query));
         if (!request.target && request.query?.exact === true && request.query.name)
           delete request.query.exact;
@@ -349,20 +349,57 @@ export function installCuaGuest() {
           ? this.observedQuery
           : null
         : (request.query ?? {});
+      const field = !request.target && request.query?.read === "value";
+      const pending = this.requiresObservation;
+      const pageId = this.pageId;
+      const button = lastButton?.page === this && !request.target ? lastButton : undefined;
+      lastButton = undefined;
       this.snapshot = null;
       this.requiresObservation = true;
-      const value = await call(poll ? "__poll_observe" : "browser_handoff", {
-        operation: "observe",
-        ...(poll && { pauseMs: poll }),
-        pageId: this.pageId,
-        ...request
-      });
-      let snapshot;
-      try {
-        snapshot = parse(value.text);
-      } catch {
-        snapshot = { text: value.text };
+      const read = async (pauseMs) => {
+        const value = await call(pauseMs ? "__poll_observe" : "browser_handoff", {
+          operation: "observe",
+          ...(pauseMs && { pauseMs }),
+          pageId,
+          ...request
+        });
+        if (button && (value.pageKind !== "working" || value.pageId !== button.pageId))
+          throw observationRequired();
+        let snapshot;
+        try {
+          snapshot = parse(value.text);
+        } catch {
+          snapshot = { text: value.text };
+        }
+        return { value, snapshot };
+      };
+      const settling = button && button.until > Date.now();
+      let { value, snapshot } = await read(poll);
+      // The next button can have the same name on both pages. Refresh the
+      // observation itself before exposing old text and IDs. Never resend input.
+      if (
+        settling &&
+        !poll &&
+        !request.cursor &&
+        !field &&
+        !query?.role &&
+        !query?.name &&
+        !query?.within &&
+        snapshot?.text === button.text &&
+        !snapshot.coverage?.scanLimited &&
+        !snapshot.coverage?.ambiguousWithin
+      ) {
+        ({ value, snapshot } = await read(Math.max(1, button.until - Date.now())));
       }
+      if (
+        field &&
+        (value.pageKind !== "working" || value.pageId !== pageId || typeof snapshot?.value !== "string")
+      )
+        throw Object.assign(new GuestError("No verified working field value"), {
+          errorCode: "working_page_required",
+          dispatchStatus: "not_sent",
+          requiresObservation: true
+        });
       const identity = optionsFor(value, ["pageKind", "sourcePageId", "stateOrigin", "urlDiverged"]);
       if (
         request.target === "source" &&
@@ -375,13 +412,14 @@ export function installCuaGuest() {
       if (value.pageId) this.pageId = value.pageId;
       this.sourcePageId = value.sourcePageId;
       this.pageKind = value.pageKind;
-      this.observedQuery = query;
+      this.observedQuery = field ? { ...query, scope: "viewport" } : query;
       this.snapshot = { ...snapshot, ...identity, pageId: this.pageId };
       // Accept the outer script tool's result.value convention without serializing
       // a second copy of the page or replacing an original field's actual value.
       if (this.pageKind === "working" && !hasOwn(this.snapshot, "value"))
         Object.defineProperty(this.snapshot, "value", { value: snapshot });
-      this.requiresObservation = false;
+      // A single field cannot settle an uncertain action.
+      this.requiresObservation = field && pending;
       return this.snapshot;
     }
     async find(query = {}, poll = false) {
@@ -400,14 +438,16 @@ export function installCuaGuest() {
       let poll = false;
       for (;;) {
         const found = await this.find(query, poll);
-        const unique = found.count === 1 && !found.coverage?.scanLimited && !found.coverage?.ambiguousWithin;
+        const ambiguous = found.count > 1 || found.coverage?.ambiguousWithin || found.controls[0]?.ambiguous;
+        const unique =
+          found.count === 1 && found.controls.length === 1 && !found.coverage?.scanLimited && !ambiguous;
         if (
           unique &&
           !found.controls[0]?.disabled &&
           (options.checked === undefined || found.controls[0]?.checked === options.checked)
         )
           return { ...found, status: "condition_met" };
-        if (found.count > 1 || found.coverage?.ambiguousWithin) {
+        if (ambiguous) {
           this.requiresObservation = true;
           return { ...found, status: "ambiguous_target", requiresObservation: true };
         }
@@ -421,13 +461,17 @@ export function installCuaGuest() {
     }
     async control(target) {
       if (this.requiresObservation) throw observationRequired();
-      const button = lastButton;
-      lastButton = undefined;
       if (typeof target === "string") return target;
-      const { name, role, exact = false, nth } = target;
+      const { role, exact = false, nth } = target;
+      const name = typeof target.name === "string" ? target.name.replace(/\s+/gu, " ").trim() : target.name;
+      if (name === "")
+        throw Object.assign(new GuestError("Empty control name"), {
+          errorCode: "invalid_argument",
+          dispatchStatus: "not_sent"
+        });
       const explicit = target.within || target.scope || target.query;
       if (explicit) {
-        await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope"]));
+        await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope", "exact"]));
       } else if (!this.snapshot) await this.observe();
       if (this.pageKind === "source") throw observationRequired();
       const matchesTarget = (control) =>
@@ -436,45 +480,21 @@ export function installCuaGuest() {
       let matches = (this.snapshot.controls || []).filter(matchesTarget);
       const previous = this.observedQuery;
       const clipped = this.snapshot.coverage?.matches > this.snapshot.controls?.length;
-      // A button can finish dispatch before a new list renders. On identical
-      // working-page text, allow one delayed read for an exact missing target.
-      const settling =
-        button?.page === this &&
-        button.pageId === this.pageId &&
-        this.pageKind === "working" &&
-        button.text === this.snapshot.text &&
-        !matches.length &&
-        exact === true &&
-        role &&
-        name &&
-        nth === undefined &&
-        !clipped &&
-        !this.snapshot.coverage?.scanLimited &&
-        !previous?.role &&
-        !previous?.name;
       // A find/waitFor snapshot can exclude a sibling. Retry only the read, once,
-      // keeping container and viewport boundaries. Server-side names match exactly.
+      // keeping container and viewport boundaries.
       if (
         !explicit &&
         previous &&
         !this.snapshot.coverage?.ambiguousWithin &&
-        (settling ||
-          (exact && name && clipped) ||
+        ((exact && name && clipped) ||
           (!matches.length && (name || role) && (previous.name || previous.role)))
       ) {
-        await this.find(
-          {
-            scope: previous.scope ?? "document",
-            within: previous.within,
-            role,
-            ...(exact && { name })
-          },
-          settling ? 250 : false
-        );
-        if (settling && (this.pageId !== button.pageId || this.pageKind !== "working")) {
-          this.requiresObservation = true;
-          throw observationRequired();
-        }
+        await this.find({
+          scope: previous.scope ?? "document",
+          within: previous.within,
+          role,
+          ...(exact && { name })
+        });
         matches = (this.snapshot.controls || []).filter(matchesTarget);
       }
       const index = nth === undefined ? 0 : nth;
@@ -528,7 +548,13 @@ export function installCuaGuest() {
         const result = await call("browser_handoff", { ...fields, pageId: this.pageId });
         if (result.pageId) this.pageId = result.pageId;
         this.requiresObservation = Boolean(result.requiresObservation);
-        if (result.dispatchStatus === "sent" && !this.requiresObservation) lastButton = button;
+        if (
+          button &&
+          result.dispatchStatus === "sent" &&
+          !this.requiresObservation &&
+          this.pageId === button.pageId
+        )
+          lastButton = { ...button, until: Date.now() + 250 };
         return result;
       } catch (error) {
         if (error.dispatchStatus === "not_sent" && !error.requiresObservation)

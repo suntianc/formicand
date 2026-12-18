@@ -676,6 +676,11 @@
         if (modern) {
           elements.clear();
           observedFrame = focusedFrame();
+          if (cmd.query?.read === "value") {
+            // Validate the field in the same isolated reader used on an original tab.
+            scoped.invalidate();
+            return { fieldQuery: cmd.query };
+          }
           return scoped.observe(cmd, elements);
         }
         if (cmd.query || cmd.cursor) return result(false, "网页脚本需要刷新，请重新载入工作页。");

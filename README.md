@@ -258,7 +258,7 @@ Maestro can read and edit files, run commands, inspect and crop images, search c
 
 - **Browser.** Use isolated Chromium for a fresh session. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). Ordinary actions use a background copy under your account. Sending a message or deleting data takes effect on the site.
 - **Reading the original tab.** With a compatible extension, Formicand can read visible main-frame text, a selection or a named ordinary draft field in place. No per-tab confirmation is needed after connection. This read leaves the tab untouched. A URL copy does not include unsaved edits. Results may reach the configured model and session records. See the [extension privacy policy](docs/browser-extension-privacy.md#english).
-- **Multi-step interactions.** Maestro can fill several fields, verify each change and wait for the next control in a single script. If a filtered view omitted a neighboring control, the script looks again once within the same scope.
+- **Multi-step interactions.** Maestro can fill several fields, check individual values in the working tab and wait for the next control by full or partial name in a single script. If a filtered view omitted a neighboring control, the script looks again once within the same scope.
 - **Text models** can use semantic controls in windows and web pages. Screenshots and coordinate actions require image input.
 - **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
 

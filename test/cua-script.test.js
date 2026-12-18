@@ -999,6 +999,117 @@ test("a Chrome requery refuses ambiguity, stale continuations and missing target
   assert.equal(out.details.dispatchStatus, "not_sent");
 });
 
+test("working field reads require an actual value from the requested copy and never clear recovery", async (t) => {
+  const vm = controller(t);
+  const read = 'await p.observe({query:{read:"value",name:"Notes"}})';
+  for (const extra of [{ pageId: "other" }, { pageKind: "source" }, { text: '{"text":"no field"}' }]) {
+    const out = await vm.execute({ code: 'const p=cua.chrome.use("w"); return ' + read }, async () =>
+      result({ pageKind: "working", pageId: "w", text: '{"value":"wrong"}', ...extra })
+    );
+    assert.equal(out.details.errorCode, "working_page_required");
+    assert.doesNotMatch(JSON.stringify(out.details), /wrong/);
+    assert.equal(out.details.dispatchStatus, "not_sent");
+  }
+  const ops = [];
+  const out = await vm.execute(
+    {
+      code:
+        'const p=cua.chrome.use("w");await p.click("toggle");const field=' +
+        read +
+        ';return [field.value,await p.click("save").catch(e=>e.errorCode)]'
+    },
+    async (_, q) => {
+      ops.push(q.operation);
+      return result(
+        q.operation === "observe"
+          ? { pageKind: "working", pageId: "w", text: '{"value":""}' }
+          : { dispatchStatus: "sent", requiresObservation: true }
+      );
+    }
+  );
+  assert.deepEqual(out.details.value, ["", "observation_required"], out.details.error);
+  assert.deepEqual(ops, ["click", "observe"]);
+});
+
+test("a partial wait never chooses a single ambiguous row and keeps scoped substring queries", async (t) => {
+  const vm = controller(t);
+  const calls = [];
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+ const q={role:"button",name:"Item  2",exact:false};
+ const w=await p.waitFor(q);
+ const stopped=await p.click("pending").catch(e=>e.errorCode);
+ await p.observe();
+ const blank=await p.click({name:"  ",exact:false}).catch(e=>e.errorCode);
+ const r=await p.click({...q,within:{role:"region",name:"Panel"}});
+ return [w.status,stopped,blank,r.dispatchStatus]`
+    },
+    async (_, q) => {
+      calls.push(q);
+      if (q.operation === "click") return result({ dispatchStatus: "sent" });
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        text: JSON.stringify({
+          coverage: { matches: 1 },
+          controls: [{ id: "v", role: "button", name: "Edit Item 2", ambiguous: calls.length === 1 }]
+        })
+      });
+    }
+  );
+  assert.deepEqual(
+    out.details.value,
+    ["ambiguous_target", "observation_required", "invalid_argument", "sent"],
+    out.details.error
+  );
+  assert.deepEqual(
+    calls.map((c) => c.operation),
+    ["observe", "observe", "observe", "click"]
+  );
+  assert.equal(calls[0].query.exact, false);
+  assert.equal(calls[2].query.exact, false);
+  assert.deepEqual(calls[2].query.within, { role: "region", name: "Panel" });
+});
+
+test("a control present on both pages must come from the updated observation", async (t) => {
+  const vm = controller(t);
+  const clicks = [],
+    reads = [];
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+ await p.click({role:"button",name:"Page 2",exact:true});
+ const q={scope:"viewport",read:"text"};
+ const o=await p.observe({query:q});
+ await p.click({role:"button",name:"Page 3",exact:true});
+ return o.text;`
+    },
+    async (_, p) => {
+      if (p.operation === "click") {
+        clicks.push(p.elementId);
+        return result({ dispatchStatus: "sent" });
+      }
+      reads.push(p);
+      const fresh = reads.length > 2;
+      return result({
+        pageId: "copy",
+        pageKind: "working",
+        text: JSON.stringify({
+          text: fresh ? "Second" : "First",
+          controls: [
+            { id: "two", name: "Page 2", role: "button" },
+            { id: fresh ? "current" : "stale", name: "Page 3", role: "button" }
+          ]
+        })
+      });
+    }
+  );
+  assert.equal(out.details.value, "Second", out.details.error);
+  assert.deepEqual(clicks, ["two", "current"]);
+  assert.deepEqual(reads[2], reads[1]);
+});
+
 function pageTurnFixture(options = {}) {
   const clicks = [],
     reads = [];
@@ -1028,9 +1139,9 @@ function pageTurnFixture(options = {}) {
   };
   return { clicks, reads, dispatch };
 }
-const turnPage = `const p=state.p=cua.chrome.use("copy");
-  await p.click({role:"button",name:"Next",exact:true});
-  await p.observe();`;
+const nextPage = `const p=state.p=cua.chrome.use("copy");
+  await p.click({role:"button",name:"Next",exact:true});`;
+const turnPage = nextPage + "await p.observe();";
 const openItem = 'return await p.click({role:"button",name:"Open",exact:true});';
 
 test("Chrome rechecks an unchanged page after a button click and dispatches each input once", async (t) => {
@@ -1040,7 +1151,7 @@ test("Chrome rechecks an unchanged page after a button click and dispatches each
   assert.equal(out.details.value?.dispatchStatus, "sent", out.details.error);
   assert.deepEqual(clicks, ["page", "row0"]);
   assert.equal(reads.length, 3);
-  assert.deepEqual(reads[2].query, { scope: "document", role: "button", name: "Open" });
+  assert.deepEqual(reads[2], reads[1]);
 });
 
 test("Chrome stops on a missing, ambiguous or replaced page after one post-click recheck", async (t) => {
@@ -1065,14 +1176,11 @@ test("Chrome skips the post-click recheck across cells and on changed or uncerta
     { loaded: true },
     { dispatch: "not_sent" },
     { dispatch: "unknown" },
-    { nextCell: true },
-    { partial: true }
+    { nextCell: true }
   ]) {
     const { clicks, reads, dispatch } = pageTurnFixture(options);
-    if (options.nextCell) await vm.execute({ code: turnPage }, dispatch);
-    const code =
-      (options.nextCell ? "const p=state.p;" : turnPage) +
-      (options.partial ? openItem.replace("exact:true", "exact:false") : openItem);
+    if (options.nextCell) await vm.execute({ code: nextPage }, dispatch);
+    const code = (options.nextCell ? "const p=state.p;await p.observe();" : turnPage) + openItem;
     const out = await vm.execute({ code }, dispatch);
     assert.equal(out.details.errorCode, "element_not_found");
     assert.equal(reads.length, 2);

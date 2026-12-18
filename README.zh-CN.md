@@ -261,7 +261,7 @@ Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史
 - **隔离浏览器**使用独立的临时 Chromium，默认不读取你的登录状态。若缺少浏览器，可设置 `FORMICAND_BROWSER_EXECUTABLE`，或运行 `npx --yes --package=playwright-core@1.63.0 playwright-core install chromium`。
 - **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。普通操作在独立标签组的后台副本中进行，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
 - **读取当前页**时，支持原页读取的扩展可以直接读取主文档当前可见的正文、选区或你点名的普通草稿字段。连接后无需逐个标签页确认。原页保持只读，未保存的内容不会同步到按网址打开的副本。读取结果可能进入模型请求和会话记录，详见[扩展隐私政策](docs/browser-extension-privacy.md#简体中文)。
-- **连续操作**时，Maestro 可以在一次脚本调用中填写多个字段、逐步核验结果，再等待目标控件出现。局部查询漏掉相邻控件时，脚本会在原范围内补查一次。
+- **连续操作**时，Maestro 可以在一次脚本调用中填写多个字段、按完整名称回读工作页上的普通文本框，再按完整或部分名称等待目标控件出现。局部查询漏掉相邻控件时，脚本会在原范围内补查一次。
 
 ### 操作本机窗口
 

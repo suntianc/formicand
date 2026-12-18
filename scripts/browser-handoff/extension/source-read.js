@@ -1,10 +1,16 @@
 // Serialized by chrome.scripting, in the isolated world of the main frame.
-// No page.js, ports, debugger, storage, DOM changes, focus calls or navigation.
-async function visibleSource(query, expectedURL) {
+// Side-effect-free sampler shared by original tabs and explicitly named working fields.
+async function visibleSample(query, expectedURL, working) {
   const fail = (errorCode, text) => ({ ok: false, text, errorCode, dispatchStatus: "not_sent" });
   const denied = () =>
-    fail("source_unreadable", "当前范围无法安全读取，请缩小到可见正文或唯一的普通草稿字段。");
-  const changed = () => fail("source_changed", "原页已变化，请重新定位后读取。");
+    fail(
+      working ? "field_unreadable" : "source_unreadable",
+      "当前范围无法安全读取，请缩小到可见正文或唯一的普通草稿字段。"
+    );
+  const changed = () =>
+    working
+      ? fail("stale_page", "工作页已变化，请重新观察后读取。")
+      : fail("source_changed", "原页已变化，请重新定位后读取。");
   const norm = (value) => (value || "").replace(/\s+/gu, " ").trim();
   const form =
     'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"]';
@@ -170,6 +176,7 @@ async function visibleSource(query, expectedURL) {
     if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
     return { ok: true, text: JSON.stringify(snapshot()), dispatchStatus: "not_sent" };
   };
+  if (working && query.read !== "value") return denied();
   if (location.href !== expectedURL || window !== top || !document.body || query.scope === "document")
     return changed();
   const active = document.activeElement,
@@ -200,7 +207,7 @@ async function visibleSource(query, expectedURL) {
         if (!root) return denied();
       }
       if (query.read === "value") {
-        if (!norm(query.name)) return denied();
+        if (!norm(query.name) || query.exact === false || query.limit !== undefined) return denied();
         const field = unique(root, form, query);
         if (!ordinary(field)) return denied();
         if (fieldIdentity && fieldIdentity !== field) return changed();
@@ -284,20 +291,22 @@ async function visibleSource(query, expectedURL) {
   }
 }
 
-export async function readSource(s, query, current, isCopy) {
+// Working reads arrive through the bound port. Pin both checks to its document.
+export async function readVisiblePage(s, query, matchesTab, documentId) {
+  const working = Boolean(s.working);
   const fail = () => ({
     ok: false,
-    errorCode: "source_changed",
-    text: "原页不可读或已变化，请重新 list 定位。",
+    errorCode: working ? "stale_page" : "source_changed",
+    text: working ? "工作页已变化，请重新观察后读取。" : "原页不可读或已变化，请重新 list 定位。",
     dispatchStatus: "not_sent"
   });
   const { epoch, tabId, windowId, origin } = s;
   const valid = (tab) =>
-    current() &&
-    !s.working &&
+    matchesTab(tab) &&
+    Boolean(s.working) === working &&
     s.epoch === epoch &&
     s.tabId === tabId &&
-    !isCopy(tab) &&
+    tab.id === tabId &&
     !tab.incognito &&
     tab.windowId === windowId &&
     !tab.discarded &&
@@ -307,13 +316,19 @@ export async function readSource(s, query, current, isCopy) {
     new URL(tab.url).origin === origin;
   try {
     const before = await chrome.tabs.get(tabId);
-    if (!valid(before)) return fail();
+    if (!valid(before) || (working && (!documentId || !s.features.includes("workingValue")))) return fail();
     const [sample] = await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
-      func: visibleSource,
-      args: [query, before.url]
+      target: working ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [0] },
+      func: visibleSample,
+      args: [query, before.url, working]
     });
-    if (!sample?.documentId || sample.frameId !== 0 || !sample.result || !current() || s.epoch !== epoch)
+    if (
+      !sample?.documentId ||
+      sample.frameId !== 0 ||
+      !sample.result ||
+      (working && sample.documentId !== documentId) ||
+      !valid(before)
+    )
       return fail();
     // Pin the follow-up check to the exact document, even after a same-URL reload.
     const [check] = await chrome.scripting.executeScript({

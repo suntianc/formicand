@@ -1,7 +1,7 @@
 import { grantFiles } from "./grant-files.js";
 import { createPageCursor } from "./macos-grant.js";
 import { negotiate, pageResult } from "./page-identity.js";
-import { readSource } from "./source-read.js";
+import { readVisiblePage } from "./source-read.js";
 
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
 export function createBrowserGrant({
@@ -363,6 +363,22 @@ export function createBrowserGrant({
         return;
       }
       if (!s) throw Error("页面标识已失效，请重新 list");
+      const query = cmd.query;
+      if (query?.exact === false && (!features.includes("partialName") || cmd.target || !query.name))
+        throw Error("当前请求不支持按部分名称查找控件");
+      if (query?.read === "value") {
+        if (
+          cmd.operation !== "observe" ||
+          !query.name ||
+          query.exact === false ||
+          query.limit !== undefined ||
+          query.scope === "document" ||
+          cmd.cursor
+        )
+          throw Error("字段值需要唯一可见的完整字段名称");
+        if (!cmd.target && (!features.includes("workingValue") || !s.working))
+          throw Error("请在支持字段读取的工作页读取表单");
+      }
       if (cmd.target !== undefined) {
         if (
           cmd.target !== "source" ||
@@ -373,7 +389,11 @@ export function createBrowserGrant({
           cmd.cursor
         )
           throw Error("无法读取指定原页");
-        const result = await readSource(s, cmd.query, () => active && ids.get(cmd.pageId) === s, isCopy);
+        const result = await readVisiblePage(
+          s,
+          cmd.query,
+          (tab) => active && ids.get(cmd.pageId) === s && !s.working && !isCopy(tab)
+        );
         if (active) native.postMessage({ type: "reply", id: message.id, result: pageResult(s, result) });
         return;
       }

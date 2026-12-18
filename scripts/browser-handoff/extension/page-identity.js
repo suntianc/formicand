@@ -2,9 +2,14 @@
 export function negotiate(offered) {
   if (!offered?.includes("pageIdentity")) return [];
   if (!offered.includes("scopedObserve")) return ["pageIdentity"];
-  return ["pageIdentity", "scopedObserve", "guardedClick", "sourceRead"].filter((name) =>
-    offered.includes(name)
-  );
+  return [
+    "pageIdentity",
+    "scopedObserve",
+    "guardedClick",
+    "sourceRead",
+    "workingValue",
+    "partialName"
+  ].filter((name) => offered.includes(name));
 }
 
 export function identity(s) {

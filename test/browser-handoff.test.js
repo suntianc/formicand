@@ -161,6 +161,8 @@ test(
     assert.equal(page.origin, tab.origin);
     for (const command of [
       { operation: "observe", target: "source", query: { read: "value", name: "Note" } },
+      { operation: "observe", query: { read: "value", name: "Note" } },
+      { operation: "observe", query: { name: "View", exact: false } },
       { operation: "click", elementId: "k", desiredChecked: true },
       { operation: "observe", query: { scope: "viewport" } }
     ]) {

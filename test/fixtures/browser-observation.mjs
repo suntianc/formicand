@@ -127,6 +127,48 @@ export async function verifySourceRead({ execute, front, worker, context }) {
   assert.doesNotMatch(JSON.stringify(stale), /private unsaved text/);
 }
 
+async function verifyWorkingFields(tab, run, inspect) {
+  await tab.evaluate(() => {
+    document.body.innerHTML = `
+      <section aria-label="Left"><textarea aria-label="Notes">left draft</textarea></section>
+      <section aria-label="Right"><input aria-label="Notes" value="right draft"></section>
+      <input aria-label="Login" type="password" value="secret">
+      <input aria-label="Card" autocomplete="cc-number" value="secret">
+      <input aria-label="Code" value="928521">
+      <input aria-label="Hidden" hidden value="secret">
+      <input aria-label="Other" data-private value="secret">
+      <button>View   request 401</button><button>View request 402</button>`;
+    document.querySelector("textarea").focus();
+    window.changed = [];
+    for (const kind of ["input", "change", "click", "focusin", "beforeinput", "submit"])
+      addEventListener(kind, () => changed.push(kind), true);
+  });
+  const partial = { role: "button", name: "request  40", exact: false };
+  const both = await inspect({ query: { ...partial, limit: 1 } });
+  assert.equal(both.coverage.matches, 2);
+  assert.equal(both.controls.length, 1);
+  assert.equal((await inspect({ cursor: both.nextCursor })).controls[0].name, "View request 402");
+  assert.equal((await inspect({ query: { ...partial, exact: true } })).coverage.matches, 0);
+  for (const name of ["Notes", "Not", "Login", "Card", "Code", "Hidden", "Other"]) {
+    const denied = await run({ operation: "observe", query: { read: "value", name } });
+    assert.equal(denied.ok, false, name);
+    assert.equal(denied.dispatchStatus, "not_sent");
+    assert.doesNotMatch(JSON.stringify(denied), /secret|928521|draft/);
+  }
+  const snapshot = await inspect({});
+  assert.doesNotMatch(JSON.stringify(snapshot), /left draft|right draft|secret|928521/);
+  const value = { read: "value", name: "Notes", within: { role: "region", name: "Right" } };
+  assert.equal((await inspect({ query: value })).value, "right draft");
+  assert.deepEqual(await tab.evaluate(() => [document.activeElement.localName, changed]), ["textarea", []]);
+  // A click sets up trusted input and can enable Chrome's background focus emulation.
+  const old = snapshot.controls.find((c) => c.name === "View request 401");
+  const stale = await run({ operation: "click", elementId: old.id });
+  assert.equal(stale.dispatchStatus, "not_sent");
+  assert.equal(stale.ok, false);
+  assert.equal(await tab.evaluate(() => document.activeElement.localName), "textarea");
+  assert.ok(await tab.evaluate(() => changed.every((kind) => kind === "focusin")));
+}
+
 export async function verifyWorkingPage({ execute, tab, pageId }) {
   const run = (fields) => execute({ pageId, ...fields });
   const inspect = async (fields) => {
@@ -135,6 +177,7 @@ export async function verifyWorkingPage({ execute, tab, pageId }) {
     assert.ok(JSON.stringify(result).length <= 12000, "serialized observation exceeded the model budget");
     return JSON.parse(result.text);
   };
+  await verifyWorkingFields(tab, run, inspect);
   await tab.evaluate(() => {
     document.body.innerHTML = `<div id="settings">
      <input type="checkbox" aria-label="Mixed">

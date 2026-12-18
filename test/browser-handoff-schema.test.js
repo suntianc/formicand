@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
+import { checkPageCommand, negotiatedPageCapabilities } from "../dist/src/kit/browser/browser-observation.js";
 import { handoffInput } from "../dist/src/kit/browser/macos-browser-handoff.js";
 
 test("browser group title schemas preserve Unicode validation without regex flags", () => {
@@ -47,24 +48,23 @@ import { handoffCommand } from "../dist/src/kit/browser/windows-browser-handoff.
 
 for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand })) {
   test(
-    name +
-      " working text observations keep their scope, while original-only reads identify the missing target",
+    name + " working observations distinguish scoped text, a named field and the original selection",
     () => {
       const observe = { operation: "observe", pageId: crypto.randomUUID() };
       for (const query of [
         { read: "text" },
         { read: "text", scope: "viewport" },
-        { read: "text", scope: "document" }
+        { read: "text", scope: "document" },
+        { name: "Notes", read: "value" },
+        { name: "Notes", read: "value", scope: "viewport", exact: true },
+        { name: "Order", role: "button", exact: false, limit: 1 }
       ]) {
         const cmd = { ...observe, query };
         assert.deepEqual(schema.parse(cmd), cmd);
       }
-      for (const read of ["selection", "value"]) {
-        const result = schema.safeParse({ ...observe, query: { read, name: "Notes" } });
-        assert.equal(result.success, false);
-        assert.match(result.error.message, /target.*source/);
-        if (read === "value") assert.match(result.error.message, /valueMatchesInput/);
-      }
+      const result = schema.safeParse({ ...observe, query: { read: "selection" } });
+      assert.equal(result.success, false);
+      assert.match(result.error.message, /target.*source/);
       const invalid = schema.safeParse({ ...observe, query: { read: "text" }, cursor: crypto.randomUUID() });
       assert.equal(invalid.success, false);
       assert.match(invalid.error.message, /cursor.*query|query.*cursor/);
@@ -98,7 +98,13 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
       { ...source, query: { read: "value" } },
       { ...source, query: { scope: "document", name: "Draft" } },
       { ...source, query: { read: "value", name: "  " } },
-      { ...observe, query: source.query },
+      { ...source, query: { ...source.query, exact: false } },
+      { ...source, query: { name: "Section", exact: false } },
+      { ...observe, query: { exact: false } },
+      { ...observe, query: { read: "value" } },
+      { ...observe, query: { ...source.query, exact: false } },
+      { ...observe, query: { ...source.query, scope: "document" } },
+      { ...observe, query: { ...source.query, limit: 1 } },
       { ...observe, query, cursor: crypto.randomUUID() },
       { ...observe, query: { limit: 101 } },
       { ...click, target: "source" },
@@ -108,3 +114,26 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
     ])
       assert.equal(schema.safeParse(cmd).success, false, JSON.stringify(cmd));
   });
+
+test("new working-page queries fail before dispatch on an old peer or an unintended tab", () => {
+  const old = ["pageIdentity", "scopedObserve", "sourceRead"];
+  const pages = new Map([
+    ["working", { pageId: "working", pageKind: "working" }],
+    ["source", { pageId: "source", pageKind: "source" }]
+  ]);
+  const value = { operation: "observe", pageId: "working", query: { read: "value", name: "Notes" } };
+  const partial = { ...value, query: { exact: false, name: "Edit" } };
+  const available = negotiatedPageCapabilities([...old, "workingValue", "partialName"]);
+  for (const input of [value, partial]) {
+    const denied = checkPageCommand(input, old, pages);
+    assert.equal(denied?.errorCode, "unsupported_capability");
+    assert.equal(denied.dispatchStatus, "not_sent");
+    assert.equal(checkPageCommand(input, available, pages), undefined);
+  }
+  for (const pageId of ["source", "unlisted"]) {
+    const denied = checkPageCommand({ ...value, pageId }, available, pages);
+    assert.equal(denied?.errorCode, "working_page_required");
+    assert.equal(denied.dispatchStatus, "not_sent");
+  }
+  assert.equal(checkPageCommand({ ...value, pageId: "source", target: "source" }, old, pages), undefined);
+});

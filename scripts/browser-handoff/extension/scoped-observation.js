@@ -4,7 +4,8 @@
   const norm = (text) => (text || "").replace(/\s+/gu, " ").trim();
   const match = (el, role, name, filter) =>
     (!filter.role || filter.role === role || filter.role === el.localName) &&
-    (!filter.name || norm(filter.name) === name);
+    (!filter.name ||
+      (filter.exact === false ? name.includes(norm(filter.name)) : norm(filter.name) === name));
   const rowSelector = "tr,[role=row],[role=listitem],li";
   const maxDepth = 8;
   const noText =

@@ -168,6 +168,14 @@ test(
           query: { read: "value", name: "Draft" }
         });
       const count = context.pages().length;
+      const wrongTarget = await task.run({
+        operation: "observe",
+        pageId: identity.pageId,
+        query: { read: "value", name: "Draft" }
+      });
+      assert.equal(wrongTarget.errorCode, "working_page_required");
+      assert.equal(wrongTarget.dispatchStatus, "not_sent");
+      assert.doesNotMatch(JSON.stringify(wrongTarget), /unsaved on original/);
       const draft = await original();
       assert.equal(draft.pageKind, "source", JSON.stringify(draft));
       assert.equal(JSON.parse(draft.text).value, "unsaved on original");
@@ -470,13 +478,16 @@ test(
          const fields=await p.find({role:"textbox",name:"Notes"});
          const linked=await p.observe({target:"source"});
          const draft=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
+         const fill=await p.fill({role:"textbox",name:"Notes",exact:true},"working memo");
+         const current=await p.observe({query:{read:"value",name:"Notes"}});
+         const partial=await p.waitFor({role:"checkbox",name:"mind",exact:false},{timeoutMs:1000});
          const set=await p.click({role:"checkbox",name:"Remind"},{desiredChecked:true});
          await p.wait(10);
          await new Promise(resolve=>setTimeout(resolve,5));
          const query={scope:"document",role:"checkbox",name:"Remind"};
          const verified=await p.waitFor({...query,exact:true},{checked:true,timeoutMs:2000});
          const repeat=await p.click(verified.controls[0].id,{desiredChecked:true});
-         return {text,fields:fields.controls.map(c=>c.name),source:source.value,linkedText:linked.text,draft:draft.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
+         return {text,match:fill.valueMatchesInput,current:current.value,kind:current.pageKind,partial:partial.status,fields:fields.controls.map(c=>c.name),source:source.value,linkedText:linked.text,draft:draft.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
             }
           };
         default:
@@ -503,6 +514,10 @@ test(
     assert.match(script.value.text, /Preferences/);
     assert.deepEqual(script.value.fields, ["Notes"]);
     assert.equal(script.value.source, "unsaved test draft");
+    assert.equal(script.value.match, true);
+    assert.equal(script.value.current, "working memo");
+    assert.equal(script.value.kind, "working");
+    assert.equal(script.value.partial, "condition_met");
     assert.match(script.value.linkedText, /Preferences/);
     assert.doesNotMatch(script.value.linkedText, /unsaved test draft|sensitive field sentinel/);
     assert.equal(script.value.draft, "unsaved test draft");
