@@ -575,22 +575,25 @@ export function installCuaGuest() {
     wait(ms) {
       return pause(ms);
     }
-    async waitFor(query, options = {}) {
-      const timeout = options.timeoutMs ?? 5000;
+    async waitFor(query = {}, options = {}) {
+      // These fields belong to the wait, never to the browser's observation query.
+      const { timeoutMs, checked, allowTimeout, ...criteria } = query;
+      const wait = { timeoutMs, checked, allowTimeout, ...options };
+      const timeout = wait.timeoutMs ?? 5000;
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > 30000)
         throw new GuestError("waitFor timeoutMs must be 1 to 30000");
       const end = Date.now() + timeout;
       let poll = 0;
       const budgetInterval = Math.ceil(timeout / 40);
       for (;;) {
-        const found = await this.find(query, poll, budgetInterval);
+        const found = await this.find(criteria, poll, budgetInterval);
         const ambiguous = found.count > 1 || found.coverage?.ambiguousWithin || found.controls[0]?.ambiguous;
         const unique =
           found.count === 1 && found.controls.length === 1 && !found.coverage?.scanLimited && !ambiguous;
         if (
           unique &&
           !found.controls[0]?.disabled &&
-          (options.checked === undefined || found.controls[0]?.checked === options.checked)
+          (wait.checked === undefined || found.controls[0]?.checked === wait.checked)
         )
           return { ...found, status: "condition_met" };
         if (ambiguous) {
@@ -600,7 +603,7 @@ export function installCuaGuest() {
         const remaining = end - Date.now();
         if (remaining <= 0) {
           this.requiresObservation = true;
-          return waited({ ...found, status: "timeout", requiresObservation: true }, options);
+          return waited({ ...found, status: "timeout", requiresObservation: true }, wait);
         }
         // Once located, a control can become enabled or checked quickly.
         // Spread very long waits across the cell's host-call budget.
@@ -616,21 +619,42 @@ export function installCuaGuest() {
       )
         throw observationRequired();
       if (typeof target === "string") return target;
-      const { role, exact = false, nth } = target;
-      const name = typeof target.name === "string" ? target.name.replace(/\s+/gu, " ").trim() : target.name;
-      if (name === "")
-        throw Object.assign(new GuestError("Empty control name"), {
-          errorCode: "invalid_argument",
-          dispatchStatus: "not_sent"
-        });
-      const explicit = target.within || target.scope || target.query;
+      const { role, exact = false, nth, id = target?.elementId, query, within, scope } = target ?? {};
+      const normalize = (value) => (typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : value);
+      const name = normalize(target?.name);
+      const row = normalize(target?.row);
+      // A misspelled or empty locator must never default to the sole visible control.
+      const hasFilter = [role, name, row, nth, within, query?.role, query?.name, query?.within].some(
+        (field) => field !== undefined
+      );
+      if (
+        (name === "" && id === undefined) ||
+        (row !== undefined && (typeof row !== "string" || !row)) ||
+        (id !== undefined && (typeof id !== "string" || !id.trim())) ||
+        (target?.elementId !== undefined && id !== target.elementId) ||
+        (!hasFilter && id === undefined)
+      )
+        throw Object.assign(
+          new GuestError(
+            "Use a control ID or a target with a role, name, row, within or nth. Keep IDs consistent."
+          ),
+          {
+            errorCode: "invalid_argument",
+            dispatchStatus: "not_sent"
+          }
+        );
+      // An ID by itself also works across handles, just like the string form.
+      if (!hasFilter && !this.snapshot && !scope && !query) return id;
+      const explicit = within || scope || query;
       if (explicit) {
-        await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope", "exact"]));
+        await this.find(query ?? optionsFor(target, ["role", "name", "within", "scope", "exact"]));
       } else if (miss) {
         await this.find({ scope: "viewport", within: miss.within, role, name, exact });
       } else if (!this.snapshot) await this.observe();
       if (this.pageKind === "source") throw observationRequired();
       const matchesTarget = (control) =>
+        (id === undefined || control.id === id) &&
+        (row === undefined || control.row === row) &&
         (role === undefined || control.role === role || control.tag === role) &&
         (name === undefined || (exact ? control.name === name : String(control.name || "").includes(name)));
       let matches = (this.snapshot.controls || []).filter(matchesTarget);
@@ -639,6 +663,7 @@ export function installCuaGuest() {
       // A find/waitFor snapshot can exclude a sibling. Retry only the read, once,
       // keeping container and viewport boundaries.
       if (
+        id === undefined &&
         !explicit &&
         !miss &&
         previous &&
@@ -657,8 +682,15 @@ export function installCuaGuest() {
       const index = nth === undefined ? 0 : nth;
       const coverage = this.snapshot.coverage;
       const partial = coverage?.scanLimited || coverage?.matches > this.snapshot.controls?.length;
-      if (coverage?.ambiguousWithin || (partial && nth === undefined))
+      if (id !== undefined && !matches.length)
+        throw this.#lookupError("element_not_found", "Control ID or details no longer match. Observe again.");
+      if (coverage?.ambiguousWithin || (partial && nth === undefined && id === undefined))
         throw this.#lookupError("ambiguous_target", "Target range incomplete or ambiguous; narrow the query");
+      if (row !== undefined && !matches.length)
+        throw this.#lookupError(
+          "element_not_found",
+          "No control in the requested row. Check control.row or narrow the query with within."
+        );
       if (nth === undefined && matches.length > 1 && matches.some((control) => control.row))
         throw this.#lookupError(
           "ambiguous_target",

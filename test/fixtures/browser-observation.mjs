@@ -54,6 +54,11 @@ export async function verifySourceRead({ execute, front, worker, context }) {
   assert.ok(snapshot.ok, JSON.stringify(snapshot));
   assert.match(snapshot.text, /Visible original/);
   assert.doesNotMatch(JSON.stringify(snapshot), /secret|private unsaved|elementId|shotId/);
+  const fields = await read({ role: "textbox", limit: 50 });
+  assert.equal(fields.errorCode, "source_unreadable");
+  assert.equal(fields.dispatchStatus, "not_sent");
+  assert.match(fields.text, /read:.*value.*name/);
+  assert.doesNotMatch(JSON.stringify(fields), /secret|private unsaved|elementId|shotId/);
   const value = await read({ read: "value", name: "Notes" });
   assert.equal(JSON.parse(value.text).value, "private unsaved text");
   const editable = await read({ read: "value", name: "Draft area" });

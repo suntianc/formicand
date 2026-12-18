@@ -278,7 +278,11 @@ async function visibleSample(query, expectedURL, working) {
           "[role],article,tr,section,main,form,dialog,h1,h2,h3,h4,h5,h6,p,a,button,li,td,th",
           query
         );
-        if (!root) return denied();
+        if (!root)
+          return fail(
+            "source_unreadable",
+            "原页没有匹配到唯一的可见正文。读取普通草稿请用 query:{read:'value',name:'完整字段名'} 指定单个可见字段，省略 limit。"
+          );
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       const parts = [];

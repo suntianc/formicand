@@ -153,6 +153,58 @@ test("a miss uses the failed working view even when the last host call read anot
   assert.deepEqual(resumed.details.value, ["undefined", "A"]);
 });
 
+test("Chrome matches the requested row and control ID even when only one other control is visible", async (t) => {
+  const vm = controller(t);
+  const single = { role: "button", name: "Open", row: "North", id: "one" };
+  const pair = [single, { ...single, row: "South Branch", id: "two" }];
+  const sent = [];
+  const dispatch = async (_, params) => {
+    if (params.operation === "observe") return view("page", params.query ? [single] : pair);
+    sent.push(params.elementId);
+    return { content: [], details: { dispatchStatus: "sent" } };
+  };
+  const d = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      await p.observe({query:{name:"Open"}});
+      const outcomes=[];
+      for(const t of [{name:"Open",row:"South Branch"}, {id:"old"}, {elementId:"old"}, {name:"Open",id:"old"}, {name:undefined}, {text:"Other"}, {query:{}}, {scope:"document"}, {id:"one",elementId:"two"}]){
+        try {await p.click(t);outcomes.push("sent")}catch(e){outcomes.push(e.dispatchStatus)}
+      }
+      await p.observe();
+      await p.click({name:"Open",row:"South  Branch"});
+      const next = await p.observe();
+      await p.click(next.controls[1]);
+      await p.observe();
+      await p.click({elementId:"one"});
+      return outcomes;`
+    },
+    dispatch
+  );
+  assert.deepEqual(d.details.value, Array(9).fill("not_sent"), d.details.error);
+  assert.deepEqual(sent, ["two", "two", "one"]);
+});
+
+test("Chrome waits accept inline options without passing them to the browser or rewriting the query", async (t) => {
+  const vm = controller(t);
+  const queries = [];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      const q=Object.freeze({role:"checkbox",name:"Watch",checked:true,timeoutMs:20,allowTimeout:true});
+      const a=await p.waitFor(q);
+      const b=await p.waitFor(q,{checked:false,timeoutMs:2000});
+      return [a.status,a.requiresObservation,b.status,q.checked];`
+    },
+    async (_, args) => {
+      queries.push(args.query);
+      return view("page", [{ role: "checkbox", name: "Watch", id: "watch", checked: false }]);
+    }
+  );
+  assert.deepEqual(result.details.value, ["timeout", true, "condition_met", true], result.details.error);
+  for (const query of queries) assert.deepEqual(query, { role: "checkbox", name: "Watch" });
+});
+
 test("duplicate row actions suggest a scoped lookup without copying row labels into errors", async (t) => {
   const vm = controller(t);
   const trace = [];
