@@ -156,3 +156,86 @@ test(
     assert.match(recovered.details.value.observation.ariaSnapshot, /Browser fixture|Save/);
   }
 );
+
+test(
+  "a lost page ID cannot turn a single tab close into closing every isolated page",
+  browserTestOptions,
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-sdk-close-"));
+    const fixture = await browserFixture();
+    const browser = new BrowserUse({ taskDirectory: root });
+    const vm = new CuaScriptController();
+    t.after(async () => {
+      await vm.dispose();
+      await browser.dispose();
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const dispatch = async (name, params, signal) => result(await browser.execute(name, params, signal));
+    const open = await vm.execute(
+      {
+        code: `const a=await cua.browser.open(${JSON.stringify(fixture.url)},{observation:"aria"});
+    await a.getByLabel("Name").fill("keep my draft",{observation:"aria"});
+    const b=await cua.browser.open(${JSON.stringify(fixture.url + "popup")},{observation:"aria"});
+    return [a.pageId,b.pageId]`
+      },
+      dispatch
+    );
+    const [a, b] = open.details.value;
+    assert.ok(a && b && a !== b);
+    for (const code of [
+      `const tab={pageId:${JSON.stringify(b)}};return await cua.browser.use(tab.id).close()`,
+      `const tab=cua.browser.use(${JSON.stringify(b)});delete tab.pageId;return await tab.close()`
+    ]) {
+      const failure = await vm.execute({ code }, dispatch);
+      assert.equal(failure.details.errorCode, "invalid_argument");
+      assert.match(failure.details.error, /pageId/);
+      assert.equal(failure.details.dispatchStatus, "not_sent");
+      assert.equal(failure.details.calls.length, 0);
+    }
+    const closed = await vm.execute(
+      { code: `return await cua.browser.use(${JSON.stringify(b)}).close()` },
+      dispatch
+    );
+    assert.equal(closed.details.value.closed, b);
+    const draft = await browser.execute("browser_observe", { pageId: a, observation: "aria" });
+    assert.match(draft.ariaSnapshot, /keep my draft/);
+    assert.equal((await browser.execute("browser_close", {})).closed, "all");
+  }
+);
+
+test("invalid window and isolated browser handles are repairable before contacting the host", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  const trace = [];
+  const output = await vm.execute(
+    {
+      code: `const errors=[];
+    for(const api of [cua.computer,cua.browser]){
+      for(const bad of [null,undefined,"  ",41,{}]){
+        try{api.use(bad)}catch(e){errors.push([e.errorCode,e.message])}
+      }
+    }
+    const {session}=await cua.computer.status();
+    const win=cua.computer.use(session.sessionId);
+    return [errors,(await win.observe()).observationId];`
+    },
+    async (name, params) => {
+      trace.push([name, params.sessionId]);
+      return result(
+        name === "computer_status" ? { session: { sessionId: "current" } } : { observationId: "view" }
+      );
+    }
+  );
+  assert.deepEqual(trace, [
+    ["computer_status", undefined],
+    ["computer_observe", "current"]
+  ]);
+  const [errors, view] = output.details.value;
+  assert.equal(view, "view");
+  assert.equal(errors.length, 10);
+  for (const [i, [code, message]] of errors.entries()) {
+    assert.equal(code, "invalid_argument");
+    assert.match(message, i < 5 ? /sessionId/ : /pageId/);
+  }
+});

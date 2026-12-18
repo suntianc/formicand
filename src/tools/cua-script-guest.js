@@ -143,6 +143,14 @@ export function installCuaGuest() {
     for (const field of fields) if (options[field] !== undefined) selected[field] = options[field];
     return selected;
   }
+  function handleId(value, hint) {
+    if (typeof value !== "string" || !value.trim())
+      throw Object.assign(new GuestError(hint), {
+        errorCode: "invalid_argument",
+        dispatchStatus: "not_sent"
+      });
+    return value;
+  }
   function observationRequired(value = {}) {
     return Object.assign(
       new GuestError("Fresh observation required before further input; do not resend the previous action"),
@@ -166,7 +174,10 @@ export function installCuaGuest() {
   }
   class Window {
     constructor(sessionId) {
-      this.sessionId = sessionId;
+      this.sessionId = handleId(
+        sessionId,
+        "Missing window sessionId. Use cua.computer.use(session.sessionId) with a current session from cua.computer.status() or select a window first."
+      );
       this.observation = null;
       this.requiresObservation = false;
     }
@@ -268,7 +279,10 @@ export function installCuaGuest() {
   }
   class Tab {
     constructor(pageId, observation = null, frameId) {
-      this.pageId = pageId;
+      this.pageId = handleId(
+        pageId,
+        "Missing isolated pageId. Use cua.browser.use(tab.pageId) with a page from cua.browser.open()."
+      );
       this.observation = observation;
       this.frameId = frameId;
       this.requiresObservation = false;
@@ -395,14 +409,10 @@ export function installCuaGuest() {
       return error;
     }
     constructor(pageId) {
-      if (typeof pageId !== "string" || !pageId.trim())
-        throw Object.assign(
-          new GuestError(
-            "Missing Chrome pageId. Use cua.chrome.use(tab.pageId) with a listed tab or a working page ID."
-          ),
-          { errorCode: "invalid_argument", dispatchStatus: "not_sent" }
-        );
-      this.pageId = pageId;
+      this.pageId = handleId(
+        pageId,
+        "Missing Chrome pageId. Use cua.chrome.use(tab.pageId) with a listed tab or a working page ID."
+      );
       this.snapshot = null;
       this.requiresObservation = false;
     }

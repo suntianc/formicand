@@ -323,6 +323,13 @@ export class CuaScriptController {
       throw new ScriptFailure("invalid_argument", "emitImage accepts only a Task imageRef");
     const toolName = name === "__emit_image" ? "read_image" : name;
     const { operation, pageId, sessionId, action, after } = params as Record<string, unknown>;
+    // The direct tool accepts {} to close the whole browser. Tab.close() is
+    // page-scoped even if the ID was lost before or during serialization.
+    if (toolName === "browser_close" && (typeof pageId !== "string" || !pageId.trim()))
+      throw new ScriptFailure(
+        "invalid_argument",
+        "Tab.close() needs the isolated pageId returned by cua.browser.open()."
+      );
     if (poll && operation !== "observe")
       throw new ScriptFailure("tool_not_allowed", "Polling is for observations only");
     const summary: CallSummary = {

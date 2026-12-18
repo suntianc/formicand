@@ -169,6 +169,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 纯文本模型使用语义操作。[脚本执行器](../src/tools/cua-script.ts)与直接工具共用[输入分类](../src/kit/computer/input-effects.ts)，按宿主回执汇总每一步。失败回执的 `dispatchStatus` 汇总本段脚本的输入派发情况。`requiresObservation` 还保留失败目标的观察要求。上一段输入的结果待核对时，本次可能同时返回 `not_sent` 和 `requiresObservation: true`，先观察对应目标再继续。Chrome 的 `waitFor` 超时会把这项要求同时带入异常和 `allowTimeout` 返回值。脚本从排队开始用单调时钟计时，向窗口执行端传递剩余的整毫秒数。超过 20,000 字符的结果保留[操作摘要](../src/kit/session/computer-preview.ts)和 `read_history` 入口。[差分观察](../src/kit/computer/computer-view.ts)只依赖交付给模型的有效观察。
 
+脚本绑定已有页面或窗口时校验 `pageId` 或 `sessionId`。隔离浏览器的单页 `tab.close()` 在宿主派发前再次检查目标，防止标识在序列化时丢失，误触发直接工具 `browser_close({})` 的全关语义。
+
 Chrome 脚本查找控件失败且无输入待核实时，`recovery` 按句柄引用的那一次工作页观察返回 `pageId` 和范围，最多附四个简短的按钮或链接名称。`basis: "last_observation"` 表示历史观察。重新绑定后先观察当前页，按任务判断下一步。宿主按页替换线索，在该页发生输入、从列表消失或脚本环境重置时丢弃。原页、字段读取和脚本自定义异常不产生线索。归档摘要保留身份与范围，省略名称。
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
