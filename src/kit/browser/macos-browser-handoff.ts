@@ -13,7 +13,7 @@ import {
   observeFields,
   pageCapabilities,
   validClick,
-  validObservation,
+  refineObservation,
   type PageCapability
 } from "./browser-observation.js";
 import { readMessages, writeMessage } from "./browser-handoff-wire.js";
@@ -66,7 +66,7 @@ export const handoffInput = z.discriminatedUnion("operation", [
   z
     .object({ operation: z.literal("observe"), groupName, pageId: z.uuid(), ...observeFields })
     .strict()
-    .refine(validObservation, "原页读取请指定可见范围或唯一字段，续读只传 cursor"),
+    .superRefine(refineObservation),
   z.object({ operation: z.literal("show"), pageId: z.uuid() }).strict(),
   z
     .object({

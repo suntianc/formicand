@@ -13,7 +13,7 @@ import {
   observeFields,
   pageCapabilities,
   validClick,
-  validObservation,
+  refineObservation,
   type PageCapability
 } from "./browser-observation.js";
 import { replaceFile } from "../replace-file.js";
@@ -53,7 +53,7 @@ export const handoffCommand = z.discriminatedUnion("operation", [
   z
     .object({ operation: z.literal("observe"), pageId, ...observeFields })
     .strict()
-    .refine(validObservation, "原页读取请指定可见范围或唯一字段，续读只传 cursor"),
+    .superRefine(refineObservation),
   z.object({ operation: z.literal("show"), pageId }).strict(),
   z
     .object({

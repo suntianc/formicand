@@ -417,7 +417,7 @@ test(
     const web = createServer((_req, res) => {
       res.setHeader("content-type", "text/html;charset=utf-8");
       res.end(
-        '<title>Draft fixture</title><textarea aria-label="Notes"></textarea><input type="password" value="sensitive field sentinel"><input type="checkbox" aria-label="Remind" onclick="window.clicks++"><script>window.clicks=0</script>'
+        '<title>Draft fixture</title><h1>Preferences</h1><textarea aria-label="Notes"></textarea><input type="password" value="sensitive field sentinel"><input type="checkbox" aria-label="Remind" onclick="window.clicks++"><script>window.clicks=0</script>'
       );
     });
     let context;
@@ -466,12 +466,15 @@ test(
               code: `
          const p=cua.chrome.use("${sourceId}");
          const source=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
+         const { text }=await p.observe({query:{read:"text",scope:"viewport"}});
+         const fields=await p.find({role:"textbox",name:"Notes"});
+         const set=await p.click({role:"checkbox",name:"Remind"},{desiredChecked:true});
+         await p.wait(10);
+         await new Promise(resolve=>setTimeout(resolve,5));
          const query={scope:"document",role:"checkbox",name:"Remind"};
-         const seen=await p.find(query);
-         const set=await p.click(seen.controls[0].id,{desiredChecked:true});
          const verified=await p.waitFor(query,{checked:true,timeoutMs:2000});
          const repeat=await p.click(verified.controls[0].id,{desiredChecked:true});
-         return {source:source.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
+         return {text,fields:fields.controls.map(c=>c.name),source:source.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
             }
           };
         default:
@@ -495,6 +498,8 @@ test(
     const messages = provider.requests.at(-1).body.messages;
     const script = JSON.parse(withoutMainState(messages.findLast((m) => m.role === "tool").content));
     assert.equal(script.vmReset, false, JSON.stringify(script));
+    assert.match(script.value.text, /Preferences/);
+    assert.deepEqual(script.value.fields, ["Notes"]);
     assert.equal(script.value.source, "unsaved test draft");
     assert.equal(script.value.sourceId, sourceId);
     assert.notEqual(script.value.working, sourceId);

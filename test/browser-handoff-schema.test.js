@@ -45,6 +45,32 @@ test("browser group titles retain trimming, length limits and control character 
 
 import { handoffCommand } from "../dist/src/kit/browser/windows-browser-handoff.js";
 
+for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand })) {
+  test(
+    name +
+      " working text observations keep their scope, while original-only reads identify the missing target",
+    () => {
+      const observe = { operation: "observe", pageId: crypto.randomUUID() };
+      for (const query of [
+        { read: "text" },
+        { read: "text", scope: "viewport" },
+        { read: "text", scope: "document" }
+      ]) {
+        const cmd = { ...observe, query };
+        assert.deepEqual(schema.parse(cmd), cmd);
+      }
+      for (const read of ["selection", "value"]) {
+        const result = schema.safeParse({ ...observe, query: { read, name: "Notes" } });
+        assert.equal(result.success, false);
+        assert.match(result.error.message, /target.*source/);
+      }
+      const invalid = schema.safeParse({ ...observe, query: { read: "text" }, cursor: crypto.randomUUID() });
+      assert.equal(invalid.success, false);
+      assert.match(invalid.error.message, /cursor.*query|query.*cursor/);
+    }
+  );
+}
+
 for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand }))
   test(name + " request shapes protect source reads and guarded clicks", () => {
     const pageId = crypto.randomUUID(),

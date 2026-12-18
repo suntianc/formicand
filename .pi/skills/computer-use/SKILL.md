@@ -12,7 +12,7 @@ metadata:
 
 - **Signed-in Chrome or Edge and existing tabs.** Use `browser_handoff` in the `chrome` group on macOS or the `attached_browser` group on Windows. Start with `list`. Identify the profile and page by ID. On macOS `groupName` is optional. A short neutral name is generated if omitted.
 - **The original page.** For what the user sees, selected text or an unsaved draft, use the original `pageId` with `operation:"observe"`, `target:"source"` and `query`. Use `{read:"text"}` for visible text, `{read:"selection"}` for a selection, or `{read:"value",name:"Notes"}` for one named ordinary field. No per-tab approval is needed. Only the main frame's visible area is supported. Disambiguate using available tab and container information. Ask only if the target is still unclear. If unavailable, report the gap. A URL copy cannot answer questions about the original draft.
-- **The working page.** An ordinary observation of a source tab opens or reuses a background copy with shared login. Use its returned working `pageId` for input. Check `sourcePageId`, `stateOrigin` and `urlDiverged`. Equal URLs do not guarantee equal state. After reconnecting, use fresh IDs from `list`. On an old connection with unknown identity, use the IDs it returns and avoid unsupported read or guarded-click requests.
+- **The working page.** An ordinary observation of a source tab opens or reuses a background copy with shared login. Read text and controls with `observe()` on the working page. Use its returned working `pageId` for input. Check `sourcePageId`, `stateOrigin` and `urlDiverged`. Equal URLs do not guarantee equal state. After reconnecting, use fresh IDs from `list`. On an old connection with unknown identity, use the IDs it returns and avoid unsupported read or guarded-click requests.
 - Find controls with `query`, for example `{scope:"document",within:{role:"row",name:"Order 120"},role:"checkbox",name:"Notify"}`. Use actual identifiers from the page. Pass `nextCursor` as `cursor` alone. On `stale_cursor` start a new query. Check `coverage` for partial scans, virtual rows and inaccessible frames. Reaching the last rendered row does not establish the end of a virtual list. Use a single `click` with `desiredChecked` to set a known checkbox or switch. When it already matches, expect `not_sent` and `condition_met`. Check `valueMatchesInput` after `fill`.
 - Use `paste` for multiline text. It leaves the clipboard alone. For `nativeInput` try `paste`, `type` or `press` without an element ID in the focused editor or web terminal. `enter:true` executes a pasted line. `upload` uses project or Task files. Handle a page dialog with `dialog` according to the user's instructions. For a download use `expectDownload:true` on the click. A visual model can use `screenshot` then `click_at` or `drag` with the returned single-use `shotId`. If extension input is unavailable, use `show` for the intended tab and select its native window by `windowTitle`. Check any prior input first.
 - **Isolated webpage.** Enable `browser` for a clean Chromium session with a separate profile.
@@ -45,6 +45,18 @@ Some native applications are never yours to use, even when the user asks: local 
 
 ## Scripts and cleanup
 
-Only Maestro owns these tools. For a known sequence use `cua_script`. It loads with `chrome`, `attached_browser`, `browser` or `computer`. Keep handles on `state` across cells, for example `state.win = cua.computer.use(sessionId)` or `state.page = cua.chrome.use(pageId)`. Use `page.find(query)` for candidates, `page.waitFor(query,{checked,timeoutMs})` for a known state and `page.click(id,{desiredChecked})` to set one switch. Stop before any action needing a new decision. Inspect host `calls` after an interruption. Use `computer_status({requestId})` for a recent native receipt. A missing receipt is inconclusive. Return text, or use `cua.emitImage(imageRef)` with a visual model. Observe on navigation, unexpected dialogs or ambiguous targets. A script reset clears handles and preserves actions already sent. See [CUA scripts](../../../docs/en/README.md#cua-scripts).
+Maestro can use `cua_script` with `chrome`, `attached_browser`, `browser` or `computer`. Keep handles on `state` across cells. Once the controls and intended values are known, put related inputs and their checks in one script. Return the evidence or stop at a decision, unexpected dialog or ambiguous target. Use the observed controls and their real names. For example, on an authorized draft form in a Chrome working tab:
+
+```javascript
+const p = state.page;
+const title = await p.fill({ role: "textbox", name: "Title" }, "Quarterly review");
+if (!title.valueMatchesInput) return title;
+const flag = await p.click({ role: "checkbox", name: "Featured" }, { desiredChecked: true });
+if (flag.check?.status !== "condition_met") return flag;
+await p.click({ role: "button", name: "Save draft", exact: true });
+return await p.observe();
+```
+
+Chrome name targets refresh automatically after input. Use `const {text, controls} = await p.observe()` directly. For a known next control, use `await p.waitFor({role:"button",name:"Edit"},{timeoutMs:3000})`. A delay alone does not verify a save. In a native window use `win.wait(condition)`. After an interruption check `calls` and `dispatchStatus`. Rebind handles after reset and verify any sent or uncertain input before continuing. Use `computer_status({requestId})` for recent native receipts. A missing receipt is inconclusive. Return text or use `cua.emitImage(imageRef)` with a visual model. See [CUA scripts](../../../docs/en/README.md#cua-scripts).
 
 Release native windows with `computer_release`, close isolated pages and leave handoff result tabs in their group. Tell the user where to find them.

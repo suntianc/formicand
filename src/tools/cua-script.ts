@@ -65,6 +65,7 @@ interface Cell {
   dispatcher: CuaScriptDispatcher;
   pending: Set<QuickJSDeferredPromise>;
   deferred: Set<QuickJSDeferredPromise>;
+  timers: Map<number, { at: number; promise: QuickJSDeferredPromise }>;
   hostTail: Promise<unknown>;
   calls: CallSummary[];
   logs: string[];
@@ -254,19 +255,45 @@ export class CuaScriptController {
       throw new ScriptFailure("cancelled", "CUA cell is no longer active");
     const poll = name === "__poll_observe";
     if (poll) name = "browser_handoff";
-    if (
-      (!HOST_TOOLS.has(name) && name !== "__emit_image") ||
-      cell.calls.length >= CUA_SCRIPT_LIMITS.hostCalls
-    )
-      throw new ScriptFailure(
-        HOST_TOOLS.has(name) || name === "__emit_image" ? "host_call_limit" : "tool_not_allowed",
-        "CUA host call is unavailable or exceeds the limit"
-      );
     if (Buffer.byteLength(body) > CUA_SCRIPT_LIMITS.codeBytes)
       throw new ScriptFailure("input_limit", "CUA parameters exceed the limit");
     const params: unknown = JSON.parse(body);
     if (!params || typeof params !== "object" || Array.isArray(params))
       throw new ScriptFailure("invalid_argument", "CUA parameters must be an object");
+    if (name === "__clear_timer") {
+      if ("id" in params && typeof params.id === "number") cell.timers.delete(params.id);
+      return context.undefined;
+    }
+    if (name === "__timer_error") {
+      const failure = "error" in params ? params.error : null;
+      const message =
+        failure && typeof failure === "object" && "message" in failure ? failure.message : undefined;
+      cell.abort.abort(
+        new ScriptFailure("script_error", typeof message === "string" ? message : "Timer callback failed")
+      );
+      return context.undefined;
+    }
+    // Timers share the cell budget even if cleared. They are not device actions.
+    if (cell.deferred.size >= CUA_SCRIPT_LIMITS.hostCalls)
+      throw new ScriptFailure("host_call_limit", "CUA host call limit reached");
+    if (name === "__timer") {
+      const { id, ms } = params as Record<string, unknown>;
+      if (
+        typeof id !== "number" ||
+        !Number.isSafeInteger(id) ||
+        typeof ms !== "number" ||
+        !Number.isInteger(ms) ||
+        ms < 0 ||
+        ms > CUA_SCRIPT_LIMITS.maxTimeoutMs
+      )
+        throw new ScriptFailure("invalid_argument", "Wait duration must be an integer from 0 to 60000 ms");
+      const promise = context.newPromise();
+      cell.deferred.add(promise);
+      cell.timers.set(id, { at: performance.now() + ms, promise });
+      return promise.handle;
+    }
+    if (!HOST_TOOLS.has(name) && name !== "__emit_image")
+      throw new ScriptFailure("tool_not_allowed", "CUA host call is unavailable");
     if (
       name === "__emit_image" &&
       (Object.keys(params).length !== 1 ||
@@ -480,6 +507,7 @@ export class CuaScriptController {
         dispatcher,
         pending: new Set(),
         deferred: new Set(),
+        timers: new Map(),
         hostTail: Promise.resolve(),
         calls: [],
         logs: [],
@@ -512,13 +540,14 @@ export class CuaScriptController {
           const error = this.guestError(jobs.error);
           throw new ScriptFailure("script_error", String(error.message || "CUA promise failed"), error);
         }
+        combined.throwIfAborted();
         const state = context.getPromiseState(promise);
         if (state.type === "rejected") {
           const error = this.guestError(state.error);
           throw new ScriptFailure("script_error", String(error.message || "CUA script failed"), error);
         }
         if (state.type === "fulfilled") {
-          if (cell.pending.size) {
+          if (cell.pending.size || cell.timers.size) {
             state.value.dispose();
             throw new ScriptFailure(
               "unawaited_host_call",
@@ -554,15 +583,38 @@ export class CuaScriptController {
           succeeded = true;
           return { content: [{ type: "text", text: JSON.stringify(details) }, ...cell.images], details };
         }
+        // Deliver timers through the active guest's job queue. A host wakeup never runs
+        // guest code, and no callback survives a return, timeout, cancellation or reset.
+        let nextTimer = Infinity;
+        if (!runtime.hasPendingJob()) {
+          let first: number | undefined;
+          for (const [id, entry] of cell.timers) {
+            if (entry.at < nextTimer) {
+              first = id;
+              nextTimer = entry.at;
+            }
+          }
+          // Drain one callback before the next, even when both timers are due.
+          if (first !== undefined && nextTimer <= performance.now()) {
+            const entry = cell.timers.get(first)!;
+            cell.timers.delete(first);
+            entry.promise.resolve();
+            continue;
+          }
+        }
         // Yield every batch, even pure Promise loops, so host cancellation remains responsive.
         if (runtime.hasPendingJob()) await yieldToHost();
         else
           await new Promise<void>((wake) => {
             const finish = () => {
+              clearTimeout(alarm);
               cell!.signal.removeEventListener("abort", finish);
               cell!.wake = undefined;
               wake();
             };
+            const alarm = Number.isFinite(nextTimer)
+              ? setTimeout(finish, Math.max(1, Math.ceil(nextTimer - performance.now())))
+              : undefined;
             cell!.wake = finish;
             cell!.signal.addEventListener("abort", finish, { once: true });
             if (cell!.signal.aborted) finish();
@@ -596,7 +648,12 @@ export class CuaScriptController {
             call.errorCode = errorCode;
             if (mutates(call)) call.dispatchStatus ||= "unknown";
           }
+      const dispatchStatus = certainty(cell);
       const details = {
+        errorCode,
+        dispatchStatus,
+        requiresObservation: dispatchStatus !== "not_sent",
+        vmReset: true,
         error: String(failure.message || "CUA script failed").slice(0, 2048),
         ...(failure.metadata &&
           Object.fromEntries(
@@ -608,10 +665,9 @@ export class CuaScriptController {
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),
-        errorCode,
-        dispatchStatus: certainty(cell),
-        requiresObservation: certainty(cell) !== "not_sent",
-        vmReset: true,
+        ...(dispatchStatus !== "not_sent" && {
+          nextStep: "Rebind the target and observe the result first. Do not replay sent or uncertain input."
+        }),
         logs: [...(cell?.logs || [])],
         calls: cell?.calls.map((call) => ({ ...call })) || []
       };

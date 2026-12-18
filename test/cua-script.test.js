@@ -694,6 +694,188 @@ test("Chrome SDK reads a source without changing it, binds the copy and uses bou
   assert.equal(run.details.calls[3].pageId, "copy");
 });
 
+test("short waits after a click keep the page, execute one input and deliver only live timers", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const output = await vm.execute(
+    {
+      code: `state.page=cua.chrome.use("p");
+        await state.page.click("button");
+        const bad=setTimeout(()=>state.page.click("again"), 5);
+        clearTimeout(bad);
+        await state.page.wait(10);
+        await cua.computer.wait(5);
+        const answer=await new Promise(resolve=>setTimeout(resolve, 10, "ready"));
+        const next=await state.page.waitFor({name:"Next"});
+        return [answer, next.status, next.controls[0].name];`
+    },
+    async (_, p) => {
+      trace.push(p.operation);
+      return p.operation === "click"
+        ? result({ dispatchStatus: "sent" })
+        : result({ text: JSON.stringify({ controls: [{ id: "next", name: "Next" }] }) });
+    }
+  );
+  assert.deepEqual(output.details.value, ["ready", "condition_met", "Next"], output.details.error);
+  assert.deepEqual(trace, ["click", "observe"]);
+  assert.equal(output.details.dispatchStatus, "sent");
+  assert.equal((await vm.execute({ code: "return state.page.pageId" }, unavailable)).details.value, "p");
+});
+
+test("timer callbacks end with the cell and cannot escape its invocation budget", async (t) => {
+  const vm = controller(t);
+  const calls = [];
+  const dispatch = async (_, p) => {
+    calls.push(p.operation);
+    return result({ dispatchStatus: "sent" });
+  };
+  const detached = await vm.execute(
+    { code: 'setTimeout(()=>cua.chrome.use("p").click("late"), 15)' },
+    dispatch
+  );
+  assert.equal(detached.details.errorCode, "unawaited_host_call");
+  const interrupted = await vm.execute(
+    {
+      code: 'await new Promise(resolve=>setTimeout(resolve,500));await cua.chrome.use("p").click("late")',
+      timeoutMs: 45
+    },
+    dispatch
+  );
+  assert.equal(interrupted.details.errorCode, "script_timeout");
+  const limited = await vm.execute(
+    { code: "for(let i=0;i<65;i++)clearTimeout(setTimeout(()=>{},10))" },
+    dispatch
+  );
+  assert.equal(limited.details.errorCode, "host_call_limit");
+  const aborted = new AbortController();
+  const work = vm.execute(
+    { code: 'await cua.chrome.use("p").wait(2000); await cua.chrome.use("p").click("late")' },
+    dispatch,
+    aborted.signal
+  );
+  await delay(20);
+  aborted.abort();
+  assert.equal((await work).details.errorCode, "cancelled");
+  assert.deepEqual(calls, []);
+  assert.equal((await vm.execute({ code: "return 42" }, unavailable)).details.value, 42);
+});
+
+test("one timer can cancel another due timer and callback errors stop the cell", async (t) => {
+  const vm = controller(t);
+  const order = await vm.execute(
+    {
+      code: `return await new Promise(resolve=>{
+    const log=[];
+    setTimeout(()=>{log.push("first");clearTimeout(late)},0);
+    const late=setTimeout(()=>log.push("cancelled"),0);
+    setTimeout(()=>resolve(log),10);
+  })`
+    },
+    unavailable
+  );
+  assert.deepEqual(order.details.value, ["first"]);
+  const failed = await vm.execute(
+    {
+      code: `await new Promise(resolve=>{
+    setTimeout(()=>{throw new Error("timer failed")},0);
+    setTimeout(resolve,20);
+  })`
+    },
+    unavailable
+  );
+  assert.equal(failed.details.errorCode, "script_error");
+  assert.match(failed.details.error, /timer failed/);
+  assert.equal(failed.details.vmReset, true);
+});
+
+test("a script error after dispatch gives the recovery step and never replays input", async (t) => {
+  const vm = controller(t);
+  for (const status of ["sent", "unknown"]) {
+    const output = await vm.execute(
+      { code: 'await cua.chrome.use("p").click("save"); throw Error("after click");' },
+      async () => result({ dispatchStatus: status })
+    );
+    assert.equal(output.details.dispatchStatus, status);
+    assert.equal(output.details.calls.length, 1);
+    assert.equal(output.details.requiresObservation, true);
+    assert.match(output.details.nextStep, /observe/i);
+    assert.equal(output.details.vmReset, true);
+  }
+});
+
+test("a filtered Chrome observation can find a different control once without leaving its row", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const within = { role: "row", name: "Account B" };
+  const output = await vm.execute(
+    {
+      code: `const page=cua.chrome.use("original");
+      const query={role:"textbox",name:"Title",scope:"viewport",within:{role:"row",name:"Account B"}};
+      await page.find(query);
+      query.within.name="Account A";
+      return (await page.click({role:"checkbox",name:"Notify"},{desiredChecked:true})).checked;`
+    },
+    async (_, p) => {
+      trace.push(p);
+      if (p.operation === "click") return result({ checked: true, dispatchStatus: "sent" });
+      const controls =
+        trace.length === 1
+          ? [{ id: "field", role: "textbox", name: "Title" }]
+          : [{ id: "choice", role: "checkbox", name: "Notify" }];
+      return result({
+        pageId: "working",
+        pageKind: "working",
+        text: JSON.stringify({ controls, coverage: { matches: 1 } })
+      });
+    }
+  );
+  assert.equal(output.details.value, true, output.details.error);
+  assert.deepEqual(
+    trace.map((x) => x.operation),
+    ["observe", "observe", "click"]
+  );
+  assert.deepEqual(trace[1].query.within, within);
+  assert.equal(trace[1].query.scope, "viewport");
+  assert.equal(trace[1].pageId, "working");
+  assert.equal(trace[2].elementId, "choice");
+  assert.equal(trace[2].desiredChecked, true);
+});
+
+test("a Chrome requery refuses ambiguity, stale continuations and missing targets before dispatch", async (t) => {
+  const vm = controller(t);
+  for (const [count, expected] of [
+    [0, "element_not_found"],
+    [2, "ambiguous_target"]
+  ]) {
+    const trace = [];
+    const out = await vm.execute(
+      {
+        code: `const p=cua.chrome.use("p");await p.find({name:"Name"});
+        await p.click({name:"Save"});`
+      },
+      async (_, p) => {
+        trace.push(p.operation);
+        const controls =
+          trace.length === 1
+            ? [{ id: "a", name: "Name" }]
+            : Array.from({ length: count }, (_, i) => ({ id: String(i), name: "Save " + i }));
+        return result({ text: JSON.stringify({ controls }) });
+      }
+    );
+    assert.equal(out.details.errorCode, expected);
+    assert.deepEqual(trace, ["observe", "observe"]);
+    assert.equal(out.details.dispatchStatus, "not_sent");
+  }
+  const out = await vm.execute(
+    {
+      code: 'const p=cua.chrome.use("p");await p.observe({cursor:"opaque"});await p.click({name:"Save",exact:true});'
+    },
+    async () => result({ text: JSON.stringify({ controls: [], coverage: { matches: 10 } }) })
+  );
+  assert.equal(out.details.calls.length, 1);
+  assert.equal(out.details.dispatchStatus, "not_sent");
+});
+
 test("Chrome wait polls observations only, keeps ambiguity and refuses a dependent click", async (t) => {
   const vm = controller(t);
   let attempts = 0;

@@ -74,6 +74,31 @@ export function installCuaGuest() {
     }
     return reply.value;
   }
+  // Only a promise crosses the bridge. The callback and its arguments stay in QuickJS.
+  let timerId = 0;
+  function schedule(ms) {
+    const id = ++timerId;
+    const done = rpc("__timer", stringify({ id, ms }));
+    return { id, done };
+  }
+  function pause(ms) {
+    return schedule(ms).done;
+  }
+  Object.defineProperties(globalThis, {
+    setTimeout: {
+      value(callback, ms = 0, ...args) {
+        if (typeof callback !== "function") throw new GuestError("setTimeout requires a function");
+        const { id, done } = schedule(ms);
+        done.then(() => callback(...args)).catch((error) => rpc("__timer_error", failureResult(error)));
+        return id;
+      }
+    },
+    clearTimeout: {
+      value(id) {
+        if (Number.isSafeInteger(id)) rpc("__clear_timer", stringify({ id }));
+      }
+    }
+  });
   function optionsFor(options, fields) {
     const selected = {};
     for (const field of fields) if (options[field] !== undefined) selected[field] = options[field];
@@ -304,13 +329,21 @@ export function installCuaGuest() {
       this.requiresObservation = false;
     }
     async observe(options = {}, poll = false) {
+      // Remember the scope actually observed, not a caller-owned query that can change later.
+      const request = optionsFor(options, ["query", "target", "cursor", "groupName"]);
+      if (request.query) request.query = parse(boundedStringify(request.query));
+      const query = request.cursor
+        ? request.cursor === this.snapshot?.nextCursor
+          ? this.observedQuery
+          : null
+        : (request.query ?? {});
       this.snapshot = null;
       this.requiresObservation = true;
       const value = await call(poll ? "__poll_observe" : "browser_handoff", {
         operation: "observe",
         ...(poll && { pauseMs: poll }),
         pageId: this.pageId,
-        ...optionsFor(options, ["query", "target", "cursor", "groupName"])
+        ...request
       });
       let snapshot;
       try {
@@ -327,6 +360,7 @@ export function installCuaGuest() {
       if (value.pageId) this.pageId = value.pageId;
       this.sourcePageId = value.sourcePageId;
       this.pageKind = value.pageKind;
+      this.observedQuery = query;
       this.snapshot = { ...snapshot, ...identity, pageId: this.pageId };
       this.requiresObservation = false;
       return this.snapshot;
@@ -335,6 +369,9 @@ export function installCuaGuest() {
       const snapshot = await this.observe({ query }, poll);
       const controls = snapshot.controls || [];
       return { ...snapshot, count: snapshot.coverage?.matches ?? controls.length, controls };
+    }
+    wait(ms) {
+      return pause(ms);
     }
     async waitFor(query, options = {}) {
       const timeout = options.timeoutMs ?? 5000;
@@ -367,25 +404,34 @@ export function installCuaGuest() {
       if (this.requiresObservation) throw observationRequired();
       if (typeof target === "string") return target;
       const { name, role, exact = false, nth } = target;
-      if (target.within || target.scope || target.query) {
+      const explicit = target.within || target.scope || target.query;
+      if (explicit) {
         await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope"]));
       } else if (!this.snapshot) await this.observe();
       if (this.pageKind === "source") throw observationRequired();
+      const matchesTarget = (control) =>
+        (role === undefined || control.role === role || control.tag === role) &&
+        (name === undefined || (exact ? control.name === name : String(control.name || "").includes(name)));
+      let matches = (this.snapshot.controls || []).filter(matchesTarget);
+      const previous = this.observedQuery;
+      const clipped = this.snapshot.coverage?.matches > this.snapshot.controls?.length;
+      // A find/waitFor snapshot can exclude a sibling. Retry only the read, once,
+      // keeping container and viewport boundaries. Server-side names match exactly.
       if (
-        exact &&
-        name &&
-        !target.within &&
-        !target.scope &&
-        !target.query &&
-        this.snapshot.coverage?.matches > this.snapshot.controls?.length
+        !explicit &&
+        previous &&
+        !this.snapshot.coverage?.ambiguousWithin &&
+        ((exact && name && clipped) ||
+          (!matches.length && (name || role) && (previous.name || previous.role)))
       ) {
-        await this.find({ name, role, scope: "document" });
+        await this.find({
+          scope: previous.scope ?? "document",
+          within: previous.within,
+          role,
+          ...(exact && { name })
+        });
+        matches = (this.snapshot.controls || []).filter(matchesTarget);
       }
-      const matches = (this.snapshot.controls || []).filter(
-        (control) =>
-          (role === undefined || control.role === role || control.tag === role) &&
-          (name === undefined || (exact ? control.name === name : String(control.name || "").includes(name)))
-      );
       const index = nth === undefined ? 0 : nth;
       const coverage = this.snapshot.coverage;
       const partial = coverage?.scanLimited || coverage?.matches > this.snapshot.controls?.length;
@@ -477,6 +523,7 @@ export function installCuaGuest() {
   Object.defineProperty(globalThis, "cua", {
     value: Object.freeze({
       computer: Object.freeze({
+        wait: pause,
         status: (options = {}) => call("computer_status", optionsFor(options, ["requestId"])),
         openApp: (params) => call("computer_open_app", params),
         discover: () => call("computer_discover", {}),
