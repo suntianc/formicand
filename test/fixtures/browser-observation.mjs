@@ -11,6 +11,7 @@ export async function verifySourceRead({ execute, front, worker, context }) {
     document.body.innerHTML = `<p>Visible original</p>
     <label>Notes<textarea>private unsaved text</textarea></label>
     <div contenteditable="true" aria-label="Draft area">editable secret</div>
+    <select aria-label="Original choice"><option value="secret">Original option</option></select>
     <input type="password" aria-label="Login" value="password secret">
     <input autocomplete="one-time-code" aria-label="Code" value="otp secret">
     <input type="tel" autocomplete="cc-number" aria-label="Card" value="card secret">
@@ -65,7 +66,8 @@ export async function verifySourceRead({ execute, front, worker, context }) {
     "Key",
     "Nested",
     "Private",
-    "Mixed field"
+    "Mixed field",
+    "Original choice"
   ]) {
     const response = await read({ read: "value", name });
     assert.equal(response.ok, false, name);
@@ -159,6 +161,41 @@ async function verifyWorkingFields(tab, run, inspect) {
   assert.doesNotMatch(JSON.stringify(snapshot), /left draft|right draft|secret|928521/);
   const value = { read: "value", name: "Notes", within: { role: "region", name: "Right" } };
   assert.equal((await inspect({ query: value })).value, "right draft");
+  await tab.evaluate(() => {
+    const group = document.createElement("section");
+    group.setAttribute("aria-label", "Choices");
+    group.innerHTML = `
+      <select aria-label="Priority"><option value="normal">Regular</option><option value="urgent">Express</option></select>
+      <select multiple aria-label="Many"><option selected value="secret">Many</option></select>
+      <select aria-label="Private choice"><option data-private value="private-id">Private</option></select>
+      <select aria-label="API key"><option value="secret">Protected</option></select>
+      <select aria-label="Covered"><option hidden value="private-id">Hidden</option></select>
+      <select aria-label="Hidden group"><optgroup label="A" style="display:none"><option value="private-id">One</option></optgroup></select>
+      <select aria-label="Credential"><option value="api-key=blocked">Default</option></select>
+      <select aria-label="Repeated"><option value="secret">One</option></select>
+      <select aria-label="Repeated"><option value="secret">Two</option></select>`;
+    document.body.prepend(group);
+  });
+  const priority = { read: "value", name: "Priority" };
+  assert.equal((await inspect({ query: priority })).value, "normal");
+  await tab.getByLabel("Priority").evaluate((el) => (el.value = "urgent"));
+  const within = { role: "region", name: "Choices" };
+  assert.equal((await inspect({ query: { ...priority, role: "combobox", within } })).value, "urgent");
+  for (const name of [
+    "Many",
+    "Private choice",
+    "API key",
+    "Covered",
+    "Hidden group",
+    "Credential",
+    "Repeated"
+  ]) {
+    const denied = await run({ operation: "observe", query: { read: "value", name } });
+    assert.equal(denied.errorCode, "field_unreadable", name);
+    assert.equal(denied.dispatchStatus, "not_sent");
+    assert.doesNotMatch(JSON.stringify(denied), /secret|private-id|blocked/);
+  }
+  await tab.locator('[aria-label="Choices"]').evaluate((group) => group.remove());
   assert.deepEqual(await tab.evaluate(() => [document.activeElement.localName, changed]), ["textarea", []]);
   // A click sets up trusted input and can enable Chrome's background focus emulation.
   const old = snapshot.controls.find((c) => c.name === "View request 401");

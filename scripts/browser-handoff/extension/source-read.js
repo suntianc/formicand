@@ -23,12 +23,12 @@ async function visibleSample(query, expectedURL, working) {
     const style = getComputedStyle(el);
     return style.webkitTextSecurity && style.webkitTextSecurity !== "none";
   };
+  const restricted =
+    '[hidden],[inert],[aria-hidden="true"],[aria-secret="true"],[data-sensitive],[data-private]';
   const visible = (el) => {
     if (
       !el?.isConnected ||
-      el.closest(
-        '[hidden],[inert],[aria-hidden="true"],[aria-secret="true"],[data-sensitive],[data-private]'
-      ) ||
+      el.closest(restricted) ||
       !el.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })
     )
       return false;
@@ -80,6 +80,7 @@ async function visibleSample(query, expectedURL, working) {
       a: "link",
       button: "button",
       textarea: "textbox",
+      select: el.multiple || el.size > 1 ? "listbox" : "combobox",
       input: el.type === "search" ? "searchbox" : "textbox",
       form: "form",
       dialog: "dialog",
@@ -106,16 +107,35 @@ async function visibleSample(query, expectedURL, working) {
     if (
       !el ||
       el.matches(
-        ":disabled,:read-only,[aria-disabled=true],[aria-readonly=true],[aria-autocomplete],:autofill"
-      ) ||
-      el.closest("[aria-hidden=true],[data-sensitive],[data-private]")
+        ":disabled,[readonly],[aria-disabled=true],[aria-readonly=true],[aria-autocomplete],:autofill"
+      )
     )
       return false;
-    if (!(
-      el.localName === "textarea" ||
-      (el.localName === "input" && ["text", "search"].includes(el.type)) ||
-      (el.isContentEditable && el.hasAttribute("contenteditable") && !el.querySelector(skip))
-    ))
+    // Native selects match :read-only even when users can change them.
+    if (el.localName === "select") {
+      if (!working || el.multiple || el.size > 1) return false;
+      const choice = el.selectedOptions?.[0];
+      if (!choice || choice.closest(restricted) || paymentOrSecret.test(choice.value)) return false;
+      // Options in a closed dropdown have no hit area. Check their group as well.
+      for (let node = choice; node && node !== el; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (
+          style.display === "none" ||
+          style.visibility !== "visible" ||
+          style.opacity === "0" ||
+          masked(node) ||
+          paymentOrSecret.test([node.id, node.label, node.getAttribute("aria-label")].join(" "))
+        )
+          return false;
+      }
+    } else if (
+      el.matches(":read-only") ||
+      !(
+        el.localName === "textarea" ||
+        (el.localName === "input" && ["text", "search"].includes(el.type)) ||
+        (el.isContentEditable && el.hasAttribute("contenteditable") && !el.querySelector(skip))
+      )
+    )
       return false;
     const details = [
       el.type,
