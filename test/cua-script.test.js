@@ -668,6 +668,56 @@ test("Chrome pages find controls by name, observe again after input and count on
   assert.equal(lost.details.dispatchStatus ?? lost.details.calls[0].dispatchStatus, "unknown");
 });
 
+test("Chrome select accepts a single option value without losing the next form action", async (t) => {
+  const vm = controller(t);
+  const sent = [];
+  const out = await vm.execute(
+    {
+      code: `const p=state.p=cua.chrome.use("w");
+        await p.select({role:"combobox",name:"Priority"},{value:"normal"});
+        await p.fill({role:"textbox",name:"Memo"},"confirmed");
+        return (await p.observe()).text`
+    },
+    async (_, q) => {
+      if (q.operation === "observe") {
+        const controls = [
+          { role: "combobox", name: "Priority", id: "priority" },
+          { role: "textbox", name: "Memo", id: "memo" }
+        ];
+        return result({ pageKind: "working", pageId: "w", text: JSON.stringify({ text: "Form", controls }) });
+      }
+      sent.push([q.operation, q.elementId, q.value]);
+      return result({ dispatchStatus: "sent" });
+    }
+  );
+  assert.equal(out.details.value, "Form", out.details.error);
+  assert.deepEqual(sent, [
+    ["select", "priority", "normal"],
+    ["fill", "memo", "confirmed"]
+  ]);
+  assert.equal(out.details.vmReset, false);
+});
+
+test("Chrome select refuses ambiguous choices without reading getters or dispatching input", async (t) => {
+  const out = await controller(t).execute(
+    {
+      code: `const p=cua.chrome.use("w"), errors=[];
+        let accessed=false;
+        for(const choice of [{label:"High"},{value:"high",index:1},{value:12},["high"],
+                              Object.create({value:"high"}),{get value(){accessed=true;return "high"}}]){
+          await p.select({name:"Priority"},choice).catch(e=>errors.push([e.errorCode,e.dispatchStatus]));
+        }
+        return {errors,accessed}`
+    },
+    unavailable
+  );
+  assert.deepEqual(out.details.value, {
+    errors: Array.from({ length: 6 }, () => ["invalid_argument", "not_sent"]),
+    accessed: false
+  });
+  assert.deepEqual(out.details.calls, []);
+});
+
 test("Chrome paste sends text to the page's terminal or a named field and counts as input", async (t) => {
   const vm = controller(t),
     calls = [];

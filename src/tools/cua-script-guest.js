@@ -7,6 +7,7 @@ export function installCuaGuest() {
   const GuestWeakMap = WeakMap,
     GuestError = Error;
   const getDescriptor = Object.getOwnPropertyDescriptor,
+    ownKeys = Reflect.ownKeys,
     hasOwn = Object.hasOwn;
   function boundedStringify(value) {
     const depths = new GuestWeakMap();
@@ -670,7 +671,18 @@ export function installCuaGuest() {
     fill(target, value) {
       return this.act("fill", target, value);
     }
-    select(target, value) {
+    async select(target, choice) {
+      // Only unwrap a single option value. Never guess from labels or indexes.
+      let value = choice;
+      if (choice && typeof choice === "object" && ownKeys(choice).length === 1) {
+        const field = getDescriptor(choice, "value");
+        if (field && hasOwn(field, "value")) value = field.value;
+      }
+      if (typeof value !== "string")
+        throw Object.assign(new GuestError("select(target, value) expects a string or {value: string}"), {
+          errorCode: "invalid_argument",
+          dispatchStatus: "not_sent"
+        });
       return this.act("select", target, value);
     }
     // Without a target the page's web terminal or focused editor receives the text.
