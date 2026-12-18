@@ -421,7 +421,7 @@ test(
 );
 
 test(
-  "text-only Main reads an original draft in place then handles a guarded working-copy switch through QuickJS",
+  "text-only Main enables cua, lists tabs in the first script and reads a draft before a guarded switch",
   { timeout: 60000, skip: process.platform !== "darwin" },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-original-pi-"));
@@ -456,11 +456,14 @@ test(
       const result = last && JSON.parse(withoutMainState(last.content));
       switch (requests.length) {
         case 1:
-          return { name: "enable_tools", arguments: { groups: ["chrome"] } };
+          return { name: "enable_tools", arguments: { groups: ["cua"] } };
         case 2:
-          return { name: "browser_handoff", arguments: { operation: "list" } };
+          return {
+            name: "cua_script",
+            arguments: { code: "const {pages} = await cua.chrome.list(); return pages;" }
+          };
         case 3:
-          sourceId = result.pages?.find((p) => p.pageKind === "source" && p.url === url)?.pageId;
+          sourceId = result.value?.find((p) => p.pageKind === "source" && p.url === url)?.pageId;
           if (!sourceId) return { text: "NO_SOURCE" };
           return {
             name: "browser_handoff",

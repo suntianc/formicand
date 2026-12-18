@@ -45,7 +45,7 @@ Some native applications are never yours to use, even when the user asks: local 
 
 ## Scripts and cleanup
 
-Maestro can use `cua_script` with `chrome`, `attached_browser`, `browser` or `computer`. Keep handles on `state` across cells. Once the controls and intended values are known, put related inputs and their checks in one script. Return the evidence or stop at a decision, unexpected dialog or ambiguous target. Use the observed controls and their real names. For example, on an authorized draft form in a Chrome working tab:
+Enabling `cua` alone includes the registered Chrome or Edge extension, so the first script can call `cua.chrome.list()`. Enabling `chrome`, `attached_browser`, `browser` or `computer` also loads `cua_script`. Only `state` persists across calls. Access saved handles as `state.page` in later calls. An uncaught error resets state. Catch optional reads separately to retain earlier results. Once the controls and intended values are known, put related inputs and their checks in one script. Return the evidence or stop at a decision, unexpected dialog or ambiguous target. Use the observed controls and their real names. For example, on an authorized draft form in a Chrome working tab:
 
 ```javascript
 const p = state.page;

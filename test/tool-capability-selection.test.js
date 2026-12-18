@@ -333,6 +333,36 @@ test("text models can use semantic tools and scripts while image-only tools stay
   }
 });
 
+test("explicit cua loads the registered extension for the first script, without native tools or a browser process", async (t) => {
+  const f = await fixture(t);
+  const options = {
+    additionalGroups: { attached_browser: { description: "Connected profile", tools: ["browser_handoff"] } }
+  };
+  const main = f.start(false, "task", options);
+  await main.controller.refresh();
+  assert.ok(!main.pi.getActiveTools().includes("browser_handoff"));
+  const result = await main.enable(["cua"]);
+  assert.equal(result.details.groups.attached_browser.enabled, true);
+  assert.deepEqual(JSON.parse(result.content[0].text).groups.attached_browser.tools, ["browser_handoff"]);
+  for (const client of [main, f.start(false, "task", options)]) {
+    await client.controller.refresh();
+    for (const name of ["cua_script", "cua_reset", "browser_handoff"])
+      assert.equal(client.pi.getActiveTools().filter((n) => n === name).length, 1, name);
+    for (const name of ["computer_status", "computer_act", "browser_open", "read_image"])
+      assert.ok(!client.pi.getActiveTools().includes(name), name);
+  }
+});
+
+test("restoring a selection with scripts alone keeps the original tool set", async (t) => {
+  const { start } = await fixture(t);
+  const main = start(false, "task", {
+    additionalGroups: { attached_browser: { description: "Connected profile", tools: ["browser_handoff"] } }
+  });
+  await main.controller.restoreSelection(["cua_script", "cua_reset"]);
+  assert.ok(main.pi.getActiveTools().includes("cua_script"));
+  assert.ok(!main.pi.getActiveTools().includes("browser_handoff"));
+});
+
 test("loading the attached browser enables scripted reads without requiring a window driver", async (t) => {
   const { start } = await fixture(t);
   const options = {

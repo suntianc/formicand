@@ -64,7 +64,7 @@ const GROUPS = {
   },
   cua: {
     description:
-      "Run bounded JavaScript with persistent state and a CUA SDK. Loads with browser and computer tools. Scripts can only call active tools and cannot grant desktop access.",
+      "Run bounded JavaScript with persistent state. Selecting cua alone includes the registered Chrome or Edge extension tool. Browser and computer groups also include scripts. Scripts use active tools only.",
     tools: ["cua_script", "cua_reset"]
   },
   computer: {
@@ -326,22 +326,31 @@ export function registerCapabilityTools(
     executionMode: "sequential",
     label: "Load Task Tools",
     description:
-      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. Use chrome first for signed-in tabs and favourites on macOS (text supported), attached_browser on Windows. browser uses isolated Chromium, computer native windows, setup manages skills and MCP. Scripts require their underlying tools. Job and desktop grants still apply.",
+      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. Use chrome first for signed-in tabs and favourites on macOS (text supported), attached_browser on Windows. browser uses isolated Chromium, computer native windows, setup manages skills and MCP. cua alone loads scripting with the registered browser extension. Job and desktop grants still apply.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),
     async execute(_id, params) {
       for (const name of params.groups ?? [])
         if (!Object.hasOwn(groups, name)) throw new Error(`Unknown capability group: ${name}`);
+      const selected = new Set<string>(params.groups);
+      // Resolve the first script's browser dependency at explicit selection only.
+      // Restoring a tool snapshot or dispatching a script must never add a tool.
+      if (
+        selected.has("cua") &&
+        !["chrome", "attached_browser", "browser", "computer"].some((name) => selected.has(name))
+      ) {
+        if (input.additionalGroups?.attached_browser) selected.add("attached_browser");
+        else if (browserHandoffDirectory()) selected.add("chrome");
+      }
       const payload = {
-        groups: await refresh(params.groups),
+        groups: await refresh([...selected]),
         descriptions: Object.fromEntries(
           Object.entries(groups).map(([name, group]) => [name, group.description])
         )
       };
       // Keep the state of related groups (e.g. browser vs native desktop)
       // without repeating the whole discovery catalogue on every activation.
-      const selected = new Set<string>(params.groups);
       const visible = selected.size
         ? {
             groups: Object.fromEntries(
