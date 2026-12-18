@@ -87,6 +87,7 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
     const source = { ...observe, target: "source", query: { read: "value", name: "Draft" } };
     for (const cmd of [
       source,
+      { ...observe, target: "source" },
       { ...observe, target: "source", query: { read: "selection" } },
       { ...observe, query },
       { ...observe, cursor: crypto.randomUUID() },
@@ -94,7 +95,7 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
     ])
       assert.deepEqual(schema.parse(cmd), cmd);
     for (const cmd of [
-      { ...observe, target: "source" },
+      { ...observe, target: "source", cursor: crypto.randomUUID() },
       { ...source, query: { read: "value" } },
       { ...source, query: { scope: "document", name: "Draft" } },
       { ...source, query: { read: "value", name: "  " } },
@@ -122,6 +123,10 @@ test("new working-page queries fail before dispatch on an old peer or an uninten
     ["source", { pageId: "source", pageKind: "source" }]
   ]);
   const value = { operation: "observe", pageId: "working", query: { read: "value", name: "Notes" } };
+  const source = { operation: "observe", pageId: "source", target: "source" };
+  assert.equal(checkPageCommand(source, old, pages), undefined);
+  assert.equal(checkPageCommand(source, ["pageIdentity"], pages)?.errorCode, "unsupported_capability");
+  assert.equal(checkPageCommand({ ...source, pageId: "working" }, old, pages)?.errorCode, "source_required");
   const partial = { ...value, query: { exact: false, name: "Edit" } };
   const available = negotiatedPageCapabilities([...old, "workingValue", "partialName"]);
   for (const input of [value, partial]) {

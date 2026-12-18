@@ -14,6 +14,7 @@ import {
   pageCapabilities,
   validClick,
   refineObservation,
+  withSourceTextDefault,
   type PageCapability
 } from "./browser-observation.js";
 import { replaceFile } from "../replace-file.js";
@@ -511,7 +512,7 @@ export class BrowserHandoff {
         const input =
           command.operation === "upload" && uploads
             ? writeUploadParts(page.socket, id, command, uploads)
-            : command;
+            : withSourceTextDefault(command);
         writeMessage(page.socket, { type: "command", id, command: input });
       } catch (error) {
         if (error instanceof Error && error.message === "浏览器消息过长")

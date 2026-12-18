@@ -168,6 +168,12 @@ test(
           query: { read: "value", name: "Draft" }
         });
       const count = context.pages().length;
+      const visible = await task.run({ operation: "observe", target: "source", pageId: identity.pageId });
+      assert.equal(visible.pageKind, "source", JSON.stringify(visible));
+      assert.equal(visible.dispatchStatus, "not_sent");
+      assert.match(JSON.parse(visible.text).text, /My favourites/);
+      assert.doesNotMatch(visible.text, /unsaved on original/);
+      assert.equal(context.pages().length, count);
       const wrongTarget = await task.run({
         operation: "observe",
         pageId: identity.pageId,

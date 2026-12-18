@@ -14,6 +14,7 @@ import {
   pageCapabilities,
   validClick,
   refineObservation,
+  withSourceTextDefault,
   type PageCapability
 } from "./browser-observation.js";
 import { readMessages, writeMessage } from "./browser-handoff-wire.js";
@@ -381,7 +382,9 @@ export class BrowserHandoff {
       signal?.addEventListener("abort", abort, { once: true });
       try {
         const command =
-          input.operation === "upload" && uploads ? writeUploadParts(peer.socket, id, input, uploads) : input;
+          input.operation === "upload" && uploads
+            ? writeUploadParts(peer.socket, id, input, uploads)
+            : withSourceTextDefault(input);
         writeMessage(peer.socket, {
           type: "command",
           id,
