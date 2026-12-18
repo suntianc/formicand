@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { ObservationChange } from "../kit/browser/observation-change.js";
 import { scriptInput } from "../kit/computer/computer-after.js";
 import { maySendInput } from "../kit/computer/input-effects.js";
+import { ChromeLookupHistory } from "./cua-chrome-recovery.js";
 import { installCuaGuest } from "./cua-script-guest.js";
 
 const QuickJS = await newQuickJSWASMModuleFromVariant(variant);
@@ -188,6 +189,7 @@ function certainty(cell?: Cell) {
 
 /** Persistent QuickJS control state with JSON-only, allowlisted calls to existing tools. */
 export class CuaScriptController {
+  private readonly chromeLookups = new ChromeLookupHistory();
   private runtime?: QuickJSRuntime;
   private context?: QuickJSContext;
   private active?: Cell;
@@ -195,6 +197,7 @@ export class CuaScriptController {
   private epoch = 0;
   private closed = false;
   private disposeVM() {
+    this.chromeLookups.clear();
     this.context?.dispose();
     this.context = undefined;
     this.runtime?.dispose();
@@ -385,6 +388,8 @@ export class CuaScriptController {
               "CUA cell lacks time for the next input and its check"
             );
         }
+        if (toolName === "browser_handoff" && (mutating || operation === "observe"))
+          this.chromeLookups.invalidate(pageId);
         started = true;
         if (mutating) summary.dispatchStatus = "unknown";
         const run = () => cell.dispatcher(toolName, params as Record<string, unknown>, cell.signal);
@@ -424,9 +429,19 @@ export class CuaScriptController {
               cell.supersededImages++;
             }
           }
-        const json = JSON.stringify(result.isError ? { ok: false, error: value } : { ok: true, value });
-        if (Buffer.byteLength(json) > CUA_SCRIPT_LIMITS.metadataBytes)
-          throw new ScriptFailure("output_limit", "CUA tool metadata exceeds the limit");
+        const lookupId =
+          toolName === "browser_handoff" && !result.isError
+            ? this.chromeLookups.recordResult(params as Record<string, unknown>, value)
+            : undefined;
+        let json = JSON.stringify(
+          result.isError ? { ok: false, error: value } : { ok: true, value, lookupId }
+        );
+        if (Buffer.byteLength(json) > CUA_SCRIPT_LIMITS.metadataBytes) {
+          // A private correlation key must not displace a valid tool result.
+          if (lookupId) json = JSON.stringify({ ok: true, value });
+          if (!lookupId || Buffer.byteLength(json) > CUA_SCRIPT_LIMITS.metadataBytes)
+            throw new ScriptFailure("output_limit", "CUA tool metadata exceeds the limit");
+        }
         context.newString(json).consume((handle) => deferred.resolve(handle));
         if (
           toolName === "browser_handoff" &&
@@ -720,6 +735,11 @@ export class CuaScriptController {
         errorCode === "observation_required" ||
         failure.metadata?.requiresObservation === true ||
         (last?.status === "error" && last.requiresObservation === true);
+      const recovery =
+        !requiresObservation &&
+        ["element_not_found", "ambiguous_target", "target_unavailable"].includes(errorCode)
+          ? this.chromeLookups.forError(failure.metadata?.lookupId)
+          : undefined;
       const details = {
         errorCode,
         dispatchStatus,
@@ -736,6 +756,11 @@ export class CuaScriptController {
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),
+        ...(recovery && {
+          recovery,
+          nextStep:
+            "Rebind recovery.pageId and observe first. Any listed controls are previous page data. Verify the current target before acting."
+        }),
         ...(requiresObservation && {
           nextStep:
             dispatchStatus === "not_sent"

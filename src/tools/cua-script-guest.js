@@ -6,6 +6,9 @@ export function installCuaGuest() {
   const parse = JSON.parse.bind(JSON);
   const GuestWeakMap = WeakMap,
     GuestError = Error;
+  const lookupErrors = new GuestWeakMap();
+  const rememberLookup = lookupErrors.set.bind(lookupErrors),
+    lookupOf = lookupErrors.get.bind(lookupErrors);
   const getDescriptor = Object.getOwnPropertyDescriptor,
     ownKeys = Reflect.ownKeys,
     hasOwn = Object.hasOwn;
@@ -62,9 +65,11 @@ export function installCuaGuest() {
         (fields ? "," : "") +
         '"message":' +
         stringify(typeof thrown === "string" ? thrown.slice(0, 2048) : "CUA script failed");
+    const lookupId = lookupOf(thrown);
+    if (lookupId) fields += ',"lookupId":' + stringify(lookupId);
     return '{"ok":false,"error":{' + fields + "}}";
   }
-  async function call(name, params) {
+  async function call(name, params, envelope = false) {
     const reply = parse(await rpc(name, boundedStringify(params || {})));
     if (!reply.ok) {
       const error = new Error(
@@ -73,7 +78,7 @@ export function installCuaGuest() {
       Object.assign(error, reply.error);
       throw error;
     }
-    return reply.value;
+    return envelope ? reply : reply.value;
   }
   // Only a promise crosses the bridge. The callback and its arguments stay in QuickJS.
   let timerId = 0;
@@ -381,6 +386,13 @@ export function installCuaGuest() {
     // A denied working-field read invalidates IDs but sends no input. Only a
     // fresh named lookup on this copy may recover that specific failure.
     #fieldMiss;
+    #lookup;
+    #lookupError(errorCode, message) {
+      const error = Object.assign(new GuestError(message), { errorCode, dispatchStatus: "not_sent" });
+      if (this.#lookup && this.#lookup.pageId === this.pageId && this.#lookup.snapshot === this.snapshot)
+        rememberLookup(error, this.#lookup.id);
+      return error;
+    }
     constructor(pageId) {
       if (typeof pageId !== "string" || !pageId.trim())
         throw Object.assign(
@@ -432,15 +444,20 @@ export function installCuaGuest() {
       const button = lastButton?.page === this && !request.target ? lastButton : undefined;
       lastButton = undefined;
       this.snapshot = null;
+      this.#lookup = undefined;
       this.requiresObservation = true;
       const read = async (pauseMs, observation = request, floor = pollFloor) => {
-        const value = await call(pauseMs ? "__poll_observe" : "browser_handoff", {
-          operation: "observe",
-          ...(pauseMs && { pauseMs }),
-          ...(pauseMs && floor && { pollFloor: floor }),
-          pageId,
-          ...observation
-        });
+        const { value, lookupId } = await call(
+          pauseMs ? "__poll_observe" : "browser_handoff",
+          {
+            operation: "observe",
+            ...(pauseMs && { pauseMs }),
+            ...(pauseMs && floor && { pollFloor: floor }),
+            pageId,
+            ...observation
+          },
+          true
+        );
         const bound = button ?? fieldMiss;
         if (bound && (value.pageKind !== "working" || value.pageId !== bound.pageId))
           throw observationRequired();
@@ -450,7 +467,7 @@ export function installCuaGuest() {
         } catch {
           snapshot = { text: value.text };
         }
-        return { value, snapshot };
+        return { value, snapshot, lookupId };
       };
       const justClicked = button && poll === false && !request.cursor && button.at + 250 > Date.now();
       const settling = justClicked && !field && !query?.role && !query?.name && !query?.within;
@@ -478,7 +495,7 @@ export function installCuaGuest() {
           pollFloor = 32;
         }
       }
-      let { value, snapshot } = await read(first).catch((error) => {
+      let { value, snapshot, lookupId } = await read(first).catch((error) => {
         if (
           field &&
           this.pageKind === "working" &&
@@ -496,7 +513,7 @@ export function installCuaGuest() {
         const match = matchingButton(snapshot, button);
         const unchanged = button.text ? snapshot.text === button.text : Boolean(match);
         if (match?.disabled || unchanged)
-          ({ value, snapshot } = await read(
+          ({ value, snapshot, lookupId } = await read(
             Math.max(1, button.at + (match?.disabled ? 500 : 250) - Date.now())
           ));
       }
@@ -533,6 +550,7 @@ export function installCuaGuest() {
       const metadata = { ...identity, pageId: this.pageId };
       this.snapshot =
         this.pageKind === "working" ? chromeResult(snapshot, metadata) : { ...snapshot, ...metadata };
+      if (lookupId) this.#lookup = { id: lookupId, pageId: this.pageId, snapshot: this.snapshot };
       // A single field cannot settle an uncertain action.
       this.requiresObservation = field && pending;
       if (field && fieldMiss) this.#fieldMiss = { pageId, within: query.within };
@@ -629,31 +647,23 @@ export function installCuaGuest() {
       const coverage = this.snapshot.coverage;
       const partial = coverage?.scanLimited || coverage?.matches > this.snapshot.controls?.length;
       if (coverage?.ambiguousWithin || (partial && nth === undefined))
-        throw Object.assign(new GuestError("Target range incomplete or ambiguous; narrow the query"), {
-          errorCode: "ambiguous_target",
-          dispatchStatus: "not_sent"
-        });
+        throw this.#lookupError("ambiguous_target", "Target range incomplete or ambiguous; narrow the query");
       if (!matches[index] || (nth === undefined && matches.length > 1))
-        throw Object.assign(
-          new GuestError(
-            (matches.length ? "Several controls match " : "No control matches ") +
-              stringify(target) +
-              (matches.length
-                ? ": " +
-                  matches
-                    .slice(0, 8)
-                    .map((control) => control.role + " " + stringify(control.name))
-                    .join(", ") +
-                  "; add role, exact or nth"
-                : " in the latest observation")
-          ),
-          { errorCode: matches.length ? "ambiguous_target" : "element_not_found", dispatchStatus: "not_sent" }
+        throw this.#lookupError(
+          matches.length ? "ambiguous_target" : "element_not_found",
+          (matches.length ? "Several controls match " : "No control matches ") +
+            stringify(target) +
+            (matches.length
+              ? ": " +
+                matches
+                  .slice(0, 8)
+                  .map((control) => control.role + " " + stringify(control.name))
+                  .join(", ") +
+                "; add role, exact or nth"
+              : " in the latest observation")
         );
       if (!matches[index].id || matches[index].disabled || matches[index].ambiguous)
-        throw Object.assign(new GuestError("Target is disabled or ambiguous"), {
-          errorCode: "target_unavailable",
-          dispatchStatus: "not_sent"
-        });
+        throw this.#lookupError("target_unavailable", "Target is disabled or ambiguous");
       return matches[index].id;
     }
     async input(fields) {
@@ -688,6 +698,7 @@ export function installCuaGuest() {
         row: clicked.row
       };
       this.snapshot = null;
+      this.#lookup = undefined;
       this.requiresObservation = true;
       try {
         const result = await call("browser_handoff", { ...fields, pageId: this.pageId });

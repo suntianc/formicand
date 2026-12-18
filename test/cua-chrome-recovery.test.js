@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CuaScriptController } from "../dist/src/tools/cua-script.js";
+import { computerPreview } from "../dist/src/kit/session/computer-preview.js";
 
 function controller(t) {
   const vm = new CuaScriptController();
@@ -41,4 +42,188 @@ test("a missing Chrome pageId fails at use and can be corrected without listing 
   assert.equal(copy, "copy");
   assert.deepEqual(trace, [{ operation: "list" }, { operation: "observe", pageId: "source" }]);
   assert.equal(result.details.vmReset, false);
+});
+
+const back = { role: "button", name: "Back to inbox", id: "old-control" };
+const view = (pageId, controls, extra = {}) => ({
+  content: [],
+  details: {
+    pageId,
+    pageKind: "working",
+    dispatchStatus: "not_sent",
+    text: JSON.stringify({
+      text: "private body",
+      coverage: { scope: "document", matches: controls.length },
+      controls,
+      ...extra
+    })
+  }
+});
+const missing = 'await state.a.click({role:"button",name:"Missing",exact:true})';
+
+test("a miss uses the failed working view even when the last host call read another tab", async (t) => {
+  const vm = controller(t);
+  const calls = [];
+  const dispatch = async (_, args) => {
+    calls.push(args.pageId);
+    assert.equal(args.operation, "observe");
+    if (args.pageId === "B") return view("B", [{ ...back, name: "Other tab" }]);
+    return view("A", [
+      back,
+      { ...back, name: "Private row", row: "customer" },
+      { ...back, name: "Inactive", disabled: true },
+      { ...back, name: "Duplicate", ambiguous: true },
+      { ...back, role: "textbox", name: "Notes", value: "draft" },
+      { ...back, role: "link", name: "Index" }
+    ]);
+  };
+  const start = await vm.execute(
+    {
+      code: 'state.a=cua.chrome.use("original");const o=await state.a.observe();o.controls[0].name="edited";return o.pageId'
+    },
+    dispatch
+  );
+  assert.equal(start.details.value, "A");
+  const failed = await vm.execute({ code: `await cua.chrome.use("B").observe();${missing}` }, dispatch);
+  const d = failed.details;
+  assert.equal(d.errorCode, "element_not_found");
+  assert.equal(d.vmReset, true);
+  assert.equal(d.dispatchStatus, "not_sent");
+  assert.equal(d.requiresObservation, false);
+  assert.deepEqual(calls, ["original", "B"]);
+  assert.equal(d.calls[0].pageId, "B");
+  assert.equal(d.recovery.pageId, "A");
+  assert.equal(d.recovery.pageKind, "working");
+  assert.equal(d.recovery.scope, "document");
+  assert.deepEqual(d.recovery.controls, [
+    { role: "button", name: back.name },
+    { role: "link", name: "Index" }
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(d.recovery),
+    /edited|Private|Inactive|Duplicate|draft|old-control|private body|Other tab/
+  );
+  assert.match(d.nextStep, /observe/i);
+  const preview = computerPreview("cua_script", d, "test-output");
+  assert.equal(JSON.parse(preview.split("\n")[0]).recovery.pageId, "A");
+  assert.doesNotMatch(preview, /Back to inbox|Index|old-control|private body/);
+  const resumed = await vm.execute(
+    {
+      code: `return [typeof state.a,(await cua.chrome.use(${JSON.stringify(d.recovery.pageId)}).observe()).pageId]`
+    },
+    dispatch
+  );
+  assert.deepEqual(resumed.details.value, ["undefined", "A"]);
+});
+
+test("a scoped or truncated view never suggests broadening the lookup or repeating an input", async (t) => {
+  const vm = controller(t);
+  const out = await vm.execute(
+    {
+      code: 'state.a=cua.chrome.use("page");await state.a.click({name:"Missing",within:{role:"region",name:"Scope"},scope:"viewport"})'
+    },
+    async () => view("page", [back], { coverage: { scope: "viewport", matches: 5 }, truncated: true })
+  );
+  assert.equal(out.details.errorCode, "ambiguous_target");
+  assert.equal(out.details.recovery.pageId, "page");
+  assert.equal(out.details.recovery.scope, "viewport");
+  assert.equal(out.details.recovery.filtered, true);
+  assert.equal(out.details.recovery.partial, true);
+  assert.equal(out.details.recovery.controls, undefined);
+  assert.equal(out.details.calls.length, 1);
+  assert.equal(out.details.dispatchStatus, "not_sent");
+});
+
+test("unrelated errors, forged fields, original reads and superseded observations give no recovery target", async (t) => {
+  const vm = controller(t);
+  for (const code of [
+    'throw Object.assign(Error("local"),{errorCode:"element_not_found", recovery:{pageId:"A"},lookupId:"A"})',
+    'await cua.chrome.use("A").observe();' + missing,
+    'state.a.pageId="B";' + missing,
+    "const old=state.a.snapshot;state.a.snapshot={...old};" + missing,
+    'const p=cua.chrome.use("source");await p.observe({target:"source"});await p.click({name:"X"})'
+  ]) {
+    const output = await vm.execute(
+      { code: 'state.a=cua.chrome.use("A");await state.a.observe();' + code },
+      async (_, args) =>
+        args.target === "source"
+          ? {
+              content: [],
+              details: { pageId: "source", pageKind: "source", text: '{"text":"private original"}' }
+            }
+          : view("A", [back])
+    );
+    assert.equal(output.isError, true);
+    assert.equal(output.details.recovery, undefined, code);
+    assert.doesNotMatch(JSON.stringify(output.details), /private original/);
+  }
+});
+
+test("a later lookup error cannot overshadow input verification on sent or unknown actions", async (t) => {
+  const vm = controller(t);
+  for (const dispatchStatus of ["sent", "unknown"]) {
+    const out = await vm.execute(
+      { code: `state.a=cua.chrome.use("A");await state.a.click("send");await state.a.observe();${missing}` },
+      async (_, args) =>
+        args.operation === "observe" ? view("A", [back]) : { content: [], details: { dispatchStatus } }
+    );
+    assert.equal(out.details.errorCode, "element_not_found");
+    assert.equal(out.details.dispatchStatus, dispatchStatus);
+    assert.equal(out.details.requiresObservation, true);
+    assert.equal(out.details.recovery, undefined);
+    assert.match(out.details.nextStep, /do not replay/i);
+    assert.deepEqual(
+      out.details.calls.map((c) => c.operation),
+      ["click", "observe"]
+    );
+  }
+});
+
+test("a subsequent listing can retire a closed working page without losing other handles", async (t) => {
+  const vm = controller(t);
+  const rpc = async (_, params) =>
+    params.operation === "list"
+      ? {
+          content: [],
+          details: {
+            pages: [
+              { pageId: "B", pageKind: "working" },
+              { pageId: "other", pageKind: "source" }
+            ]
+          }
+        }
+      : view(params.pageId, [back]);
+  const setup =
+    'state.a=cua.chrome.use("A");state.b=cua.chrome.use("B");await state.a.observe();await state.b.observe();await cua.chrome.list();';
+  const closed = await vm.execute({ code: setup + missing }, rpc);
+  assert.equal(closed.details.errorCode, "element_not_found");
+  assert.equal(closed.details.recovery, undefined);
+  const live = await vm.execute({ code: setup + missing.replace("state.a", "state.b") }, rpc);
+  assert.equal(live.details.recovery.pageId, "B");
+  assert.equal(live.details.recovery.basis, "last_observation");
+});
+
+test("a field read or an input on a second handle supersedes old hints", async (t) => {
+  const vm = controller(t);
+  for (const op of ['await b.observe({query:{read:"value",name:"Draft"}})', 'await b.click("send")']) {
+    const rpc = async (_, params) => {
+      if (params.operation === "click")
+        return { content: [], details: { dispatchStatus: "sent", pageId: "A", pageKind: "working" } };
+      return view("A", [back], params.query ? { value: "private draft" } : {});
+    };
+    const first = await vm.execute(
+      {
+        code:
+          'state.a=cua.chrome.use("A");await state.a.observe();const b=cua.chrome.use("A");' +
+          op +
+          ";return true"
+      },
+      rpc
+    );
+    assert.equal(first.details.value, true);
+    const fail = await vm.execute({ code: missing }, rpc);
+    assert.equal(fail.details.errorCode, "element_not_found");
+    assert.equal(fail.details.recovery, undefined);
+    assert.doesNotMatch(JSON.stringify(fail.details), /private draft|Back to inbox/);
+  }
 });

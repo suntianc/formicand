@@ -65,6 +65,8 @@ export function computerPreview(name: string, details: unknown, path: string) {
   const out = summary(details);
   if (isRecord(details.observation)) out.observation = summary(details.observation);
   if (name === "cua_script" && Array.isArray(details.calls)) {
+    if (isRecord(details.recovery))
+      out.recovery = facts(details.recovery, "pageId pageKind basis scope filtered partial");
     const inputs = details.calls
       .filter(isRecord)
       .filter((call) => typeof call.toolName === "string" && maySendInput(call.toolName, call.operation));
