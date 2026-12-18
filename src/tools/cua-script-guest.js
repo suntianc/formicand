@@ -143,7 +143,7 @@ export function installCuaGuest() {
     for (const field of fields) if (options[field] !== undefined) selected[field] = options[field];
     return selected;
   }
-  function handleId(value, hint) {
+  function requiredText(value, hint) {
     if (typeof value !== "string" || !value.trim())
       throw Object.assign(new GuestError(hint), {
         errorCode: "invalid_argument",
@@ -174,7 +174,7 @@ export function installCuaGuest() {
   }
   class Window {
     constructor(sessionId) {
-      this.sessionId = handleId(
+      this.sessionId = requiredText(
         sessionId,
         "Missing window sessionId. Use cua.computer.use(session.sessionId) with a current session from cua.computer.status() or select a window first."
       );
@@ -231,6 +231,18 @@ export function installCuaGuest() {
       return call("computer_release", { sessionId: this.sessionId });
     }
   }
+  function roleTarget(role, options) {
+    if (options === undefined) return { kind: "role", role };
+    // Dropping an undefined or misspelled name could select an unrelated sole button.
+    return {
+      kind: "role",
+      role,
+      name: requiredText(
+        options?.name,
+        "Use getByRole(role) for a unique control or getByRole(role, {name})."
+      )
+    };
+  }
   class Locator {
     constructor(tab, target) {
       this.tab = tab;
@@ -243,8 +255,8 @@ export function installCuaGuest() {
       const { scope = [], frameId, ...atom } = this.target;
       return new Locator(this.tab, { ...target, scope: [...scope, atom], ...(frameId ? { frameId } : {}) });
     }
-    getByRole(role, options = {}) {
-      return this.locator({ kind: "role", role, name: options.name });
+    getByRole(role, options) {
+      return this.locator(roleTarget(role, options));
     }
     getByLabel(text) {
       return this.locator({ kind: "label", text });
@@ -279,7 +291,7 @@ export function installCuaGuest() {
   }
   class Tab {
     constructor(pageId, observation = null, frameId) {
-      this.pageId = handleId(
+      this.pageId = requiredText(
         pageId,
         "Missing isolated pageId. Use cua.browser.use(tab.pageId) with a page from cua.browser.open()."
       );
@@ -359,14 +371,14 @@ export function installCuaGuest() {
       return new Tab(
         this.pageId,
         null,
-        handleId(frameId, "Use tab.frame(frame.frameId) from the observed frames.")
+        requiredText(frameId, "Use tab.frame(frame.frameId) from the observed frames.")
       );
     }
     locator(target) {
       return new Locator(this, { ...target, ...(this.frameId ? { frameId: this.frameId } : {}) });
     }
-    getByRole(role, options = {}) {
-      return this.locator({ kind: "role", role, name: options.name });
+    getByRole(role, options) {
+      return this.locator(roleTarget(role, options));
     }
     getByLabel(text) {
       return this.locator({ kind: "label", text });
@@ -413,7 +425,7 @@ export function installCuaGuest() {
       return error;
     }
     constructor(pageId) {
-      this.pageId = handleId(
+      this.pageId = requiredText(
         pageId,
         "Missing Chrome pageId. Use cua.chrome.use(tab.pageId) with a listed tab or a working page ID."
       );

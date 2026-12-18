@@ -35,7 +35,7 @@ const role = z.enum([
 ]);
 const nth = z.number().int().min(0).max(10000).optional();
 const atoms = [
-  z.object({ kind: z.literal("role"), role, name: text, nth }).strict(),
+  z.object({ kind: z.literal("role"), role, name: text.optional(), nth }).strict(),
   z.object({ kind: z.literal("label"), text, nth }).strict(),
   z.object({ kind: z.literal("text"), text, nth }).strict(),
   z.object({ kind: z.literal("testId"), text, nth }).strict()

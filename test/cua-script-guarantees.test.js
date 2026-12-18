@@ -67,6 +67,28 @@ test("SDK stops on sent input with missing observation, preserves sent evidence 
   assert.deepEqual(calls, ["browser_act"]);
 });
 
+test("invalid SDK role options cannot silently lose the requested name", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  const calls = [];
+  const out = await vm.execute(
+    {
+      code: `const p=cua.browser.use("owned");
+      const errors=[];
+      for(const options of [{name:undefined},{naem:"Save"}]) {
+        try {await p.getByRole("button",options).click()} catch(e){errors.push(e.errorCode)}
+      }
+      return errors;`
+    },
+    async (name) => {
+      calls.push(name);
+      return result({});
+    }
+  );
+  assert.deepEqual(out.details.value, ["invalid_argument", "invalid_argument"]);
+  assert.deepEqual(calls, []);
+});
+
 test("a missing SDK frame ID never falls back to a control on the main page", async (t) => {
   const vm = new CuaScriptController();
   t.after(() => vm.dispose());
@@ -108,6 +130,10 @@ test(
       {
         code: `
     state.tab=await cua.browser.open(${JSON.stringify(fixture.url)}+'advanced',{observation:'aria'});
+    const dup=await state.tab.getByRole("button").click().catch(e=>e.errorCode);
+    await state.tab.observe({observation:"aria"});
+    const menu=state.tab.getByRole("region",{name:"Settings"}).getByRole("combobox");
+    const sort=await menu.select("size",{observation:"aria"});
     await state.tab.getByRole('region',{name:'Second'}).getByRole('button',{name:'Save'}).click({observation:'none'});
     await state.tab.getByRole('button',{name:'Save'}).nth(0).click({observation:'none'});
     const observed=await state.tab.observe({observation:'aria'});
@@ -115,12 +141,14 @@ test(
     const inFrame=await state.tab.frame(frame.frameId).getByRole('button',{name:'Save'}).click({observation:'aria'});
     await state.tab.observe({observation:'screenshot'});
     const clicked=await state.tab.clickAt(50,330,{observation:'aria'});
-    return {frame:inFrame.observation.ariaSnapshot, canvas:clicked.observation.ariaSnapshot};
+    return {dup,sort:sort.observation.ariaSnapshot,frame:inFrame.observation.ariaSnapshot, canvas:clicked.observation.ariaSnapshot};
   `
       },
       dispatch
     );
     assert.equal(output.isError, undefined, JSON.stringify(output.details));
+    assert.equal(output.details.value.dup, "ambiguous_target");
+    assert.match(output.details.value.sort, /Sorting size/);
     assert.match(output.details.value.frame, /Frame saved/);
     assert.match(output.details.value.canvas, /Canvas clicked/);
     assert.equal(calls.filter((c) => c.params.observation === "none").length, 2);

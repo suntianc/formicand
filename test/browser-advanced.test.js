@@ -104,6 +104,27 @@ test(
 );
 
 test(
+  "a label around a select excludes the option text and stays within the requested region",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const select = (region) =>
+      controller.execute("browser_act", {
+        pageId,
+        timeoutMs: 1000,
+        observation: "aria",
+        action: {
+          type: "select",
+          target: { kind: "label", text: "Sort by", scope: [role(region, "region")] },
+          value: "size"
+        }
+      });
+    await assert.rejects(select("First"), error("target_not_found"));
+    assert.match((await select("Settings")).observation.ariaSnapshot, /Sorting size/);
+  }
+);
+
+test(
   "a frame scopes both input and waits, even when the main page has a matching button",
   browserTestOptions,
   async (t) => {

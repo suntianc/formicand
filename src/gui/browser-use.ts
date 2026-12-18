@@ -522,12 +522,19 @@ export class BrowserUse {
     await this.launching;
     signal.throwIfAborted();
   }
+  private byLabel(root: Frame | Locator, text: string): Locator {
+    // A wrapping label includes the option strings in its text but the select's
+    // accessible name excludes them. Union before applying uniqueness or nth.
+    const options = { name: text, exact: true };
+    const selects = root.getByRole("combobox", options).or(root.getByRole("listbox", options));
+    return root.getByLabel(text, { exact: true }).or(selects.and(root.locator("label select")));
+  }
   private atom(root: Frame | Locator, target: BrowserLocatorAtom): Locator {
     const locator =
       target.kind === "role"
         ? root.getByRole(target.role, { name: target.name, exact: true })
         : target.kind === "label"
-          ? root.getByLabel(target.text, { exact: true })
+          ? this.byLabel(root, target.text)
           : target.kind === "text"
             ? root.getByText(target.text, { exact: true })
             : root.getByTestId(target.text);

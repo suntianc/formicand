@@ -56,6 +56,11 @@ export async function browserFixture() {
         <canvas width="240" height="160" style="position:absolute;left:20px;top:300px;background:#315ac4"></canvas>
         <p id="pointer" style="position:absolute;top:470px">Pointer ready</p>
         <div style="height:2000px"></div>
+        <section aria-label="Settings">
+          <label>Sort by<select onchange="document.querySelector('#result').textContent='Sorting '+this.value">
+            <option value="date">Date</option><option value="size">Size</option>
+          </select></label>
+        </section>
         <script>
           const board=document.querySelector('canvas'), status=document.querySelector('#pointer');
           let startX=0;
