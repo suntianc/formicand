@@ -16,11 +16,11 @@ export function registerCuaScriptTools(
     name: "cua_script",
     label: "CUA JavaScript",
     description:
-      "Async QuickJS. Batch fields, checks and authorized save. Await each action and stop on mismatch. Only state persists, so reuse state.page. " +
-      "In Chrome use const {pages}=await cua.chrome.list(). Bind const p=state.page=cua.chrome.use(pageId) or await cua.chrome.open(url). const {text,controls}=await p.observe() binds a working copy. Read original text via p.observe({target:'source'}) without screenshots or per-tab prompts. Headings are text. For one named field use (await p.observe({query:{read:'value',name}})).value, adding target:'source' for originals. For original selections use query:{read:'selection'}. " +
-      "p.find(q), p.waitFor(q,{checked,timeoutMs}), p.click(q,{desiredChecked,expectDownload}), p.fill(q,text), p.select(q,value), press, scroll, paste, show. Use q={role,name,exact:true} across inputs (IDs expire, narrow with nth or within), exact:false for partial names. Check fill.valueMatchesInput and click check.status. Wait for a unique control on the next page. Report original Task-relative download.path. Use browse_workspace({mode:'read',path:download.path}) or read with absolute Task path. " +
-      "For isolation use await cua.browser.open(url), getByRole/Label/Text/TestId. For windows use const win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
-      "Waits throw unless allowTimeout:true. Uncaught errors reset state. After vmReset re-list and rebind. Check calls and dispatchStatus. Never replay sent or unknown input. No shell, files, Node or network. 64 MiB, 64 calls, 15 s default, 60 s max.",
+      "Async QuickJS. Batch fields, checks and authorized save. Await each action and stop on mismatch. Only state persists. " +
+      "In Chrome use const {pages}=await cua.chrome.list(). Use const p=state.page=cua.chrome.use(pageId) (sync) or await cua.chrome.open(url). const {text,controls}=await p.observe() binds a working copy. Original text via p.observe({target:'source'}) without screenshots or per-tab prompts. Read only the requested draft via (await p.observe({target:'source',query:{read:'value',name}})).value. Omit target for working text fields. Selects expose selectedOptions. For original selections use query:{read:'selection'}. " +
+      "p.find(q), p.waitFor(q,{checked,timeoutMs}), p.click(q,{desiredChecked,expectDownload}), p.fill(q,text), p.select(q,value), press, scroll, paste, show. Use q={role,name,exact:true} across inputs (IDs expire, narrow with nth or within), exact:false for partial names. Check fill.valueMatchesInput and click check.status. Wait for a unique new control. Report Task-relative download.path unchanged. Use browse_workspace({mode:'read',path:download.path}) or read with absolute Task path. " +
+      "Isolate via await cua.browser.open(url), getByRole/Label/Text/TestId. For windows bind const win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
+      "Waits throw unless allowTimeout:true. Uncaught errors reset state. Re-list and rebind after vmReset. Check calls and dispatchStatus. Never replay sent or unknown input. No shell, files, Node or network. 64 MiB, 64 calls, 15 s default, 60 s max.",
     parameters: Type.Object(
       {
         code: Type.String({ maxLength: 65536 }),

@@ -365,6 +365,9 @@ export function installCuaGuest() {
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
   class ChromePage {
+    // A denied working-field read invalidates IDs but sends no input. Only a
+    // fresh named lookup on this copy may recover that specific failure.
+    #fieldMiss;
     constructor(pageId) {
       this.pageId = pageId;
       this.snapshot = null;
@@ -392,6 +395,8 @@ export function installCuaGuest() {
       const field = !request.target && request.query?.read === "value";
       const pending = this.requiresObservation;
       const pageId = this.pageId;
+      const fieldMiss = this.#fieldMiss;
+      this.#fieldMiss = undefined;
       const button = lastButton?.page === this && !request.target ? lastButton : undefined;
       lastButton = undefined;
       this.snapshot = null;
@@ -403,7 +408,8 @@ export function installCuaGuest() {
           pageId,
           ...request
         });
-        if (button && (value.pageKind !== "working" || value.pageId !== button.pageId))
+        const bound = button ?? fieldMiss;
+        if (bound && (value.pageKind !== "working" || value.pageId !== bound.pageId))
           throw observationRequired();
         let snapshot;
         try {
@@ -414,7 +420,18 @@ export function installCuaGuest() {
         return { value, snapshot };
       };
       const settling = button && button.until > Date.now();
-      let { value, snapshot } = await read(poll);
+      let { value, snapshot } = await read(poll).catch((error) => {
+        if (
+          field &&
+          this.pageKind === "working" &&
+          (!pending || (fieldMiss && fieldMiss.pageId === pageId)) &&
+          error.errorCode === "field_unreadable" &&
+          error.dispatchStatus === "not_sent" &&
+          !error.requiresObservation
+        )
+          this.#fieldMiss = { pageId, within: query.within };
+        throw error;
+      });
       // The next button can have the same name on both pages. Refresh the
       // observation itself before exposing old text and IDs. Never resend input.
       if (
@@ -458,6 +475,7 @@ export function installCuaGuest() {
         this.pageKind === "working" ? chromeResult(snapshot, metadata) : { ...snapshot, ...metadata };
       // A single field cannot settle an uncertain action.
       this.requiresObservation = field && pending;
+      if (field && fieldMiss) this.#fieldMiss = { pageId, within: query.within };
       return this.snapshot;
     }
     async find(query = {}, poll = false) {
@@ -498,7 +516,12 @@ export function installCuaGuest() {
       }
     }
     async control(target) {
-      if (this.requiresObservation) throw observationRequired();
+      const miss = this.#fieldMiss;
+      if (
+        this.requiresObservation &&
+        (!miss || miss.pageId !== this.pageId || typeof target?.name !== "string")
+      )
+        throw observationRequired();
       if (typeof target === "string") return target;
       const { role, exact = false, nth } = target;
       const name = typeof target.name === "string" ? target.name.replace(/\s+/gu, " ").trim() : target.name;
@@ -510,6 +533,8 @@ export function installCuaGuest() {
       const explicit = target.within || target.scope || target.query;
       if (explicit) {
         await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope", "exact"]));
+      } else if (miss) {
+        await this.find({ scope: "viewport", within: miss.within, role, name, exact });
       } else if (!this.snapshot) await this.observe();
       if (this.pageKind === "source") throw observationRequired();
       const matchesTarget = (control) =>
@@ -522,6 +547,7 @@ export function installCuaGuest() {
       // keeping container and viewport boundaries.
       if (
         !explicit &&
+        !miss &&
         previous &&
         !this.snapshot.coverage?.ambiguousWithin &&
         ((exact && name && clipped) ||
@@ -628,7 +654,6 @@ export function installCuaGuest() {
     }
     // Without a target the page's web terminal or focused editor receives the text.
     async paste(text, options = {}) {
-      if (this.requiresObservation) throw observationRequired();
       const elementId = options.target === undefined ? undefined : await this.control(options.target);
       return this.input({
         operation: "paste",

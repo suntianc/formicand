@@ -1092,6 +1092,106 @@ test("working field reads require an actual value from the requested copy and ne
   assert.deepEqual(ops, ["click", "observe"]);
 });
 
+test("a caught field miss lets the next named input reacquire a unique target on the same copy", async (t) => {
+  const vm = controller(t);
+  const observations = [];
+  const sent = [];
+  const dispatch = async (_, q) => {
+    if (q.operation !== "observe") {
+      sent.push([q.operation, q.elementId]);
+      return result({ dispatchStatus: "sent" });
+    }
+    observations.push(q.query);
+    if (q.query?.read === "value" && q.query.name === "Priority")
+      return {
+        ...result({ ok: false, errorCode: "field_unreadable", dispatchStatus: "not_sent" }),
+        isError: true
+      };
+    const page =
+      q.query?.read === "value"
+        ? { value: "3" }
+        : { controls: [{ role: "combobox", name: "Priority", id: q.query ? "new" : "old" }] };
+    return result({ pageKind: "working", pageId: "w", text: JSON.stringify(page) });
+  };
+  const read = await vm.execute(
+    {
+      code: `const p=state.page=cua.chrome.use("w");await p.observe();
+        const within={role:"row",name:"Order 1"};
+        const miss=await p.observe({query:{within,read:"value",name:"Priority"}}).catch(e=>e.errorCode);
+        const notes=await p.observe({query:{within:{role:"row",name:"Order 2"},read:"value",name:"Notes"}});
+        return [miss,notes.value]`
+    },
+    dispatch
+  );
+  assert.deepEqual(read.details.value, ["field_unreadable", "3"]);
+  const next = await vm.execute(
+    {
+      code: `const p=state.page;
+        const blocked=await p.click("old").catch(e=>e.errorCode);
+        const selected=await p.select({role:"combobox",name:"Priority"},"High");
+        return [blocked,selected.dispatchStatus]`
+    },
+    dispatch
+  );
+  assert.deepEqual(next.details.value, ["observation_required", "sent"], next.details.error);
+  assert.equal(observations.length, 4);
+  assert.equal(observations[3].scope, "viewport");
+  assert.deepEqual(observations[3].within, { role: "row", name: "Order 2" });
+  assert.deepEqual(sent, [["select", "new"]]);
+});
+
+test("a field lookup cannot bypass uncertain input, change copies or pick a duplicate", async (t) => {
+  for (const mode of ["pending", "stale", "unknown", "requires", "changed", "ambiguous", "missing"]) {
+    const vm = controller(t);
+    const actions = [];
+    let lookups = 0;
+    const out = await vm.execute(
+      {
+        code: `const p=cua.chrome.use("w"); await p.observe();
+          ${mode === "pending" ? 'await p.click("toggle");' : ""}
+          await p.observe({query:{read:"value",name:"Priority"}}).catch(()=>{});
+          return p.click({role:"button",name:"Save"}).catch(e=>e.errorCode)`
+      },
+      async (_, q) => {
+        if (q.operation === "click") {
+          actions.push(q.elementId);
+          return result({ dispatchStatus: "sent", requiresObservation: true });
+        }
+        if (q.query?.read)
+          return {
+            ...result({
+              ok: false,
+              errorCode: mode === "stale" ? "stale_page" : "field_unreadable",
+              dispatchStatus: mode === "unknown" ? "unknown" : "not_sent",
+              requiresObservation: mode === "requires"
+            }),
+            isError: true
+          };
+        if (q.query) lookups++;
+        const controls =
+          q.query && mode === "missing" ? [] : [{ role: "button", name: "Save", id: "button" }];
+        if (q.query && mode === "ambiguous") controls.push({ ...controls[0], id: "second" });
+        return result({
+          pageKind: "working",
+          pageId: q.query && mode === "changed" ? "other" : "w",
+          text: JSON.stringify({ controls })
+        });
+      }
+    );
+    assert.deepEqual(actions, mode === "pending" ? ["toggle"] : [], mode);
+    assert.equal(lookups, ["changed", "ambiguous", "missing"].includes(mode) ? 1 : 0, mode);
+    assert.equal(
+      out.details.value,
+      mode === "missing"
+        ? "element_not_found"
+        : mode === "ambiguous"
+          ? "ambiguous_target"
+          : "observation_required",
+      mode
+    );
+  }
+});
+
 test("a partial wait never chooses a single ambiguous row and keeps scoped substring queries", async (t) => {
   const vm = controller(t);
   const calls = [];
