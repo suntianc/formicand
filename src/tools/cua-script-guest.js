@@ -426,13 +426,13 @@ export function installCuaGuest() {
       lastButton = undefined;
       this.snapshot = null;
       this.requiresObservation = true;
-      const read = async (pauseMs) => {
+      const read = async (pauseMs, observation = request, floor = pollFloor) => {
         const value = await call(pauseMs ? "__poll_observe" : "browser_handoff", {
           operation: "observe",
           ...(pauseMs && { pauseMs }),
-          ...(pauseMs && pollFloor && { pollFloor }),
+          ...(pauseMs && floor && { pollFloor: floor }),
           pageId,
-          ...request
+          ...observation
         });
         const bound = button ?? fieldMiss;
         if (bound && (value.pageKind !== "working" || value.pageId !== bound.pageId))
@@ -445,18 +445,32 @@ export function installCuaGuest() {
         }
         return { value, snapshot };
       };
-      // Give a fast navigation a chance to paint before spending a host call
-      // on the old controls. A field, a scoped lookup or a wait reads directly.
-      const settling =
-        button &&
-        poll === false &&
-        !request.cursor &&
-        !field &&
-        !query?.role &&
-        !query?.name &&
-        !query?.within &&
-        button.at + 250 > Date.now();
-      const first = settling ? Math.max(0, button.at + 32 - Date.now()) : poll;
+      const justClicked = button && poll === false && !request.cursor && button.at + 250 > Date.now();
+      const settling = justClicked && !field && !query?.role && !query?.name && !query?.within;
+      let first = settling ? Math.max(0, button.at + 32 - Date.now()) : poll;
+      if (
+        justClicked &&
+        field &&
+        query.name &&
+        query.exact !== false &&
+        query.scope !== "document" &&
+        query.limit === undefined
+      ) {
+        // A field read can race a detail view opening. Look for the same control
+        // without sampling its value. Never retry a denied or ambiguous read.
+        const lookup = { ...query };
+        delete lookup.read;
+        const { snapshot: view } = await read(
+          Math.max(1, button.at + 32 - Date.now()),
+          { ...request, query: lookup },
+          32
+        );
+        const coverage = view?.coverage;
+        if (coverage?.matches === 0 && !coverage.scanLimited && !coverage.ambiguousWithin) {
+          first = Math.max(1, button.at + 250 - Date.now());
+          pollFloor = 32;
+        }
+      }
       let { value, snapshot } = await read(first).catch((error) => {
         if (
           field &&

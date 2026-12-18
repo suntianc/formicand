@@ -1564,6 +1564,52 @@ test("Chrome recognizes the previous button when a name lookup omitted the old p
   assert.deepEqual(reads[2], reads[1]);
 });
 
+test("Chrome checks for a named field after a button before sampling its value once", async (t) => {
+  const vm = controller(t);
+  const query = { name: "Memo", role: "textbox", within: { role: "region", name: "Order" } };
+  const code =
+    nextPage +
+    'return (await p.observe({query:{read:"value",role:"textbox",name:"Memo",within:{role:"region",name:"Order"}}})).value';
+  for (const mode of ["appears", "replaced", "private", "cancel"]) {
+    const { clicks, dispatch } = pageTurnFixture();
+    const abort = new AbortController();
+    const probes = [];
+    let samples = 0;
+    const out = await vm.execute(
+      { code },
+      async (name, p) => {
+        if (!clicks.length || p.operation !== "observe") return dispatch(name, p);
+        if (p.query?.read === "value") {
+          samples++;
+          if (!probes.length || mode === "private")
+            return {
+              ...result({ ok: false, errorCode: "field_unreadable", dispatchStatus: "not_sent" }),
+              isError: true
+            };
+          return result({ pageKind: "working", pageId: "copy", text: '{"value":"entered"}' });
+        }
+        probes.push(p.query);
+        if (mode === "cancel") setTimeout(() => abort.abort(), 10);
+        return result({
+          pageKind: "working",
+          pageId: mode === "replaced" ? "other" : "copy",
+          text: JSON.stringify({ controls: [], coverage: { matches: 0 } })
+        });
+      },
+      abort.signal
+    );
+    assert.deepEqual(clicks, ["page"]);
+    assert.deepEqual(probes, [query]);
+    assert.equal(samples, mode === "cancel" || mode === "replaced" ? 0 : 1);
+    if (mode === "appears") assert.equal(out.details.value, "entered");
+    else
+      assert.equal(
+        out.details.errorCode,
+        { replaced: "observation_required", private: "field_unreadable", cancel: "cancelled" }[mode]
+      );
+  }
+});
+
 test("Chrome stops on a missing, ambiguous or replaced page after one post-click recheck", async (t) => {
   const vm = controller(t);
   for (const [options, code] of [
