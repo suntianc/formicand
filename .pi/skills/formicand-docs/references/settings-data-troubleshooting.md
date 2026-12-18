@@ -73,7 +73,7 @@
 | 覆盖模型地址、ID、密钥和接口格式 | `FORMICAND_API_BASE`、`FORMICAND_MODEL`、`FORMICAND_API_KEY`、`FORMICAND_MODEL_API`。界面提示由启动环境管理时，在启动端核对                                                   |
 | 设置本地后端端口                 | `FORMICAND_UI_PORT`                                                                                                                                                           |
 | 调整上下文和输出限制             | `contextWindow`、`mainMaxTokens`、`subagentMaxTokens`。先看模型详情的「上下文与输出」                                                                                         |
-| 调整空闲退出和命令超时           | `mainIdleTimeoutMs` 默认 300000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                                                                                                    |
+| 调整空闲退出和命令超时           | `mainIdleTimeoutMs` 默认 1800000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                                                                                                   |
 | 代理                             | `httpProxy`、`httpsProxy`、`noProxy`。对应的 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先，本机回环地址绕过代理                                                       |
 | 联网搜索                         | `webSearch.enabled`、`webSearch.services`、`FORMICAND_WEB_TOOLS`、`FORMICAND_WEB_SEARCH_SERVICES`、各家 `FORMICAND_*_API_KEY`。详见 [联网搜索](skills-mcp-memory.md#联网搜索) |
 
