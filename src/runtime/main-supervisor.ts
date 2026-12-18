@@ -119,8 +119,14 @@ export class MainSupervisor {
   private async inspect(taskId: string, wake: { count: number }): Promise<MainSupervisorDecision> {
     const store = new LocalWorkspaceStore(this.options.workspaceRoot);
     const task = await store.readTask(taskId);
-    // A finished Task is finished. Only the user reopens one.
-    if (task.status === "completed" || task.status === "cancelled" || task.status === "failed") {
+    // A finished Task is finished. Only the user reopens one — except for the
+    // outcome of work its Main handed off, which can land after the Task
+    // finished. That notice is addressed to this Task and nobody else reads it.
+    if (
+      task.status === "cancelled" ||
+      task.status === "failed" ||
+      (task.status === "completed" && !(await this.hasTaskNotice(task.activeRunId, taskId)))
+    ) {
       return { taskId, action: "skipped", reason: "task_closed" };
     }
     const runId = task.activeRunId;
@@ -141,8 +147,12 @@ export class MainSupervisor {
     // is a no-op rather than a second wake. The record is retired once the wake
     // is durable; if the Main that should read it dies, the queued message is
     // what starts it again.
-    // eslint-disable-next-line no-restricted-syntax -- 停泊记录损坏的含义就是没有可用的停泊，按普通 Task 继续检查
-    const parked = await readSleep(this.options.workspaceRoot, taskId).catch(() => undefined);
+    // A finished Task's park, if one is left, ended with it.
+    const parked =
+      task.status === "completed"
+        ? undefined
+        : // eslint-disable-next-line no-restricted-syntax -- 停泊记录损坏的含义就是没有可用的停泊，按普通 Task 继续检查
+          await readSleep(this.options.workspaceRoot, taskId).catch(() => undefined);
     const nowMs = this.options.nowMs?.() ?? Date.now();
     if (parked && Date.parse(parked.wakeAt) <= nowMs) {
       await new InboxStore(
@@ -201,7 +211,15 @@ export class MainSupervisor {
       const current = await store.readTask(taskId);
       if (current.pause || current.status === "paused")
         return { taskId, action: "skipped", reason: "paused" };
-      if (current.activeRunId !== runId || ["completed", "failed", "cancelled"].includes(current.status))
+      // A Task that finished while this call waited was judged on work that
+      // is gone; one that was already finished still needs its unread notice.
+      if (
+        current.activeRunId !== runId ||
+        current.status === "failed" ||
+        current.status === "cancelled" ||
+        (current.status === "completed" &&
+          (task.status !== "completed" || !(await this.hasTaskNotice(runId, taskId))))
+      )
         return { taskId, action: "skipped", reason: "task_closed" };
       // The winner of the lock may have started a Main while this call waited.
       // A process this host owns is alive even before its heartbeat lands.
@@ -240,6 +258,15 @@ export class MainSupervisor {
       await this.options.launch({ taskId, runId });
       return { taskId, action: "resumed", pendingCallbacks: pending.length, attempts: history.attempts + 1 };
     });
+  }
+
+  /** Whether the active Run's Inbox holds an unread notice that follows the Task. */
+  private async hasTaskNotice(runId: string | undefined, taskId: string): Promise<boolean> {
+    if (!runId) return false;
+    const inbox = new InboxStore(
+      join(this.options.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
+    );
+    return (await inbox.list("main")).some((entry) => entry.followsTask && entry.state !== "consumed");
   }
 
   /**

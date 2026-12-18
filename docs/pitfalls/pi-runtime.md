@@ -39,3 +39,11 @@
 - **Confirm：** 打印端点并 `Buffer.byteLength(path)`，超过 103 即越界；在 Electron 运行时下实际 `listen` 一次，并确认 socket 文件在记录路径上。
 - **Avoid：** 端点在一处计算并写入进程记录，读取方用记录值不重算；长度越界时退到固定短目录（现行做法见 `src/runtime/agent-wake.ts` 与 `test/agent-wake.test.js`）。新增 socket 时复用这一处，不要另拼路径。
 - **Sources：** 2026-11-17《测试精简》。
+
+## 在 `agent_end` 里结束常驻进程
+
+- **Trigger：** 在 Pi 扩展的 `agent_end` 处理里按「这次回复出错」调用 `ctx.shutdown()`，或做别的只该在回合最终结束时做的收尾。
+- **What happens：** Pi 每次自动重试前也会发 `agent_end`，扩展收到的事件里没有 `willRetry`。`ctx.shutdown()` 要等会话空闲才执行，所以重试成功、回合结束后进程随即退出：常驻 Main 在回合结束约 0.1 秒后退出，之后到达的合入通知没人读。
+- **Confirm：** 同一回合有过模型重试，且 `run_events.jsonl` 里 `main.run_completed` 与 `reason: idle` 的 `main.run_stopped` 只差零点几秒。`test/p46-main-resident-pi.test.js` 的「Pi retries after a transient failure」用例复现这种情况。
+- **Avoid：** 依赖最终结果的收尾放在 `agent_settled`，它在全部重试结束后只发一次；`agent_end` 只做每次尝试都成立的事。
+- **Sources：** 2026-12-18 合入通知丢失排查。

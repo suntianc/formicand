@@ -294,6 +294,12 @@ export function createMainRunProcess({
       ...(task.pause ? { pause: undefined } : {})
     });
     await location.store.createRun(taskId, runId);
+    // News addressed to the Task moves with it: the Run it was written to
+    // has no Main left to read it. A notice written from here on already
+    // finds this Run. An edit can still roll back to the Run it replaces, so
+    // its notices stay there.
+    if (!edit && task.activeRunId && task.activeRunId !== runId)
+      await forwardTaskNotices(taskWorkspace, taskId, task.activeRunId, runId);
     await appendRunEvent(taskWorkspace, taskId, runId, "main.run_spawned", {
       model,
       modelSelection: modelRoleSnapshot(selection),
@@ -588,4 +594,18 @@ export function createMainRunProcess({
   }
 
   return { prepareMainRun, acceptMainRun, spawnResidentMain };
+}
+
+/** Move the unread notices that follow a Task from one Run's Inbox to the next. */
+async function forwardTaskNotices(root: string, taskId: string, from: string, to: string): Promise<void> {
+  const inbox = (runId: string) =>
+    new InboxStore(join(root, taskId, "runs", runId, "agents", "main", "inbox-store.json"));
+  const previous = inbox(from);
+  const notices = (await previous.list("main")).filter(
+    (message) => message.followsTask && message.state === "ready"
+  );
+  if (notices.length === 0) return;
+  const next = inbox(to);
+  for (const notice of notices) await next.enqueue(notice);
+  await previous.handOff(notices.map((notice) => notice.messageId));
 }

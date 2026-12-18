@@ -29,5 +29,6 @@
 | 升级 Pi 后 shell 兼容检查失败                    | [策略哈希与深路径导入](pi-runtime.md#升级后-shell-策略哈希与深路径导入失效)                 |
 | 回滚 Pi 升级                                     | [只降级包无法回滚](pi-runtime.md#只降级-pi-包无法回滚)                                      |
 | 新增或改动 Unix socket / IPC 端点路径            | [sun_path 上限](pi-runtime.md#unix-socket-路径超过-sun_path-上限)                           |
+| 在 Pi 扩展的 `agent_end` 里结束进程或收尾        | [重试前也会触发](pi-runtime.md#在-agent_end-里结束常驻进程)                                 |
 
 新增条目沿用五个字段，同触发条件合并来源；已被实现或测试消除的陷阱及时移出本索引。

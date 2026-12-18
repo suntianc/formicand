@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
+import { oweNotice } from "../dist/src/runtime/owed-notices.js";
 import { mainContextPaths, readMainContextState } from "../dist/src/runtime/main-context.js";
 import { withFileLock } from "../dist/src/storage/file-lock.js";
 import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
@@ -238,6 +239,15 @@ test("an unfinished job blocks completion and its exit wakes Main through the In
   assert.equal(wake[0].messageId, `job-finished-${started.jobId}`);
   assert.equal(wake[0].payload.exitCode, 0);
   assert.match(wake[0].payload.tail, /done/);
+});
+
+test("merge checks still owing their result hold finish_task until the result lands", async (t) => {
+  const h = await harness(t);
+  // This process stands in for the backend that owes the result.
+  const delivered = await oweNotice(h.root, TASK, "merge-owed", "合入 dev-1");
+  assert.equal((await h.details("finish_task", {})).reason, "pending_notices");
+  await delivered();
+  assert.equal((await h.details("finish_task", {})).completed, true);
 });
 
 test("killing a Main job stops it and releases the completion gate", async (t) => {

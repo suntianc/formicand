@@ -2,6 +2,8 @@ export interface CompletionDependencies {
   pendingCalls?: number;
   /** Background jobs still running. Counted from their pids, not from memory. */
   pendingJobs?: number;
+  /** Results of merge checks the backend still owes Main, from its own records. */
+  pendingNotices?: number;
   pendingCallbacks?: number;
   pendingHumanRequests?: number;
   /** Questions a Subagent raised to Main and is still blocked on. */
@@ -16,6 +18,7 @@ export interface CompletionAssessment {
   reason:
     | "ready"
     | "pending_jobs"
+    | "pending_notices"
     | "pending_subagents"
     | "pending_callbacks"
     | "pending_human"
@@ -33,6 +36,9 @@ export function assessTaskCompletion(dependencies: CompletionDependencies = {}):
   // A training run outlives the turn that started it, so an empty tool queue
   // says nothing about whether the work is done. The job's own pid does.
   if ((dependencies.pendingJobs ?? 0) > 0) return { ready: false, reason: "pending_jobs" };
+  // Checks the backend runs after their tool returned are the same: their
+  // result is still on its way to the Inbox.
+  if ((dependencies.pendingNotices ?? 0) > 0) return { ready: false, reason: "pending_notices" };
   if ((dependencies.pendingCalls ?? 0) > 0) return { ready: false, reason: "pending_subagents" };
   if ((dependencies.pendingCallbacks ?? 0) > 0) return { ready: false, reason: "pending_callbacks" };
   if ((dependencies.pendingHumanRequests ?? 0) > 0) return { ready: false, reason: "pending_human" };

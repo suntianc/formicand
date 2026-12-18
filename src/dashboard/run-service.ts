@@ -317,13 +317,14 @@ export function createDashboardRunService({
     return withTaskProjectLock(args[0], () => serialize(args[0], () => launchMainRun(...args)));
   }
 
-  const { runMainGuardianCycle, startMainGuardian, stopMainGuardian } = createMainRunGuardian({
-    isStopping,
-    mainGuardian,
-    residentMain,
-    activeRuns,
-    startMainRun
-  });
+  const { runMainGuardianCycle, startMainGuardian, stopMainGuardian, nudgeMainGuardian } =
+    createMainRunGuardian({
+      isStopping,
+      mainGuardian,
+      residentMain,
+      activeRuns,
+      startMainRun
+    });
 
   const { editMainMessage, interjectionTarget, queueInterjection, queuedMessageAction } =
     createMainMessageService({
@@ -427,6 +428,7 @@ export function createDashboardRunService({
     runMainGuardianCycle,
     startMainGuardian,
     stopMainGuardian,
+    nudgeMainGuardian,
     async stop() {
       stopping = true;
       // Stop taking decisions first: a guardian that is already launching is

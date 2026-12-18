@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { handoffFrame, handoffPipe } from "../dist/src/kit/browser/windows-browser-handoff.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
+import { oweNotice } from "../dist/src/runtime/owed-notices.js";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 
 /**
@@ -248,6 +249,181 @@ test(
       2,
       "both user turns were delivered through the durable Inbox"
     );
+  }
+);
+
+test(
+  "a request that Pi retries after a transient failure leaves the same Main running after the turn",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      handle: ({ response, requests }) => {
+        if (requests.length > 1) return complete(response, `answer ${requests.length}`);
+        response.writeHead(503, { "content-type": "application/json", "retry-after": "0" });
+        response.end(JSON.stringify({ error: { message: "fixture-service-temporarily-unavailable" } }));
+      }
+    });
+    await f.createTask("resident-retry", "Retry then stay");
+    const first = await f.api("/api/tasks/resident-retry/run", { prompt: "RETRY_FIRST_INPUT" });
+    const settled = await f.settleTurn("resident-retry");
+    assert.equal(settled.task.status, "completed");
+    assert.equal(f.requests.length, 2, "the failed attempt was retried once");
+    const record = await f.mainRecord("resident-retry");
+    // An exit requested by the failed attempt would land right after the retried turn settles.
+    await delay(1_500);
+    assert.equal(alive(record.pid), true, "the retried turn does not end the resident Main");
+    assert.equal((await runEvents(f, "resident-retry", first.runId, "main.run_stopped")).length, 0);
+
+    const second = await f.api("/api/tasks/resident-retry/run", { prompt: "RETRY_SECOND_INPUT" });
+    assert.equal(second.runId, first.runId, "the next message joins the same Run");
+    await f.settleTurn("resident-retry");
+    assert.equal((await f.mainRecord("resident-retry")).pid, record.pid);
+  }
+);
+
+/** The notice the backend writes when merge checks Main started have finished. */
+function mergeNotice(messageId) {
+  return {
+    messageId,
+    kind: "external_event",
+    priority: 10,
+    followsTask: true,
+    payload: { type: "development.merge_finished", developmentId: "dev-notice", state: "MERGED_NOTICE" }
+  };
+}
+
+const sawNotice = (requests) =>
+  requests.some((body) => JSON.stringify(body.messages).includes("MERGED_NOTICE"));
+
+/** Wait until the resident Main has exited and the backend has settled its exit. */
+async function idleExit(f, taskId, pid) {
+  return waitFor(async () => {
+    const value = await f.detail(taskId);
+    if (value.runtime.mainRunning || alive(pid)) return;
+    const current = await f.mainRecord(taskId);
+    if (current.pid === pid && current.settledAt) return value;
+  }, `idle Main ${pid} to exit and settle`);
+}
+
+test(
+  "a turn that ends while merge checks still owe their result leaves the Task waiting for it",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      handle: ({ response, requests }) => complete(response, `reply ${requests.length}`)
+    });
+    const id = "owed-notice";
+    await f.createTask(id, "Merge and wait");
+    // What the backend records before the merge tool returns pending. This
+    // process stands in for the backend that owes the result.
+    const delivered = await oweNotice(f.dashboard.workspaceRoot, id, "merge-owed", "合入 dev-notice");
+    const first = await f.api(`/api/tasks/${id}/run`, { prompt: "OWED_FIRST_INPUT" });
+    const waiting = await f.settleTurn(id);
+    assert.equal(waiting.task.status, "waiting", "the merge result is still outstanding");
+    const [boundary] = await runEvents(f, id, first.runId, "main.run_waiting");
+    assert.equal(boundary.payload.reason, "pending_notices");
+    const record = await f.mainRecord(id);
+
+    // The backend's order: retire the record, then write the notice.
+    await delivered();
+    await f.enqueue(id, first.runId, mergeNotice("merge-finished-owed"));
+    await waitFor(() => sawNotice(f.requests), "Main to read the merge result");
+    const completed = await waitFor(async () => {
+      const value = await f.detail(id);
+      return !value.runtime.active && value.task.status === "completed" ? value : undefined;
+    }, "the Task to complete after the notice");
+    assert.equal(completed.task.activeRunId, first.runId);
+    assert.equal((await f.mainRecord(id)).pid, record.pid, "the waiting Main read it");
+  }
+);
+
+test(
+  "an owed result from a backend that has exited does not hold the Task open",
+  { timeout: 120_000 },
+  async (t) => {
+    const f = await fixture(t, { handle: ({ response }) => complete(response, "done") });
+    const id = "owed-dead-owner";
+    await f.createTask(id, "Nothing owed");
+    const owed = join(f.dashboard.workspaceRoot, id, "agents", "main", "owed-notices");
+    await mkdir(owed, { recursive: true });
+    // A pid that cannot belong to a running process.
+    await writeFile(
+      join(owed, "merge-gone.json"),
+      JSON.stringify({
+        subject: "合入",
+        owedAt: new Date().toISOString(),
+        owner: { pid: 2 ** 30, startedAt: "x" }
+      })
+    );
+    await f.api(`/api/tasks/${id}/run`, { prompt: "DEAD_OWNER_INPUT" });
+    assert.equal((await f.settleTurn(id)).task.status, "completed");
+    assert.deepEqual(await readdir(owed), [], "the stale record is retired");
+  }
+);
+
+test(
+  "a result that lands after the Task finished and its Main exited brings Main back on the same Run",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      idleTimeoutMs: 1_200,
+      handle: ({ response, requests }) => complete(response, `reply ${requests.length}`),
+      env: { FORMICAND_DISABLE_MAIN_GUARDIAN: "0", FORMICAND_MAIN_GUARDIAN_INTERVAL_MS: "1000" }
+    });
+    const id = "late-notice";
+    await f.createTask(id, "Finish, then hear back");
+    const first = await f.api(`/api/tasks/${id}/run`, { prompt: "LATE_FIRST_INPUT" });
+    assert.equal((await f.settleTurn(id)).task.status, "completed");
+    const record = await f.mainRecord(id);
+    await idleExit(f, id, record.pid);
+
+    await f.enqueue(id, first.runId, mergeNotice("merge-finished-late"));
+    await waitFor(() => sawNotice(f.requests), "a new Main to read the late result", 60_000);
+    const settled = await waitFor(async () => {
+      const value = await f.detail(id);
+      return !value.runtime.active && value.task.status === "completed" ? value : undefined;
+    }, "the reopened Task to complete again");
+    assert.equal(settled.task.activeRunId, first.runId, "the Run that started the merge reads its result");
+    assert.notEqual((await f.mainRecord(id)).pid, record.pid);
+    const notice = (await f.readInbox(id, first.runId)).find((m) => m.messageId === "merge-finished-late");
+    assert.equal(notice.state, "consumed");
+  }
+);
+
+test(
+  "a new message on a finished Task carries its unread results into the new Run",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      idleTimeoutMs: 1_200,
+      handle: ({ response, requests }) => complete(response, `reply ${requests.length}`)
+    });
+    const id = "carried-notice";
+    await f.createTask(id, "Finish, then ask");
+    const first = await f.api(`/api/tasks/${id}/run`, { prompt: "CARRIED_FIRST_INPUT" });
+    await f.settleTurn(id);
+    await idleExit(f, id, (await f.mainRecord(id)).pid);
+    // The guardian is off here: only the next message can read it.
+    await f.enqueue(id, first.runId, mergeNotice("merge-finished-carried"));
+    await f.enqueue(id, first.runId, {
+      ...mergeNotice("merge-finished-legacy"),
+      followsTask: undefined,
+      payload: { type: "development.merge_finished", state: "LEGACY_NOTICE" }
+    });
+
+    const second = await f.api(`/api/tasks/${id}/run`, { prompt: "CARRIED_SECOND_INPUT" });
+    assert.notEqual(second.runId, first.runId, "a finished Task opens a new Run");
+    await waitFor(() => sawNotice(f.requests), "the new Run's Main to read the carried result", 60_000);
+    const old = await f.readInbox(id, first.runId);
+    assert.equal(old.find((m) => m.messageId === "merge-finished-carried").state, "consumed");
+    assert.equal(
+      old.find((m) => m.messageId === "merge-finished-legacy").state,
+      "ready",
+      "only marked notices move"
+    );
+    const moved = (await f.readInbox(id, second.runId)).find((m) => m.messageId === "merge-finished-carried");
+    assert.ok(moved, "the notice is in the Inbox the new Main reads");
+    assert.ok(!f.requests.some((body) => JSON.stringify(body.messages).includes("LEGACY_NOTICE")));
   }
 );
 

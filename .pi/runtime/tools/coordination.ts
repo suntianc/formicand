@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { clearSleep, readSleep, writeSleep } from "../../../dist/src/runtime/main-sleep.js";
 import { isSteeredHumanMessage } from "../../../dist/src/runtime/main-inbox-delivery.js";
+import { countOwedNotices } from "../../../dist/src/runtime/owed-notices.js";
 import { readSubagentProgress } from "../../../dist/src/runtime/progress.js";
 import { assessTaskCompletion } from "../../../dist/src/runtime/task-completion.js";
 import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
@@ -564,7 +565,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "finish_task",
     label: "Finish Task",
     description:
-      "Optionally record a completion summary after verifying the requested result. A normal final answer also completes the Task once outstanding work is resolved. This tool refuses completion while Subagent work, background jobs, callbacks or human answers are pending.",
+      "Optionally record a completion summary after verifying the requested result. A normal final answer also completes the Task once outstanding work is resolved. This tool refuses completion while Subagent work, background jobs, merge checks, callbacks or human answers are pending.",
     promptSnippet: "Explicitly complete the durable Task",
     promptGuidelines: [
       "Call this only after the requested work and final verification are complete.",
@@ -589,6 +590,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       const assessment = assessTaskCompletion({
         pendingCalls: coordination.pending.length,
         pendingJobs: await context.pollJobs(),
+        pendingNotices: await countOwedNotices(context.workspaceRoot, context.taskId),
         pendingCallbacks: Math.max(context.inboxDelivery.queuedCount, coordination.callbackPending.length),
         pendingHumanRequests: (await context.humanStore.list(context.taskId, "pending", context.mainRunId))
           .length,

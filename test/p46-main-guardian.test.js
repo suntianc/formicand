@@ -390,3 +390,18 @@ test("a startup adoption failure is reported instead of silently skipped", async
     "the report names the cause"
   );
 });
+
+test("news for a Main that has exited starts the guardian's pass at once", async (t) => {
+  // Far longer than this test may take: only the nudge can start a second pass.
+  setEnv(t, { FORMICAND_DISABLE_MAIN_GUARDIAN: undefined, FORMICAND_MAIN_GUARDIAN_INTERVAL_MS: "600000" });
+  const f = await fixture(t, { tasks: [{ taskId: "early" }] });
+  f.service.startMainGuardian();
+  await f.waitForSpawn("early");
+  // The first pass listed its Tasks before this one existed.
+  await f.store.createTask("late", { goal: "fixture late" });
+  await f.store.createRun("late", RUN("late"));
+  await f.store.transitionTask("late", "waiting", { runId: RUN("late") });
+  await queueCallback(f.workspaceRoot, "late", RUN("late"));
+  f.service.nudgeMainGuardian();
+  await f.waitForSpawn("late");
+});

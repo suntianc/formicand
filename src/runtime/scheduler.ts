@@ -535,6 +535,25 @@ export class InboxStore {
     });
   }
 
+  /**
+   * Retire ready messages that another Inbox now holds.
+   *
+   * The copy is written first, so a crash in between leaves the message in
+   * both Inboxes and only the active Run's is read. A message some consumer
+   * already took is that consumer's and stays as it is.
+   */
+  async handOff(messageIds: readonly string[]): Promise<void> {
+    await this.withLock(async () => {
+      const messages = await this.read();
+      const handed = messages.filter(
+        (message) => message.state === "ready" && messageIds.includes(message.messageId)
+      );
+      if (handed.length === 0) return;
+      for (const message of handed) message.state = "consumed";
+      await this.write(messages);
+    });
+  }
+
   /** Return a leased message to ready state after a retryable handler failure. */
   async release(messageId: string): Promise<InboxMessage> {
     return this.withLock(async () => {

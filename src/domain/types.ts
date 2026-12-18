@@ -100,6 +100,14 @@ export interface InboxMessage {
      */
     owner?: { pid: number; startedAt: string };
   };
+  /**
+   * The outcome of work Main handed to the backend, addressed to the Task
+   * rather than to the Run that started it. It moves to the Inbox of a Run
+   * that replaces this one, and it brings a Main back to a finished Task:
+   * nothing else reads it there. Messages written before this field existed
+   * carry neither duty.
+   */
+  followsTask?: true;
   payload: unknown;
   createdAt: string;
 }

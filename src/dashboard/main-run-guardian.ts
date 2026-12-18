@@ -38,6 +38,9 @@ export function createMainRunGuardian({
 
   let mainGuardianStopped = false;
 
+  /** A pass was asked for while one was already running. */
+  let mainGuardianNudged = false;
+
   async function runMainGuardianCycle(): Promise<MainSupervisorCycleResult[]> {
     if (
       isStopping() ||
@@ -79,9 +82,29 @@ export function createMainRunGuardian({
       })
       .finally(() => {
         mainGuardianPending = undefined;
+        const nudged = mainGuardianNudged;
+        mainGuardianNudged = false;
         if (!isStopping() && !mainGuardianStopped)
-          mainGuardianTimer = setTimeout(tickMainGuardian, mainGuardianIntervalMs());
+          mainGuardianTimer = setTimeout(tickMainGuardian, nudged ? 0 : mainGuardianIntervalMs());
       });
+  }
+
+  /**
+   * Run the next pass now instead of at the next interval.
+   *
+   * News for a Main that has exited should not wait a full interval. A pass
+   * already running may have read that Task before the news landed, so it is
+   * followed by another one at once. Before the guardian starts, or after it
+   * stops, this does nothing: its first pass looks at every Task anyway.
+   */
+  function nudgeMainGuardian() {
+    if (mainGuardianPending) {
+      mainGuardianNudged = true;
+      return;
+    }
+    if (!mainGuardianTimer) return;
+    clearTimeout(mainGuardianTimer);
+    tickMainGuardian();
   }
 
   function startMainGuardian() {
@@ -97,5 +120,5 @@ export function createMainRunGuardian({
     await mainGuardianPending;
   }
 
-  return { runMainGuardianCycle, startMainGuardian, stopMainGuardian };
+  return { runMainGuardianCycle, startMainGuardian, stopMainGuardian, nudgeMainGuardian };
 }

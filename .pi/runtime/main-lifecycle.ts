@@ -1,7 +1,6 @@
 import { resetMainSupervisorBackoff } from "../../dist/src/runtime/main-supervisor.js";
 import { queuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isContextOverflow } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { CoordinatorRuntime } from "../../dist/src/runtime/coordinator-runtime.js";
@@ -24,6 +23,7 @@ import {
   readMainInput
 } from "../../dist/src/runtime/main-continuation.js";
 import { readSleep } from "../../dist/src/runtime/main-sleep.js";
+import { countOwedNotices } from "../../dist/src/runtime/owed-notices.js";
 import { configuredMainIdleTimeout, configuredMainTimeout } from "../../dist/src/runtime/runtime-settings.js";
 import { SubagentQuestionStore } from "../../dist/src/runtime/subagent-questions.js";
 import { assessTaskCompletion, isFinalAssistantMessage } from "../../dist/src/runtime/task-completion.js";
@@ -398,6 +398,7 @@ export function registerMainLifecycle(
     const assessment = assessTaskCompletion({
       pendingCalls: pending.pending.length,
       pendingJobs: await pollJobs(),
+      pendingNotices: await countOwedNotices(workspaceRoot, taskId),
       pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
       pendingHumanRequests: (await humanStore.list(taskId, "pending", mainRunId)).length,
       pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
@@ -591,17 +592,11 @@ export function registerMainLifecycle(
       sessionContext = ctx;
       const last = event.messages.findLast((message) => message.role === "assistant");
       lastMainMessage = last;
-      if (resident && last?.stopReason === "error" && !isContextOverflow(last)) {
-        // A failed model request is not a resting state: the session cannot
-        // continue past it, and the backend settles the Run (and frees the
-        // retry slot) from this exit. A person's retry starts the archived
-        // request again in a fresh process, as it always did. The record stays
-        // active until that exit: the backend's failed settlement is the
-        // boundary, so an idle record here would report a still-running Task
-        // as having no turn.
-        ctx.shutdown();
-        return;
-      }
+      // A resident Main whose model request failed ends its process at
+      // agent_settled, once Pi has finished its own retries. This event also
+      // follows each attempt Pi is about to retry, and Pi holds a requested
+      // shutdown until the session is idle, so asking here would end the
+      // process right after a retried turn that succeeded.
       if (!last || ["error", "aborted", "length"].includes(last.stopReason)) return;
       // A resident Main settles here and waits between turns: the settlement
       // records the Task as waiting, and a callback wakes the next turn

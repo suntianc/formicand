@@ -168,6 +168,42 @@ test("a finished task is not reopened by the supervisor", async (t) => {
   }
 });
 
+test("the outcome of handed-off work brings Main back to a finished task", async (t) => {
+  const { root, taskId } = await workspace(t, { status: "running" });
+  await new LocalWorkspaceStore(root).transitionTask(taskId, "completed", { runId: RUN });
+  const notice = (messageId, extra = {}) =>
+    inboxFor(root, taskId).enqueue({
+      messageId,
+      recipientAgentId: "main",
+      kind: "external_event",
+      eventId: `event-${messageId}`,
+      priority: 10,
+      state: "ready",
+      payload: { type: "development.merge_finished", developmentId: "dev-1" },
+      createdAt: now(),
+      ...extra
+    });
+  // Written before notices followed their Task: it stays where it is, so an
+  // upgrade does not start a Main for every old Task that holds one.
+  await notice("merge-old");
+  const { supervisor, launches } = supervisorFor(root);
+  assert.equal((await supervisor.runCycle()).decisions[0].reason, "task_closed");
+  assert.deepEqual(launches, []);
+
+  await notice("merge-new", { followsTask: true });
+  const resumed = await supervisor.runCycle();
+  assert.equal(resumed.decisions[0].action, "resumed");
+  assert.deepEqual(launches, [{ taskId, runId: RUN }], "the same Run reads the notice");
+
+  // Once read, it reopens nothing.
+  const inbox = inboxFor(root, taskId);
+  await inbox.leaseMessage("main", "merge-new");
+  await inbox.consume("merge-new");
+  await resetMainSupervisorBackoff(root, taskId);
+  assert.equal((await supervisor.runCycle()).decisions[0].reason, "task_closed");
+  assert.equal(launches.length, 1);
+});
+
 test("two supervisors racing the same task start exactly one Main", async (t) => {
   const { root, taskId } = await workspace(t);
   await queueCallback(root, taskId);

@@ -95,6 +95,12 @@ export interface ProjectDevelopmentPorts {
    * after its call returned. `noticeId` makes a repeated notice a no-op.
    */
   notifyTask?(taskId: string, noticeId: string, payload: Record<string, unknown>): Promise<void>;
+  /**
+   * Record that a notice for this Task is on its way, so its Main does not
+   * settle as finished before the notice lands. Resolves to the call that
+   * retires the record once the notice is delivered.
+   */
+  oweTaskNotice?(taskId: string, key: string, subject: string): Promise<() => Promise<void>>;
 }
 
 /** The checks that failed, with the end of their output: what Main reads first. */
@@ -565,19 +571,42 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
         let startedId: string | undefined;
         let checkId: string | undefined;
         let clear: (() => Promise<void>) | undefined;
+        let delivered: (() => Promise<void>) | undefined;
         const request = requestMerge(found.projectId, input, async (developmentId, merge, attempt) => {
           if (attempt) {
             clear = await recordCheck(ports.developmentRoot, attempt, taskId, found.projectId, developmentId);
             checkId = attempt;
           }
+          // Before the tool returns: a turn that ends from here on must still
+          // count the result as outstanding work.
+          delivered = await ports
+            .oweTaskNotice?.(
+              taskId,
+              attempt ?? `merge-${merge?.mergeId ?? developmentId}`,
+              `合入 ${developmentId}`
+            )
+            // The record only keeps the Task waiting until the result lands. The
+            // merge goes on without it; the guardian still wakes Main for the notice.
+            .catch((error: unknown) => {
+              console.error("记录待送达的合入通知失败", error);
+              return undefined;
+            });
           startedId = developmentId;
           resolve({ developmentId, ...(merge ? { merge } : {}), pending: true });
         });
+        // The record is retired just before the notice is written: a turn that
+        // settles in between finishes the Task, and the notice brings Main back
+        // to it. Retiring it afterwards could leave the Task waiting for a
+        // result Main has already read.
+        const report = async (noticeId: string, payload: Record<string, unknown>) => {
+          await delivered?.().catch((error: unknown) => console.error("清除待送达的合入通知记录失败", error));
+          await notify(taskId, noticeId, payload);
+        };
         void request
           .then(
             async (merge) => {
               if (!startedId) return resolve({ merge });
-              await notify(taskId, checkId ?? `merge-finished-${merge.mergeId}-${merge.revision}`, {
+              await report(checkId ?? `merge-finished-${merge.mergeId}-${merge.revision}`, {
                 type: "development.merge_finished",
                 developmentId: merge.developmentId,
                 mergeId: merge.mergeId,
@@ -590,7 +619,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
             },
             async (error: unknown) => {
               if (!startedId) return reject(error instanceof Error ? error : new Error(String(error)));
-              await notify(taskId, checkId ?? `merge-interrupted-${startedId}-${Date.now()}`, {
+              await report(checkId ?? `merge-interrupted-${startedId}-${Date.now()}`, {
                 type: "development.merge_interrupted",
                 developmentId: startedId,
                 detail: error instanceof Error ? error.message : String(error),
@@ -599,7 +628,10 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
             }
           )
           .then(() => clear?.())
-          .catch((error: unknown) => console.error("通知 Main 合入结果失败", error));
+          .catch((error: unknown) => console.error("通知 Main 合入结果失败", error))
+          // A notice that failed before it was written will not arrive later either.
+          .then(() => delivered?.())
+          .catch((error: unknown) => console.error("清除待送达的合入通知记录失败", error));
       });
     },
 

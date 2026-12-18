@@ -21,6 +21,7 @@ import { createServer } from "node:http";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
 import { InboxStore } from "../runtime/scheduler.js";
+import { oweNotice } from "../runtime/owed-notices.js";
 import { formicandConfigPath, readFormicandConfig, readHostFormicandConfig } from "../runtime/config.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { availableModels as catalogModels, selectionLimits } from "../kit/model/model-catalog.js";
@@ -274,9 +275,18 @@ export function createDashboardApplication(options: {
         eventId: `event-${noticeId}`,
         priority: 10,
         state: "ready",
+        followsTask: true,
         payload,
         createdAt: now()
       });
+      // A live Main reads it on its own. One that has exited, or a finished
+      // Task, is brought back by the guardian; ask for its pass now instead
+      // of at the next interval.
+      runs.nudgeMainGuardian();
+    },
+    oweTaskNotice: async (taskId, key, subject) => {
+      const { workspaceRoot: root } = await workspaces.locateTask(taskId);
+      return oweNotice(root, taskId, key, subject);
     },
     project: async (projectId) => {
       const project = await workspaces.projectForId(projectId);

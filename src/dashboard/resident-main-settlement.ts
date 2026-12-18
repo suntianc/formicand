@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HumanRequestStore } from "../runtime/human.js";
 import { resetMainSupervisorBackoff } from "../runtime/main-supervisor.js";
 import { readSleep } from "../runtime/main-sleep.js";
+import { countOwedNotices } from "../runtime/owed-notices.js";
 import { type AgentProcessRecord } from "../runtime/agent-process.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { SubagentQuestionStore } from "../runtime/subagent-questions.js";
@@ -282,6 +283,7 @@ export function createResidentMainSettlement({
             directory: join(taskWorkspace, taskId, "runs", runId, "agents", "main", "jobs")
           })
         ).filter((job) => job.state === "running").length,
+        pendingNotices: await countOwedNotices(taskWorkspace, taskId),
         pendingCalls: coordination.pending.length,
         pendingCallbacks: coordination.callbackPending.length,
         pendingHumanRequests: (await new HumanRequestStore(taskWorkspace).list(taskId, "pending", runId))
