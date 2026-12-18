@@ -657,6 +657,7 @@ test("jobs close normally and survive an explicit backend stop", { timeout: 150_
   const job = completed.jobs.find((entry) => entry.jobId === "job-1");
   assert.ok(job, JSON.stringify(completed.jobs));
   assert.equal(job.state, "exited", "the job was closed while the backend was live");
+  assert.match(job.command, /setInterval/, "the conversation names the job by its command");
 
   const stopped = await stopBackend(root.env);
   assert.equal(stopped.state, "stopped");

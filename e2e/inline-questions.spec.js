@@ -94,7 +94,6 @@ test("a question leaves Main working and the composer editable through selection
     async ({ panel, composer, detail, release, provider }) => {
       const run = page.locator("#run-control");
       await expect(run).toHaveAttribute("data-state", "working");
-      await expect(page.locator(".composer-hint-running")).toBeVisible();
       await expect(run.locator("[data-run-pause]")).toBeVisible();
       await expect(run.locator("[data-run-stop]")).toBeVisible();
       await expect(composer).toBeFocused();
@@ -132,8 +131,6 @@ test("a question leaves Main working and the composer editable through selection
       expect((await detail()).humanRequests[0].status).toBe("pending");
       release.resolve();
       await expect(run).toHaveAttribute("data-state", "asking");
-      await expect(page.locator(".composer-hint-running")).toBeHidden();
-      await expect(page.locator(".composer-hint-idle")).toBeVisible();
       await expect(page.locator(".question-receipt")).toContainText("等你回答");
       await expect(panel.locator("form")).toBeVisible();
       await panel.locator(".human-submit").click();

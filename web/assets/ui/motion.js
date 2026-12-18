@@ -155,12 +155,16 @@ const effects = {
   move: { duration: "layout" },
   selection: { duration: "glide", easing: "glide", fill: "both" },
   scrollShow: { duration: "fast", easing: "out" },
-  scrollHide: { duration: "scroll-hide", easing: "out" }
+  scrollHide: { duration: "scroll-hide", easing: "out" },
+  // The next background job rises into the line under the composer.
+  ticker: { duration: "base", frames: entrance("translateY(100%)") },
+  // A command wider than its slot travels at a steady speed; the caller times it by length.
+  marquee: { easing: "linear", fill: "forwards" }
 };
 
 /** Components supply measured geometry and logical order. Timing, curves and
  * reduced-motion completion are shared with the declarative CSS effects. */
-export function playMotion(node, name, { frames, fill, order = 0, distance = 1 } = {}) {
+export function playMotion(node, name, { frames, fill, order = 0, distance = 1, duration } = {}) {
   if (typeof node.animate !== "function" || document.hidden || reducedMotion()) return STILL;
   const effect = effects[name];
   const style = getComputedStyle(document.documentElement);
@@ -174,7 +178,7 @@ export function playMotion(node, name, { frames, fill, order = 0, distance = 1 }
     (node.querySelector(':scope > use[href="#i-check"]') ||
       (circleCheck && node.querySelector(':scope > use[href="#i-circle-check"]')));
   const animation = (glyph || node).animate(frames ?? effect.frames, {
-    duration: motionDuration("--motion-" + effect.duration, 0, style) * distance,
+    duration: (duration ?? motionDuration("--motion-" + effect.duration, 0, style)) * distance,
     delay: order && motionDuration("--motion-stagger", 0, style) * order,
     easing: style.getPropertyValue("--ease-" + (effect.easing ?? "standard")).trim(),
     fill: fill ?? effect.fill ?? "none"

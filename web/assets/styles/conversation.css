@@ -217,16 +217,81 @@ html[data-theme] .composer-tray .queued-message {
   background: var(--color-surface);
 }
 
-/* Under the composer: where files go, and the keys. */
+/* Under the composer: the background jobs still running, and how full the
+   context window is. The row keeps its height when both are absent. */
 .composer-hint {
   display: flex;
   font-family: var(--ui-font);
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 16px;
   padding: 8px 18px 0;
   color: var(--color-text-3);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 16px;
+}
+.composer-jobs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+.composer-jobs-label {
+  flex: none;
+  color: var(--color-text);
+}
+/* A fixed slot: a long command scrolls inside it rather than widening it. */
+.composer-jobs-window {
+  display: block;
+  flex: 0 1 auto;
+  width: 300px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.composer-jobs-command {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-family: var(--ui-mono);
+  text-overflow: ellipsis;
+}
+.composer-jobs-window[data-scroll] .composer-jobs-command {
+  display: inline-block;
+  overflow: visible;
+  text-overflow: clip;
+}
+.composer-jobs-window[data-scroll="start"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.composer-jobs-window[data-scroll="moving"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+.composer-jobs-window[data-scroll="end"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.context-usage {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* How much of the window is used, drawn as a ring beside the number. */
+.context-usage::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--color-text-2) calc(var(--context-used, 0) * 1%),
+    var(--color-line-strong) 0
+  );
+  content: "";
+  mask-image: radial-gradient(circle, transparent 2.5px, #000 3px);
 }
 .composer-hint kbd {
   padding: 0 4px;
@@ -235,20 +300,6 @@ html[data-theme] .composer-tray .queued-message {
   border-radius: 4px;
   color: var(--color-text-2);
   font: 11px var(--ui-font, inherit);
-}
-.composer-hint-running,
-.composer-wrap:has(#run-control:not([hidden], [data-state="asking"])) .composer-hint-idle {
-  display: none;
-}
-.composer-wrap:has(#run-control:not([hidden], [data-state="asking"])) .composer-hint-running {
-  display: inline;
-}
-.composer-hint-window,
-.composer-wrap:has(#run-control[data-state="compacting"]) .composer-hint-running {
-  display: none;
-}
-.composer-wrap:has(#run-control[data-state="compacting"]:not([hidden])) .composer-hint-window {
-  display: inline;
 }
 @media (max-width: 720px) {
   .composer-keys {

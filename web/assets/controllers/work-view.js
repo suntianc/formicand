@@ -20,6 +20,7 @@ export function createWorkView({
   renderArtifactDrawer,
   updateSendButton,
   renderRunControl,
+  renderBackgroundJobs,
   markRendered,
   composerModel
 }) {
@@ -47,6 +48,7 @@ export function createWorkView({
     const detail = state.detail || {};
     const task = detail.task || {};
     paintTopbarContext();
+    renderBackgroundJobs();
     updateSendButton();
     renderRunControl();
     renderConversation(detail.messages || [], task, options);
@@ -68,6 +70,7 @@ export function createWorkView({
     humanQuestions.update(null);
     renderRightPanel();
     paintTopbarContext();
+    renderBackgroundJobs();
   }
 
   /**
@@ -102,6 +105,7 @@ export function createWorkView({
       const progress = Math.min(1, (now - start) / 400);
       const value = Math.round(from + (to - from) * (1 - (1 - progress) ** 3));
       label.textContent = ui`上下文 ${value}%`;
+      label.style.setProperty("--context-used", String(value));
       usageRoll = progress < 1 ? requestAnimationFrame(frame) : undefined;
     };
     usageRoll = requestAnimationFrame(frame);
@@ -131,7 +135,10 @@ export function createWorkView({
         if (previous?.taskId === state.selected && previous.window !== usage.window && !reducedMotion())
           rollUsage(usageLabel, previous.percent, percent);
       }
-      if (usageRoll === undefined) usageLabel.textContent = ui`上下文 ${percent}%`;
+      if (usageRoll === undefined) {
+        usageLabel.textContent = ui`上下文 ${percent}%`;
+        usageLabel.style.setProperty("--context-used", String(percent));
+      }
       usageLabel.setAttribute("aria-label", usageLabel.title);
     }
     // The title row names where the conversation lives and what it is working on.

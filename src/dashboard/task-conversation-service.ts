@@ -215,8 +215,9 @@ export function createTaskConversationService({
       progress,
       statistics,
       humanRequests,
-      jobs: jobs.map(({ jobId, state, exitCode, signal, logPath }) => ({
+      jobs: jobs.map(({ jobId, command, state, exitCode, signal, logPath }) => ({
         jobId,
+        command,
         state,
         exitCode,
         signal,

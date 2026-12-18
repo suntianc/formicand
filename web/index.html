@@ -866,7 +866,6 @@
             ></button>
           </div>
           <div class="titlebar-actions" data-entry-panel="work">
-            <span id="context-usage" class="context-usage" hidden></span>
             <button
               class="session-header-button"
               id="output-pane-toggle"
@@ -1222,13 +1221,15 @@
                     hidden
                   ></div>
                 </div>
-                <div class="composer-hint" aria-hidden="true">
-                  <span class="composer-hint-idle">文件可以直接拖进来或粘贴截图</span>
-                  <span class="composer-hint-running">运行中发出的消息会交给正在工作的 Maestro</span>
-                  <span class="composer-hint-window">现在发出的消息，换好窗口后交给 Maestro</span>
-                  <span class="composer-keys"
-                    ><kbd>Enter</kbd> 发送，<kbd>Shift</kbd> + <kbd>Enter</kbd> 另起一行</span
-                  >
+                <div class="composer-hint">
+                  <p class="composer-jobs" id="composer-jobs" hidden>
+                    <span class="composer-jobs-label">后台任务</span>
+                    <span class="composer-jobs-window" aria-hidden="true"
+                      ><span class="composer-jobs-command" data-jobs-command></span
+                    ></span>
+                    <span class="sr-only" data-jobs-all></span>
+                  </p>
+                  <span id="context-usage" class="context-usage" hidden></span>
                 </div>
               </div>
               <section id="recent-conversations" aria-label="最近使用" hidden></section>

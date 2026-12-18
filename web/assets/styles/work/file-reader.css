@@ -549,9 +549,6 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
 #conversation [data-all-files] .ui-icon:last-child {
   width: 12px;
 }
-html[data-theme] .app-layout[data-reader] #work-entry .composer-hint-idle {
-  display: none;
-}
 html[data-theme] .app-layout[data-reader] #work-entry .composer-keys {
   margin-left: auto;
 }

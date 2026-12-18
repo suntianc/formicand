@@ -31,6 +31,7 @@ import { createEntryController } from "./assets/controllers/entry-controller.js"
 import { createProjectTrustPrompt } from "./assets/controllers/project-trust-prompt.js";
 import { createRequirementPanel } from "./assets/controllers/requirement-panel.js";
 import { createRunControl } from "./assets/controllers/run-control.js";
+import { createBackgroundJobs } from "./assets/controllers/background-jobs.js";
 import { createWindowWatch } from "./assets/context-window-progress.js";
 import { configureLinkPreviews } from "./assets/link-previews.js";
 import { createNewSessionView } from "./assets/controllers/new-session.js";
@@ -401,6 +402,7 @@ const runControl = createRunControl({
   isStopping: (taskId) => delivery.isTaskStopping(taskId),
   isContinuing: (taskId) => delivery.isContinuing(taskId)
 });
+const backgroundJobs = createBackgroundJobs({ $, state });
 const { renderConversation } = conversationView;
 const windowWatch = createWindowWatch({
   state,
@@ -738,6 +740,7 @@ const workView = createWorkView({
     runControl.render();
     windowWatch.sync();
   },
+  renderBackgroundJobs: backgroundJobs.render,
   markRendered: (detail) => {
     catalog.markRendered(detail);
     updateScrollback();

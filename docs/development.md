@@ -105,6 +105,8 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送期间为下一条消息单独保存文字和附件。请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
+工作页输入框下面一行只放两样：左边是 Maestro 还在运行的[后台任务](../web/assets/controllers/background-jobs.js)，写「后台任务」和一条命令，命令占固定宽度；有几条就每条停 4 秒轮流换，比宽度长的先停 1.5 秒、每秒 40 像素移到末尾、再停 1.5 秒；减少动态效果时不动，长命令用省略号，悬停看全部命令；页面隐藏时停下。右边是上下文用量（[工作视图](../web/assets/controllers/work-view.js)），悬停看第几个窗口和已用 token 数。命令来自任务详情的 `jobs[].command`，随详情刷新。设计稿在 `design/formicand.pen` 的「后台脚本」页。
+
 工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。
 
 [Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角紧凑叠放站点图标，前三个清晰，第四、五个向右模糊渐隐。计数和展开列表保留全部来源。点来源数量展开列表，底部空间不足时向上展开。图标进入可视区域时复用正文的[链接预览](../web/assets/link-previews.js)，需要额外取图时只请求站点根地址。加载期间或取图失败时显示域名首字母，标题和原文链接保持不变。

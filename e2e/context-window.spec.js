@@ -14,7 +14,8 @@ test("the composer switches windows and the conversation shows usage and the han
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
     await page.goto(dashboard.base);
     await page.locator("#new-conversation").click();
-    const usage = page.locator("#context-usage");
+    // The usage sits under the composer, beside the background jobs.
+    const usage = page.locator(".composer-hint #context-usage");
     await expect(usage).toBeHidden();
     await page.locator("#composer-input").fill("请确认上下文用量。");
     await page.locator("#send-button").click();
@@ -26,13 +27,12 @@ test("the composer switches windows and the conversation shows usage and the han
     const count = provider.requests.length;
     await page.locator("#composer-input").fill("/compact");
     await page.locator("#send-button").click();
-    // While Main writes the handoff the conversation says so in three places.
+    // While Main writes the handoff the conversation says so in two places.
     const strip = page.locator("#run-control");
     await expect(strip).toHaveAttribute("data-state", "compacting");
     await expect(strip.locator("[data-run-label]")).toHaveText("正在换窗口");
     await expect(strip.locator("[data-run-time]")).toHaveText(/^· \d\d:\d\d$/);
     await expect(strip.locator("[data-run-stop]")).toBeHidden();
-    await expect(page.locator(".composer-hint-window")).toBeVisible();
     const pending = page.locator(".context-window-divider.is-pending");
     await expect(pending).toBeVisible();
     await expect(pending.locator(".context-window-line > i")).toHaveCount(2);
