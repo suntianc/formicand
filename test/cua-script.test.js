@@ -1368,6 +1368,108 @@ test("cancelling a Chrome post-click recheck prevents the dependent input", asyn
   assert.deepEqual(clicks, ["page"]);
 });
 
+test("Chrome reports a changed form after a busy button, even from a control-only lookup", async (t) => {
+  const vm = controller(t);
+  const requests = [];
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+ const q={role:"button",name:"Send",exact:true};
+ await p.find(q);
+ await p.click(q);
+ const view=await p.observe();
+ return [view.text,view.controls[0].id];`
+    },
+    async (_, params) => {
+      requests.push(params);
+      if (params.operation === "click") return result({ dispatchStatus: "sent" });
+      const initial = requests.length === 1;
+      const busy = requests.length === 3;
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        text: JSON.stringify({
+          text: initial ? "" : busy ? "In progress" : "Amount changed, please review",
+          controls: [
+            { role: "button", name: "Send", ...(busy ? { disabled: true } : { id: initial ? "a" : "b" }) }
+          ]
+        })
+      });
+    }
+  );
+  assert.deepEqual(out.details.value, ["Amount changed, please review", "b"], out.details.error);
+  assert.deepEqual(
+    requests.map((p) => p.operation),
+    ["observe", "click", "observe", "observe"]
+  );
+  assert.equal(requests[1].elementId, "a");
+  assert.deepEqual(requests[3], requests[2]);
+});
+
+test("Chrome never guesses a busy button from a different, ambiguous or filtered target", async (t) => {
+  const vm = controller(t);
+  for (const variant of ["different", "duplicate", "ambiguous", "filtered", "incomplete"]) {
+    const busy = { role: "button", name: variant === "different" ? "Cancel" : "Next", disabled: true };
+    const steps = [];
+    const out = await vm.execute(
+      {
+        code:
+          nextPage +
+          (variant === "filtered" ? 'return await p.find({name:"Next"});' : "return await p.observe();")
+      },
+      async (_, params) => {
+        steps.push(params.operation);
+        if (params.operation === "click") return result({ dispatchStatus: "sent" });
+        return result({
+          pageKind: "working",
+          pageId: "copy",
+          text: JSON.stringify(
+            steps.length === 1
+              ? { text: "First", controls: [{ role: "button", name: "Next", id: "start" }] }
+              : {
+                  text: "Done",
+                  controls:
+                    variant === "duplicate"
+                      ? [busy, busy]
+                      : [{ ...busy, ambiguous: variant === "ambiguous" }],
+                  coverage: { matches: variant === "incomplete" ? 2 : 1 }
+                }
+          )
+        });
+      }
+    );
+    assert.equal(out.details.value?.text, "Done", out.details.error);
+    assert.deepEqual(steps, ["observe", "click", "observe"], variant);
+  }
+});
+
+test("Chrome backs off on a missing control and preserves the last observation and timeout", async (t) => {
+  const vm = controller(t);
+  let reads = 0;
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+ const w=await p.waitFor({name:"Continue"},{timeoutMs:1500,allowTimeout:true});
+ return [w.status,w.text,await p.click({name:"Continue"}).catch(e=>e.errorCode)];`
+    },
+    async (_, params) => {
+      assert.equal(params.operation, "observe");
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        text: JSON.stringify({ text: "View " + ++reads, controls: [] })
+      });
+    }
+  );
+  assert.deepEqual(
+    out.details.value,
+    ["timeout", "View " + reads, "observation_required"],
+    out.details.error
+  );
+  assert.ok(reads >= 2 && reads <= 8, reads);
+  assert.equal(out.details.dispatchStatus, "not_sent");
+});
+
 test("Chrome wait polls observations only, keeps ambiguity and refuses a dependent click", async (t) => {
   const vm = controller(t);
   let attempts = 0;

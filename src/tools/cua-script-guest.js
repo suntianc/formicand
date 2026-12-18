@@ -362,6 +362,14 @@ export function installCuaGuest() {
   }
   // Only the next working observation in this cell can use a click as evidence.
   let lastButton;
+  function buttonBusy(snapshot, button) {
+    const controls = snapshot.controls;
+    if (!button.name || !controls || snapshot.coverage?.matches > controls.length) return false;
+    const matches = controls.filter(
+      (c) => c.role === "button" && c.name === button.name && c.row === button.row
+    );
+    return matches.length === 1 && !matches[0].ambiguous && matches[0].disabled;
+  }
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
   class ChromePage {
@@ -419,8 +427,19 @@ export function installCuaGuest() {
         }
         return { value, snapshot };
       };
-      const settling = button && button.until > Date.now();
-      let { value, snapshot } = await read(poll).catch((error) => {
+      // Give a fast navigation a chance to paint before spending a host call
+      // on the old controls. A field, a scoped lookup or a wait reads directly.
+      const settling =
+        button &&
+        poll === false &&
+        !request.cursor &&
+        !field &&
+        !query?.role &&
+        !query?.name &&
+        !query?.within &&
+        button.at + 250 > Date.now();
+      const first = settling ? Math.max(0, button.at + 32 - Date.now()) : poll;
+      let { value, snapshot } = await read(first).catch((error) => {
         if (
           field &&
           this.pageKind === "working" &&
@@ -432,21 +451,12 @@ export function installCuaGuest() {
           this.#fieldMiss = { pageId, within: query.within };
         throw error;
       });
-      // The next button can have the same name on both pages. Refresh the
-      // observation itself before exposing old text and IDs. Never resend input.
-      if (
-        settling &&
-        !poll &&
-        !request.cursor &&
-        !field &&
-        !query?.role &&
-        !query?.name &&
-        !query?.within &&
-        snapshot?.text === button.text &&
-        !snapshot.coverage?.scanLimited &&
-        !snapshot.coverage?.ambiguousWithin
-      ) {
-        ({ value, snapshot } = await read(Math.max(1, button.until - Date.now())));
+      // At most one fresh read. A disabled button can signal work in progress
+      // even when the text changed, or the prior lookup had no page text.
+      if (settling && snapshot && !snapshot.coverage?.scanLimited && !snapshot.coverage?.ambiguousWithin) {
+        const busy = buttonBusy(snapshot, button);
+        if (busy || (button.text && snapshot.text === button.text))
+          ({ value, snapshot } = await read(Math.max(1, button.at + (busy ? 500 : 250) - Date.now())));
       }
       if (
         field &&
@@ -491,7 +501,9 @@ export function installCuaGuest() {
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > 30000)
         throw new GuestError("waitFor timeoutMs must be 1 to 30000");
       const end = Date.now() + timeout;
-      let poll = false;
+      let poll = 0;
+      let interval = 55;
+      const ceiling = Math.max(500, Math.ceil(timeout / 40));
       for (;;) {
         const found = await this.find(query, poll);
         const ambiguous = found.count > 1 || found.coverage?.ambiguousWithin || found.controls[0]?.ambiguous;
@@ -507,12 +519,14 @@ export function installCuaGuest() {
           this.requiresObservation = true;
           return { ...found, status: "ambiguous_target", requiresObservation: true };
         }
-        if (Date.now() >= end) {
+        const remaining = end - Date.now();
+        if (remaining <= 0) {
           this.requiresObservation = true;
           return waited({ ...found, status: "timeout" }, options);
         }
-        // Spread long waits across the host-call budget.
-        poll = Math.min(Math.max(125, Math.ceil(timeout / 40)), Math.max(1, end - Date.now()));
+        // Catch quick changes early, then conserve the cell's host calls.
+        poll = Math.min(interval, remaining);
+        interval = Math.min(ceiling, interval * 2);
       }
     }
     async control(target) {
@@ -595,17 +609,21 @@ export function installCuaGuest() {
     async input(fields) {
       if (this.requiresObservation) throw observationRequired();
       lastButton = undefined;
-      const button =
+      const clicked =
         fields.operation === "click" &&
         !fields.expectDownload &&
         !fields.double &&
         (!fields.button || fields.button === "left") &&
         fields.desiredChecked === undefined &&
         this.pageKind === "working" &&
-        this.snapshot?.text &&
-        this.snapshot.controls?.some((c) => c.id === fields.elementId && c.role === "button")
-          ? { page: this, pageId: this.pageId, text: this.snapshot.text }
-          : undefined;
+        this.snapshot?.controls?.find((c) => c.id === fields.elementId && c.role === "button");
+      const button = clicked && {
+        page: this,
+        pageId: this.pageId,
+        text: this.snapshot.text,
+        name: clicked.name,
+        row: clicked.row
+      };
       this.snapshot = null;
       this.requiresObservation = true;
       try {
@@ -618,7 +636,7 @@ export function installCuaGuest() {
           !this.requiresObservation &&
           this.pageId === button.pageId
         )
-          lastButton = { ...button, until: Date.now() + 250 };
+          lastButton = { ...button, at: Date.now() };
         return result;
       } catch (error) {
         if (error.dispatchStatus === "not_sent" && !error.requiresObservation)
