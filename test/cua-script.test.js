@@ -785,6 +785,33 @@ test("Chrome waitFor accepts the same exact name as click without replaying a se
   assert.deepEqual(trace[1].query, { role: "button", name: "Previous" });
 });
 
+test("Chrome list exposes the same pages through either result shape without a second request or output", async (t) => {
+  const vm = controller(t);
+  const pages = [{ pageId: "p", pageKind: "source", title: "Inbox" }];
+  const listing = { ok: true, pages, browsers: [{ name: "Chrome" }] };
+  const requests = [];
+  const out = await vm.execute(
+    {
+      code: `const tabs=state.tabs=await cua.chrome.list({groupName:"Inbox"});
+ return [tabs.value.pages.map(p=>p.title),tabs.value.pages===tabs.pages,tabs];`
+    },
+    async (name, params) => {
+      requests.push([name, params]);
+      return result(listing);
+    }
+  );
+  assert.deepEqual(out.details.value, [["Inbox"], true, listing], out.details.error);
+  assert.deepEqual(requests, [["browser_handoff", { operation: "list", groupName: "Inbox" }]]);
+  assert.deepEqual(
+    (await vm.execute({ code: "return state.tabs.value.pages;" }, unavailable)).details.value,
+    pages
+  );
+  const occupied = await vm.execute({ code: "return (await cua.chrome.list()).value;" }, async () =>
+    result({ ...listing, value: "supplied" })
+  );
+  assert.equal(occupied.details.value, "supplied");
+});
+
 test("working observations expose their payload once and preserve original field values", async (t) => {
   const vm = controller(t);
   const snapshot = { text: "Drafts", controls: [{ role: "button", name: "Open" }], coverage: { matches: 1 } };

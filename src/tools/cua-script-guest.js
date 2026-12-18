@@ -320,6 +320,13 @@ export function installCuaGuest() {
       return this.locator({ kind: "testId", text });
     }
   }
+  // Some scripts follow the outer tool's result.value convention. Keep it out
+  // of the JSON output and preserve any field value supplied by the browser.
+  function chromeResult(payload, metadata) {
+    const view = { ...payload, ...metadata };
+    if (!hasOwn(view, "value")) Object.defineProperty(view, "value", { value: payload });
+    return view;
+  }
   // Only the next working observation in this cell can use a click as evidence.
   let lastButton;
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
@@ -413,11 +420,9 @@ export function installCuaGuest() {
       this.sourcePageId = value.sourcePageId;
       this.pageKind = value.pageKind;
       this.observedQuery = field ? { ...query, scope: "viewport" } : query;
-      this.snapshot = { ...snapshot, ...identity, pageId: this.pageId };
-      // Accept the outer script tool's result.value convention without serializing
-      // a second copy of the page or replacing an original field's actual value.
-      if (this.pageKind === "working" && !hasOwn(this.snapshot, "value"))
-        Object.defineProperty(this.snapshot, "value", { value: snapshot });
+      const metadata = { ...identity, pageId: this.pageId };
+      this.snapshot =
+        this.pageKind === "working" ? chromeResult(snapshot, metadata) : { ...snapshot, ...metadata };
       // A single field cannot settle an uncertain action.
       this.requiresObservation = field && pending;
       return this.snapshot;
@@ -632,7 +637,9 @@ export function installCuaGuest() {
         use: (pageId) => new Tab(pageId)
       }),
       chrome: Object.freeze({
-        list: (options = {}) => call("browser_handoff", { ...options, operation: "list" }),
+        async list(options = {}) {
+          return chromeResult(await call("browser_handoff", { ...options, operation: "list" }));
+        },
         async open(url, options = {}) {
           const value = await call("browser_handoff", { ...options, operation: "open", url });
           if (!value.pageId) throw new Error("browser_handoff open did not return a pageId");
