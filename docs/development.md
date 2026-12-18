@@ -181,6 +181,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。列表沿用页面观察中的 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 
+脚本捕获隔离浏览器的定位错误时，若回执明确为 `dispatchStatus:"not_sent"` 且 `requiresObservation:false`，可直接指定新的语义目标。浏览器重新定位，不重放上一次动作。空的框架 ID 和显式传入的空截图 ID 会在发送前报错。
+
 脚本绑定已有页面或窗口时校验 `pageId` 或 `sessionId`。隔离浏览器的单页 `tab.close()` 在宿主派发前再次检查目标，防止标识在序列化时丢失，误触发直接工具 `browser_close({})` 的全关语义。
 
 用工作页 ID 重新绑定脚本后，若用户要求查看原页，接收端在 `source_required` 中返回同一连接仍然有效的 `sourcePageId`。脚本用原查询沿这条关联只读一次，保留工作页待核对的输入。关联丢失时重新列页，不能按标题或网址猜测。

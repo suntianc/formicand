@@ -105,6 +105,9 @@ test("isolated actions retain all targeting constraints and reject unsupported i
         ()=>c.click({desiredChecked:undefined}),
         ()=>c.click({checked:true}),
         ()=>b.nth(undefined).click(),
+        ()=>t.locator({kind:"role",role:"region",frameId:undefined}).getByText("Save").click(),
+        ()=>t.locator({kind:"role",role:"region",frameId:""}).getByText("Save").click(),
+        ()=>t.clickAt(2,3,{observationId:undefined}),
         ()=>f.getByRole("button",{name:"Save",within:{role:"region",name:"West"}}).click(),
         ()=>t.act({type:"click",target:{kind:"role",role:"button",name:undefined}}),
         ()=>t.act({type:"click",target:{kind:"role",role:"button",frameId:undefined}}),
@@ -122,7 +125,7 @@ test("isolated actions retain all targeting constraints and reject unsupported i
       return result({ dispatchStatus: "sent" });
     }
   );
-  assert.deepEqual(out.details.value, Array(11).fill(["invalid_argument", "not_sent"]), out.details.error);
+  assert.deepEqual(out.details.value, Array(14).fill(["invalid_argument", "not_sent"]), out.details.error);
   const target = { kind: "role", role: "button", name: "Save", frameId: "child" };
   assert.deepEqual(sent, [
     [
@@ -136,6 +139,44 @@ test("isolated actions retain all targeting constraints and reject unsupported i
     ],
     ["browser_act", { pageId: "owned", frameId: "child", action: { type: "click", target, double: true } }]
   ]);
+});
+
+test("caught isolated misses allow a corrected semantic action only with explicit no-input evidence", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  for (const [dispatchStatus, requiresObservation, safe] of [
+    ["not_sent", false, true],
+    ["not_sent", true, false],
+    ["not_sent", undefined, false],
+    ["sent", false, false],
+    ["unknown", false, false]
+  ]) {
+    const trace = [];
+    const out = await vm.execute(
+      {
+        code: `const t=cua.browser.use("owned");
+      const first=await t.getByText("First").click().catch(e=>e.dispatchStatus);
+      const next=await t.getByText("Second").click().then(r=>r.dispatchStatus,e=>e.errorCode);
+      return [first,next];`
+      },
+      async (_, params) => {
+        trace.push(params.action.target.text);
+        if (trace.length === 1)
+          return {
+            content: [],
+            isError: true,
+            details: { errorCode: "target_not_found", dispatchStatus, requiresObservation }
+          };
+        return result({ dispatchStatus: "sent" });
+      }
+    );
+    assert.deepEqual(
+      out.details.value,
+      [dispatchStatus, safe ? "sent" : "observation_required"],
+      out.details.error
+    );
+    assert.deepEqual(trace, safe ? ["First", "Second"] : ["First"]);
+  }
 });
 
 test("a missing SDK frame ID never falls back to a control on the main page", async (t) => {
@@ -183,7 +224,6 @@ test(
     if (kept.dispatchStatus!=="not_sent"||!kept.checked||!kept.observation.ariaSnapshot.includes("Window clicks 0"))
       throw Error("A matching checkbox must stay checked without a click");
     const dup=await state.tab.getByRole("button").click().catch(e=>e.errorCode);
-    await state.tab.observe({observation:"aria"});
     const menu=state.tab.getByRole("region",{name:"Settings"}).getByRole("combobox");
     const sort=await menu.select("size",{observation:"aria"});
     await state.tab.getByRole('region',{name:'Second'}).getByRole('button',{name:'Save'}).click({observation:'none'});

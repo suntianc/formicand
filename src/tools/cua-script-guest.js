@@ -249,6 +249,7 @@ export function installCuaGuest() {
   // crossing the bridge so a narrow request cannot become a broader one.
   function checkLocator(target) {
     if (!target) return;
+    if (hasOwn(target, "frameId")) requiredText(target.frameId, "Use a frame ID from the page observation.");
     for (const atom of [target, ...(Array.isArray(target.scope) ? target.scope : [])]) {
       if (atom && typeof atom === "object" && ownKeys(atom).some((key) => atom[key] === undefined))
         invalidTarget("Missing locator value. Check the name, frame ID and zero-based nth.");
@@ -286,6 +287,7 @@ export function installCuaGuest() {
       return new Locator(this.tab, { ...this.target, nth: index });
     }
     locator(target) {
+      checkLocator(this.target);
       const { scope = [], frameId, ...atom } = this.target;
       if (hasOwn(target, "scope") || (frameId && hasOwn(target, "frameId") && frameId !== target.frameId))
         invalidTarget("Chain locators inside one frame. Set the scope on the outer locator.");
@@ -349,7 +351,12 @@ export function installCuaGuest() {
     async act(action, options = {}) {
       if (this.requiresObservation) throw observationRequired();
       action = isolatedAction(action, options);
-      const observationId = options.observationId || this.observation?.observationId;
+      const observationId = hasOwn(options, "observationId")
+        ? requiredText(
+            options.observationId,
+            "Use a fresh screenshot observationId or omit it to use the last screenshot."
+          )
+        : this.observation?.observationId;
       this.observation = null;
       this.requiresObservation = true;
       const value = await call("browser_act", {
@@ -360,6 +367,12 @@ export function installCuaGuest() {
           : {}),
         ...(["click_at", "drag", "scroll"].includes(action.type) && observationId ? { observationId } : {}),
         ...optionsFor(options, ["timeoutMs", "observation"])
+      }).catch((error) => {
+        // A corrected locator resolves against the live page. Never reuse old
+        // pixels or retry input when dispatch or feedback remains uncertain.
+        if (error.dispatchStatus === "not_sent" && error.requiresObservation === false)
+          this.requiresObservation = false;
+        throw error;
       });
       this.observation = value.observation || null;
       if (value.requiresObservation) throw observationRequired(value);
