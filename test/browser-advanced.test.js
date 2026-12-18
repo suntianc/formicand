@@ -169,6 +169,27 @@ test(
 );
 
 test(
+  "right clicks never activate the default button and double clicks deliver two trusted clicks",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const click = (options) =>
+      controller.execute("browser_act", {
+        pageId,
+        observation: "aria",
+        action: { type: "click", target: { ...role("Save"), nth: 1 }, ...options }
+      });
+    const menu = await click({ button: "right" });
+    assert.equal(menu.dispatchStatus, "sent");
+    assert.match(menu.observation.ariaSnapshot, /Window clicks 0/);
+    assert.doesNotMatch(menu.observation.ariaSnapshot, /Second saved/);
+    const twice = await click({ double: true });
+    assert.match(twice.observation.ariaSnapshot, /Window clicks 2/);
+    assert.match(twice.observation.ariaSnapshot, /Second saved/);
+  }
+);
+
+test(
   "guarded clicks set checkbox and switch state once and never guess at a mixed or unrelated target",
   browserTestOptions,
   async (t) => {
@@ -181,6 +202,8 @@ test(
       });
     const box = role("Show sizes", "checkbox");
     await assert.rejects(set(box, true, { expectDownload: true }), error("invalid_argument"));
+    await assert.rejects(set(box, true, { button: "right" }), error("invalid_argument"));
+    await assert.rejects(set(box, true, { double: true }), error("invalid_argument"));
     await assert.rejects(set(role("Show scope"), true), error("invalid_target"));
     await assert.rejects(set(role("All items", "checkbox"), false), error("invalid_target"));
     for (const [target, desired, count] of [

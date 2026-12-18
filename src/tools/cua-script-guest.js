@@ -233,15 +233,49 @@ export function installCuaGuest() {
   }
   function roleTarget(role, options) {
     if (options === undefined) return { kind: "role", role };
-    // Dropping an undefined or misspelled name could select an unrelated sole button.
-    return {
-      kind: "role",
-      role,
-      name: requiredText(
-        options?.name,
-        "Use getByRole(role) for a unique control or getByRole(role, {name})."
-      )
-    };
+    const { settings, rest } = splitInput(options, ["name", "nth", "exact"]);
+    if (
+      ownKeys(rest).length ||
+      (hasOwn(settings, "exact") && settings.exact !== true) ||
+      (!hasOwn(settings, "name") && !hasOwn(settings, "nth"))
+    )
+      invalidTarget(
+        "Use getByRole(role) or getByRole(role, {name, nth}) with an exact name. Chain locators to narrow the scope."
+      );
+    if (hasOwn(settings, "name")) requiredText(settings.name, "Use a nonempty control name.");
+    return { kind: "role", role, ...optionsFor(settings, ["name", "nth"]) };
+  }
+  // JSON drops undefined properties. Check the optional constraints before
+  // crossing the bridge so a narrow request cannot become a broader one.
+  function checkLocator(target) {
+    if (!target) return;
+    for (const atom of [target, ...(Array.isArray(target.scope) ? target.scope : [])]) {
+      if (atom && typeof atom === "object" && ownKeys(atom).some((key) => atom[key] === undefined))
+        invalidTarget("Missing locator value. Check the name, frame ID and zero-based nth.");
+    }
+  }
+  function isolatedAction(action, options) {
+    if (
+      !action ||
+      typeof action !== "object" ||
+      !options ||
+      typeof options !== "object" ||
+      ownKeys(action).some((key) => action[key] === undefined)
+    )
+      invalidTarget("Missing browser action or option value.");
+    checkLocator(action.target);
+    const input = { ...action };
+    for (const key of ownKeys(options)) {
+      if (key === "timeoutMs" || key === "observation" || key === "observationId") continue;
+      const supported =
+        action.type === "click" ? clickKeys.includes(key) : action.type === "click_at" && key === "button";
+      if (!supported || options[key] === undefined || (hasOwn(action, key) && action[key] !== options[key]))
+        invalidTarget(
+          "Unsupported or conflicting action option. Locator clicks accept button, double, desiredChecked and expectDownload."
+        );
+      input[key] = options[key];
+    }
+    return input;
   }
   class Locator {
     constructor(tab, target) {
@@ -253,6 +287,8 @@ export function installCuaGuest() {
     }
     locator(target) {
       const { scope = [], frameId, ...atom } = this.target;
+      if (hasOwn(target, "scope") || (frameId && hasOwn(target, "frameId") && frameId !== target.frameId))
+        invalidTarget("Chain locators inside one frame. Set the scope on the outer locator.");
       return new Locator(this.tab, { ...target, scope: [...scope, atom], ...(frameId ? { frameId } : {}) });
     }
     getByRole(role, options) {
@@ -268,10 +304,7 @@ export function installCuaGuest() {
       return this.locator({ kind: "testId", text });
     }
     click(options = {}) {
-      return this.tab.act(
-        { type: "click", target: this.target, ...optionsFor(options, ["desiredChecked", "expectDownload"]) },
-        options
-      );
+      return this.tab.act({ type: "click", target: this.target }, options);
     }
     fill(value, options = {}) {
       return this.tab.act({ type: "fill", target: this.target, value }, options);
@@ -315,6 +348,7 @@ export function installCuaGuest() {
     }
     async act(action, options = {}) {
       if (this.requiresObservation) throw observationRequired();
+      action = isolatedAction(action, options);
       const observationId = options.observationId || this.observation?.observationId;
       this.observation = null;
       this.requiresObservation = true;
@@ -336,7 +370,7 @@ export function installCuaGuest() {
       return this.act({ type: "navigate", url }, options);
     }
     clickAt(x, y, options = {}) {
-      return this.act({ type: "click_at", x, y, ...optionsFor(options, ["button"]) }, options);
+      return this.act({ type: "click_at", x, y }, options);
     }
     drag(from, to, options = {}) {
       return this.act({ type: "drag", from, to }, options);
@@ -345,6 +379,7 @@ export function installCuaGuest() {
       return this.act({ type: "scroll", x, y, deltaX, deltaY }, options);
     }
     async wait(condition, options = {}) {
+      checkLocator(condition.target);
       const wasRequired = this.requiresObservation;
       this.observation = null;
       this.requiresObservation = true;
@@ -375,6 +410,8 @@ export function installCuaGuest() {
       );
     }
     locator(target) {
+      if (this.frameId && hasOwn(target, "frameId") && this.frameId !== target.frameId)
+        invalidTarget("Conflicting frame IDs. Bind the intended frame before locating the control.");
       return new Locator(this, { ...target, ...(this.frameId ? { frameId: this.frameId } : {}) });
     }
     getByRole(role, options) {

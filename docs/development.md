@@ -175,7 +175,9 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
 
-隔离浏览器 `click` 和脚本定位器共用 `desiredChecked`。复选框和开关已经符合目标状态时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
+隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
+
+复选框和开关用 `desiredChecked` 指定目标状态，仅适用于单次左键点击。已经符合时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
 
 隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。列表沿用页面观察中的 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 

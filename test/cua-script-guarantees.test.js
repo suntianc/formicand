@@ -89,6 +89,55 @@ test("invalid SDK role options cannot silently lose the requested name", async (
   assert.deepEqual(calls, []);
 });
 
+test("isolated actions retain all targeting constraints and reject unsupported input before dispatch", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  const sent = [];
+  const out = await vm.execute(
+    {
+      code: `const t=cua.browser.use("owned"),f=t.frame("child");
+      const b=f.getByRole("button",{name:"Save"}), c=t.getByLabel("Checked");
+      const errors=[];
+      for(const act of [
+        ()=>b.click({trial:true}),
+        ()=>b.click({button:undefined}),
+        ()=>b.click({modifiers:["Control"]}),
+        ()=>c.click({desiredChecked:undefined}),
+        ()=>c.click({checked:true}),
+        ()=>b.nth(undefined).click(),
+        ()=>f.getByRole("button",{name:"Save",within:{role:"region",name:"West"}}).click(),
+        ()=>t.act({type:"click",target:{kind:"role",role:"button",name:undefined}}),
+        ()=>t.act({type:"click",target:{kind:"role",role:"button",frameId:undefined}}),
+        ()=>t.act({type:"click",target:b.target,button:"right"},{button:"left"}),
+        ()=>f.locator({...b.target,frameId:"other"}).click()
+      ]){
+        try {await act();errors.push("sent")} catch(e){errors.push([e.errorCode,e.dispatchStatus])}
+      }
+      await f.getByRole("button",{name:"Save",exact:true,nth:1}).click({button:"right",timeoutMs:500});
+      await b.click({double:true});
+      return errors;`
+    },
+    async (name, params) => {
+      sent.push([name, params]);
+      return result({ dispatchStatus: "sent" });
+    }
+  );
+  assert.deepEqual(out.details.value, Array(11).fill(["invalid_argument", "not_sent"]), out.details.error);
+  const target = { kind: "role", role: "button", name: "Save", frameId: "child" };
+  assert.deepEqual(sent, [
+    [
+      "browser_act",
+      {
+        pageId: "owned",
+        frameId: "child",
+        timeoutMs: 500,
+        action: { type: "click", target: { ...target, nth: 1 }, button: "right" }
+      }
+    ],
+    ["browser_act", { pageId: "owned", frameId: "child", action: { type: "click", target, double: true } }]
+  ]);
+});
+
 test("a missing SDK frame ID never falls back to a control on the main page", async (t) => {
   const vm = new CuaScriptController();
   t.after(() => vm.dispose());

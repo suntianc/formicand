@@ -293,7 +293,12 @@ export class BrowserUse {
                 : undefined;
               try {
                 dispatched = "unknown";
-                await target.click({ timeout: remaining(), signal: combined });
+                await target.click({
+                  timeout: remaining(),
+                  signal: combined,
+                  button: action.button ?? "left",
+                  clickCount: action.double ? 2 : 1
+                });
                 dispatched = "sent";
                 if (pending) {
                   const event = await pending;

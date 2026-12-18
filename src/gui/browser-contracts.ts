@@ -62,11 +62,13 @@ export const browserActionSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("click"),
       target: browserLocatorSchema,
+      button: z.enum(["left", "right"]).optional(),
+      double: z.boolean().optional(),
       desiredChecked,
       expectDownload: z.boolean().optional()
     })
     .strict()
-    .refine(validClick, "desiredChecked cannot be combined with expectDownload"),
+    .refine(validClick, "Use desiredChecked with a single left click and no expected download."),
   z.object({ type: z.literal("fill"), target: browserLocatorSchema, value: z.string().max(16_384) }).strict(),
   z
     .object({
