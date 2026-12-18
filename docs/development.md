@@ -177,6 +177,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 用工作页 ID 重新绑定脚本后，若用户要求查看原页，接收端在 `source_required` 中返回同一连接仍然有效的 `sourcePageId`。脚本用原查询沿这条关联只读一次，保留工作页待核对的输入。关联丢失时重新列页，不能按标题或网址猜测。
 
+Chrome 脚本按名称精确等待遇到多个同名控件后，可给相同定位条件补充 `within`。脚本先在该容器内重新观察，只使用新观察中的唯一控件。旧 ID、序号、等待超时和未确认的 `checked` 条件仍需显式观察。
+
 Chrome 脚本查找控件失败且无输入待核实时，`recovery` 按句柄引用的那一次工作页观察返回 `pageId` 和范围，最多附四个简短的按钮或链接名称。`basis: "last_observation"` 表示历史观察。重新绑定后先观察当前页，按任务判断下一步。宿主按页替换线索，在该页发生输入、从列表消失或脚本环境重置时丢弃。原页、字段读取和脚本自定义异常不产生线索。归档摘要保留身份与范围，省略名称。
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。

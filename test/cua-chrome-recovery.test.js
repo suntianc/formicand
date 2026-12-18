@@ -105,6 +105,50 @@ const view = (pageId, controls, extra = {}) => ({
 });
 const missing = 'await state.a.click({role:"button",name:"Missing",exact:true})';
 
+test("a duplicate wait can be narrowed by a fresh container lookup without reusing the old button", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const rpc = async (_, params) => {
+    trace.push(params);
+    if (params.operation === "observe")
+      return view(
+        "A",
+        params.query?.within
+          ? [{ ...back, id: "fresh", row: "B" }]
+          : [
+              { ...back, row: "A" },
+              { ...back, id: "other", row: "B" }
+            ]
+      );
+    return { content: [], details: { dispatchStatus: "sent" } };
+  };
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("A"),q={role:"button",name:"Back to inbox"},within={role:"row",name:"B"};
+      const w=await p.waitFor(q);
+      const denied=[];
+      for(const t of ["other",q,{...q,within,name:"Delete"},{...q,within,nth:0}])
+        denied.push(await p.click(t).catch(e=>e.errorCode));
+      const clicked=await p.click({...q,within});
+      await p.waitFor(q,{checked:true});
+      denied.push(await p.click({...q,within}).catch(e=>e.errorCode));
+      return [w.status,clicked.dispatchStatus,denied];`
+    },
+    rpc
+  );
+  assert.deepEqual(
+    out.details.value,
+    ["ambiguous_target", "sent", Array(5).fill("observation_required")],
+    out.details.error
+  );
+  assert.deepEqual(
+    trace.map((c) => c.operation),
+    ["observe", "observe", "click", "observe"]
+  );
+  assert.deepEqual(trace[1].query.within, { role: "row", name: "B" });
+  assert.equal(trace[2].elementId, "fresh");
+});
+
 test("a Chrome wait timeout reports the same observation requirement as the live handle", async (t) => {
   const vm = controller(t);
   const trace = [];

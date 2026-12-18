@@ -417,6 +417,7 @@ export function installCuaGuest() {
     // A denied working-field read invalidates IDs but sends no input. Only a
     // fresh named lookup on this copy may recover that specific failure.
     #fieldMiss;
+    #duplicateWait;
     #lookup;
     #readSource(pageId, request) {
       const original = new ChromePage(pageId);
@@ -473,6 +474,7 @@ export function installCuaGuest() {
       if (field || request.target) editedField = undefined;
       const fieldMiss = this.#fieldMiss;
       this.#fieldMiss = undefined;
+      this.#duplicateWait = undefined;
       const button = lastButton?.page === this && !request.target ? lastButton : undefined;
       lastButton = undefined;
       this.snapshot = null;
@@ -640,6 +642,19 @@ export function installCuaGuest() {
           return { ...found, status: "condition_met" };
         if (ambiguous) {
           this.requiresObservation = true;
+          if (
+            found.count > 1 &&
+            criteria.name &&
+            !criteria.within &&
+            criteria.exact !== false &&
+            wait.checked === undefined
+          )
+            this.#duplicateWait = {
+              pageId: this.pageId,
+              role: criteria.role,
+              name: criteria.name,
+              scope: criteria.scope
+            };
           return { ...found, status: "ambiguous_target", requiresObservation: true };
         }
         const remaining = end - Date.now();
@@ -655,8 +670,24 @@ export function installCuaGuest() {
     }
     async control(target) {
       const miss = this.#fieldMiss;
+      // Adding a container to the same name performs a new scoped observation
+      // below. It cannot reuse the ambiguous snapshot or settle a state wait.
+      const wait = this.#duplicateWait;
+      const narrowing =
+        wait &&
+        wait.pageId === this.pageId &&
+        target?.within &&
+        target.role === wait.role &&
+        target.name === wait.name &&
+        target.scope === wait.scope &&
+        target.exact !== false &&
+        target.nth === undefined &&
+        target.query === undefined &&
+        target.id === undefined &&
+        target.elementId === undefined;
       if (
         this.requiresObservation &&
+        !narrowing &&
         (!miss || miss.pageId !== this.pageId || typeof target?.name !== "string")
       )
         throw observationRequired();
