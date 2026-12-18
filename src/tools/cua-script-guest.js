@@ -411,6 +411,86 @@ export function installCuaGuest() {
     );
     if (matches.length === 1 && !matches[0].ambiguous) return matches[0];
   }
+  function invalidTarget(message) {
+    throw Object.assign(new GuestError(message), {
+      errorCode: "invalid_argument",
+      dispatchStatus: "not_sent"
+    });
+  }
+  const targetKeys = ["role", "name", "row", "nth", "within", "scope", "query", "exact", "id", "elementId"];
+  // A control returned by observe() carries state alongside its ID. Its checked
+  // state is evidence, never a request to toggle or set the checkbox.
+  const controlInfo = [
+    "tag",
+    "type",
+    "context",
+    "disabled",
+    "focused",
+    "checked",
+    "expanded",
+    "selected",
+    "selectedOptions",
+    "options",
+    "optionsTruncated",
+    "ambiguous"
+  ];
+  const clickKeys = ["desiredChecked", "expectDownload", "button", "double"];
+  function normalizeTarget(value) {
+    return typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : value;
+  }
+  function controlTarget(target) {
+    if (!target || typeof target !== "object" || Array.isArray(target))
+      invalidTarget("Use a control ID or a target object with role, name, row, within or nth.");
+    const { role, exact = false, nth, id = target.elementId, query, within, scope } = target;
+    const observed = id !== undefined && role && typeof target.name === "string";
+    for (const key of ownKeys(target)) {
+      if (observed && controlInfo.includes(key)) continue;
+      if (key === "checked") invalidTarget("Use desiredChecked to request a checkbox state.");
+      if (!targetKeys.includes(key) || target[key] === undefined || target[key] === null)
+        invalidTarget(
+          "Unknown or empty constraint. Use a control ID, role, name, row, within, scope, exact, query or nth."
+        );
+    }
+    const name = normalizeTarget(target.name),
+      row = normalizeTarget(target.row);
+    const hasFilter = [role, name, row, nth, within, query?.role, query?.name, query?.within].some(
+      (field) => field !== undefined
+    );
+    if (
+      (role !== undefined && (typeof role !== "string" || !role.trim())) ||
+      (name !== undefined && (typeof name !== "string" || (!name && id === undefined))) ||
+      (row !== undefined && (typeof row !== "string" || !row)) ||
+      (nth !== undefined && (!Number.isSafeInteger(nth) || nth < 0)) ||
+      typeof exact !== "boolean" ||
+      (scope !== undefined && !scope) ||
+      (within !== undefined && !within) ||
+      (query !== undefined &&
+        (typeof query !== "object" || ownKeys(query).some((key) => query[key] === undefined))) ||
+      (id !== undefined && (typeof id !== "string" || !id.trim())) ||
+      (target.elementId !== undefined && id !== target.elementId) ||
+      (!hasFilter && id === undefined)
+    )
+      invalidTarget("Use one control ID or a target with role, name, row, within or zero-based nth.");
+    if (
+      (scope && query?.scope && scope !== query.scope) ||
+      (within && query?.within && (within.role !== query.within.role || within.name !== query.within.name))
+    )
+      invalidTarget("Conflicting target and query scopes. Specify one scope and one within container.");
+    return { role, name, row, exact, nth, id, query, within, scope, hasFilter };
+  }
+  function splitInput(options, keys) {
+    if (!options || typeof options !== "object" || Array.isArray(options))
+      invalidTarget("Use an options object. Omit it to use the default action.");
+    const settings = {},
+      rest = Object.create(null);
+    for (const key of ownKeys(options)) {
+      const value = options[key];
+      if (!keys.includes(key)) rest[key] = value;
+      else if (value === undefined) invalidTarget("Missing value for " + key);
+      else settings[key] = value;
+    }
+    return { settings, rest };
+  }
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
   class ChromePage {
@@ -691,36 +771,17 @@ export function installCuaGuest() {
         (!miss || miss.pageId !== this.pageId || typeof target?.name !== "string")
       )
         throw observationRequired();
-      if (typeof target === "string") return target;
-      const { role, exact = false, nth, id = target?.elementId, query, within, scope } = target ?? {};
-      const normalize = (value) => (typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : value);
-      const name = normalize(target?.name);
-      const row = normalize(target?.row);
-      // A misspelled or empty locator must never default to the sole visible control.
-      const hasFilter = [role, name, row, nth, within, query?.role, query?.name, query?.within].some(
-        (field) => field !== undefined
-      );
-      if (
-        (name === "" && id === undefined) ||
-        (row !== undefined && (typeof row !== "string" || !row)) ||
-        (id !== undefined && (typeof id !== "string" || !id.trim())) ||
-        (target?.elementId !== undefined && id !== target.elementId) ||
-        (!hasFilter && id === undefined)
-      )
-        throw Object.assign(
-          new GuestError(
-            "Use a control ID or a target with a role, name, row, within or nth. Keep IDs consistent."
-          ),
-          {
-            errorCode: "invalid_argument",
-            dispatchStatus: "not_sent"
-          }
-        );
+      if (typeof target === "string") return requiredText(target, "Use a nonempty control ID.");
+      const { role, name, row, exact, nth, id, query, within, scope, hasFilter } = controlTarget(target);
       // An ID by itself also works across handles, just like the string form.
       if (!hasFilter && !this.snapshot && !scope && !query) return id;
       const explicit = within || scope || query;
       if (explicit) {
-        await this.find(query ?? optionsFor(target, ["role", "name", "within", "scope", "exact"]));
+        await this.find(
+          query
+            ? { ...optionsFor(target, ["scope", "within"]), ...query }
+            : optionsFor(target, ["role", "name", "within", "scope", "exact"])
+        );
       } else if (miss) {
         await this.find({ scope: "viewport", within: miss.within, role, name, exact });
       } else if (!this.snapshot) await this.observe();
@@ -858,20 +919,40 @@ export function installCuaGuest() {
       return this.input({ operation, elementId, ...(value === undefined ? {} : { value }) });
     }
     async click(target, options = {}) {
+      const { settings, rest } = splitInput(options, clickKeys);
+      if (ownKeys(rest).length)
+        invalidTarget(
+          "Click options are desiredChecked, expectDownload, button and double. Put the control first."
+        );
+      if (target && typeof target === "object") {
+        const inline = splitInput(target, clickKeys);
+        target = inline.rest;
+        for (const key of ownKeys(inline.settings)) {
+          if (hasOwn(settings, key) && settings[key] !== inline.settings[key])
+            invalidTarget("Conflicting click option: " + key);
+          settings[key] = inline.settings[key];
+        }
+      }
       const elementId = await this.control(target);
-      return this.input({
-        operation: "click",
-        elementId,
-        ...optionsFor(options, ["desiredChecked", "expectDownload", "button", "double"])
-      });
+      return this.input({ operation: "click", elementId, ...settings });
     }
-    async press(keys, options = {}) {
-      const elementId = options.target === undefined ? undefined : await this.control(options.target);
-      return this.input({ operation: "press", keys, elementId, ...optionsFor(options, ["repeat"]) });
+    async #optionalTarget(fields, args, key) {
+      // Never turn a missing or malformed locator into input at the current focus.
+      if (!args.length) return this.input(fields);
+      if (args.length > 1) invalidTarget("Put target and action options in one object.");
+      const options = typeof args[0] === "string" ? { target: args[0] } : args[0];
+      const { settings, rest } = splitInput(options, [key]);
+      const nested = hasOwn(rest, "target");
+      const count = ownKeys(rest).length;
+      if (nested && count > 1) invalidTarget("Use either target or inline control fields.");
+      const elementId = count ? await this.control(nested ? rest.target : rest) : undefined;
+      return this.input({ ...fields, elementId, ...settings });
     }
-    async scroll(direction, options = {}) {
-      const elementId = options.target === undefined ? undefined : await this.control(options.target);
-      return this.input({ operation: "scroll", direction, elementId, ...optionsFor(options, ["amount"]) });
+    press(keys, ...options) {
+      return this.#optionalTarget({ operation: "press", keys }, options, "repeat");
+    }
+    scroll(direction, ...options) {
+      return this.#optionalTarget({ operation: "scroll", direction }, options, "amount");
     }
     fill(target, value) {
       return this.act("fill", target, value);
@@ -891,14 +972,8 @@ export function installCuaGuest() {
       return this.act("select", target, value);
     }
     // Without a target the page's web terminal or focused editor receives the text.
-    async paste(text, options = {}) {
-      const elementId = options.target === undefined ? undefined : await this.control(options.target);
-      return this.input({
-        operation: "paste",
-        text,
-        ...(elementId === undefined ? {} : { elementId }),
-        ...(options.enter === true ? { enter: true } : {})
-      });
+    paste(text, ...options) {
+      return this.#optionalTarget({ operation: "paste", text }, options, "enter");
     }
     show() {
       return this.input({ operation: "show" });

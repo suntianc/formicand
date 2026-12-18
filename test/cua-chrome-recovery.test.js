@@ -273,6 +273,98 @@ test("Chrome matches the requested row and control ID even when only one other c
   assert.deepEqual(sent, ["two", "two", "one"]);
 });
 
+test("Chrome click honors inline options and rejects a lossy or conflicting target before input", async (t) => {
+  const vm = controller(t);
+  const sent = [];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      const o=await p.observe();
+      const blocked=[];
+      for(const [target,options] of [
+        [{role:"button",text:"Cancel"}],
+        [{role:"button",name:undefined}],
+        [{role:"button",query:{name:"Send",within:{role:"row",name:"One"}},within:{role:"row",name:"Two"}}],
+        [{name:"News",desiredChecked:true},{desiredChecked:false}],
+        [{name:"News"},{checked:true}],
+        [{id:o.controls[1].id,checked:true}],
+        [{name:"News",desiredChecked:undefined}]
+      ]) blocked.push(await p.click(target,options).catch(e=>[e.errorCode,e.dispatchStatus]));
+      await p.click(o.controls[1],{desiredChecked:true});
+      await p.click(Object.freeze({name:"News",desiredChecked:false}),{desiredChecked:false});
+      await p.click({role:"button",button:"right"});
+      await p.click({role:"button"},{double:true});
+      return blocked;`
+    },
+    async (_, params) => {
+      if (params.operation === "observe")
+        return view("page", [
+          { role: "button", name: "Send", id: "send" },
+          { role: "checkbox", name: "News", checked: true, tag: "input", type: "checkbox", id: "news" }
+        ]);
+      sent.push(params);
+      return { content: [], details: { dispatchStatus: "sent" } };
+    }
+  );
+  assert.deepEqual(
+    result.details.value,
+    Array(7).fill(["invalid_argument", "not_sent"]),
+    result.details.error
+  );
+  assert.deepEqual(sent, [
+    { pageId: "page", operation: "click", elementId: "news", desiredChecked: true },
+    { pageId: "page", operation: "click", elementId: "news", desiredChecked: false },
+    { pageId: "page", operation: "click", elementId: "send", button: "right" },
+    { pageId: "page", operation: "click", elementId: "send", double: true }
+  ]);
+});
+
+test("Chrome paste, press and scroll never fall back to focus when a target was supplied", async (t) => {
+  const vm = controller(t);
+  const sent = [];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      const o=await p.observe();
+      const blocked=[];
+      for(const act of [
+        ()=>p.paste("x",{target:o.controls.find(c=>c.name==="Missing")}),
+        ()=>p.press("Enter",{name:"Missing"}),
+        ()=>p.press("Enter",{name:"Notes",target:{name:"Other"}}),
+        ()=>p.scroll("down",{text:"Other"}),
+        ()=>p.paste("x",{elementId:undefined}),
+        ()=>p.press("Enter",o.controls.find(c=>c.name==="Missing")),
+        ()=>p.paste("x",{target:null})
+      ]) blocked.push(await act().catch(e=>e.dispatchStatus));
+      await p.press("Enter",{name:"Notes",repeat:2});
+      await p.paste("text",{target:{name:"Notes"},enter:true});
+      await p.scroll("up",{elementId:"second",amount:5});
+      await p.paste("focused");
+      await p.press("Tab",{repeat:3});
+      await p.scroll("down");
+      return blocked;`
+    },
+    async (_, params) => {
+      if (params.operation === "observe")
+        return view("page", [
+          { role: "textbox", name: "Other", focused: true, id: "first" },
+          { role: "textbox", name: "Notes", id: "second" }
+        ]);
+      sent.push(params);
+      return { content: [], details: { dispatchStatus: "sent" } };
+    }
+  );
+  assert.deepEqual(result.details.value, Array(7).fill("not_sent"), result.details.error);
+  assert.deepEqual(sent, [
+    { pageId: "page", operation: "press", keys: "Enter", elementId: "second", repeat: 2 },
+    { pageId: "page", operation: "paste", text: "text", elementId: "second", enter: true },
+    { pageId: "page", operation: "scroll", direction: "up", elementId: "second", amount: 5 },
+    { pageId: "page", operation: "paste", text: "focused" },
+    { pageId: "page", operation: "press", keys: "Tab", repeat: 3 },
+    { pageId: "page", operation: "scroll", direction: "down" }
+  ]);
+});
+
 test("Chrome waits accept inline options without passing them to the browser or rewriting the query", async (t) => {
   const vm = controller(t);
   const queries = [];
