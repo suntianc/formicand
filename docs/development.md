@@ -167,7 +167,7 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 [窗口工具](../src/kit/computer/computer-tools.ts)在选窗后读取首帧。Maestro 和 Queen 共用[请求解析](../src/kit/computer/computer-requests.ts)与[动作派发](../src/kit/computer/computer-dispatch.ts)。`actionProtocol: 1` 支持 `expectedSessionId` 跟窗和 `after` 核验，旧请求保留 `observeAfter`。两种参数互斥。`computer_status` 可按 `requestId` 查[任务内近期派发记录](../src/kit/computer/computer-after.ts)。记录只保存在执行端内存，最多 64 个任务各 64 条，不存字段值。进程重启后按历史记录和实际结果核对。
 
-纯文本模型使用语义操作。[脚本执行器](../src/tools/cua-script.ts)与直接工具共用[输入分类](../src/kit/computer/input-effects.ts)，按宿主回执汇总每一步。脚本从排队开始用单调时钟计时，向窗口执行端传递剩余的整毫秒数。超过 20,000 字符的结果保留[操作摘要](../src/kit/session/computer-preview.ts)和 `read_history` 入口。[差分观察](../src/kit/computer/computer-view.ts)只依赖交付给模型的有效观察。
+纯文本模型使用语义操作。[脚本执行器](../src/tools/cua-script.ts)与直接工具共用[输入分类](../src/kit/computer/input-effects.ts)，按宿主回执汇总每一步。失败回执的 `dispatchStatus` 汇总本段脚本的输入派发情况。`requiresObservation` 还保留失败目标的观察要求。上一段输入的结果待核对时，本次可能同时返回 `not_sent` 和 `requiresObservation: true`，先观察对应目标再继续。脚本从排队开始用单调时钟计时，向窗口执行端传递剩余的整毫秒数。超过 20,000 字符的结果保留[操作摘要](../src/kit/session/computer-preview.ts)和 `read_history` 入口。[差分观察](../src/kit/computer/computer-view.ts)只依赖交付给模型的有效观察。
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
 

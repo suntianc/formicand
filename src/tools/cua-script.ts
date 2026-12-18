@@ -452,6 +452,8 @@ export class CuaScriptController {
         if (mutating)
           summary.dispatchStatus =
             failure.dispatchStatus || (received ? summary.dispatchStatus : started ? "unknown" : "not_sent");
+        if (failure.requiresObservation !== undefined)
+          summary.requiresObservation = failure.requiresObservation;
         if (!cell.signal.aborted)
           context
             .newString(
@@ -461,7 +463,8 @@ export class CuaScriptController {
                   error: failure.message || "CUA host failed",
                   errorCode: summary.errorCode,
                   dispatchStatus: summary.dispatchStatus || "not_sent",
-                  requiresObservation: failure.requiresObservation ?? mutating
+                  requiresObservation:
+                    failure.requiresObservation ?? (mutating && summary.dispatchStatus !== "not_sent")
                 }
               })
             )
@@ -709,10 +712,18 @@ export class CuaScriptController {
             if (mutates(call)) call.dispatchStatus ||= "unknown";
           }
       const dispatchStatus = certainty(cell);
+      // The previous input can still need feedback even if this one was blocked.
+      // A caught failure followed by a fresh observation need not block the next lookup.
+      const last = cell?.calls.at(-1);
+      const requiresObservation =
+        dispatchStatus !== "not_sent" ||
+        errorCode === "observation_required" ||
+        failure.metadata?.requiresObservation === true ||
+        (last?.status === "error" && last.requiresObservation === true);
       const details = {
         errorCode,
         dispatchStatus,
-        requiresObservation: dispatchStatus !== "not_sent",
+        requiresObservation,
         vmReset: true,
         error: String(failure.message || "CUA script failed").slice(0, 2048),
         ...(failure.metadata &&
@@ -725,8 +736,11 @@ export class CuaScriptController {
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),
-        ...(dispatchStatus !== "not_sent" && {
-          nextStep: "Rebind the target and observe the result first. Do not replay sent or uncertain input."
+        ...(requiresObservation && {
+          nextStep:
+            dispatchStatus === "not_sent"
+              ? "Rebind the target and observe its current state before further input."
+              : "Rebind the target and observe the result first. Do not replay sent or uncertain input."
         }),
         logs: [...(cell?.logs || [])],
         calls: cell?.calls.map((call) => ({ ...call })) || []

@@ -144,6 +144,8 @@ test(
     );
     assert.equal(blocked.details.errorCode, "observation_required");
     assert.equal(blocked.details.dispatchStatus, "not_sent");
+    assert.equal(blocked.details.requiresObservation, true);
+    assert.match(blocked.details.nextStep, /observe/i);
     const recovered = await vm.execute(
       {
         code: `state.tab=cua.browser.use(${JSON.stringify(pageId)}); await state.tab.observe({observation:'screenshot'}); return await state.tab.goto(${JSON.stringify(fixture.url)},{observation:'aria'});`

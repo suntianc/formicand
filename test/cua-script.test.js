@@ -278,6 +278,45 @@ for (const dispatchStatus of ["sent", "unknown", "not_sent"])
     assert.equal(attempts, 2);
   });
 
+test("a not-sent action can still require observation, including across cells", async (t) => {
+  const vm = controller(t);
+  const calls = [];
+  const dispatch = async (_, params) => {
+    calls.push(params.operation);
+    if (params.operation === "observe")
+      return result({ pageKind: "working", pageId: "w", text: '{"controls":[]}' });
+    return {
+      ...result({
+        error: "Refresh this target",
+        errorCode: "stale_target",
+        dispatchStatus: "not_sent",
+        requiresObservation: true
+      }),
+      isError: true
+    };
+  };
+  const click = 'state.p=cua.chrome.use("w"); await state.p.click("old")';
+  const failed = await vm.execute({ code: click }, dispatch);
+  assert.equal(failed.details.dispatchStatus, "not_sent");
+  assert.equal(failed.details.requiresObservation, true);
+  assert.equal(failed.details.calls[0].requiresObservation, true);
+  assert.match(failed.details.nextStep, /observe/i);
+  const caught = await vm.execute({ code: `try{${click}}catch(e){return e.errorCode}` }, dispatch);
+  assert.equal(caught.details.value, "stale_target");
+  const blocked = await vm.execute({ code: 'await state.p.click("old")' }, dispatch);
+  assert.equal(blocked.details.errorCode, "observation_required");
+  assert.equal(blocked.details.dispatchStatus, "not_sent");
+  assert.equal(blocked.details.requiresObservation, true);
+  assert.deepEqual(calls, ["click", "click"]);
+  const observed = await vm.execute(
+    { code: `try{${click}}catch(e){await state.p.observe()} await state.p.click({name:"Absent"})` },
+    dispatch
+  );
+  assert.equal(observed.details.errorCode, "element_not_found");
+  assert.equal(observed.details.requiresObservation, false);
+  assert.deepEqual(calls, ["click", "click", "click", "observe"]);
+});
+
 test("post-dispatch oversized image/metadata errors preserve known sent certainty", async (t) => {
   const vm = controller(t);
   for (const kind of ["image", "metadata"]) {

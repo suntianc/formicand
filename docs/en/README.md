@@ -117,6 +117,7 @@ return result.download?.path ?? result;
 - `new TextEncoder().encode(text)` returns UTF-8 bytes inside the sandbox. `encodeInto(text, buffer)` writes whole characters into a `Uint8Array` and returns `{read, written}`.
 - Return text with `return` or `console.log`, and images with `cua.emitImage(imageRef)`.
 - A script has no files, shell, network or module loading.
+- Read `dispatchStatus` and `requiresObservation` separately after a failure. A blocked action can report `not_sent` while the result of a previous action still needs checking. If `requiresObservation` is true, observe that target before more input. Check the outcome of sent or uncertain actions before deciding what remains.
 - Queue time counts toward the segment deadline. Reserve enough time for a requested condition and the response. If `budget_exhausted` occurs, inspect `calls` for each step's target and dispatch state. A stopped segment never replays a write automatically.
 - A segment runs for 15 seconds by default and 60 at most, with 64 KiB of code, 64 MiB of memory, 64 calls and the last 4 images. An immediate unfiltered observation of the same working page can share a confirmed input’s slot, up to 32 pairs per segment. The trace lists every call. Timeouts, excess memory, uncaught exceptions and cancellation reset the script environment.
 
