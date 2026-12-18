@@ -125,6 +125,46 @@ test(
 );
 
 test(
+  "guarded clicks set checkbox and switch state once and never guess at a mixed or unrelated target",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const set = (target, desiredChecked, extra = {}) =>
+      controller.execute("browser_act", {
+        pageId,
+        observation: "aria",
+        action: { type: "click", target, desiredChecked, ...extra }
+      });
+    const box = role("Show sizes", "checkbox");
+    await assert.rejects(set(box, true, { expectDownload: true }), error("invalid_argument"));
+    await assert.rejects(set(role("Show scope"), true), error("invalid_target"));
+    await assert.rejects(set(role("All items", "checkbox"), false), error("invalid_target"));
+    for (const [target, desired, count] of [
+      [box, false, 1],
+      [role("Sync", "switch"), true, 2]
+    ]) {
+      const changed = await set(target, desired);
+      assert.equal(changed.dispatchStatus, "sent");
+      assert.equal(changed.checked, desired);
+      assert.deepEqual(changed.check, { kind: "checked", status: "condition_met" });
+      const again = await set(target, desired);
+      assert.equal(again.dispatchStatus, "not_sent");
+      assert.equal(again.dispatched, false);
+      assert.equal(again.checked, desired);
+      assert.deepEqual(again.check, changed.check);
+      assert.ok(again.observation.ariaSnapshot.includes("Window clicks " + count));
+    }
+    await assert.rejects(
+      set(role("Locked", "checkbox"), true),
+      (err) => err.dispatchStatus !== "not_sent" && err.requiresObservation
+    );
+    await assert.rejects(set(box, true), error("observation_required"));
+    const after = await controller.execute("browser_observe", { pageId, observation: "aria" });
+    assert.match(after.ariaSnapshot, /Window clicks 3/);
+  }
+);
+
+test(
   "a frame scopes both input and waits, even when the main page has a matching button",
   browserTestOptions,
   async (t) => {

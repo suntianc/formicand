@@ -37,6 +37,28 @@ export interface BrowserUseOptions {
 type Dispatch = "not_sent" | "sent" | "unknown";
 const MAX_SNAPSHOT_CHARS = 64_000;
 
+async function checkedState(target: ElementHandle, afterClick = false): Promise<boolean> {
+  const state = await target.evaluate((el) => {
+    if (!(el instanceof Element) || !el.isConnected) return null;
+    if (el instanceof HTMLInputElement && el.type === "checkbox") return el.indeterminate ? null : el.checked;
+    if (!el.matches('[role="checkbox"],[role="switch"]')) return null;
+    const value = el.getAttribute("aria-checked");
+    return value === "true" ? true : value === "false" ? false : null;
+  });
+  if (state !== null) return state;
+  if (afterClick)
+    throw new BrowserUseError(
+      "check_failed",
+      "Checkbox changed or disappeared. Observe the page.",
+      "sent",
+      true
+    );
+  throw new BrowserUseError(
+    "invalid_target",
+    "Use desiredChecked on a checkbox or switch with a definite state."
+  );
+}
+
 /** Task-owned ephemeral Chromium. No user profiles, CDP attachment or page evaluation API. */
 export class BrowserUse {
   private browser?: Browser;
@@ -189,6 +211,7 @@ export class BrowserUse {
         if (coordinate) this.validateCoordinates(value.pageId!, value.observationId, action);
         this.observations.delete(value.pageId!);
         let download: Record<string, unknown> | undefined;
+        let checked: boolean | undefined;
         if (action.type === "navigate") {
           const url = browserUrl(action.url);
           dispatched = "unknown";
@@ -218,13 +241,35 @@ export class BrowserUse {
           if (value.frameId) action.target.frameId ??= value.frameId;
           const binding = await this.actionTarget(page, action.target, end, combined);
           const target = binding.target;
+          // A trial click can still reach an early window capture listener.
+          // Prepare without input, then verify the binding after any scroll.
+          const prepareClick = async () => {
+            await target.waitForElementState("enabled", { timeout: remaining(), signal: combined });
+            await target.scrollIntoViewIfNeeded({ timeout: remaining(), signal: combined });
+            await binding.validate();
+          };
           try {
-            if (action.type === "click") {
-              // A trial click can still reach an early window capture listener.
-              // Prepare without input, then verify the binding after any scroll.
-              await target.waitForElementState("enabled", { timeout: remaining(), signal: combined });
-              await target.scrollIntoViewIfNeeded({ timeout: remaining(), signal: combined });
-              await binding.validate();
+            if (action.type === "click" && action.desiredChecked !== undefined) {
+              checked = await checkedState(target);
+              if (checked !== action.desiredChecked) {
+                await prepareClick();
+                checked = await checkedState(target);
+              }
+              if (checked !== action.desiredChecked) {
+                dispatched = "unknown";
+                await target.setChecked(action.desiredChecked, { timeout: remaining(), signal: combined });
+                dispatched = "sent";
+                checked = await checkedState(target, true);
+                if (checked !== action.desiredChecked)
+                  throw new BrowserUseError(
+                    "check_failed",
+                    "Checkbox reverted. Observe the page.",
+                    "sent",
+                    true
+                  );
+              }
+            } else if (action.type === "click") {
+              await prepareClick();
               const listening = new AbortController();
               let received: Download | undefined;
               if (action.expectDownload) this.expectedDownloads.add(page);
@@ -286,12 +331,16 @@ export class BrowserUse {
         return await this.after(
           value.pageId!,
           {
-            dispatchStatus: "sent",
-            dispatched: true,
+            dispatchStatus: dispatched,
+            dispatched: dispatched === "sent",
             currentTarget: { kind: "page", pageId: value.pageId },
-            check: download
-              ? { kind: "download", status: "condition_met" }
-              : { kind: "none", status: "not_requested" },
+            check:
+              checked !== undefined
+                ? { kind: "checked", status: "condition_met" }
+                : download
+                  ? { kind: "download", status: "condition_met" }
+                  : { kind: "none", status: "not_requested" },
+            ...(checked !== undefined && { checked }),
             ...(download ? { download } : {})
           },
           remaining(),
@@ -325,6 +374,17 @@ export class BrowserUse {
             throw new BrowserUseError(error.errorCode, error.message, error.dispatchStatus, true);
           throw error;
         }
+        if (
+          value.action?.type === "click" &&
+          value.action.desiredChecked !== undefined &&
+          dispatched !== "not_sent"
+        )
+          throw new BrowserUseError(
+            "check_failed",
+            "Could not confirm the requested state. Observe the page.",
+            dispatched,
+            true
+          );
         throw new BrowserUseError(
           "browser_failed",
           "Browser operation failed; inspect the target and explicit wait conditions",

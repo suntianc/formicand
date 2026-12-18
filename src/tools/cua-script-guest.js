@@ -269,7 +269,7 @@ export function installCuaGuest() {
     }
     click(options = {}) {
       return this.tab.act(
-        { type: "click", target: this.target, ...optionsFor(options, ["expectDownload"]) },
+        { type: "click", target: this.target, ...optionsFor(options, ["desiredChecked", "expectDownload"]) },
         options
       );
     }

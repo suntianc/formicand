@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BrowserUseError } from "../kit/browser/browser-error.js";
+import { desiredChecked, validClick } from "../kit/browser/browser-observation.js";
 
 export { BrowserUseError };
 
@@ -61,9 +62,11 @@ export const browserActionSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("click"),
       target: browserLocatorSchema,
+      desiredChecked,
       expectDownload: z.boolean().optional()
     })
-    .strict(),
+    .strict()
+    .refine(validClick, "desiredChecked cannot be combined with expectDownload"),
   z.object({ type: z.literal("fill"), target: browserLocatorSchema, value: z.string().max(16_384) }).strict(),
   z
     .object({

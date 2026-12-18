@@ -60,6 +60,10 @@ export async function browserFixture() {
           <label>Sort by<select onchange="document.querySelector('#result').textContent='Sorting '+this.value">
             <option value="date">Date</option><option value="size">Size</option>
           </select></label>
+          <label><input type="checkbox" checked>Show sizes</label>
+          <button role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked','true')">Sync</button>
+          <button role="checkbox" aria-checked="mixed">All items</button>
+          <label><input type="checkbox" onclick="event.preventDefault()">Locked</label>
         </section>
         <output id="click-log">Window clicks 0</output>
         <script>

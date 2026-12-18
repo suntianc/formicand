@@ -130,6 +130,9 @@ test(
       {
         code: `
     state.tab=await cua.browser.open(${JSON.stringify(fixture.url)}+'advanced',{observation:'aria'});
+    const kept=await state.tab.getByRole("checkbox",{name:"Show sizes"}).click({desiredChecked:true,observation:"aria"});
+    if (kept.dispatchStatus!=="not_sent"||!kept.checked||!kept.observation.ariaSnapshot.includes("Window clicks 0"))
+      throw Error("A matching checkbox must stay checked without a click");
     const dup=await state.tab.getByRole("button").click().catch(e=>e.errorCode);
     await state.tab.observe({observation:"aria"});
     const menu=state.tab.getByRole("region",{name:"Settings"}).getByRole("combobox");

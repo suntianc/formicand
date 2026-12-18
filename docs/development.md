@@ -171,6 +171,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器按 `tab.frame(frameId)` 或直接工具的顶层 `frameId` 限定语义动作、元素等待及 ARIA 回读。框架 ID 来自页面观察的 `frames`。按 `role` 定位时可省略 `name`，仍须唯一命中或用 `scope`、`nth` 消歧。`label` 包住下拉框时也按其可访问名称匹配，和标签匹配结果去重后一起判定。要在一个框架操作、另一个框架回读，显式给 `target.frameId` 指定操作目标。原来仅用顶层 `frameId` 回读子框架、操作父页的调用应把主框架 ID 写入 `target.frameId`。坐标仍以页面视口为准。语义点击在派发前等控件可用、滚到视口内并复核目标，避免预检点击触发页面的捕获监听器。
 
+隔离浏览器 `click` 和脚本定位器共用 `desiredChecked`。复选框和开关已经符合目标状态时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
+
 脚本绑定已有页面或窗口时校验 `pageId` 或 `sessionId`。隔离浏览器的单页 `tab.close()` 在宿主派发前再次检查目标，防止标识在序列化时丢失，误触发直接工具 `browser_close({})` 的全关语义。
 
 Chrome 脚本查找控件失败且无输入待核实时，`recovery` 按句柄引用的那一次工作页观察返回 `pageId` 和范围，最多附四个简短的按钮或链接名称。`basis: "last_observation"` 表示历史观察。重新绑定后先观察当前页，按任务判断下一步。宿主按页替换线索，在该页发生输入、从列表消失或脚本环境重置时丢弃。原页、字段读取和脚本自定义异常不产生线索。归档摘要保留身份与范围，省略名称。
