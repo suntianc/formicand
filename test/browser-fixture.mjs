@@ -35,6 +35,23 @@ export async function browserFixture() {
         <p id="result" role="status">Ready</p>
         <button onclick="setTimeout(()=>{const section=document.createElement('section');section.setAttribute('aria-label','Late scope');section.innerHTML='<button>Late save</button>';document.body.append(section)},50)">Show scope</button>
         <button onclick="document.querySelector('iframe').remove()">Remove frame</button>
+        <button onclick="setTimeout(()=>addTarget(false),650)">Load entry</button>
+        <button onclick="setTimeout(()=>document.querySelector('#deferred-edit').disabled=false,500)">Unlock notes</button>
+        <input aria-label="Deferred notes" id="deferred-edit" disabled oninput="document.getElementById('result').textContent='Edit '+(++hits)">
+        <button onclick="setTimeout(()=>addTarget(true),300)">Recycle entry</button>
+        <button onclick="setTimeout(()=>location.href='/popup',250)">Go away</button>
+        <section aria-label="Dynamic"></section>
+        <script>
+          let hits=0;
+          function addTarget(replace){
+            let root=document.querySelector('[aria-label=Dynamic]');
+            if(replace)root.replaceWith(root=root.cloneNode());
+            const btn = document.createElement('button');
+            btn.textContent="Commit entry";
+            btn.onclick=()=>document.getElementById("result").textContent="Commits "+(++hits);
+            root.append(btn);
+          }
+        </script>
         <iframe title="Editor" name="editor" src="/frame"></iframe>
         <canvas width="240" height="160" style="position:absolute;left:20px;top:300px;background:#315ac4"></canvas>
         <p id="pointer" style="position:absolute;top:470px">Pointer ready</p>

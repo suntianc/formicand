@@ -121,8 +121,8 @@ test("a new run restores this conversation's choices and checks current permissi
   const { details } = await main.enable(["cua"]);
   assert.ok(main.pi.getActiveTools().includes("publish_artifact"));
   assert.equal(details.groups.removed_group, undefined);
-  for (const name of ["browser_open", "cua_script", "start_job"])
-    assert.ok(!main.pi.getActiveTools().includes(name));
+  for (const name of ["browser_open", "cua_script"]) assert.ok(main.pi.getActiveTools().includes(name));
+  for (const name of ["read_image", "start_job"]) assert.ok(!main.pi.getActiveTools().includes(name));
   const upgraded = f.start(true);
   await upgraded.controller.refresh();
   for (const name of ["read_image", "manage_agent"]) assert.ok(!upgraded.pi.getActiveTools().includes(name));
@@ -309,42 +309,44 @@ test("enabling jobs never grants them; the recorded permission activates and rev
   assert.equal(main.pi.getActiveTools().includes("start_job"), false);
 });
 
-test("desktop, browser and CUA tools require a Main connection that accepts image input", async (t) => {
+test("text models can use semantic tools and scripts while image-only tools stay off", async (t) => {
   const f = await fixture(t);
-  // Every tool in these groups returns pixels to the current connection.
-  const imageTools = [
-    "browser_open",
-    "browser_observe",
-    "browser_act",
-    "browser_wait",
-    "browser_close",
-    "cua_script",
-    "cua_reset",
-    "computer_status",
-    "computer_observe",
-    "computer_wait",
-    "computer_act"
-  ];
   const textOnly = f.start(false);
-  const chrome = await textOnly.enable(["chrome"]);
-  assert.equal(chrome.details.groups.chrome.enabled, process.platform === "darwin");
-  assert.equal(textOnly.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
-  const requested = await textOnly.enable(["browser", "cua", "computer"]);
-  for (const name of ["browser", "cua", "computer"])
-    assert.equal(requested.details.groups[name].enabled, false, `${name} needs an image-capable connection`);
-  for (const name of imageTools) assert.equal(textOnly.pi.getActiveTools().includes(name), false);
-  await textOnly.controller.refresh();
-  for (const name of imageTools) assert.equal(textOnly.pi.getActiveTools().includes(name), false);
+  const requested = await textOnly.enable(["chrome", "browser", "computer", "cua", "images"]);
+  assert.equal(requested.details.groups.chrome.enabled, process.platform === "darwin");
+  assert.equal(requested.details.groups.images.enabled, false);
+  for (const name of ["browser", "cua"]) assert.equal(requested.details.groups[name].enabled, true);
+  for (const client of [textOnly, f.start(false), f.start(true)]) {
+    await client.controller.refresh();
+    for (const name of [
+      "browser_open",
+      "browser_observe",
+      "browser_act",
+      "browser_wait",
+      "browser_close",
+      "cua_script",
+      "cua_reset"
+    ])
+      assert.ok(client.pi.getActiveTools().includes(name), name);
+    for (const name of ["computer_act", "computer_observe"])
+      assert.equal(client.pi.getActiveTools().includes(name), false);
+  }
+});
 
-  const imageCapable = f.start(true);
-  const available = await imageCapable.enable(["browser", "cua"]);
-  assert.equal(available.details.groups.browser.enabled, true);
-  assert.equal(available.details.groups.cua.enabled, true);
-  // The desktop host is absent here, so only the always-safe browser/CUA tools load.
-  for (const name of ["browser_open", "browser_wait", "cua_script", "cua_reset"])
-    assert.ok(imageCapable.pi.getActiveTools().includes(name), `${name} stays available`);
-  for (const name of ["computer_observe", "computer_act"])
-    assert.equal(imageCapable.pi.getActiveTools().includes(name), false);
+test("loading the attached browser enables scripted reads without requiring a window driver", async (t) => {
+  const { start } = await fixture(t);
+  const options = {
+    additionalGroups: { attached_browser: { description: "Connected profile", tools: ["browser_handoff"] } }
+  };
+  const client = start(false, "task", options);
+  await client.enable(["attached_browser"]);
+  for (const active of [client, start(false, "task", options)]) {
+    await active.controller.refresh();
+    for (const name of ["browser_handoff", "cua_script", "cua_reset"])
+      assert.ok(active.pi.getActiveTools().includes(name), name);
+    for (const name of ["computer_act", "browser_open", "read_image"])
+      assert.equal(active.pi.getActiveTools().includes(name), false, name);
+  }
 });
 
 test("desktop tools follow the desktop connection and the window driver", async (t) => {
@@ -388,6 +390,10 @@ test("desktop tools follow the desktop connection and the window driver", async 
   for (const name of ["computer_status", "computer_open_app", ...windowTools, "cua_script"])
     assert.ok(main.pi.getActiveTools().includes(name), name);
   assert.equal(main.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
+  const semantic = f.start(false);
+  await semantic.controller.refresh();
+  for (const name of [...windowTools, "cua_script"])
+    assert.ok(semantic.pi.getActiveTools().includes(name), name);
   access = { connected: true, supportsOpenApp: false };
   await main.controller.refresh();
   assert.equal(main.pi.getActiveTools().includes("computer_open_app"), false);

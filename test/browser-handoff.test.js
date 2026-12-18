@@ -107,7 +107,8 @@ test("handoff framing takes only a small frame until the limit is raised", async
 });
 test(
   "a browser that drops during an in-flight command leaves its result unknown",
-  { skip: process.platform !== "win32", timeout: 15000 },
+  // Node also carries the Windows wire protocol over a local socket on Unix.
+  { timeout: 15000 },
   async (t) => {
     const task = await mkdtemp(join(tmpdir(), "formicand-handoff-test-"));
     const dir = join(task, "sessions");
@@ -158,6 +159,15 @@ test(
       [page] = (await receiver.execute({ operation: "list" })).pages;
     }
     assert.equal(page.origin, tab.origin);
+    for (const command of [
+      { operation: "observe", target: "source", query: { read: "value", name: "Note" } },
+      { operation: "click", elementId: "k", desiredChecked: true },
+      { operation: "observe", query: { scope: "viewport" } }
+    ]) {
+      const unsupported = await receiver.execute({ ...command, pageId: page.pageId });
+      assert.equal(unsupported.errorCode, "unsupported_capability");
+      assert.equal(unsupported.dispatchStatus, "not_sent");
+    }
     const read = receiver.execute({ operation: "observe", pageId: page.pageId });
     const command = await next();
     socket.write(
@@ -208,13 +218,15 @@ test(
     await replyDownload();
     const failed = await stale;
     assert.equal(failed.ok, false);
-    assert.equal(failed.dispatchStatus, "unknown");
+    assert.equal(failed.dispatchStatus, "sent");
+    assert.deepEqual(failed.check, { kind: "download", status: "unavailable" });
     assert.match(failed.text, /没能存进任务目录：下载文件早于本次操作/);
     await writeFile(path, "recent file");
     const fresh = click();
     await replyDownload(); // No cleanup acknowledgement for the stale file.
     const saved = await fresh;
     assert.equal(saved.text, "已下载并保存到任务目录");
+    assert.deepEqual(saved.check, { kind: "download", status: "condition_met" });
     assert.equal(await readFile(join(task, saved.download.path), "utf8"), "recent file");
     assert.deepEqual(await next(), { type: "download-saved", downloadId: 7 });
     const pending = receiver.execute({ operation: "click", pageId: page.pageId, elementId: "old-target" });

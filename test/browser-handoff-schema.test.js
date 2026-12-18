@@ -42,3 +42,42 @@ test("browser group titles retain trimming, length limits and control character 
     );
   }
 });
+
+import { handoffCommand } from "../dist/src/kit/browser/windows-browser-handoff.js";
+
+for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand }))
+  test(name + " request shapes protect source reads and guarded clicks", () => {
+    const pageId = crypto.randomUUID(),
+      observe = { operation: "observe", pageId },
+      click = { operation: "click", pageId, elementId: "e1", desiredChecked: false };
+    const query = {
+      scope: "document",
+      within: { role: "row", name: "Order 120" },
+      role: "checkbox",
+      name: "Notify",
+      limit: 5
+    };
+    const source = { ...observe, target: "source", query: { read: "value", name: "Draft" } };
+    for (const cmd of [
+      source,
+      { ...observe, target: "source", query: { read: "selection" } },
+      { ...observe, query },
+      { ...observe, cursor: crypto.randomUUID() },
+      click
+    ])
+      assert.deepEqual(schema.parse(cmd), cmd);
+    for (const cmd of [
+      { ...observe, target: "source" },
+      { ...source, query: { read: "value" } },
+      { ...source, query: { scope: "document", name: "Draft" } },
+      { ...source, query: { read: "value", name: "  " } },
+      { ...observe, query: source.query },
+      { ...observe, query, cursor: crypto.randomUUID() },
+      { ...observe, query: { limit: 101 } },
+      { ...click, target: "source" },
+      { ...click, double: true },
+      { ...click, button: "right" },
+      { ...click, expectDownload: true }
+    ])
+      assert.equal(schema.safeParse(cmd).success, false, JSON.stringify(cmd));
+  });

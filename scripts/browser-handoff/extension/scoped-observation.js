@@ -1,0 +1,552 @@
+// Loaded only on working pages with scopedObserve. All element references and
+// continuation state belong to one extension port in this isolated world.
+(() => {
+  const norm = (text) => (text || "").replace(/\s+/gu, " ").trim();
+  const match = (el, role, name, filter) =>
+    (!filter.role || filter.role === role || filter.role === el.localName) &&
+    (!filter.name || norm(filter.name) === name);
+  const rowSelector = "tr,[role=row],[role=listitem],li";
+  const maxDepth = 8;
+  const noText =
+    "script,style,template,noscript,textarea,input,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[aria-hidden=true],[hidden],[inert],[data-sensitive],[data-private],[aria-secret=true]";
+  const roles = {
+    a: "link",
+    textarea: "textbox",
+    select: "combobox",
+    summary: "button",
+    tr: "row",
+    li: "listitem",
+    ul: "list",
+    ol: "list",
+    section: "region",
+    th: "columnheader",
+    td: "cell",
+    h1: "heading",
+    h2: "heading",
+    h3: "heading",
+    h4: "heading",
+    h5: "heading",
+    h6: "heading"
+  };
+  function roleOf(el) {
+    const aria = el.getAttribute("role");
+    if (aria) return aria;
+    if (el.localName === "input")
+      return (
+        {
+          checkbox: "checkbox",
+          radio: "radio",
+          search: "searchbox",
+          range: "slider",
+          number: "spinbutton",
+          submit: "button",
+          reset: "button",
+          button: "button",
+          file: "button"
+        }[el.type] || "textbox"
+      );
+    return roles[el.localName] || (el.isContentEditable ? "textbox" : el.localName);
+  }
+  function description(el) {
+    if (!el || el.closest(noText)) return "";
+    const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let out = "",
+      node,
+      count = 0;
+    while ((node = walker.nextNode()) && out.length < 512 && ++count <= 100) {
+      if (
+        !node.parentElement.closest(noText) &&
+        node.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+      )
+        out += " " + node.data.slice(0, 512);
+    }
+    return norm(out);
+  }
+  function nameOf(el) {
+    const refs = (el.getAttribute("aria-labelledby") || "").trim().split(/\s+/).slice(0, 8);
+    const label = refs
+      .map((id) => id && description(el.getRootNode().getElementById(id)))
+      .filter(Boolean)
+      .join(" ");
+    return norm(
+      label ||
+        el.getAttribute("aria-label") ||
+        description(el.labels?.[0]) ||
+        (el.matches("tr,[role=row]") && description(el.querySelector("[role=rowheader],th[scope=row],th"))) ||
+        description(el) ||
+        el.getAttribute("placeholder") ||
+        el.getAttribute("title") ||
+        (el.matches("input[type=button],input[type=submit]") && el.value) ||
+        el.getAttribute("name") ||
+        el.localName
+    );
+  }
+  const fingerprint = (el) =>
+    JSON.stringify([
+      roleOf(el),
+      el.id,
+      el.type,
+      el.getAttribute("name"),
+      nameOf(el),
+      el.getAttribute("href"),
+      el.formAction
+    ]);
+  const rowKey = (row) =>
+    row &&
+    JSON.stringify([
+      nameOf(row),
+      row.id,
+      row.getAttribute("data-id"),
+      row.getAttribute("data-key"),
+      row.getAttribute("aria-rowindex"),
+      description(row)
+    ]);
+  function checked(el) {
+    if (el.localName === "input" && ["checkbox", "radio"].includes(el.type))
+      return el.indeterminate ? "mixed" : el.checked;
+    const value = el.getAttribute("aria-checked");
+    if (value === "mixed") return value;
+    if (value === "true" || value === "false") return value === "true";
+  }
+  const disabled = (el) => el.matches(":disabled") || Boolean(el.closest("[inert],[aria-disabled=true]"));
+  const focused = (el) => el.getRootNode().activeElement === el;
+  function state(el) {
+    const result = { disabled: disabled(el), focused: focused(el), checked: checked(el) };
+    for (const key of ["expanded", "selected"]) {
+      const value = el.getAttribute("aria-" + key);
+      if (value === "true" || value === "false") result[key] = value === "true";
+    }
+    if (el.localName === "option") result.selected = el.selected;
+    if (el.localName === "select") {
+      result.selectedOptions = Array.from(el.selectedOptions)
+        .slice(0, 12)
+        .map((o) => o.label.slice(0, 100));
+      result.options = Array.from(el.options)
+        .slice(0, 16)
+        .map((o) => ({
+          label: o.label.slice(0, 80),
+          value: o.value.slice(0, 80),
+          selected: o.selected,
+          disabled: o.disabled
+        }));
+      if (el.options.length > result.options.length) result.optionsTruncated = true;
+    }
+    return result;
+  }
+
+  function inViewport(el) {
+    let node = el;
+    while (node) {
+      const box = node.getBoundingClientRect(),
+        win = node.ownerDocument.defaultView;
+      if (
+        !win ||
+        box.bottom <= 0 ||
+        box.right <= 0 ||
+        box.left >= win.innerWidth ||
+        box.top >= win.innerHeight
+      )
+        return false;
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        const style = win.getComputedStyle(parent);
+        if (style.display === "contents" || (style.overflowX === "visible" && style.overflowY === "visible"))
+          continue;
+        const rect = parent.getBoundingClientRect();
+        if (
+          (style.overflowX !== "visible" && (box.left >= rect.right || box.right <= rect.left)) ||
+          (style.overflowY !== "visible" && (box.top >= rect.bottom || box.bottom <= rect.top))
+        )
+          return false;
+      }
+      node = win.frameElement;
+    }
+    return true;
+  }
+  function frameRect(frame) {
+    const rect = frame.getBoundingClientRect();
+    if (Math.abs(rect.width - frame.offsetWidth) > 1 || Math.abs(rect.height - frame.offsetHeight) > 1)
+      return;
+    for (let p = frame; p; p = p.parentElement)
+      if (p.ownerDocument.defaultView.getComputedStyle(p).transform !== "none") return;
+    return rect;
+  }
+  // Apply link, form and menu handling to the control under a screenshot point.
+  function elementAt(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    for (let depth = 0; hit && depth < maxDepth; depth++) {
+      let root = hit.shadowRoot;
+      if (hit.localName === "iframe" && hit.contentDocument) {
+        const rect = frameRect(hit);
+        if (!rect) break;
+        x -= rect.left + hit.clientLeft;
+        y -= rect.top + hit.clientTop;
+        root = hit.contentDocument;
+      }
+      const child = root?.elementFromPoint(x, y);
+      if (!child || child === hit) break;
+      hit = child;
+    }
+    return hit;
+  }
+  // A document-relative point is actionable only when each frame and shadow
+  // boundary hits the expected child. Reject transforms we cannot translate.
+  function pointOf(el, scroll = true) {
+    if (scroll) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const box = el.getBoundingClientRect(),
+      view = el.ownerDocument.defaultView;
+    const x1 = Math.max(0, box.left),
+      x2 = Math.min(view.innerWidth, box.right);
+    const y1 = Math.max(0, box.top),
+      y2 = Math.min(view.innerHeight, box.bottom);
+    const error = { error: "控件位置、遮挡或嵌入范围已变化，请重新观察" };
+    if (x2 <= x1 || y2 <= y1) return error;
+    let x = (x1 + x2) / 2,
+      y = (y1 + y2) / 2,
+      child = el;
+    while (child) {
+      const root = child.getRootNode(),
+        hit = root.elementFromPoint(x, y);
+      if (!hit || !(hit === child || child.contains(hit) || child.control === hit)) return error;
+      if (root.host) {
+        child = root.host;
+        continue;
+      }
+      if (root === document) return { x, y };
+      const frame = root.defaultView?.frameElement;
+      if (!frame || frame.contentDocument !== root) return error;
+      const rect = frameRect(frame);
+      if (!rect) return error;
+      x += rect.left + frame.clientLeft;
+      y += rect.top + frame.clientTop;
+      child = frame;
+    }
+    return error;
+  }
+
+  globalThis.formicandObservation = ({ visible, sensitive, controlSelector, terminalViewport }) => {
+    const ids = new WeakMap();
+    let seq = 0,
+      continuation,
+      known = new WeakMap();
+    const idOf = (node) => {
+      if (!ids.has(node)) ids.set(node, ++seq);
+      return ids.get(node);
+    };
+    const allowed = (el) =>
+      el.isConnected &&
+      !sensitive(el) &&
+      !el.closest("[hidden],[inert],[aria-hidden=true],[data-sensitive],[data-private],[aria-secret=true]");
+    const contents = (el) => el.ownerDocument.defaultView?.getComputedStyle(el).display === "contents";
+    const safe = (el) => visible(el) && allowed(el);
+    function snapshot(query) {
+      const rows = [],
+        scopes = new Set(),
+        texts = [],
+        parts = [],
+        nextKnown = new WeakMap();
+      const coverage = {
+        scope: query.scope ?? "document",
+        renderedOnly: true,
+        virtualized: false,
+        crossOriginFrames: 0,
+        closedShadowRoots: "excluded"
+      };
+      const started = performance.now();
+      let scanned = 0,
+        partial = false,
+        textLength = 0,
+        canvas = false;
+      const filtered = Boolean(query.role || query.name || query.within);
+      const rowCounts = new Map();
+      function visit(root, path, scope) {
+        if (path.length > maxDepth) {
+          partial = true;
+          return;
+        }
+        const doc = root.ownerDocument || root;
+        const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        let node;
+        const containers = new Map();
+        while ((node = walker.nextNode())) {
+          if (++scanned > 25000 || (scanned % 128 === 0 && performance.now() - started > 300)) {
+            partial = true;
+            break;
+          }
+          if (node.nodeType === Node.TEXT_NODE) {
+            if (filtered || textLength >= 128000 || !node.parentElement || node.parentElement.closest(noText))
+              continue;
+            const chunk = node.data.slice(0, 128000 - textLength).trim();
+            if (
+              !chunk ||
+              !node.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+              (query.scope === "viewport" && !inViewport(node.parentElement))
+            )
+              continue;
+            texts.push(chunk);
+            textLength += chunk.length;
+            if (textLength >= 128000) coverage.textLimited = true;
+            continue;
+          }
+          const el = node;
+          const canBeTarget =
+            el.matches(controlSelector) ||
+            el.matches("[role],option,[contenteditable=plaintext-only]") ||
+            (query.role && (roleOf(el) === query.role || el.localName === query.role));
+          if (
+            !canBeTarget &&
+            !query.within &&
+            !el.shadowRoot &&
+            !el.matches("iframe,canvas,.xterm,[aria-rowcount],[aria-setsize],tr,li")
+          )
+            continue;
+          // A display:contents wrapper has no box of its own. Its rendered children
+          // still inherit the scope, including through an open shadow root.
+          const rendered = visible(el);
+          if (!rendered && !((query.within || el.shadowRoot) && contents(el))) continue;
+          if (!allowed(el)) continue;
+          if (el.matches(".xterm,canvas")) {
+            const box = el.getBoundingClientRect();
+            if (box.width * box.height >= (innerWidth * innerHeight) / 4) canvas = true;
+            if (el.matches(".xterm")) {
+              const output = terminalViewport(el);
+              if (output) parts.push(output.slice(-4000));
+            }
+          }
+          if (el.hasAttribute("aria-rowcount")) {
+            const total = Number(el.getAttribute("aria-rowcount"));
+            if (total === -1 || total > el.querySelectorAll(rowSelector).length) coverage.virtualized = true;
+          }
+          if (
+            el.hasAttribute("aria-setsize") &&
+            Number(el.getAttribute("aria-setsize")) !== (el.parentElement?.childElementCount ?? 0)
+          )
+            coverage.virtualized = true;
+          if (el.matches(rowSelector)) {
+            const key = nameOf(el);
+            rowCounts.set(key, (rowCounts.get(key) ?? 0) + 1);
+          }
+          const parentScope = containers.get(el.parentElement) ?? scope;
+          let container = parentScope;
+          if (query.within) {
+            if (match(el, roleOf(el), nameOf(el), query.within)) {
+              scopes.add(el);
+              container = el;
+            }
+            if (container) containers.set(el, container);
+          }
+          if (el.shadowRoot) visit(el.shadowRoot, [...path, el.shadowRoot], container);
+          if (el.localName === "iframe") {
+            if (el.contentDocument?.body) visit(el.contentDocument, [...path, el.contentDocument], container);
+            else coverage.crossOriginFrames++;
+          }
+          if (
+            !rendered ||
+            !canBeTarget ||
+            (query.within && !container) ||
+            (el.localName === "label" && el.control?.type !== "file")
+          )
+            continue;
+          const role = roleOf(el),
+            name = nameOf(el);
+          if (!match(el, role, name, query)) continue;
+          const viewport = inViewport(el);
+          if (query.scope === "viewport" && !viewport) continue;
+          const row = el.closest(rowSelector) ?? (container?.matches(rowSelector) ? container : null);
+          const key = rowKey(row),
+            rowName = row ? nameOf(row) : undefined;
+          const sig = fingerprint(el);
+          const context = path.map((p) => (p.host ? "shadow:" : "frame:") + idOf(p)).join("/");
+          const identity = [idOf(el), context, sig, key, container && idOf(container)];
+          const status = state(el);
+          const current = JSON.stringify([
+            sig,
+            key,
+            status.checked,
+            status.selected,
+            status.expanded,
+            status.disabled
+          ]);
+          nextKnown.set(el, current);
+          const changed = known.has(el) && known.get(el) !== current;
+          const priority = !query.scope
+            ? status.focused
+              ? 0
+              : el.closest("dialog,[role=dialog]")
+                ? 1
+                : changed
+                  ? 2
+                  : viewport
+                    ? 3
+                    : 4
+            : 0;
+          const valid = () =>
+            safe(el) &&
+            !disabled(el) &&
+            sig === fingerprint(el) &&
+            rowKey(row) === key &&
+            (el.closest(rowSelector) ?? (container?.matches(rowSelector) ? container : null)) === row &&
+            (!row || row.isConnected) &&
+            (!container ||
+              (container.isConnected &&
+                (container.contains(el) ||
+                  path.some((p) => container.contains(p.host ?? p.defaultView?.frameElement ?? null))) &&
+                match(container, roleOf(container), nameOf(container), query.within))) &&
+            path.every((p) => {
+              if (p.host)
+                return p.host.shadowRoot === p && allowed(p.host) && (visible(p.host) || contents(p.host));
+              const frame = p.defaultView?.frameElement;
+              return frame?.contentDocument === p && safe(frame);
+            });
+          rows.push({
+            el,
+            valid,
+            priority,
+            identity,
+            rowName,
+            row,
+            container,
+            control: {
+              role,
+              tag: el.localName,
+              name: name.slice(0, 256),
+              ...(el.localName === "input" && { type: el.type }),
+              ...(el.localName === "label" && { type: "file" }),
+              ...(context && { context }),
+              ...(rowName && { row: rowName.slice(0, 256) }),
+              ...status
+            }
+          });
+        }
+      }
+      if (document.body) visit(document.body, []);
+      if (!query.scope) rows.sort((a, b) => a.priority - b.priority);
+      if (query.within && scopes.size > 1) coverage.ambiguousWithin = true;
+      if (partial) coverage.scanLimited = true;
+      coverage.matches = rows.length;
+      const raw = [...parts, ...texts].join("\n");
+      return { raw, rows, rowCounts, nextKnown, coverage, canvas };
+    }
+
+    // A virtual list can reuse a node or gain a duplicate between the read,
+    // hover and click. Recheck the row key and exact control in the live DOM.
+    function uniqueTarget(item, query) {
+      const { el, row, rowName, control } = item;
+      const fresh = snapshot({
+        scope: "document",
+        within: query.within,
+        role: control.role,
+        name: control.name
+      });
+      if (fresh.coverage.ambiguousWithin || fresh.coverage.scanLimited) return false;
+      if (row && fresh.rowCounts.get(rowName) !== 1) return false;
+      const matches = fresh.rows.filter(
+        (candidate) => candidate.row === row && candidate.container === item.container
+      );
+      return matches.length === 1 && matches[0].el === el;
+    }
+
+    function observe(cmd, elements) {
+      const previous = continuation;
+      continuation = undefined;
+      const stale = {
+        ok: false,
+        errorCode: "stale_cursor",
+        dispatchStatus: "not_sent",
+        requiresObservation: true,
+        text: "翻页依据已变化，请重新查询。"
+      };
+      if (cmd.cursor && (cmd.query || previous?.token !== cmd.cursor)) return stale;
+      const query = cmd.cursor ? previous.query : (cmd.query ?? {});
+      const { raw, rows, rowCounts, nextKnown, coverage, canvas } = snapshot(query);
+      const signature = JSON.stringify(rows.map((item) => item.identity));
+      if (
+        cmd.cursor &&
+        (previous.signature !== signature || previous.raw !== raw || previous.url !== location.href)
+      )
+        return stale;
+      let offset = cmd.cursor ? previous.offset : 0;
+      const start = cmd.cursor ? previous.textOffset : 0;
+      const limit = query.limit ?? 40;
+      const prefix = crypto.randomUUID();
+      const controls = [];
+      const data = {
+        title: document.title.slice(0, 160),
+        coverage,
+        controls,
+        text: "",
+        truncated: false,
+        ...(canvas && { nativeInput: true })
+      };
+      const size = () => JSON.stringify(JSON.stringify(data)).length;
+      for (; offset < rows.length && controls.length < limit; offset++) {
+        const item = rows[offset],
+          id = prefix + "/" + controls.length;
+        const { el, row, rowName } = item;
+        const ambiguous =
+          coverage.ambiguousWithin ||
+          (row && (!rowName || rowName === row.localName || rowCounts.get(rowName) !== 1));
+        const control = {
+          ...item.control,
+          ...(!item.control.disabled && { id }),
+          ...(ambiguous && { ambiguous: true })
+        };
+        controls.push(control);
+        if (size() > 9500) {
+          if (control.options) {
+            delete control.options;
+            control.optionsTruncated = true;
+          }
+          if (size() > 9500) {
+            if (controls.length > 1) {
+              controls.pop();
+              break;
+            }
+            delete control.selectedOptions;
+            control.name = control.name.slice(0, 100);
+            if (control.row) control.row = control.row.slice(0, 100);
+          }
+        }
+        if (control.id)
+          elements.set(id, {
+            el,
+            valid: item.valid,
+            ambiguous: ambiguous || coverage.scanLimited,
+            canCheck: () =>
+              ["checkbox", "switch"].includes(control.role) &&
+              typeof control.checked === "boolean" &&
+              uniqueTarget(item, query),
+            checked: control.checked
+          });
+      }
+      data.text = raw.slice(start, start + 7000);
+      while (size() > 10600 && data.text.length)
+        data.text = data.text.slice(0, Math.floor(data.text.length * 0.8));
+      if (/[\uD800-\uDBFF]$/.test(data.text)) data.text = data.text.slice(0, -1);
+      const textOffset = start + data.text.length;
+      const reasons = [];
+      if (offset < rows.length) reasons.push(controls.length === limit ? "limit" : "size");
+      if (textOffset < raw.length) reasons.push("text");
+      if (reasons.length) {
+        const token = crypto.randomUUID();
+        data.nextCursor = token;
+        continuation = { token, query, offset, textOffset, signature, raw, url: location.href };
+      } else known = nextKnown;
+      if (coverage.scanLimited || coverage.textLimited) reasons.push("scan");
+      if (reasons.length) {
+        data.truncated = true;
+        data.truncationReasons = reasons;
+      }
+      return { ok: true, text: JSON.stringify(data), dispatchStatus: "not_sent" };
+    }
+    return {
+      observe,
+      elementAt,
+      pointOf,
+      checked,
+      focused,
+      invalidate() {
+        continuation = undefined;
+      }
+    };
+  };
+})();

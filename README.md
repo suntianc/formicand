@@ -256,7 +256,9 @@ npm run data -- restore --from ~/backups/project-data.json
 
 Maestro can read and edit files, run commands, inspect and crop images, search conversation history, use personal and project memory, and load tools on demand. Subagents run in separate processes and can ask Maestro or one another questions.
 
-- **Browser.** Use isolated Chromium for a fresh session. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). The working tab uses your account, so actions such as sending a message take effect there.
+- **Browser.** Use isolated Chromium for a fresh session. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). Ordinary actions use a background copy under your account. Sending a message or deleting data takes effect on the site.
+- **Reading the original tab.** With a compatible extension, Formicand can read visible main-frame text, a selection or a named ordinary draft field in place. No per-tab confirmation is needed after connection. This read leaves the tab untouched. A URL copy does not include unsaved edits. Results may reach the configured model and session records. See the [extension privacy policy](docs/browser-extension-privacy.md#english).
+- **Text models** can use semantic controls in windows and web pages. Screenshots and coordinate actions require image input.
 - **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
 
 The [built-in capabilities guide](docs/en/README.md#built-in-capabilities) covers [browsers](docs/en/README.md#browser), [native windows and permissions](docs/en/README.md#native-windows), [QuickJS scripts](docs/en/README.md#cua-scripts) and [recovery after interruption](docs/en/README.md#resuming-after-an-interruption).

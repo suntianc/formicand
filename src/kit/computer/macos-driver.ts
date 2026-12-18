@@ -20,6 +20,19 @@ import {
 } from "./computer-use.js";
 
 export class MacComputerDriver implements ComputerDriver {
+  readonly actionTypes: readonly GuiAction["type"][] = [
+    "activate",
+    "click",
+    "double_click",
+    "scroll",
+    "drag",
+    "menu",
+    "type",
+    "key",
+    "press",
+    "confirm",
+    "set_value"
+  ];
   get supportsProjections() {
     // Filter membership is public starting with macOS 15.2 (Darwin 24.2).
     const [major, minor] = release().split(".").map(Number);
@@ -252,7 +265,7 @@ export class MacComputerDriver implements ComputerDriver {
       if ("elementId" in action && !element)
         throw new ComputerUseError(409, "控件不属于本次观察", "stale_element", "not_sent", true);
       // Never pass the previous screenshot back across the native boundary.
-      await this.request(
+      const result = await this.request<{ fieldMatches?: unknown }>(
         {
           operation: "act",
           sessionCursor: Boolean(display),
@@ -266,6 +279,8 @@ export class MacComputerDriver implements ComputerDriver {
         display
       );
       if (action.type === "activate") this.foreground = target;
+      if (action.type === "set_value")
+        return { fieldMatches: typeof result.fieldMatches === "boolean" ? result.fieldMatches : null };
       return;
     }
     return this.actWithCua(target, action, frame, signal, display);

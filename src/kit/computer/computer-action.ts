@@ -14,7 +14,8 @@ export class ComputerUseError extends Error {
             ? "invalid_driver_response"
             : "driver_failed",
     readonly dispatchStatus: "not_sent" | "sent" | "unknown" = "not_sent",
-    readonly requiresObservation = dispatchStatus !== "not_sent"
+    readonly requiresObservation = dispatchStatus !== "not_sent",
+    readonly parts?: { type: "sent"; key: "sent" | "unknown" | "not_sent" }
   ) {
     super(message);
   }

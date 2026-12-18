@@ -98,7 +98,7 @@ export function writeUploadParts(
   };
 }
 
-export async function saveHandoffDownload<R extends { ok: boolean; text: string }>(
+export async function saveHandoffDownload<R extends { ok: boolean; text: string; dispatchStatus?: string }>(
   scope: HandoffFiles | undefined,
   socket: Socket,
   result: R,
@@ -117,14 +117,22 @@ export async function saveHandoffDownload<R extends { ok: boolean; text: string 
       signal ?? new AbortController().signal
     );
     if (!socket.destroyed) writeMessage(socket, { type: "download-saved", downloadId: download.downloadId });
-    return { ...result, text: "已下载并保存到任务目录", download: saved };
+    return {
+      ...result,
+      text: "已下载并保存到任务目录",
+      download: saved,
+      check: { kind: "download", status: "condition_met" }
+    };
   } catch (error) {
     return {
+      ...result,
       ok: false,
       text:
         "文件已下载到浏览器的下载目录，但没能存进任务目录：" +
         (error instanceof Error ? error.message : String(error)),
-      dispatchStatus: "unknown"
+      dispatchStatus: result.dispatchStatus ?? "unknown",
+      check: { kind: "download", status: "unavailable" },
+      requiresObservation: true
     } as const;
   }
 }

@@ -26,6 +26,7 @@ export interface ComputerStatus {
 }
 export interface RenderSampling {
   beforeAction?: string;
+  timeoutMs?: number;
 }
 export interface ComputerFrame {
   coordinateClick?: boolean;
@@ -96,5 +97,5 @@ export interface ComputerDriver {
     action: GuiAction,
     frame: ComputerFrame,
     signal: AbortSignal
-  ): Promise<void | { effectVerified: boolean }>;
+  ): Promise<void | { effectVerified?: boolean; fieldMatches?: boolean | null }>;
 }

@@ -259,13 +259,16 @@ Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史
 ### 浏览器
 
 - **隔离浏览器**使用独立的临时 Chromium，默认不读取你的登录状态。若缺少浏览器，可设置 `FORMICAND_BROWSER_EXECUTABLE`，或运行 `npx --yes --package=playwright-core@1.63.0 playwright-core install chromium`。
-- **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。首次访问时会在独立标签组打开后台副本，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
+- **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。普通操作在独立标签组的后台副本中进行，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
+- **读取当前页**时，支持原页读取的扩展可以直接读取主文档当前可见的正文、选区或你点名的普通草稿字段。连接后无需逐个标签页确认。原页保持只读，未保存的内容不会同步到按网址打开的副本。读取结果可能进入模型请求和会话记录，详见[扩展隐私政策](docs/browser-extension-privacy.md#简体中文)。
 
 ### 操作本机窗口
 
 - **macOS 14+** 在「设置 → 工具 → 内置工具 → 窗口访问」开启屏幕录制与辅助功能。macOS 15.2+ 选窗后可见实时预览和 Agent 指针。
 - **Windows 10（build 19041+）或 11 x64** 在安装版中可操作所选窗口，查看状态悬浮框和虚拟光标。部分不接受后台输入的窗口会切到前台。
 - **Linux** 桌面端可用隔离浏览器。Queen 的窗口操作需要图形会话和[额外组件](#在-linux-上安装-queen)。
+
+纯文本模型可以按控件名称读取和操作窗口与网页。依赖截图或坐标的操作需要支持图像的模型。
 
 同一时间只有一个任务能控制桌面。终端、密码管理器、钥匙串、系统授权弹窗和 Formicand 自身等受保护窗口会返回 `window_blocked`。窗口限制只约束界面操作。任务中断后，对已发出的操作先核对实际结果，再决定是否继续。
 

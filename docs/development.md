@@ -123,7 +123,9 @@ personal Agent 在工作页侧栏的置顶会话和项目上方占一组（[视�
 
 [项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/kit/computer/computer-use.ts) 管理授权与操作队列，[观察](../src/kit/computer/computer-observation.ts)、[等待](../src/kit/computer/computer-wait.ts) 和 [动作投递](../src/kit/computer/computer-dispatch.ts) 在该队列内执行。
 
-两端的接收端共用[后台输入格式](../src/kit/browser/browser-handoff-input.ts)及[上传和下载处理](../src/kit/browser/browser-handoff-files.ts)。Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
+两端的接收端共用[后台输入格式](../src/kit/browser/browser-handoff-input.ts)、[观察参数和能力协商](../src/kit/browser/browser-observation.ts)及[上传和下载处理](../src/kit/browser/browser-handoff-files.ts)。扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话。[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)在首次普通观察时按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识。要让 Agent 停止操作，请停止任务。Agent 调用浏览器工具时检查连接。已有连接时复用。最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
+
+Native Messaging 协议 2 通过 `connected`、`client` 和 `browser-ready` 逐连接协商 `pageIdentity`、`scopedObserve`、`guardedClick` 和 `sourceRead`。[页面身份](../scripts/browser-handoff/extension/page-identity.js)区分原页与工作页。首次观察返回前登记工作页标识，重连时按原标签页 ID 恢复关联。[工作页观察](../scripts/browser-handoff/extension/scoped-observation.js)先匹配再分页，`within` 可穿过 `display: contents` 包裹层和开放的 Shadow DOM。[页面操作](../scripts/browser-handoff/extension/page.js)在同源 iframe 内使用控件所属文档的焦点、输入事件和链接目标，状态点击在投递前复查行与控件。[原页采集](../scripts/browser-handoff/extension/source-read.js)只在主文档隔离环境短暂运行，无需逐页授权，不加载工作页脚本。旧版连接沿用原格式，缺少所需能力时在输入前报错。
 
 macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩展和 Chrome 应用商店版的 Native Messaging 来源。macOS 的[通信宿主](../src/kit/browser/browser-handoff-host.ts)也校验调用来源。
 
@@ -149,11 +151,15 @@ Maestro 和 Queen 共用[文件卡片](../web/assets/ui/attachment-cards.js)、[
 
 ### 跨平台行为
 
-三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper 和 Cua Driver；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。macOS 为工作标签组生成中性名称，也接受首次指定的 `browser_handoff.groupName`。扩展在建组时选色，复用组时保留原名。macOS arm64 包携带 Swift Helper 和 Cua Driver。Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发。还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
 Windows 安装包的 [窗口驱动](../src/kit/computer/windows-driver.ts) 通过私有管道绑定目标。原生适配器保留窗口身份、关闭通知和显式还原；[Cua Driver 客户端](../src/gui/windows-helper/src/cua.rs) 通过 stdio MCP 获取目标截图与辅助功能树，并以后台模式投递输入。会话释放时回收驱动及其子进程。同一适配器显示可拖动的会话状态悬浮框，并在 Cua 动作回执后绘制虚拟光标。构建脚本校验固定版 Windows x64 产物与许可证的 SHA-256。
 
 macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口与控件后执行；点击、文字、按键、滚动、拖拽和菜单由 [Cua Driver 客户端](../src/kit/computer/macos-cua.ts) 交给常驻的 `cua-driver mcp --direct --embedded` 后台投递，系统权限沿用桌面版。坐标动作先让 Cua 截一张小图建立坐标，并核对窗口位置和尺寸与观察一致；Agent 激活过的窗口改走前台投递。[暂存脚本](../scripts/stage-cua.mjs) 校验固定版 macOS 通用包的 SHA-256 并按本机架构裁剪。两个平台都关闭 Cua 的使用统计和更新检查。[共享选择器](../src/gui/macos-sharing.swift) 在同一进程中处理窗口投影和截图。[投影管理](../src/kit/computer/computer-sharing.ts) 按需启动捕获并处理停止。两个平台都由桌面版连接执行后端（`POST /api/host/computer/connect` 长连接）开放窗口访问，连接断开即释放会话；macOS 另需屏幕录制和辅助功能两项系统权限。
+
+[窗口工具](../src/kit/computer/computer-tools.ts)在选窗后读取首帧。Maestro 和 Queen 共用[请求解析](../src/kit/computer/computer-requests.ts)与[动作派发](../src/kit/computer/computer-dispatch.ts)。`actionProtocol: 1` 支持 `expectedSessionId` 跟窗和 `after` 核验，旧请求保留 `observeAfter`。两种参数互斥。`computer_status` 可按 `requestId` 查[任务内近期派发记录](../src/kit/computer/computer-after.ts)。记录只保存在执行端内存，最多 64 个任务各 64 条，不存字段值。进程重启后按历史记录和实际结果核对。
+
+纯文本模型使用语义操作。[脚本执行器](../src/tools/cua-script.ts)与直接工具共用[输入分类](../src/kit/computer/input-effects.ts)，按宿主回执汇总每一步。脚本从排队开始用单调时钟计时，向窗口执行端传递剩余的整毫秒数。超过 20,000 字符的结果保留[操作摘要](../src/kit/session/computer-preview.ts)和 `read_history` 入口。[差分观察](../src/kit/computer/computer-view.ts)只依赖交付给模型的有效观察。
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
 

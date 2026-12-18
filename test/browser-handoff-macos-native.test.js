@@ -9,6 +9,30 @@ import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { BrowserHandoff, handoffInput } from "../dist/src/kit/browser/macos-browser-handoff.js";
 import installer from "../desktop/browser-handoff.cjs";
+import { runBrowserMain } from "./fixtures/browser-main.mjs";
+import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
+import { withoutMainState } from "./fixtures/main-state.mjs";
+
+async function launchHandoffBrowser(home, data) {
+  const support = join(home, "Library", "Application Support");
+  await installer.installBrowserHandoff({
+    home,
+    appRoot: resolve("."),
+    executable: process.execPath,
+    brands: ["Chromium", "Google/Chrome", "Google/Chrome for Testing"]
+  });
+  await mkdir(join(data, "NativeMessagingHosts"), { recursive: true });
+  await cp(join(support, "Chromium/NativeMessagingHosts"), join(data, "NativeMessagingHosts"), {
+    recursive: true
+  });
+  const ext = resolve("browser-extension");
+  return chromium.launchPersistentContext(data, {
+    headless: true,
+    executablePath: chromium.executablePath(),
+    env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home },
+    args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext]
+  });
+}
 
 test(
   "the Mac desktop host admits the development and Chrome Web Store extensions",
@@ -94,7 +118,7 @@ test(
               't.addEventListener("paste", (e) => { e.stopPropagation(); received += e.clipboardData.getData("text/plain"); });' +
               't.addEventListener("keydown", (e) => { if (e.key === "Enter") received += "\\r"; });</script>'
             : req.headers.cookie?.includes("probe=mine")
-              ? '<a href="/saved">My favourites</a><p>' +
+              ? '<a href="/saved">My favourites</a><textarea aria-label="Draft"></textarea><p>' +
                 (req.url === "/saved" ? "Verified saved item" : "Start") +
                 "</p>"
               : "Signed out";
@@ -105,26 +129,17 @@ test(
       web.listen(0, "127.0.0.1");
       await once(web, "listening");
       const url = "http://127.0.0.1:" + web.address().port;
-      await installer.installBrowserHandoff({
-        home,
-        appRoot: resolve("."),
-        executable: process.execPath,
-        brands: ["Chromium", "Google/Chrome", "Google/Chrome for Testing"]
-      });
-      await mkdir(join(data, "NativeMessagingHosts"), { recursive: true });
-      await cp(join(support, "Chromium/NativeMessagingHosts"), join(data, "NativeMessagingHosts"), {
-        recursive: true
-      });
-      const ext = resolve("browser-extension");
-      context = await chromium.launchPersistentContext(data, {
-        headless: true,
-        executablePath: chromium.executablePath(),
-        env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home },
-        args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext]
-      });
+      context = await launchHandoffBrowser(home, data);
       await context.addCookies([{ name: "probe", value: "mine", url }]);
       const source = await context.newPage();
       await source.goto(url + "/original");
+      await source.getByLabel("Draft").fill("unsaved on original");
+      await source.evaluate(() => {
+        window.attemptedLeave = 0;
+        window.addEventListener("beforeunload", () => {
+          window.attemptedLeave++;
+        });
+      });
       const typing = await context.newPage();
       await typing.goto(url + "/typing");
       await typing.bringToFront();
@@ -144,10 +159,43 @@ test(
       const identity = list.pages.find((p) => p.title === "Existing page" && p.origin === url);
       assert.ok(identity);
       assert.equal(identity.url, url + "/original");
-      const unnamed = await task.run({ operation: "observe", pageId: identity.pageId });
-      assert.equal(unnamed.dispatchStatus, "not_sent");
-      assert.match(unnamed.text, /groupName/);
-      const copied = await task.run({ operation: "observe", pageId: identity.pageId, groupName: "我的收藏" });
+      assert.equal(identity.pageKind, "source");
+      const original = () =>
+        task.run({
+          operation: "observe",
+          target: "source",
+          pageId: identity.pageId,
+          query: { read: "value", name: "Draft" }
+        });
+      const count = context.pages().length;
+      const draft = await original();
+      assert.equal(draft.pageKind, "source", JSON.stringify(draft));
+      assert.equal(JSON.parse(draft.text).value, "unsaved on original");
+      assert.equal(draft.dispatchStatus, "not_sent");
+      assert.equal(context.pages().length, count);
+      assert.equal(await selected(), url + "/typing");
+      assert.equal(
+        await source.evaluate(() => {
+          window.dispatchEvent(new Event("beforeunload"));
+          return attemptedLeave;
+        }),
+        1
+      );
+      const copied = await task.run({ operation: "observe", pageId: identity.pageId });
+      assert.equal(copied.pageKind, "working", JSON.stringify(copied));
+      assert.equal(copied.stateOrigin, "url_reload");
+      assert.notEqual(copied.pageId, identity.pageId);
+      assert.equal(copied.sourcePageId, identity.pageId);
+      assert.doesNotMatch(copied.text, /unsaved on original/);
+      assert.deepEqual(await original(), draft);
+      const refused = await task.run({
+        operation: "click",
+        pageId: identity.pageId,
+        elementId: JSON.parse(copied.text).controls[0].id
+      });
+      assert.equal(refused.dispatchStatus, "not_sent");
+      assert.equal(refused.workingPageId, copied.pageId);
+      assert.equal((await task.run({ operation: "observe", pageId: identity.pageId })).pageId, copied.pageId);
       assert.ok(copied.ok && copied.text.includes("My favourites"), JSON.stringify(copied));
       await new Promise((resolve) => setTimeout(resolve, 2200));
       const cursorPids = () =>
@@ -169,7 +217,7 @@ test(
       assert.equal(conflict.dispatchStatus, "not_sent");
       const groups = () => worker.evaluate(() => chrome.tabGroups.query({}));
       const [group] = await groups();
-      assert.equal(group.title, "我的收藏");
+      assert.match(group.title, /^Formicand [a-z0-9]+$/i);
       assert.ok(
         ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"].includes(group.color)
       );
@@ -308,21 +356,46 @@ test(
         again.pages.some((page) => page.url === url + "/saved"),
         JSON.stringify(again.pages)
       );
-      // ...under the same page ID, and leaves out the user's tab it was copied from.
-      assert.deepEqual(
-        again.pages.filter((page) => page.url === url + "/original").map((page) => page.pageId),
-        [identity.pageId],
-        JSON.stringify(again.pages)
-      );
+      const sourceAgain = again.pages.find((p) => p.url === url + "/original" && p.pageKind === "source");
+      const copyAgain = again.pages.find((p) => p.url === url + "/original" && p.pageKind === "working");
+      assert.ok(sourceAgain && copyAgain);
+      assert.notEqual(sourceAgain.pageId, identity.pageId);
+      assert.equal(copyAgain.sourcePageId, sourceAgain.pageId);
       const reopened = await task.run({ operation: "open", url });
       assert.equal(reopened.ok, true, JSON.stringify(reopened));
-      const resumed = await task.run({ operation: "observe", pageId: identity.pageId });
+      const resumed = await task.run({ operation: "observe", pageId: sourceAgain.pageId });
+      assert.equal(resumed.pageId, copyAgain.pageId);
       assert.ok(resumed.ok && resumed.text.includes("My favourites"), JSON.stringify(resumed));
-      // ...and its new tab joins the Task's group under the name asked for now.
+      // An existing group keeps its title across reconnects.
       assert.deepEqual(
         (await groups()).map(({ id, title }) => [id, title]),
-        [[group.id, "继续整理"]]
+        [[group.id, group.title]]
       );
+
+      await source.evaluate(() => history.replaceState(null, "", "#updated"));
+      let linked;
+      for (let i = 0; i < 30; i++) {
+        const { pages } = await task.run({ operation: "list" });
+        linked = pages.find((page) => page.pageId === copyAgain.pageId);
+        if (linked?.urlDiverged) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.equal(linked?.urlDiverged, true);
+      assert.equal(linked.sourcePageId, sourceAgain.pageId);
+      // show is explicit. Activation succeeded even if focusing its window fails.
+      await worker.evaluate(() => {
+        const original = chrome.windows.update;
+        chrome.windows.update = async () => {
+          chrome.windows.update = original;
+          throw new Error("synthetic focus failure");
+        };
+      });
+      const partial = await task.run({ operation: "show", pageId: sourceAgain.pageId });
+      assert.equal(await selected(), url + "/original#updated");
+      assert.equal(partial.ok, false);
+      assert.equal(partial.dispatchStatus, "sent");
+      assert.equal(partial.pageId, sourceAgain.pageId);
+      assert.equal(partial.requiresObservation, true);
     } finally {
       await task.close();
       await context?.close();
@@ -330,5 +403,116 @@ test(
       await new Promise((resolve) => web.close(resolve));
       await rm(home, { recursive: true, force: true });
     }
+  }
+);
+
+test(
+  "text-only Main reads an original draft in place then handles a guarded working-copy switch through QuickJS",
+  { timeout: 60000, skip: process.platform !== "darwin" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-original-pi-"));
+    const data = join(root, "profile"),
+      project = join(root, "project"),
+      workspace = join(root, "workspace");
+    const web = createServer((_req, res) => {
+      res.setHeader("content-type", "text/html;charset=utf-8");
+      res.end(
+        '<title>Draft fixture</title><textarea aria-label="Notes"></textarea><input type="password" value="sensitive field sentinel"><input type="checkbox" aria-label="Remind" onclick="window.clicks++"><script>window.clicks=0</script>'
+      );
+    });
+    let context;
+    t.after(async () => {
+      await context?.close();
+      web.closeAllConnections();
+      await new Promise((done) => web.close(done));
+      await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    });
+    web.listen(0, "127.0.0.1");
+    await once(web, "listening");
+    const url = "http://127.0.0.1:" + web.address().port + "/";
+    await Promise.all([mkdir(project), mkdir(workspace), mkdir(data)]);
+    context = await launchHandoffBrowser(root, data);
+    const original = await context.newPage();
+    await original.goto(url);
+    await original.getByLabel("Notes").fill("unsaved test draft");
+    const before = context.pages().length;
+    let sourceId, read, afterRead;
+    const provider = await modelProtocolFixture("openai-completions", (body, requests) => {
+      const last = body.messages.findLast((m) => m.role === "tool");
+      const result = last && JSON.parse(withoutMainState(last.content));
+      switch (requests.length) {
+        case 1:
+          return { name: "enable_tools", arguments: { groups: ["chrome"] } };
+        case 2:
+          return { name: "browser_handoff", arguments: { operation: "list" } };
+        case 3:
+          sourceId = result.pages?.find((p) => p.pageKind === "source" && p.url === url)?.pageId;
+          if (!sourceId) return { text: "NO_SOURCE" };
+          return {
+            name: "browser_handoff",
+            arguments: {
+              operation: "observe",
+              pageId: sourceId,
+              target: "source",
+              query: { read: "value", name: "Notes" }
+            }
+          };
+        case 4:
+          read = result;
+          afterRead = context.pages().length;
+          return {
+            name: "cua_script",
+            arguments: {
+              code: `
+         const p=cua.chrome.use("${sourceId}");
+         const source=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
+         const query={scope:"document",role:"checkbox",name:"Remind"};
+         const seen=await p.find(query);
+         const set=await p.click(seen.controls[0].id,{desiredChecked:true});
+         const verified=await p.waitFor(query,{checked:true,timeoutMs:2000});
+         const repeat=await p.click(verified.controls[0].id,{desiredChecked:true});
+         return {source:source.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
+            }
+          };
+        default:
+          return { text: "DONE" };
+      }
+    });
+    t.after(() => provider.close());
+    await runBrowserMain({
+      executable: chromium.executablePath(),
+      root,
+      project,
+      workspace,
+      provider,
+      supportsImages: false,
+      prompt: "Read my draft and enable Remind on the working copy."
+    });
+    assert.ok(sourceId);
+    assert.equal(afterRead, before);
+    assert.equal(read.pageKind, "source", JSON.stringify(read));
+    assert.equal(JSON.parse(read.text).value, "unsaved test draft");
+    const messages = provider.requests.at(-1).body.messages;
+    const script = JSON.parse(withoutMainState(messages.findLast((m) => m.role === "tool").content));
+    assert.equal(script.vmReset, false, JSON.stringify(script));
+    assert.equal(script.value.source, "unsaved test draft");
+    assert.equal(script.value.sourceId, sourceId);
+    assert.notEqual(script.value.working, sourceId);
+    assert.equal(script.value.set.status, "condition_met");
+    assert.equal(script.value.again, "not_sent");
+    assert.equal(script.visualFeedback.delivered, 0);
+    assert.doesNotMatch(JSON.stringify(provider.requests), /sensitive field sentinel|data:image/);
+    const copy = context.pages().find((page) => page !== original && page.url() === url);
+    assert.ok(copy);
+    assert.equal(await copy.evaluate(() => clicks), 1);
+    assert.equal(await copy.getByLabel("Remind").isChecked(), true);
+    assert.deepEqual(
+      await original.evaluate(() => [
+        clicks,
+        document.activeElement.value,
+        document.querySelector("[type=checkbox]").checked
+      ]),
+      [0, "unsaved test draft", false]
+    );
   }
 );

@@ -64,7 +64,7 @@ const GROUPS = {
   },
   cua: {
     description:
-      "Run bounded JavaScript with persistent state and a CUA SDK. Loads with chrome, browser or computer; scripts can only call currently active tools and cannot grant desktop access.",
+      "Run bounded JavaScript with persistent state and a CUA SDK. Loads with browser and computer tools. Scripts can only call active tools and cannot grant desktop access.",
     tools: ["cua_script", "cua_reset"]
   },
   computer: {
@@ -99,7 +99,7 @@ export function registerCapabilityTools(
   input: {
     workspaceRoot: string;
     taskId: string;
-    /** Desktop, browser and CUA tools deliver screenshots, so a text-only Main never sees them. */
+    /** Only image tools require pixels at discovery. Semantic actions check the current model at dispatch. */
     supportsImages: boolean;
     phase?: () => string | undefined;
     workId?: () => string | undefined;
@@ -235,7 +235,7 @@ export function registerCapabilityTools(
     const chromeWanted =
       requested.has("chrome") || connected || requested.has("computer") || requested.has("browser");
     for (const [name, group] of Object.entries(groups)) {
-      const imageOnly = name === "images" || name === "computer" || name === "browser" || name === "cua";
+      const imageOnly = name === "images";
       const wanted =
         legacyGroups?.has(name) === true ||
         requested.has(name) ||
@@ -245,7 +245,7 @@ export function registerCapabilityTools(
         (name === "computer" && connected) ||
         (name === "chrome" && chromeWanted) ||
         // Scripts batch the steps of whichever browser or window tools are loaded.
-        (name === "cua" && chromeWanted);
+        (name === "cua" && (chromeWanted || requested.has("attached_browser")));
       const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
       const hosted =
         (name !== "computer" || (Boolean(base) && !driverUnavailable)) &&
@@ -289,11 +289,7 @@ export function registerCapabilityTools(
               reason: desktopEnabled
                 ? "浏览器可用 browser_handoff。"
                 : `浏览器可用 browser_handoff；原生窗口操作不可用：${
-                    !permitted
-                      ? "当前模型不接收图片输入"
-                      : !base
-                        ? "没有可用的执行主机"
-                        : driverError || "窗口驱动不可用"
+                    !base ? "没有可用的执行主机" : driverError || "窗口驱动不可用"
                   }。`
             }
           : name === "computer" && driverUnavailable

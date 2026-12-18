@@ -4,6 +4,18 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import {
+  checkPageCommand,
+  desiredChecked,
+  identityFields,
+  negotiatedPageCapabilities,
+  observationResult,
+  observeFields,
+  pageCapabilities,
+  validClick,
+  validObservation,
+  type PageCapability
+} from "./browser-observation.js";
 import { readMessages, writeMessage } from "./browser-handoff-wire.js";
 import { expectDownload, handoffMedia, pageInput } from "./browser-handoff-input.js";
 import {
@@ -15,6 +27,7 @@ import {
 
 const token = z.string().min(1).max(180);
 const pageSchema = z.object({
+  ...identityFields,
   pageId: z.uuid(),
   origin: z.url().max(4096),
   url: z.url().max(4096).optional(),
@@ -25,7 +38,8 @@ const resultSchema = z.object({
   text: z.string().max(100_000),
   dispatchStatus: z.enum(["not_sent", "sent", "unknown"]).optional(),
   pageId: z.uuid().optional(),
-  ...handoffMedia
+  ...handoffMedia,
+  ...observationResult
 });
 const groupName = z
   .string()
@@ -49,7 +63,10 @@ export const handoffInput = z.discriminatedUnion("operation", [
       pageId: z.uuid().optional()
     })
     .strict(),
-  z.object({ operation: z.literal("observe"), groupName, pageId: z.uuid() }).strict(),
+  z
+    .object({ operation: z.literal("observe"), groupName, pageId: z.uuid(), ...observeFields })
+    .strict()
+    .refine(validObservation, "原页读取请指定可见范围或唯一字段，续读只传 cursor"),
   z.object({ operation: z.literal("show"), pageId: z.uuid() }).strict(),
   z
     .object({
@@ -67,9 +84,11 @@ export const handoffInput = z.discriminatedUnion("operation", [
       elementId: token,
       button: z.enum(["left", "right"]).optional(),
       double: z.boolean().optional(),
-      expectDownload
+      expectDownload,
+      desiredChecked
     })
-    .strict(),
+    .strict()
+    .refine(validClick, "指定状态只支持单次左键点击"),
   z.object({ operation: z.literal("hover"), pageId: z.uuid(), elementId: token }).strict(),
   ...(["fill", "select"] as const).map((operation) =>
     z
@@ -90,6 +109,7 @@ type Peer = {
   indexed: boolean;
   indexing: boolean;
   namedGroups?: boolean;
+  capabilities: PageCapability[];
   readyAt: number;
   number: number;
   browser: string;
@@ -145,12 +165,10 @@ export class BrowserHandoff {
     const server = createServer((socket) => {
       this.sockets.add(socket);
       void this.accept(socket, secret)
-        .catch((error: Error) => {
-          if (
-            this.active &&
-            (error as NodeJS.ErrnoException).code !== "ECONNRESET" &&
-            error.name !== "AbortError"
-          )
+        .catch((error: NodeJS.ErrnoException) => {
+          // A released socket can finish closing after the next receiver starts.
+          if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && this.server !== server) return;
+          if (this.active && error.code !== "ECONNRESET" && error.name !== "AbortError")
             console.warn("浏览器接收连接异常", error.name);
         })
         .finally(() => this.sockets.delete(socket));
@@ -194,6 +212,7 @@ export class BrowserHandoff {
     const peer: Peer = {
       socket,
       number: ++this.nextConnection,
+      capabilities: [],
       browser: "Chrome",
       ready: false,
       indexed: false,
@@ -211,7 +230,11 @@ export class BrowserHandoff {
       if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
       clearTimeout(authTimer);
       this.peers.add(peer);
-      writeMessage(socket, { type: "connected", protocol: 2, capabilities: ["indexed"] });
+      writeMessage(socket, {
+        type: "connected",
+        protocol: 2,
+        capabilities: ["indexed", ...pageCapabilities]
+      });
       for await (const msg of messages) {
         switch (msg.type) {
           case "client":
@@ -222,12 +245,13 @@ export class BrowserHandoff {
               });
               return;
             }
+            peer.capabilities = negotiatedPageCapabilities(msg.capabilities);
             peer.namedGroups = msg.namedGroups === true;
             peer.browser = msg.browserName === "Edge" ? "Edge" : "Chrome";
             peer.ready = true;
             peer.readyAt = Date.now();
             peer.indexing = msg.indexComplete === true;
-            writeMessage(socket, { type: "browser-ready", capabilities: ["indexed"] });
+            writeMessage(socket, { type: "browser-ready", capabilities: ["indexed", ...peer.capabilities] });
             if (this.cursorSuppressed) writeMessage(socket, { type: "cursor-suppressed", suppressed: true });
             break;
           case "tab": {
@@ -306,9 +330,15 @@ export class BrowserHandoff {
         ok: true,
         transport: "extension",
         complete: peers.every((p) => p.indexed),
+        connections: peers.map((p) => ({
+          connection: p.number,
+          browser: p.browser,
+          capabilities: p.capabilities
+        })),
         pages: peers.flatMap((p) =>
           [...p.pages.values()].map((page) => ({
             ...page,
+            pageKind: page.pageKind ?? "unknown",
             browser: p.browser,
             connection: p.number
           }))
@@ -321,9 +351,17 @@ export class BrowserHandoff {
         : undefined;
     if (!peer)
       return failure("请选择本次 list 返回的页面；多个浏览器配置同时在线时，open 也需要 pageId 指定配置。");
-    if (peer.namedGroups && !this.groupTitle)
-      return failure("请在 list、open 或 observe 中传入本次任务的标签组名称 groupName。");
+    const denied = checkPageCommand(input, peer.capabilities, peer.pages);
+    if (denied) return denied;
+    if (
+      peer.namedGroups &&
+      !this.groupTitle &&
+      (input.operation === "open" || (input.operation === "observe" && !input.target))
+    )
+      this.groupTitle = "Formicand " + randomUUID().slice(0, 4);
     const uploads = input.operation === "upload" ? await readUploads(this.files, input.paths) : undefined;
+    signal?.throwIfAborted();
+    if (peer.socket.destroyed) return failure("浏览器连接中断，请重新 list");
     const slow = uploads !== undefined || ("expectDownload" in input && input.expectDownload === true);
     const startedAt = Date.now();
     const id = randomUUID();
@@ -341,9 +379,19 @@ export class BrowserHandoff {
       const timer = setTimeout(abort, slow ? 45_000 : 15_000).unref();
       this.pending.set(id, { peer, done: finish });
       signal?.addEventListener("abort", abort, { once: true });
-      const command =
-        input.operation === "upload" && uploads ? writeUploadParts(peer.socket, id, input, uploads) : input;
-      writeMessage(peer.socket, { type: "command", id, command: { ...command, groupName: this.groupTitle } });
+      try {
+        const command =
+          input.operation === "upload" && uploads ? writeUploadParts(peer.socket, id, input, uploads) : input;
+        writeMessage(peer.socket, {
+          type: "command",
+          id,
+          command: { ...command, groupName: this.groupTitle }
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "浏览器消息过长")
+          finish({ ok: false, text: error.message, dispatchStatus: "not_sent" });
+        else abort();
+      }
     });
     if (result.ok && result.download) {
       const { download, ...reply } = result;
@@ -353,14 +401,19 @@ export class BrowserHandoff {
     if (input.operation === "open" && result.ok && result.pageId && !peer.pages.has(result.pageId))
       peer.pages.set(result.pageId, {
         pageId: result.pageId,
+        ...(peer.capabilities.includes("pageIdentity") && { pageKind: "working", stateOrigin: "new_page" }),
         title: "",
         origin: new URL(input.url).origin,
         url: input.url.slice(0, 4096)
       });
+    const response =
+      input.operation === "observe" && !peer.capabilities.includes("pageIdentity")
+        ? { ...result, pageKind: "unknown" }
+        : result;
     return peer.namedGroups
-      ? result
+      ? response
       : {
-          ...result,
+          ...response,
           extensionUpdate: "要使用 Agent 命名和随机组色，请重新加载 Formicand 扩展 0.4.4 或更新版本。"
         };
   }

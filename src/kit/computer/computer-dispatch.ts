@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { computerAction, ComputerUseError } from "./computer-action.js";
-import { DEFAULT_AX_ELEMENTS } from "./accessibility.js";
+import { checkBudget, type AfterAction } from "./computer-after.js";
+import { waitForObservation } from "./computer-wait.js";
+import { DEFAULT_AX_ELEMENTS, waitConditionMet } from "./accessibility.js";
 import type { ComputerDriver, ComputerFrame, ComputerWindow } from "./computer-driver.js";
 import type { ComputerObservations, ComputerSession } from "./computer-observation.js";
 import { blockedWindowReason } from "./window-blocklist.js";
@@ -44,7 +46,12 @@ async function openedWindows(
     );
   } catch (error) {
     if (signal.aborted) throw error;
-    return [];
+    return undefined;
+  }
+}
+class WindowChange extends Error {
+  constructor(readonly opened?: ComputerWindow[]) {
+    super(opened ? "window_changed" : "window_discovery_failed");
   }
 }
 
@@ -55,6 +62,9 @@ export async function dispatchComputerAction(
     action,
     observationId,
     observeAfter,
+    after,
+    deadline,
+    operationDeadline,
     driver,
     observations,
     clock,
@@ -63,6 +73,9 @@ export async function dispatchComputerAction(
     action: ReturnType<typeof computerAction>;
     observationId: string | undefined;
     observeAfter: boolean;
+    after?: AfterAction;
+    deadline?: number;
+    operationDeadline: number;
     driver: ComputerDriver;
     observations: ComputerObservations;
     clock: () => number;
@@ -192,25 +205,36 @@ export async function dispatchComputerAction(
   // an uncertain click or keystroke must never duplicate a physical effect.
   session.observation = undefined;
   let receipt;
-  // Windows the click or key may open in the same application, to follow without a discover.
-  const before =
-    observeAfter && action.type !== "type" ? await windowIds(driver, session, combined) : undefined;
+  // Check the same application throughout the wait so a late popup cannot
+  // turn a stale match in the old window into a success.
+  const watchWindows =
+    observeAfter && (action.type !== "type" || !!action.keys?.length || after?.kind === "condition");
+  const before = watchWindows ? await windowIds(driver, session, combined) : undefined;
+  combined.throwIfAborted();
+  checkBudget(deadline, after);
   try {
     if (nativeAction.type === "type" && nativeAction.keys) {
       const { keys, ...typed } = nativeAction;
       await driver.act(session.target, typed, dispatchFrame, combined);
-      receipt = await driver
-        .act(session.target, { type: "key", keys }, dispatchFrame, combined)
-        .catch((error: unknown) => {
-          // The text is already in the target; only the trailing key is uncertain.
-          throw new ComputerUseError(
-            error instanceof ComputerUseError ? error.status : 502,
-            (error instanceof Error ? error.message : "按键投递状态未知") + "（文字已输入，按键未确认）",
-            error instanceof ComputerUseError ? error.errorCode : "driver_failed",
-            "sent",
-            true
-          );
+      record("type", "dispatched");
+      if (combined.aborted)
+        throw new ComputerUseError(409, "文字已输入，已停止后续按键", "cancelled", "sent", true, {
+          type: "sent",
+          key: "not_sent"
         });
+      try {
+        receipt = await driver.act(session.target, { type: "key", keys }, dispatchFrame, combined);
+      } catch (error) {
+        // The text is already in the target; only the trailing key is uncertain.
+        throw new ComputerUseError(
+          error instanceof ComputerUseError ? error.status : 502,
+          (error instanceof Error ? error.message : "按键投递状态未知") + "（文字已输入，按键未确认）",
+          error instanceof ComputerUseError ? error.errorCode : "driver_failed",
+          "sent",
+          true,
+          { type: "sent", key: error instanceof ComputerUseError ? error.dispatchStatus : "unknown" }
+        );
+      }
     } else receipt = await driver.act(session.target, nativeAction, dispatchFrame, combined);
   } catch (error) {
     if (error instanceof ComputerUseError) throw error;
@@ -230,37 +254,136 @@ export async function dispatchComputerAction(
       true
     );
   }
-  record(action.type, "dispatched");
+  record(nativeAction.type === "type" && nativeAction.keys ? "key" : action.type, "dispatched");
   if (combined.aborted) abortAfterDispatch(combined);
   // completed is retained for existing HTTP consumers; it only acknowledges dispatch.
   const result = {
     completed: true,
     dispatched: true,
     dispatchStatus: "sent" as const,
-    ...(receipt && { effectVerified: receipt.effectVerified })
+    ...(receipt && receipt.effectVerified !== undefined && { effectVerified: receipt.effectVerified })
   };
   if (!observeAfter) return { ...result, requiresObservation: true };
+  const remaining = () =>
+    Math.max(
+      1,
+      Math.floor(Math.min(operationDeadline - 500, (deadline ?? Infinity) - 250) - performance.now())
+    );
+  const sameWindow = async (signal: AbortSignal) => {
+    if (!watchWindows) return;
+    const opened = before && (await openedWindows(driver, session, before, signal));
+    if (!opened || opened.length) throw new WindowChange(opened);
+  };
+  const started = performance.now();
+  // Exact value checks use the driver receipt; the public AX value may be a prefix.
+  const match = receipt ? receipt.fieldMatches : undefined;
+  const field = after?.kind === "field";
+  const checked = field && typeof match === "boolean";
+  const fieldCheck = field
+    ? {
+        check: {
+          kind: "field",
+          status: checked ? (match ? "condition_met" : "mismatch") : "unavailable",
+          ...(!checked && { reason: match === null ? "field_identity_unavailable" : "driver_unsupported" })
+        }
+      }
+    : {};
   try {
-    // Older drivers can take a follow-up snapshot without comparing pixels.
-    if (!dispatchFrame.pixelDigest) await delay(100, undefined, { signal: combined });
-    const observation = await observations.capture(session, combined, DEFAULT_AX_ELEMENTS, undefined, {
-      beforeAction: dispatchFrame.pixelDigest
-    });
+    if (after?.kind === "condition") {
+      const { condition } = after;
+      const tree = dispatchFrame.accessibility;
+      const complete =
+        !observed.start && tree?.available && !tree.truncated && !tree.incomplete && !tree.next;
+      const wasPresent = waitConditionMet(
+        dispatchFrame,
+        condition.state === "absent" ? { ...condition, state: "present" } : condition
+      );
+      const preexisting = condition.state === "absent" ? !wasPresent && complete : wasPresent;
+      const waited = await waitForObservation(
+        session,
+        combined,
+        condition,
+        Math.min(remaining(), after.timeoutMs),
+        observations,
+        (outcome) => record("wait", outcome),
+        sameWindow
+      );
+      await sameWindow(combined);
+      const reason =
+        waited.status === "timeout"
+          ? waited.timeoutReason
+          : preexisting
+            ? "preexisting"
+            : !complete && !wasPresent
+              ? "incomplete_baseline"
+              : undefined;
+      const status = waited.status === "timeout" ? "timeout" : reason ? "unavailable" : "condition_met";
+      // Evidence from an unsuccessful postcondition is read-only.
+      if (status !== "condition_met") session.observation = undefined;
+      return {
+        ...result,
+        check: { kind: after.kind, status, waitedMs: waited.waitedMs, ...(reason && { reason }) },
+        observation: waited.observation,
+        requiresObservation: status !== "condition_met"
+      };
+    }
+    if (!dispatchFrame.pixelDigest && !checked) await delay(100, undefined, { signal: combined });
+    const observation = await observations.capture(
+      session,
+      combined,
+      DEFAULT_AX_ELEMENTS,
+      undefined,
+      checked
+        ? undefined
+        : {
+            beforeAction: dispatchFrame.pixelDigest,
+            ...(deadline !== undefined && { timeoutMs: remaining() })
+          }
+    );
     record("observe", "completed");
-    const opened = before && (await openedWindows(driver, session, before, combined));
-    return {
-      ...result,
-      ...(opened?.length && { openedWindows: opened }),
-      requiresObservation: false,
-      observation
-    };
+    await sameWindow(combined);
+    // An unsupported driver still produced the usual settled observation.
+    // An attempted comparison that lost identity cannot be used for the next action.
+    const requiresObservation = field && (match === null || match === false);
+    if (requiresObservation) session.observation = undefined;
+    return { ...result, ...fieldCheck, requiresObservation, observation };
   } catch (error) {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 上面的 throw 分支让 TS 把 combined.aborted 收窄为 false，但 delay 等待期间中止时 catch 仍会带着已中止的 signal 到达这里
     if (combined.aborted) abortAfterDispatch(combined);
+    session.observation = undefined;
+    const condition = after?.kind === "condition";
+    const timeout = error instanceof ComputerUseError && error.errorCode === "wait_capture_timeout";
+    const check = condition
+      ? {
+          check: {
+            kind: after.kind,
+            status: timeout ? "timeout" : "unavailable",
+            waitedMs: Math.round(performance.now() - started),
+            reason:
+              error instanceof WindowChange
+                ? error.message
+                : timeout
+                  ? "wait_capture_timeout"
+                  : "observation_failed"
+          }
+        }
+      : fieldCheck;
+    if (error instanceof WindowChange) {
+      record("observe", error.message);
+      return {
+        ...result,
+        ...check,
+        requiresObservation: true,
+        ...(error.opened
+          ? { openedWindows: error.opened, canFollowWindow: true }
+          : { windowDiscoveryFailed: true })
+      };
+    }
     record("observe", "failed");
     // The action was already sent. A capture failure must not invite a retry of it.
     return {
       ...result,
+      ...check,
       requiresObservation: true,
       observationErrorCode: error instanceof ComputerUseError ? error.errorCode : "observation_failed",
       observationError: error instanceof Error ? error.message : "操作后观察失败"

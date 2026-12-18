@@ -44,6 +44,7 @@ test(
     await assert.rejects(
       controller.execute("browser_act", {
         pageId,
+        timeoutMs: 100,
         action: { type: "click", target: { ...role("Save"), nth: 10 } }
       }),
       error("target_not_found")
@@ -402,5 +403,65 @@ test(
       ).dispatchStatus,
       "sent"
     );
+  }
+);
+
+test(
+  "semantic actions wait within a stable scope for one target without replaying input",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const click = (target, timeoutMs = 2000) =>
+      controller.execute("browser_act", {
+        pageId,
+        timeoutMs,
+        observation: "aria",
+        action: { type: "click", target }
+      });
+    const target = { ...role("Commit entry"), scope: [role("Dynamic", "region")] };
+    await assert.rejects(click(target, 80), error("target_not_found"));
+    await click(role("Load entry"));
+    const saved = await click(target);
+    assert.match(saved.observation.ariaSnapshot, /Commits 1/);
+    assert.equal(saved.dispatchStatus, "sent");
+  }
+);
+for (const name of ["Recycle entry", "Go away"])
+  test("waiting stops when the target changes: " + name, browserTestOptions, async (t) => {
+    const { controller, pageId } = await setup(t);
+    const click = (target) =>
+      controller.execute("browser_act", {
+        pageId,
+        timeoutMs: 2000,
+        observation: "none",
+        action: { type: "click", target }
+      });
+    await click(role(name));
+    await assert.rejects(
+      click({ ...role("Commit entry"), scope: [role("Dynamic", "region")] }),
+      error("target_changed")
+    );
+    const after = await controller.execute("browser_observe", { pageId, observation: "aria" });
+    assert.doesNotMatch(after.ariaSnapshot, /Commits 1/);
+  });
+
+test(
+  "semantic fill waits for a disabled field to become editable and fills once",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    await controller.execute("browser_act", {
+      pageId,
+      observation: "none",
+      action: { type: "click", target: role("Unlock notes") }
+    });
+    const r = await controller.execute("browser_act", {
+      pageId,
+      timeoutMs: 2000,
+      observation: "aria",
+      action: { type: "fill", target: role("Deferred notes", "textbox"), value: "ready" }
+    });
+    assert.equal(r.dispatchStatus, "sent");
+    assert.match(r.observation.ariaSnapshot, /Edit 1/);
   }
 );

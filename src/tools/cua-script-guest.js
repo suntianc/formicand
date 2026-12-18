@@ -116,19 +116,24 @@ export function installCuaGuest() {
       this.requiresObservation = false;
       return value;
     }
-    async act(action) {
+    async act(action, options = {}) {
       if (this.requiresObservation && action.type !== "restore") throw observationRequired();
       if (!this.observation && action.type !== "restore") await this.observe();
       const observationId = action.type === "restore" ? undefined : this.observation?.observationId;
       this.observation = null;
       this.requiresObservation = true;
-      const value = await call("computer_act", { sessionId: this.sessionId, observationId, action });
+      const value = await call("computer_act", {
+        sessionId: this.sessionId,
+        observationId,
+        action,
+        ...optionsFor(options, ["after"])
+      });
       // The tool follows a window the action opened; later calls use its session.
       if (value.followedWindow?.sessionId) this.sessionId = value.followedWindow.sessionId;
       this.observation = value.observation || null;
       if (action.type === "restore") return value;
-      if (value.requiresObservation) throw observationRequired(value);
-      this.requiresObservation = false;
+      this.requiresObservation = Boolean(value.requiresObservation);
+      if (this.requiresObservation) this.observation = null;
       return value;
     }
     async wait(condition, options = {}) {
@@ -298,31 +303,97 @@ export function installCuaGuest() {
       this.snapshot = null;
       this.requiresObservation = false;
     }
-    async observe() {
+    async observe(options = {}, poll = false) {
       this.snapshot = null;
-      const value = await call("browser_handoff", { operation: "observe", pageId: this.pageId });
-      if (value.pageId) this.pageId = value.pageId;
+      this.requiresObservation = true;
+      const value = await call(poll ? "__poll_observe" : "browser_handoff", {
+        operation: "observe",
+        ...(poll && { pauseMs: poll }),
+        pageId: this.pageId,
+        ...optionsFor(options, ["query", "target", "cursor", "groupName"])
+      });
       let snapshot;
       try {
         snapshot = parse(value.text);
       } catch {
         snapshot = { text: value.text };
       }
-      this.snapshot = { ...snapshot, pageId: this.pageId };
+      const identity = optionsFor(value, ["pageKind", "sourcePageId", "stateOrigin", "urlDiverged"]);
+      if (options.target === "source" && value.pageKind !== "source")
+        throw Object.assign(new GuestError("No verified source observation"), {
+          errorCode: "source_required",
+          dispatchStatus: "not_sent"
+        });
+      if (value.pageId) this.pageId = value.pageId;
+      this.sourcePageId = value.sourcePageId;
+      this.pageKind = value.pageKind;
+      this.snapshot = { ...snapshot, ...identity, pageId: this.pageId };
       this.requiresObservation = false;
       return this.snapshot;
+    }
+    async find(query = {}, poll = false) {
+      const snapshot = await this.observe({ query }, poll);
+      const controls = snapshot.controls || [];
+      return { ...snapshot, count: snapshot.coverage?.matches ?? controls.length, controls };
+    }
+    async waitFor(query, options = {}) {
+      const timeout = options.timeoutMs ?? 5000;
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > 30000)
+        throw new GuestError("waitFor timeoutMs must be 1 to 30000");
+      const end = Date.now() + timeout;
+      let poll = false;
+      for (;;) {
+        const found = await this.find(query, poll);
+        const unique = found.count === 1 && !found.coverage?.scanLimited && !found.coverage?.ambiguousWithin;
+        if (
+          unique &&
+          !found.controls[0]?.disabled &&
+          (options.checked === undefined || found.controls[0]?.checked === options.checked)
+        )
+          return { ...found, status: "condition_met" };
+        if (found.count > 1 || found.coverage?.ambiguousWithin) {
+          this.requiresObservation = true;
+          return { ...found, status: "ambiguous_target", requiresObservation: true };
+        }
+        if (Date.now() >= end) {
+          this.requiresObservation = true;
+          return waited({ ...found, status: "timeout" }, options);
+        }
+        // Spread long waits across the host-call budget.
+        poll = Math.min(Math.max(125, Math.ceil(timeout / 40)), Math.max(1, end - Date.now()));
+      }
     }
     async control(target) {
       if (this.requiresObservation) throw observationRequired();
       if (typeof target === "string") return target;
-      if (!this.snapshot) await this.observe();
       const { name, role, exact = false, nth } = target;
+      if (target.within || target.scope || target.query) {
+        await this.find(target.query ?? optionsFor(target, ["role", "name", "within", "scope"]));
+      } else if (!this.snapshot) await this.observe();
+      if (this.pageKind === "source") throw observationRequired();
+      if (
+        exact &&
+        name &&
+        !target.within &&
+        !target.scope &&
+        !target.query &&
+        this.snapshot.coverage?.matches > this.snapshot.controls?.length
+      ) {
+        await this.find({ name, role, scope: "document" });
+      }
       const matches = (this.snapshot.controls || []).filter(
         (control) =>
-          (role === undefined || control.role === role) &&
+          (role === undefined || control.role === role || control.tag === role) &&
           (name === undefined || (exact ? control.name === name : String(control.name || "").includes(name)))
       );
       const index = nth === undefined ? 0 : nth;
+      const coverage = this.snapshot.coverage;
+      const partial = coverage?.scanLimited || coverage?.matches > this.snapshot.controls?.length;
+      if (coverage?.ambiguousWithin || (partial && nth === undefined))
+        throw Object.assign(new GuestError("Target range incomplete or ambiguous; narrow the query"), {
+          errorCode: "ambiguous_target",
+          dispatchStatus: "not_sent"
+        });
       if (!matches[index] || (nth === undefined && matches.length > 1))
         throw Object.assign(
           new GuestError(
@@ -339,17 +410,25 @@ export function installCuaGuest() {
           ),
           { errorCode: matches.length ? "ambiguous_target" : "element_not_found", dispatchStatus: "not_sent" }
         );
+      if (!matches[index].id || matches[index].disabled || matches[index].ambiguous)
+        throw Object.assign(new GuestError("Target is disabled or ambiguous"), {
+          errorCode: "target_unavailable",
+          dispatchStatus: "not_sent"
+        });
       return matches[index].id;
     }
     async input(fields) {
+      if (this.requiresObservation) throw observationRequired();
       this.snapshot = null;
       this.requiresObservation = true;
       try {
         const result = await call("browser_handoff", { ...fields, pageId: this.pageId });
-        this.requiresObservation = false;
+        if (result.pageId) this.pageId = result.pageId;
+        this.requiresObservation = Boolean(result.requiresObservation);
         return result;
       } catch (error) {
-        if (error.dispatchStatus === "not_sent") this.requiresObservation = false;
+        if (error.dispatchStatus === "not_sent" && !error.requiresObservation)
+          this.requiresObservation = false;
         throw error;
       }
     }
@@ -357,8 +436,21 @@ export function installCuaGuest() {
       const elementId = await this.control(target);
       return this.input({ operation, elementId, ...(value === undefined ? {} : { value }) });
     }
-    click(target) {
-      return this.act("click", target);
+    async click(target, options = {}) {
+      const elementId = await this.control(target);
+      return this.input({
+        operation: "click",
+        elementId,
+        ...optionsFor(options, ["desiredChecked", "expectDownload", "button", "double"])
+      });
+    }
+    async press(keys, options = {}) {
+      const elementId = options.target === undefined ? undefined : await this.control(options.target);
+      return this.input({ operation: "press", keys, elementId, ...optionsFor(options, ["repeat"]) });
+    }
+    async scroll(direction, options = {}) {
+      const elementId = options.target === undefined ? undefined : await this.control(options.target);
+      return this.input({ operation: "scroll", direction, elementId, ...optionsFor(options, ["amount"]) });
     }
     fill(target, value) {
       return this.act("fill", target, value);
@@ -378,21 +470,25 @@ export function installCuaGuest() {
       });
     }
     show() {
-      return call("browser_handoff", { operation: "show", pageId: this.pageId });
+      return this.input({ operation: "show" });
     }
   }
   Object.defineProperty(globalThis, "state", { value: {}, writable: false, configurable: false });
   Object.defineProperty(globalThis, "cua", {
     value: Object.freeze({
       computer: Object.freeze({
-        status: () => call("computer_status", {}),
+        status: (options = {}) => call("computer_status", optionsFor(options, ["requestId"])),
         openApp: (params) => call("computer_open_app", params),
         discover: () => call("computer_discover", {}),
         async select(params) {
           const value = await call("computer_select", params);
           if (!value.session || !value.session.sessionId)
             throw new Error("computer_select did not return a session");
-          return new Window(value.session.sessionId);
+          const win = new Window(value.session.sessionId);
+          win.observation = value.observation || null;
+          win.requiresObservation = Boolean(value.requiresObservation);
+          win.restoreId = value.session.restoreId;
+          return win;
         },
         use: (sessionId) => new Window(sessionId)
       }),

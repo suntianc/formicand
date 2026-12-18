@@ -487,7 +487,9 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
     if AXIsProcessTrusted() { await requestManualAccessibility(target.pid) }
     let clock = ContinuousClock(), started = clock.now
     let before = sampling?["beforeAction"] as? String
-    let deadline = started + (before == nil ? .milliseconds(900) : .seconds(7))
+    let normalBudget = before == nil ? 900 : 7000
+    let budget = min(normalBudget, max(1, sampling?["timeoutMs"] as? Int ?? normalBudget))
+    let deadline = started + .milliseconds(budget)
     var shot = try await windowScreenshot(target)
     var previousHash: String?
     var ax: [String: Any]
@@ -509,6 +511,10 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             continue
         }
         let sampleTime = clock.now
+        if budget < normalBudget && sampleTime + .milliseconds(220) >= deadline {
+            previousHash = nil
+            break
+        }
         // Keep AX between consecutive screenshots. Even a ready AX tree can precede the first painted body.
         try await clock.sleep(for: .milliseconds(220))
         let next = try await windowScreenshot(target)
@@ -519,6 +525,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
         let expired = clock.now >= deadline
         // A delayed action may leave its original page still and readable. Give it the full budget to start.
         let actionable = before == nil || (next.digest != before && sampleTime - started >= .seconds(1)) || expired
+        if expired && budget < normalBudget { previousHash = nil; break }
         if same && hasContent && actionable { break }
         if expired {
             if !same {
@@ -620,6 +627,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
         let targetElement = windowElement(app.processIdentifier, windowID, frame)
         NSApp.setActivationPolicy(.accessory)
         var cursor: NSPanel?
+        var written: (AXUIElement, [Int], String)?
         defer { cursor?.orderOut(nil) }
         func indicate(_ point: CGPoint, label: String = "Agent") {
             if request["sessionCursor"] as? Bool == true {
@@ -668,13 +676,36 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
                 guard AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, value as CFString) == .success else {
                     try fail("辅助功能设置值未确认，请重新观察；不能自动重发", "native_action_failed")
                 }
+                if let path = snapshot["path"] as? [Int] { written = (element, path, value) }
             }
             inputDispatchStatus = "sent"
         } else { try fail("不支持的动作") }
         // Allow a bounded drain interval before this short-lived helper exits.
         try await Task.sleep(nanoseconds: cursor == nil ? 100_000_000 : 1_150_000_000)
+        // Compare unabridged values only here. A changed value also changes the
+        // fingerprint, so verify the native object and path, not the old hash.
+        if let (original, path, value) = written,
+           let root = windowElement(app.processIdentifier, windowID, frame),
+           let matches = fieldMatches(root, path: path, original: original, value: value) {
+            return ["completed": true, "dispatchStatus": "sent", "fieldMatches": matches]
+        }
         return ["completed": true, "dispatchStatus": "sent"]
     }
+}
+
+private func fieldMatches(_ root: AXUIElement, path: [Int], original: AXUIElement, value: String) -> Bool? {
+    var current = root
+    for index in path {
+        let children = axChildren(current)
+        guard children.indices.contains(index) else { return nil }
+        current = children[index]
+    }
+    guard CFEqual(current, original),
+          let role = axAttribute(current, kAXRoleAttribute) as? String,
+          ["AXTextField", "AXTextArea", "AXComboBox"].contains(role),
+          axAttribute(current, kAXSubroleAttribute) as? String != "AXSecureTextField",
+          let actual = axAttribute(current, kAXValueAttribute) as? String else { return nil }
+    return actual == value
 }
 
 func ensureWindowTarget(_ request: [String: Any], _ windowID: UInt32, _ frame: CGRect) throws {

@@ -354,9 +354,7 @@ test(
       "openai-completions",
       (_body, requests) =>
         requests.length === 1
-          ? // Ask for an image-only tool group: it exists here only if the
-            // turn still sees the endpoint's image support.
-            { name: "enable_tools", arguments: { groups: ["computer"] } }
+          ? { name: "enable_tools", arguments: { groups: ["computer", "images", "browser"] } }
           : { text: `limits turn ${requests.length}` },
       {
         signal: t.signal,
@@ -406,8 +404,9 @@ test(
     );
     assert.ok(
       toolNames(completions.requests[1]).includes("computer_status"),
-      "the endpoint's images kept the group"
+      "the host's status is available"
     );
+    assert.ok(toolNames(completions.requests[1]).includes("read_image"));
     const record = await mainRecord(dashboard, "resident-limits");
     assert.ok(record?.pid);
 
@@ -420,7 +419,7 @@ test(
       const latest = completions.requests.at(-1);
       assert.ok(askedTokens(latest) > 8192, `${prompt} kept the endpoint output cap`);
       assert.ok(askedTokens(latest) <= 20000, `${prompt} kept the endpoint context window`);
-      assert.ok(toolNames(latest).includes("computer_status"), `${prompt} kept the endpoint's image support`);
+      assert.ok(toolNames(latest).includes("computer_status"), `${prompt} kept the desktop status tool`);
     }
     assert.equal(completions.requests.length, 4);
     assert.equal(
@@ -445,11 +444,10 @@ test(
     assert.equal(textOnly.requests.length, 1, "the new connection served the turn");
     assert.ok(askedTokens(textOnly.requests[0]) > 20000, "the new endpoint's larger output cap applied");
     assert.ok(askedTokens(textOnly.requests[0]) <= 30000, "the new endpoint's own cap applied");
-    assert.equal(
-      toolNames(textOnly.requests[0]).includes("computer_status"),
-      false,
-      "the text-only connection dropped the image-only group"
-    );
+    for (const name of ["computer_status", "browser_open", "cua_script"])
+      assert.ok(toolNames(textOnly.requests[0]).includes(name), name);
+    for (const name of ["read_image", "crop_image"])
+      assert.ok(!toolNames(textOnly.requests[0]).includes(name), name);
     assert.equal((await mainRecord(dashboard, "resident-limits")).pid, record.pid, "no new Main was started");
   }
 );

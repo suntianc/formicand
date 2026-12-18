@@ -14,6 +14,7 @@ import {
 } from "../dist/src/kit/browser/windows-browser-handoff.js";
 import { registerTestBrowserHost } from "./fixtures/windows-browser-host.mjs";
 import installer from "../desktop/browser-handoff.cjs";
+import { verifyFrameActions, verifySourceRead, verifyWorkingPage } from "./fixtures/browser-observation.mjs";
 
 // Records what reached the page and whether the browser marked it as the user's own input.
 const probe = `<title>Probe</title>
@@ -492,6 +493,10 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         assert.ok((await execute({ pageId: greet.pageId, operation: "dialog", accept: true })).ok);
         const greeting = context.pages().find((page) => page.url() === url + "/greet");
         assert.equal(await greeting.evaluate(() => window.greeted), true);
+
+        await verifySourceRead({ execute, front, worker, context });
+        await verifyWorkingPage({ execute, tab, pageId });
+        await verifyFrameActions({ execute, tab, pageId, worker, uploadPath: join(folder, "a.txt") });
 
         // Once the Agent lets go of the browser, so does the debugger.
         await task.close();

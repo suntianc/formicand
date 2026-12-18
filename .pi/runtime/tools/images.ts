@@ -8,7 +8,9 @@ export function registerImageTools(pi: ExtensionAPI, context: FormicandToolConte
     rootDirectory: context.projectDirectory,
     taskDirectory: context.taskWorkspace,
     workScope: "project",
-    supportsImages: context.supportsImages
+    get supportsImages() {
+      return context.supportsImages;
+    }
   });
   for (const name of Object.keys(tools) as Array<keyof typeof tools>) {
     const tool = tools[name];
@@ -34,7 +36,9 @@ export function registerImageTools(pi: ExtensionAPI, context: FormicandToolConte
         "ImageRefs and archived crops are historical visual evidence, not current desktop observations. Reobserve a live target before acting. Inspect each final image separately for QA; a contact sheet checks consistency. Fix visible defects and recheck changed image hashes; at most one retry per failed check."
       ],
       parameters,
-      async execute(_id, params, signal) {
+      async execute(_id, params, signal, _update, ctx) {
+        if (!(ctx.model?.input.includes("image") ?? context.supportsImages))
+          throw new Error("当前模型不接收图像，请使用语义观察");
         return tool.execute(params, signal);
       }
     });

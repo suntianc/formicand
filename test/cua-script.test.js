@@ -331,7 +331,8 @@ for (const mode of ["cancel", "timeout", "reset"])
     const work = vm.execute(
       {
         code: "state.tab=cua.browser.use('page'); await state.tab.getByText('One').click(); await state.tab.getByText('Two').click();",
-        timeoutMs: mode === "timeout" ? 30 : 1000
+        // Keep enough time for pre-dispatch checks. Expire while the driver holds the call.
+        timeoutMs: mode === "timeout" ? 800 : 2000
       },
       dispatch,
       abort.signal
@@ -393,6 +394,20 @@ test("reset invalidates already queued cells before they can send input", async 
     (await vm.execute({ code: "return typeof state.old;" }, unavailable)).details.value,
     "undefined"
   );
+});
+
+test("a failed guest error formatter does not report a CPU timeout", async (t) => {
+  const vm = controller(t);
+  const output = await vm.execute(
+    {
+      // Both the initial string exception and its fallback hit the broken formatter.
+      code: 'String.prototype.slice = () => { throw "formatter failed"; }; throw "fixture";'
+    },
+    unavailable
+  );
+  assert.equal(output.details.errorCode, "script_error");
+  assert.equal(output.details.vmReset, true);
+  assert.equal((await vm.execute({ code: 'return "ready".slice(0, 2);' }, unavailable)).details.value, "re");
 });
 
 test("synchronous computation has a 50ms ceiling and recursive Promise jobs leave the host cancellable", async (t) => {
@@ -609,5 +624,160 @@ test("Chrome paste sends text to the page's terminal or a named field and counts
       ["observe", undefined],
       ["paste", "sent"]
     ]
+  );
+});
+
+test("Chrome SDK reads a source without changing it, binds the copy and uses bounded queries in the same cell", async (t) => {
+  const vm = controller(t),
+    trace = [];
+  let observed = 0;
+  const dispatch = async (_, p) => {
+    trace.push(p);
+    if (p.target === "source")
+      return result({
+        pageKind: "source",
+        pageId: "original",
+        dispatchStatus: "not_sent",
+        text: JSON.stringify({ value: "draft" })
+      });
+    if (p.operation === "observe") {
+      const found =
+        ++observed === 1 ? [] : [{ id: "k" + observed, role: "checkbox", name: "Notify", checked: false }];
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        sourcePageId: "original",
+        stateOrigin: "url_reload",
+        dispatchStatus: "not_sent",
+        text: JSON.stringify({ controls: found, coverage: { matches: found.length } })
+      });
+    }
+    return result({
+      pageId: "copy",
+      currentTarget: { kind: "page", pageId: "copy" },
+      dispatchStatus: "sent",
+      check: { status: "condition_met" },
+      ...(p.expectDownload && { download: { path: "report", sha256: "fixed" } })
+    });
+  };
+  const run = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("original");
+ const original=await p.observe({target:"source",query:{name:"Notes",read:"value"}});
+ const query={scope:"document",name:"Notify",within:{role:"row",name:"Order 120"}};
+ const missing=await p.find(query);
+ const found=await p.waitFor(query,{timeoutMs:750});
+ await p.click(found.controls[0].id,{desiredChecked:true});
+ await p.press("Enter");
+ await p.scroll("down",{amount:2});
+ const file=await p.click("link",{expectDownload:true});
+ return [original.value,original.pageKind,missing.count,found.count,p.pageId,p.sourcePageId,file.download.sha256];`
+    },
+    dispatch
+  );
+  assert.deepEqual(
+    run.details.value,
+    ["draft", "source", 0, 1, "copy", "original", "fixed"],
+    run.details.error
+  );
+  assert.deepEqual(
+    trace.map((p) => p.operation),
+    ["observe", "observe", "observe", "click", "press", "scroll", "click"]
+  );
+  assert.equal(trace[1].pageId, "original");
+  assert.equal(trace[1].query.within.name, "Order 120");
+  assert.equal(trace[3].desiredChecked, true);
+  assert.ok(trace.slice(2).every((p) => p.pageId === "copy"));
+  assert.equal(run.details.calls[3].checkStatus, "condition_met");
+  assert.deepEqual(run.details.calls[3].currentTarget, { kind: "page", pageId: "copy" });
+  assert.equal(run.details.calls[3].step, 4);
+  assert.equal(run.details.calls[3].pageId, "copy");
+});
+
+test("Chrome wait polls observations only, keeps ambiguity and refuses a dependent click", async (t) => {
+  const vm = controller(t);
+  let attempts = 0;
+  const run = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("p");
+ const ambiguous=await p.find({name:"Save",limit:1});
+ const cancelled=await p.click({name:"Save",exact:true}).catch(e=>e.errorCode);
+ const wait=await p.waitFor({name:"Missing"},{timeoutMs:170,allowTimeout:true});
+ return [ambiguous.count,cancelled,wait.status];`
+    },
+    async (_, p) => {
+      assert.equal(p.operation, "observe");
+      const found = p.query?.name === "Save";
+      if (!found) attempts++;
+      return result({
+        ok: true,
+        text: JSON.stringify({
+          controls: found ? [{ id: "k", name: "Save" }] : [],
+          coverage: { matches: found ? 2 : 0 }
+        })
+      });
+    }
+  );
+  assert.deepEqual(run.details.value, [2, "ambiguous_target", "timeout"], run.details.error);
+  assert.ok(attempts >= 2 && attempts <= 5, attempts);
+  assert.equal(run.details.dispatchStatus, "not_sent");
+});
+
+test("a later input cannot consume the time reserved for an explicit condition or the cell's queue", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const dispatch = async (name) => {
+    trace.push(name);
+    if (name === "computer_observe") await delay(200);
+    return result({ observationId: "o" });
+  };
+  const first = vm.execute(
+    {
+      code: `const win=cua.computer.use('a');await win.act({type:"activate"},{after:{kind:"condition",condition:{type:"accessibility_text",text:"ready",state:"present"},timeoutMs:2000}});`,
+      timeoutMs: 1800
+    },
+    dispatch
+  );
+  const second = vm.execute({ code: "await cua.chrome.use('p').press('Enter')", timeoutMs: 80 }, dispatch);
+  assert.equal((await first).details.errorCode, "budget_exhausted");
+  const output = await second;
+  assert.equal(output.details.errorCode, "budget_exhausted");
+  assert.equal(output.details.dispatchStatus, "not_sent");
+  assert.deepEqual(trace, ["computer_observe"]);
+});
+
+test("a scoped exact name can recover a later match but an ambiguous wait blocks dependent input", async (t) => {
+  const vm = controller(t),
+    trace = [];
+  const dispatch = async (_, params) => {
+    trace.push(params);
+    if (params.operation !== "observe") return result({ ok: true, dispatchStatus: "sent" });
+    const name = params.query?.name;
+    const selected = name === "Later";
+    return result({
+      ok: true,
+      pageKind: "working",
+      pageId: "copy",
+      text: JSON.stringify({
+        coverage: { matches: selected ? 1 : 2 },
+        controls: [{ id: selected ? "target" : "other", role: "button", name: selected ? "Later" : "Other" }]
+      })
+    });
+  };
+  const r = await vm.execute(
+    {
+      code: `const p=cua.chrome.use('copy');
+    await p.observe();
+    await p.click({name:"Later",exact:true});
+    const wait=await p.waitFor({name:"Other"});
+    const blocked=await p.press("Enter").catch(e=>e.errorCode);
+    return [wait.status,blocked];`
+    },
+    dispatch
+  );
+  assert.deepEqual(r.details.value, ["ambiguous_target", "observation_required"], r.details.error);
+  assert.deepEqual(
+    trace.filter((p) => p.operation !== "observe"),
+    [{ operation: "click", pageId: "copy", elementId: "target" }]
   );
 });

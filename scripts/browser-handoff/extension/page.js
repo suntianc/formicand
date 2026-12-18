@@ -1,4 +1,4 @@
-// Runs in the isolated extension world, only in a document the user handed over.
+// Runs in the isolated extension world, only on a working tab.
 (() => {
   if (globalThis.formicandHandoffInstalled) return;
   globalThis.formicandHandoffInstalled = true;
@@ -23,6 +23,14 @@
     // On Windows the cursor shows only while an action lands; on macOS it stays with the Agent's tab.
     let brief = false;
     let elements = new Map();
+    const scoped = globalThis.formicandObservation?.({
+      visible,
+      sensitive,
+      controlSelector,
+      terminalViewport
+    });
+    let modern = false;
+    let pendingCheck;
     let observedFrame;
     let screenshotCurrent = false;
     let marker, anchor, timer, frame, resizeObserver, layoutObserver;
@@ -99,6 +107,11 @@
     // el is a control, a viewport point {x, y}, or nothing for the corner.
     function showCursor(el, click) {
       resetCursor();
+      if (el?.ownerDocument && el.ownerDocument !== document) {
+        const point = scoped?.pointOf(el);
+        if (!point || point.error) return;
+        el = point;
+      }
       if (el instanceof Element)
         el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       if (document.hidden || !cursorAllowed) return;
@@ -154,6 +167,8 @@
     }
     function invalidateObservation() {
       screenshotCurrent = false;
+      scoped?.invalidate();
+      pendingCheck = undefined;
       elements.clear();
       resetCursor();
     }
@@ -165,12 +180,28 @@
     function frameFocus() {
       // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
-        if (channel === port && !native && document.activeElement instanceof HTMLIFrameElement)
+        if (
+          channel === port &&
+          !native &&
+          performance.now() > agentInputUntil &&
+          document.activeElement instanceof HTMLIFrameElement
+        )
           invalidateObservation();
       }, 0);
     }
     function focusedFrame() {
       return document.activeElement instanceof HTMLIFrameElement ? document.activeElement : null;
+    }
+    function focusedControl() {
+      let el = document.activeElement;
+      while (el && !sensitive(el)) {
+        const nested =
+          el.shadowRoot?.activeElement ??
+          (el.localName === "iframe" ? el.contentDocument?.activeElement : null);
+        if (!nested) break;
+        el = nested;
+      }
+      return el;
     }
     addEventListener("blur", frameFocus);
     function visibility() {
@@ -199,8 +230,20 @@
     }
     function sensitive(el) {
       return (
-        el instanceof HTMLInputElement &&
-        (blockedTypes.has(el.type) || /one-time-code|password|cc-/i.test(el.autocomplete))
+        (el.localName === "input" && blockedTypes.has(el.type)) ||
+        /one-time-code|password|cc-/i.test(el.autocomplete || "") ||
+        Boolean(el.closest("[aria-secret=true],[data-sensitive],[data-private]")) ||
+        (el.matches("input,textarea,[contenteditable],[role=textbox]") &&
+          /password|passcode|one.time|verification.code|(?:^|[\s_-])(?:otp|cvv|cvc|pin)(?:$|[\s_-])|card.?(?:number|code)|api.?key|验证码|密码|卡号|安全码|密钥/i.test(
+            [
+              el.id,
+              el.getAttribute("name"),
+              el.getAttribute("aria-label"),
+              el.getAttribute("placeholder"),
+              el.getAttribute("aria-description"),
+              el.labels?.[0]?.innerText
+            ].join(" ")
+          ))
       );
     }
     function verificationPage() {
@@ -225,6 +268,17 @@
       )
         .trim()
         .slice(0, 160);
+    }
+    function current(entry) {
+      return (
+        entry &&
+        (entry.valid
+          ? entry.valid()
+          : entry.el.isConnected &&
+            visible(entry.el) &&
+            !sensitive(entry.el) &&
+            entry.fingerprint === fingerprint(entry.el))
+      );
     }
     function fingerprint(el) {
       return JSON.stringify([
@@ -314,6 +368,15 @@
       return { ok, text, dispatchStatus };
     }
     const textTypes = ["text", "search", "email", "url", "tel", "number"];
+    // A same-origin frame has its own DOM prototypes. Use its native setter even
+    // when a framework has installed a value tracker on the element itself.
+    function fieldSetter(el) {
+      const view = el.ownerDocument.defaultView;
+      if (el.localName === "textarea")
+        return Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, "value").set;
+      if (el.localName === "input" && textTypes.includes(el.type))
+        return Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set;
+    }
     // Pasted text travels in the event itself, so the system clipboard is never read or replaced.
     // Without a control ID, the page's single web terminal or its focused editor receives it.
     function paste(cmd) {
@@ -321,37 +384,27 @@
       if (cmd.elementId) {
         const entry = elements.get(cmd.elementId);
         elements.clear();
-        if (
-          !entry ||
-          !entry.el.isConnected ||
-          !visible(entry.el) ||
-          entry.fingerprint !== fingerprint(entry.el)
-        )
-          return result(false, "页面已变化，请重新观察");
+        if (!current(entry)) return result(false, "页面已变化，请重新观察");
         el = entry.el;
       } else {
-        const terminals = document.querySelectorAll(".xterm-helper-textarea");
-        el =
-          terminals.length === 1
-            ? terminals[0]
-            : document.activeElement !== document.body
-              ? document.activeElement
-              : null;
+        const active = focusedControl();
+        const root = active?.getRootNode() ?? document;
+        const terminals = root.querySelectorAll(".xterm-helper-textarea");
+        el = terminals.length === 1 ? terminals[0] : active !== active?.ownerDocument.body ? active : null;
       }
       if (!el || sensitive(el) || el.matches(":disabled,[aria-disabled=true]"))
         return result(false, "没有可以接收粘贴的位置，请观察后用 elementId 指定输入框");
-      const data = new DataTransfer();
+      const view = el.ownerDocument.defaultView;
+      const data = new view.DataTransfer();
       data.setData("text/plain", cmd.text);
       showCursor(el.closest(".xterm") || el, false);
       const taken = !el.dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+        new view.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
       );
       // xterm.js reads the event's text without cancelling it.
       if (!taken && !el.classList.contains("xterm-helper-textarea")) {
-        const field =
-          el instanceof HTMLTextAreaElement ||
-          (el instanceof HTMLInputElement && textTypes.includes(el.type));
-        if (!field || el.readOnly)
+        const setValue = fieldSetter(el);
+        if (!setValue || el.readOnly)
           return result(
             false,
             "页面没有接收粘贴内容，请重新观察；需要时调用 show 后在原生窗口输入",
@@ -360,21 +413,16 @@
         // A script paste has no default action, so insert at the caret as a real paste would.
         const start = el.selectionStart ?? el.value.length,
           end = el.selectionEnd ?? start;
-        const proto =
-          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, "value").set.call(
-          el,
-          el.value.slice(0, start) + cmd.text + el.value.slice(end)
-        );
+        setValue.call(el, el.value.slice(0, start) + cmd.text + el.value.slice(end));
         el.dispatchEvent(
-          new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: cmd.text })
+          new view.InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: cmd.text })
         );
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+        el.dispatchEvent(new view.Event("change", { bubbles: true }));
       }
       if (cmd.enter) {
         const sendEnter = (type) =>
           el.dispatchEvent(
-            new KeyboardEvent(type, {
+            new view.KeyboardEvent(type, {
               key: "Enter",
               code: "Enter",
               keyCode: 13,
@@ -392,13 +440,14 @@
     }
     function editable(el) {
       return (
-        el instanceof HTMLTextAreaElement ||
-        (el instanceof HTMLInputElement && textTypes.includes(el.type)) ||
-        (el instanceof HTMLElement && el.isContentEditable)
+        el.localName === "textarea" ||
+        (el.localName === "input" && textTypes.includes(el.type)) ||
+        el.isContentEditable
       );
     }
     // The viewport point where trusted input reaches the control, or why it cannot.
     function pointOf(el) {
+      if (modern) return scoped.pointOf(el);
       el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       const box = el.getBoundingClientRect();
       const left = Math.max(0, box.left),
@@ -421,33 +470,28 @@
     // Puts the caret at the end of a field, or selects everything in it to be replaced.
     function focusField(el, selectAll) {
       el.focus({ preventScroll: true });
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      if (el.localName === "input" || el.localName === "textarea") {
         if (selectAll) el.select();
         else el.setSelectionRange(el.value.length, el.value.length);
         return;
       }
-      const range = document.createRange();
+      const range = el.ownerDocument.createRange();
       range.selectNodeContents(el);
       if (!selectAll) range.collapse(false);
-      getSelection().removeAllRanges();
-      getSelection().addRange(range);
+      const selection = el.ownerDocument.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
     }
     // Keys and typed text go to the observed control, or to the element that already has focus.
     function keyboardTarget(cmd) {
       if (!cmd.elementId) {
-        const el = document.activeElement;
+        const el = focusedControl();
         if (el && sensitive(el)) return { error: "当前焦点在密码或验证码框，请交给用户输入" };
         return { el };
       }
       const entry = elements.get(cmd.elementId);
       elements.clear();
-      if (
-        !entry ||
-        !entry.el.isConnected ||
-        !visible(entry.el) ||
-        entry.fingerprint !== fingerprint(entry.el)
-      )
-        return { error: "页面已变化，请重新观察" };
+      if (!current(entry)) return { error: "页面已变化，请重新观察" };
       if (sensitive(entry.el)) return { error: "密码或验证码框请交给用户输入" };
       return { el: entry.el };
     }
@@ -468,18 +512,17 @@
       if (cmd.elementId) {
         const entry = elements.get(cmd.elementId);
         elements.clear();
-        if (
-          !entry ||
-          !entry.el.isConnected ||
-          !visible(entry.el) ||
-          entry.fingerprint !== fingerprint(entry.el)
-        )
-          return result(false, "页面已变化，请重新观察");
-        const box = entry.el.getBoundingClientRect();
-        point = {
-          x: Math.min(Math.max(box.left + box.width / 2, 1), innerWidth - 1),
-          y: Math.min(Math.max(box.top + box.height / 2, 1), innerHeight - 1)
-        };
+        if (!current(entry)) return result(false, "页面已变化，请重新观察");
+        if (modern) {
+          point = scoped.pointOf(entry.el);
+          if (point.error) return staleTarget();
+        } else {
+          const box = entry.el.getBoundingClientRect();
+          point = {
+            x: Math.min(Math.max(box.left + box.width / 2, 1), innerWidth - 1),
+            y: Math.min(Math.max(box.top + box.height / 2, 1), innerHeight - 1)
+          };
+        }
       }
       return input({ kind: "scroll", ...point, direction: cmd.direction, amount: cmd.amount ?? 3 });
     }
@@ -487,10 +530,11 @@
     // window is the user's; a new tab opens in the background instead, and a download the Agent
     // asked for from such a link is fetched directly. Returns nothing when the click may go.
     function leftClick(el, expectDownload) {
-      const baseTarget = document.querySelector("base[target]")?.target || "_self";
+      const doc = el.ownerDocument;
+      const baseTarget = doc.querySelector("base[target]")?.target || "_self";
       const link = el.closest("a[href]");
       if (link) {
-        const url = new URL(link.href, location.href);
+        const url = new URL(link.href, doc.baseURI);
         const web = ["http:", "https:"].includes(url.protocol);
         const target = (link.target || baseTarget).toLowerCase();
         if (expectDownload && web && target !== "_self") return { download: url.href };
@@ -508,31 +552,32 @@
       if (
         control.form &&
         ((control.formTarget || control.form.target || baseTarget).toLowerCase() !== "_self" ||
-          new URL(control.getAttribute("formaction") || control.form.action, location.href).origin !==
-            location.origin)
+          new URL(control.getAttribute("formaction") || control.form.action, doc.baseURI).origin !==
+            doc.defaultView.origin)
       )
         return result(false, "此表单需要人工处理");
     }
     // A page without its own menu would open Chrome's native one over the user's screen.
-    function quietContextMenu() {
+    function quietContextMenu(el) {
       const quiet = (event) => {
         if (!event.defaultPrevented) event.preventDefault();
       };
-      addEventListener("contextmenu", quiet);
-      setTimeout(() => removeEventListener("contextmenu", quiet), 2000);
+      el.ownerDocument.defaultView.addEventListener("contextmenu", quiet, {
+        signal: AbortSignal.timeout(2000)
+      });
     }
     // Clicks and drags at screenshot pixels, which are the viewport's CSS pixels.
     function pointer(cmd) {
       const inside = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
       if (!inside(cmd.x, cmd.y) || (cmd.operation === "drag" && !inside(cmd.toX, cmd.toY)))
         return result(false, "坐标超出页面可见区域，请重新截图");
-      const hit = document.elementFromPoint(cmd.x, cmd.y);
+      const hit = modern ? scoped.elementAt(cmd.x, cmd.y) : document.elementFromPoint(cmd.x, cmd.y);
       if (!hit) return result(false, "坐标处没有页面内容，请重新截图");
       if (cmd.operation === "drag") {
         showCursor({ x: cmd.toX, y: cmd.toY }, true);
         return input({ kind: "drag", x: cmd.x, y: cmd.y, toX: cmd.toX, toY: cmd.toY });
       }
-      if (cmd.button === "right") quietContextMenu();
+      if (cmd.button === "right") quietContextMenu(hit);
       else {
         const guarded = leftClick(hit, cmd.expectDownload);
         if (guarded?.detail || guarded?.download) showCursor({ x: cmd.x, y: cmd.y }, true);
@@ -546,26 +591,78 @@
     function upload(el, list) {
       const point = pointOf(el);
       if (point.error) return result(false, point.error);
+      const view = el.ownerDocument.defaultView;
       const files = list.map(
         (file) =>
-          new File([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], file.name, { type: file.type })
+          new view.File([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], file.name, {
+            type: file.type
+          })
       );
       const token = "formicand-files-" + crypto.randomUUID();
       const take = (event) => {
         const field = event.composedPath()[0];
-        if (!(field instanceof HTMLInputElement) || field.type !== "file") return;
+        if (!(field instanceof view.HTMLInputElement) || field.type !== "file") return;
         event.stopImmediatePropagation();
-        removeEventListener(token, take, true);
-        const chosen = new DataTransfer();
+        view.removeEventListener(token, take, true);
+        const chosen = new view.DataTransfer();
         for (const file of files) chosen.items.add(file);
         field.files = chosen.files;
-        field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-        field.dispatchEvent(new Event("change", { bubbles: true }));
+        field.dispatchEvent(new view.Event("input", { bubbles: true, composed: true }));
+        field.dispatchEvent(new view.Event("change", { bubbles: true }));
       };
-      addEventListener(token, take, true);
-      setTimeout(() => removeEventListener(token, take, true), 10000);
+      view.addEventListener(token, take, { capture: true, signal: AbortSignal.timeout(10000) });
       showCursor(el, true);
       return input({ kind: "upload", ...point, token, count: files.length });
+    }
+    function staleTarget() {
+      return {
+        ...result(false, "目标或控件状态无法确认，请重新观察"),
+        errorCode: "stale_target",
+        requiresObservation: true
+      };
+    }
+    function checkToggle(entry, desired) {
+      if (!current(entry) || entry.ambiguous || !entry.canCheck?.()) return staleTarget();
+      const checked = scoped.checked(entry.el);
+      if (typeof checked !== "boolean") return staleTarget();
+      if (checked === desired)
+        return {
+          ...result(true, "控件已处于目标状态"),
+          checked,
+          check: { kind: "checked", status: "condition_met" }
+        };
+      if (checked !== entry.checked) return staleTarget();
+    }
+    function verifyInput() {
+      const check = pendingCheck;
+      pendingCheck = undefined;
+      const { kind, entry, desired } = check || {};
+      const sent = result(true, "已派发，请核对结果", "sent");
+      if (!check || !current(entry))
+        return {
+          ...sent,
+          requiresObservation: true,
+          ...(kind && { check: { kind, status: "unavailable" } })
+        };
+      const { el } = entry;
+      const actual = kind === "checked" ? scoped.checked(el) : el.isContentEditable ? el.innerText : el.value;
+      const matched = actual === desired;
+      const status = actual === undefined ? "unavailable" : matched ? "condition_met" : "mismatch";
+      return {
+        ...sent,
+        check: { kind, status },
+        ...(kind === "checked" ? { checked: actual } : { valueMatchesInput: matched }),
+        ...(!matched && { requiresObservation: true })
+      };
+    }
+    function verifyPoint() {
+      if (!pendingCheck) return staleTarget();
+      const { entry, desired, point } = pendingCheck;
+      const stop = checkToggle(entry, desired);
+      if (stop) return stop;
+      const actual = scoped.pointOf(entry.el, false);
+      if (actual.error || actual.x !== point.x || actual.y !== point.y) return staleTarget();
+      return input({ kind: "click", ...actual, positioned: true, verify: true });
     }
     function execute(cmd, trusted) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
@@ -576,8 +673,16 @@
       }
       if (cmd.operation === "observe") {
         if (!brief && !marker && !document.hidden) restoreCursor();
+        if (modern) {
+          elements.clear();
+          observedFrame = focusedFrame();
+          return scoped.observe(cmd, elements);
+        }
+        if (cmd.query || cmd.cursor) return result(false, "网页脚本需要刷新，请重新载入工作页。");
         return result(true, observe());
       }
+      scoped?.invalidate();
+      if (cmd.desiredChecked !== undefined && !modern) return result(false, "当前网页脚本不支持状态检查。");
       if (cmd.operation === "paste") return paste(cmd);
       const trustedOnly =
         ["hover", "press", "type", "scroll", "screenshot", "click_at", "drag", "upload"].includes(
@@ -602,17 +707,13 @@
       if (cmd.operation === "scroll") return scroll(cmd);
       const entry = elements.get(cmd.elementId);
       elements.clear();
-      if (
-        !entry ||
-        !entry.el.isConnected ||
-        !visible(entry.el) ||
-        sensitive(entry.el) ||
-        entry.fingerprint !== fingerprint(entry.el) ||
-        entry.el.matches(":disabled,[aria-disabled=true]")
-      )
-        return result(false, "页面已变化，请重新观察");
+      if (!current(entry) || entry.el.matches(":disabled,[aria-disabled=true]")) return staleTarget();
       const el = entry.el;
       if (cmd.operation === "click") {
+        if (cmd.desiredChecked !== undefined) {
+          const stop = checkToggle(entry, cmd.desiredChecked);
+          if (stop) return stop;
+        }
         if (cmd.button !== "right") {
           const guarded = leftClick(el, cmd.expectDownload);
           if (guarded?.detail || guarded?.download) showCursor(el, true);
@@ -621,12 +722,22 @@
         if (trusted) {
           const point = pointOf(el);
           if (point.error) return result(false, point.error);
-          if (cmd.button === "right") quietContextMenu();
-          showCursor(el, true);
+          if (cmd.button === "right") quietContextMenu(el);
+          showCursor(el.ownerDocument === document ? el : point, true);
+          if (cmd.desiredChecked !== undefined) {
+            pendingCheck = { kind: "checked", entry, desired: cmd.desiredChecked, point };
+            return { input: { kind: "hover", ...point, prepare: true } };
+          }
           return input({ kind: "click", ...point, button: cmd.button, double: cmd.double });
         }
         showCursor(el, true);
+        if (cmd.desiredChecked !== undefined) {
+          const stop = checkToggle(entry, cmd.desiredChecked);
+          if (stop) return stop;
+          pendingCheck = { kind: "checked", entry, desired: cmd.desiredChecked };
+        }
         el.click();
+        if (pendingCheck) return verifyInput();
         return result(true, "点击已发出，请重新观察结果", "sent");
       }
       if (cmd.operation === "upload") return upload(el, cmd.files);
@@ -640,36 +751,38 @@
         if (!editable(el) || el.readOnly) return result(false, "字段不支持填写");
         showCursor(el, false);
         focusField(el, true);
-        return input({ kind: "type", text: cmd.value });
+        if (modern) {
+          if (!current(entry) || !scoped.focused(el)) return staleTarget();
+          pendingCheck = { kind: "value", entry, desired: cmd.value };
+        }
+        return input({ kind: "type", text: cmd.value, ...(modern && { verify: true }) });
       }
       if (cmd.operation === "fill") {
-        const proto =
-          el instanceof HTMLTextAreaElement
-            ? HTMLTextAreaElement.prototype
-            : el instanceof HTMLInputElement && textTypes.includes(el.type)
-              ? HTMLInputElement.prototype
-              : null;
-        if (!proto || el.readOnly) return result(false, "字段不支持填写");
+        const setValue = fieldSetter(el);
+        if (!setValue || el.readOnly) return result(false, "字段不支持填写");
         showCursor(el, false);
-        Object.getOwnPropertyDescriptor(proto, "value").set.call(el, cmd.value);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return result(true, "填写已发出，请重新观察结果", "sent");
+        if (modern) pendingCheck = { kind: "value", entry, desired: cmd.value };
+        setValue.call(el, cmd.value);
+        const view = el.ownerDocument.defaultView;
+        el.dispatchEvent(new view.Event("input", { bubbles: true }));
+        el.dispatchEvent(new view.Event("change", { bubbles: true }));
+        return modern ? verifyInput() : result(true, "填写已发出，请重新观察结果", "sent");
       }
       if (
         cmd.operation === "select" &&
-        el instanceof HTMLSelectElement &&
+        el.localName === "select" &&
         [...el.options].some((o) => o.value === cmd.value && !o.disabled)
       ) {
         showCursor(el, false);
         el.value = cmd.value;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+        const view = el.ownerDocument.defaultView;
+        el.dispatchEvent(new view.Event("input", { bubbles: true }));
+        el.dispatchEvent(new view.Event("change", { bubbles: true }));
         return result(true, "选择已发出，请重新观察结果", "sent");
       }
       return result(false, "控件不支持此操作");
     }
-    port.postMessage({ type: "ready", origin: location.origin });
+    port.postMessage({ type: "ready", origin: location.origin, scoped: Boolean(scoped) });
     port.onMessage.addListener((message) => {
       if (message.type === "clear-cursor") {
         cursorAllowed = false;
@@ -684,12 +797,38 @@
         marker?.style.removeProperty("visibility");
         return;
       }
+      if (message.type === "confirm-point") {
+        let checked;
+        try {
+          checked = verifyPoint();
+        } catch {
+          checked = staleTarget();
+        }
+        port.postMessage({
+          type: "reply",
+          id: message.id,
+          ...(checked.input ? checked : { result: checked })
+        });
+        if (!checked.input) pendingCheck = undefined;
+        return;
+      }
       if (message.type === "input-done") {
+        if (message.verify) {
+          let feedback;
+          try {
+            feedback = verifyInput();
+          } catch {
+            feedback = { ...result(true, "已派发，请重新观察", "sent"), requiresObservation: true };
+          }
+          port.postMessage({ type: "reply", id: message.id, result: feedback });
+        }
         // Events the input caused can still arrive just after the worker's last command.
         agentInputUntil = performance.now() + 300;
         return;
       }
       if (message.type !== "command") return;
+      modern = Boolean(message.scoped && scoped);
+      pendingCheck = undefined;
       if (["hold", "brief", "none"].includes(message.cursor)) {
         cursorAllowed = message.cursor !== "none";
         brief = message.cursor === "brief";

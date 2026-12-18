@@ -1,5 +1,5 @@
 import { createBrowserGrant } from "./browser-grant.js";
-import { createBrowserGrant as createMacGrant } from "./macos-grant.js";
+import { identity, pageResult } from "./page-identity.js";
 import { connectConversations } from "./browser-connection.js";
 import {
   attachInput,
@@ -16,9 +16,8 @@ const host = "com.formicand.browser_handoff";
 const owners = new Map();
 const groupColors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"];
 // What each Formicand conversation left in this browser: its tab group and working pages, with
-// their page IDs and the user tab each copy was made from. A later connection of the same
-// conversation, such as after the Agent released control, resumes from it: the old page IDs
-// still work and the source tabs stay out of the list, so nothing is copied a second time.
+// the user tab each copy was made from. Reconnects can recover the group and reuse the
+// working tab. Only legacy receivers reuse the old logical page ID.
 const records = new Map();
 // Working tab -> its group, across conversations. A group name alone can also belong to a user tab.
 const copies = new Map();
@@ -85,7 +84,8 @@ const connections = connectConversations({
   version,
   updatePopup,
   start: ({ id: task, label, taskKey }, ended) =>
-    (macOS ? createMacGrant : createBrowserGrant)({
+    createBrowserGrant({
+      macOS,
       host,
       version,
       task,
@@ -129,6 +129,7 @@ function postState(s) {
   if (s.registry.get(s.tabId) !== s || s.opening) return;
   s.native.postMessage({
     type: "tab",
+    ...identity(s),
     pageId: s.id,
     origin: s.origin,
     url: s.url,
@@ -141,7 +142,7 @@ function reply(s, id, result) {
   s.navigating = null;
   s.download?.stop();
   s.download = null;
-  s.native.postMessage({ type: "reply", id, result });
+  s.native.postMessage({ type: "reply", id, result: pageResult(s, result) });
 }
 // A click, key or address that starts a navigation has done its job; only the old document is gone.
 function navigated(s, text) {
@@ -173,13 +174,22 @@ const inputDone = {
 async function trustedInput(s, id, input, epoch) {
   let text;
   try {
+    if (input.verify && input.kind === "click") s.navigating = "点击后页面跳转，请重新观察。";
     text = await performInput(s.tabId, input, macOS);
   } catch (error) {
     reply(s, id, failure("输入可能只发出了一部分（" + errorText(error) + "），请重新观察", "unknown"));
     return;
-  } finally {
-    s.page?.postMessage({ type: "input-done" });
   }
+  if (s.epoch !== epoch || s.current !== id || !s.page) return;
+  if (input.prepare) {
+    // Moving over a virtual row can change the target. The page must confirm
+    // the exact hit and state again before the debugger presses any button.
+    s.page.postMessage({ type: "confirm-point", id });
+    return;
+  }
+  if (input.verify) s.navigating = inputDone[s.operation];
+  s.page.postMessage({ type: "input-done", id, verify: input.verify === true });
+  if (input.verify) return;
   if (s.download) await downloaded(s, id);
   else if (s.epoch === epoch)
     reply(s, id, { ok: true, text: text ?? inputDone[s.operation], dispatchStatus: "sent" });
@@ -274,8 +284,13 @@ async function groupCopy(s, groupName) {
       const group = saved >= 0 ? await chrome.tabGroups.get(saved).catch(() => null) : null;
       if (group?.windowId === s.windowId) existing = saved;
     }
-    // A later request of the same Task keeps its group under the name it asks for now.
-    if (existing >= 0 && groupName && (await chrome.tabGroups.get(existing)).title !== groupName)
+    // Keep an existing group title, including any change the user made to it.
+    if (
+      !s.features.includes("pageIdentity") &&
+      existing >= 0 &&
+      groupName &&
+      (await chrome.tabGroups.get(existing)).title !== groupName
+    )
       await chrome.tabGroups.update(existing, { title: groupName });
     const groupId = await chrome.tabs.group({
       tabIds: s.tabId,
@@ -285,7 +300,11 @@ async function groupCopy(s, groupName) {
     await rememberPage(s);
     if (existing < 0)
       await chrome.tabGroups.update(groupId, {
-        title: groupName || "Formicand · " + s.label.slice(0, 35),
+        title:
+          groupName ||
+          (s.features.includes("pageIdentity")
+            ? "Formicand " + s.id.slice(0, 4)
+            : "Formicand · " + s.label.slice(0, 35)),
         color: macOS ? groupColors[Math.floor(Math.random() * groupColors.length)] : "cyan"
       });
   });
@@ -323,7 +342,7 @@ async function bind(s) {
   if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({
     target: { tabId: s.tabId },
-    files: ["page.js"]
+    files: s.features.includes("scopedObserve") ? ["scoped-observation.js", "page.js"] : ["page.js"]
   });
   if (!current()) return;
   const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
@@ -337,6 +356,7 @@ async function bind(s) {
         return;
       }
       s.ready = true;
+      s.scoped = message.scoped === true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
       if (macOS && s.nativeInput) {
@@ -407,6 +427,13 @@ async function dispatch(s, message) {
       return;
     }
     const { operation } = message.command;
+    if (
+      (message.command.desiredChecked !== undefined || message.command.query || message.command.cursor) &&
+      !s.scoped
+    ) {
+      reply(s, message.id, failure("当前网页脚本不支持此操作，请刷新工作页后重试"));
+      return;
+    }
     // Input moves the page on, so coordinates read before it no longer hold.
     const shot = s.shot;
     if (operation in inputDone) s.shot = null;
@@ -427,7 +454,7 @@ async function dispatch(s, message) {
     // Watch before the click, so a download that starts at once is not missed.
     if (message.command.expectDownload === true) s.download = watchDownload(s.origin);
     s.navigating =
-      operation === "click" || operation === "click_at"
+      (operation === "click" && message.command.desiredChecked === undefined) || operation === "click_at"
         ? "已点击，页面随即跳转。请观察新页面。"
         : operation === "press"
           ? "按键后页面跳转，请观察新页面。"
@@ -435,6 +462,7 @@ async function dispatch(s, message) {
     s.page.postMessage({
       ...message,
       trusted,
+      scoped: s.features.includes("scopedObserve"),
       cursor: !macOS ? "brief" : suppressed ? "none" : "hold"
     });
   } catch {

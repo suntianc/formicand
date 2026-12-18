@@ -381,7 +381,7 @@ export async function performInput(tabId, input, mac) {
     send(tabId, "Input.dispatchMouseEvent", { type, x: input.x, y: input.y, ...extra });
   const click = async () => {
     const button = input.button ?? "left";
-    await mouse("mouseMoved", { button: "none" });
+    if (!input.positioned) await mouse("mouseMoved", { button: "none" });
     for (let count = 1; count <= (input.double ? 2 : 1); count++) {
       await mouse("mousePressed", { button, buttons: button === "right" ? 2 : 1, clickCount: count });
       await pause(30);

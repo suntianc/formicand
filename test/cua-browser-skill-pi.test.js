@@ -65,7 +65,7 @@ test(
         await state.tab.getByLabel("Name").fill("Script Flow");
         await state.tab.getByRole("button", {name: "Save"}).click();
         const waited = await state.tab.getByText("Saved Script Flow").waitFor({timeoutMs: 1000});
-        const downloaded = await state.tab.getByRole("link", {name: "Download report"}).click({expectDownload: true});
+        const downloaded = await state.tab.getByRole("link", {name: "Download report"}).click({expectDownload: true,observation:"both"});
         return {waitStatus: waited.status, download: downloaded.download, imageRef: state.tab.observation.imageRef};
       `
             }
@@ -181,7 +181,15 @@ test(
     assert.equal(image.record.source.kind, "browser");
     assert.equal(image.record.width, 1280);
     const history = await archive.list({ limit: 50 });
-    assert.ok(history.length >= 6);
+    // Opening and observing explicitly retain visual feedback. The three
+    // intermediate semantic steps skip PNGs, and the download opts into one.
+    assert.ok(results[2].value.imageRef);
+    assert.deepEqual(
+      results[3].calls.map((c) => Boolean(c.imageRef)),
+      [false, false, false, true]
+    );
+    assert.equal(results[3].visualFeedback.delivered, 1);
+    assert.equal(history.length, 4);
     assert.ok(JSON.stringify(provider.requests[4].body.messages).includes("data:image/png;base64,"));
     assert.equal(
       results.some((result) => /"image":"[A-Za-z0-9+/]/.test(JSON.stringify(result))),

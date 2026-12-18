@@ -55,7 +55,7 @@ test(
         name: "cua_script",
         params: {
           code: "await state.win.act({type:'type',text:'late input'}); await state.win.act({type:'type',text:'never input'});",
-          timeoutMs: 100
+          timeoutMs: 1500
         }
       },
       {
@@ -143,7 +143,7 @@ test(
           }),
           act: async (selected, action, _frame, signal) => {
             started.push(action);
-            if (action.text === "late input") await delay(1000, undefined, { signal });
+            if (action.text === "late input") await delay(3500, undefined, { signal });
             signal.throwIfAborted();
             effects.push({ selected, action });
           }
@@ -200,6 +200,11 @@ test(
       assert.equal(first.dispatchStatus, "sent");
       assert.equal(cancelled.errorCode, "script_timeout");
       assert.equal(cancelled.dispatchStatus, "unknown");
+      const interruptedId = cancelled.calls.find((call) => call.requestId)?.requestId;
+      assert.ok(interruptedId);
+      const receipts = dashboard.routePorts.computer.access("cua-script-agent").inputReceipts;
+      assert.ok(receipts.some((receipt) => receipt.requestId === interruptedId));
+      assert.equal(JSON.stringify(receipts).includes("late input"), false);
       assert.equal(cancelled.vmReset, true);
       assert.equal(cancelled.requiresObservation, true);
       const detail = await (await fixtureFetch(`${base}/api/tasks/cua-script-agent`)).json();

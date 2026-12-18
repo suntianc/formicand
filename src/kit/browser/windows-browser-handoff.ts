@@ -4,6 +4,18 @@ import { mkdir, readFile, unlink } from "node:fs/promises";
 import { createServer, type Socket, type Server } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import {
+  checkPageCommand,
+  desiredChecked,
+  identityFields,
+  negotiatedPageCapabilities,
+  observationResult,
+  observeFields,
+  pageCapabilities,
+  validClick,
+  validObservation,
+  type PageCapability
+} from "./browser-observation.js";
 import { replaceFile } from "../replace-file.js";
 import { expectDownload, handoffMedia, pageInput } from "./browser-handoff-input.js";
 import {
@@ -38,7 +50,10 @@ export const handoffCommand = z.discriminatedUnion("operation", [
       timeoutMs: z.number().int().min(1).max(120000).optional()
     })
     .strict(),
-  z.object({ operation: z.literal("observe"), pageId }).strict(),
+  z
+    .object({ operation: z.literal("observe"), pageId, ...observeFields })
+    .strict()
+    .refine(validObservation, "原页读取请指定可见范围或唯一字段，续读只传 cursor"),
   z.object({ operation: z.literal("show"), pageId }).strict(),
   z
     .object({
@@ -47,9 +62,11 @@ export const handoffCommand = z.discriminatedUnion("operation", [
       elementId,
       button: z.enum(["left", "right"]).optional(),
       double: z.boolean().optional(),
-      expectDownload
+      expectDownload,
+      desiredChecked
     })
-    .strict(),
+    .strict()
+    .refine(validClick, "指定状态只支持单次左键点击"),
   z.object({ operation: z.literal("hover"), pageId, elementId }).strict(),
   ...pageInput(elementId, pageId),
   z.object({ operation: z.literal("fill"), pageId, elementId, value: z.string().max(4000) }).strict(),
@@ -75,7 +92,8 @@ const replyMessage = z
         text: z.string().max(30000),
         dispatchStatus: z.enum(["sent", "not_sent", "unknown"]),
         pageId: pageId.optional(),
-        ...handoffMedia
+        ...handoffMedia,
+        ...observationResult
       })
       .strict()
   })
@@ -83,6 +101,7 @@ const replyMessage = z
 type Reply = z.infer<typeof replyMessage>["result"];
 const version = z.string().regex(/^\d+(?:\.\d+){0,3}$/);
 const tabMetadata = z.object({
+  ...identityFields,
   pageId,
   origin: z.string().url().max(2048),
   title: z.string().max(256),
@@ -96,6 +115,7 @@ const browserMessage = z.discriminatedUnion("type", [
 ]);
 type ListedTab = z.infer<typeof tabMetadata>;
 type Page = {
+  capabilities: PageCapability[];
   tabs: Map<string, ListedTab>;
   version?: string;
   browserName?: string;
@@ -242,6 +262,7 @@ export class BrowserHandoff {
     this.sockets.add(socket);
     let authenticated = false;
     let extensionVersion: string | undefined;
+    let capabilities: PageCapability[] = [];
     let browserName: string | undefined;
     let page: Page | undefined;
     socket.setTimeout(5000, () => socket.destroy());
@@ -262,18 +283,24 @@ export class BrowserHandoff {
           return;
         }
         authenticated = true;
-        socket.write(handoffFrame({ type: "connected", protocol: 2 }));
+        socket.write(handoffFrame({ type: "connected", protocol: 2, capabilities: pageCapabilities }));
         return;
       }
       this.lastHeartbeatAt = new Date().toISOString();
       if (!page) {
         const client = z
-          .object({ type: z.literal("client"), version, browserName: z.enum(["Edge", "Chrome"]).optional() })
+          .object({
+            type: z.literal("client"),
+            version,
+            capabilities: z.array(z.string().max(64)).max(32).optional(),
+            browserName: z.enum(["Edge", "Chrome"]).optional()
+          })
           .strict()
           .safeParse(message);
         if (client.success) {
           extensionVersion = this.extensionVersion = client.data.version;
           browserName = client.data.browserName;
+          capabilities = negotiatedPageCapabilities(client.data.capabilities);
           return;
         }
       }
@@ -282,18 +309,28 @@ export class BrowserHandoff {
         const data = browser.data;
         if (data.type === "browser") {
           if (!page) {
-            page = { id: randomUUID(), socket, version: extensionVersion, browserName, tabs: new Map() };
+            page = {
+              id: randomUUID(),
+              socket,
+              version: extensionVersion,
+              browserName,
+              tabs: new Map(),
+              capabilities
+            };
             this.peers.set(page.id, page);
             this.disconnected = false;
             socket.setTimeout(0);
-            socket.write(handoffFrame({ type: "browser-ready" }));
+            socket.write(
+              handoffFrame({ type: "browser-ready", ...(capabilities.length && { capabilities }) })
+            );
           }
         } else if (!page) {
           socket.destroy();
         } else if (data.type === "removed") {
           page.tabs.delete(data.pageId);
         } else if (data.type === "tab") {
-          const { pageId: id, origin, title, url } = data;
+          const { type: _type, ...tab } = data;
+          const { pageId: id, origin } = tab;
           const u = new URL(origin);
           if (
             !["http:", "https:"].includes(u.protocol) ||
@@ -304,7 +341,7 @@ export class BrowserHandoff {
             socket.destroy();
             return;
           }
-          page.tabs.set(id, { pageId: id, origin, title, ...(url ? { url } : {}) });
+          page.tabs.set(id, tab);
           this.notifyReady();
         }
         return;
@@ -327,7 +364,11 @@ export class BrowserHandoff {
   }
   private modelPages() {
     return [...this.peers.values()].flatMap((p) =>
-      [...p.tabs.values()].map((t) => ({ ...t, ...(p.browserName ? { browserId: p.id } : {}) }))
+      [...p.tabs.values()].map((t) => ({
+        ...t,
+        pageKind: t.pageKind ?? "unknown",
+        ...(p.browserName ? { browserId: p.id } : {})
+      }))
     );
   }
   private notifyReady() {
@@ -374,7 +415,7 @@ export class BrowserHandoff {
       pages,
       browsers: [...this.peers.values()]
         .filter((p) => p.browserName)
-        .map((p) => ({ browserId: p.id, name: p.browserName })),
+        .map((p) => ({ browserId: p.id, name: p.browserName, capabilities: p.capabilities })),
       receiver: this.label,
       status,
       nativeHostInstalled,
@@ -443,6 +484,8 @@ export class BrowserHandoff {
     }
     if (!page || this.closed) throw new Error("标签页标识已失效，请重新 list 并 observe 后再操作");
     if (page.pending) throw new Error("此页仍有操作执行中");
+    const denied = checkPageCommand(command, page.capabilities, page.tabs);
+    if (denied) return denied;
     const uploads = command.operation === "upload" ? await readUploads(this.files, command.paths) : undefined;
     signal?.throwIfAborted();
     if (page.socket.destroyed) throw Error("浏览器连接中断，请重新观察");
@@ -464,11 +507,17 @@ export class BrowserHandoff {
       };
       page.pending = { id, finish };
       signal?.addEventListener("abort", stop, { once: true });
-      const input =
-        command.operation === "upload" && uploads
-          ? writeUploadParts(page.socket, id, command, uploads)
-          : command;
-      writeMessage(page.socket, { type: "command", id, command: input });
+      try {
+        const input =
+          command.operation === "upload" && uploads
+            ? writeUploadParts(page.socket, id, command, uploads)
+            : command;
+        writeMessage(page.socket, { type: "command", id, command: input });
+      } catch (error) {
+        if (error instanceof Error && error.message === "浏览器消息过长")
+          finish({ ok: false, text: error.message, dispatchStatus: "not_sent" });
+        else stop();
+      }
     });
     if (result.ok && result.download) {
       if (!expectFile)
@@ -476,6 +525,8 @@ export class BrowserHandoff {
       const { download, ...reply } = result;
       return saveHandoffDownload(this.files, page.socket, reply, download, startedAt, signal);
     }
+    if (command.operation === "observe" && !page.capabilities.includes("pageIdentity"))
+      return { ...result, pageKind: "unknown" };
     return result;
   }
   async close() {

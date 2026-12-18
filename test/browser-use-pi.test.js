@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { runBrowserMain } from "./fixtures/browser-main.mjs";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
@@ -15,7 +14,7 @@ import { withoutMainState } from "./fixtures/main-state.mjs";
 
 const executable = installedChromium(chromium.executablePath());
 const browserTestOptions = browserOptions(executable);
-const exec = promisify(execFile);
+
 test(
   "real Main Pi → owned Chromium → semantic action → downloaded file and archived PNG feedback",
   { ...browserTestOptions, timeout: 60000 },
@@ -118,52 +117,15 @@ test(
       return { text: "BROWSER_PI_VERIFIED" };
     });
     t.after(() => provider.close());
-    const configPath = join(root, "config.json");
-    await writeFile(
-      configPath,
-      JSON.stringify({
-        baseUrl: provider.baseUrl,
-        apiKey: "local-browser-fixture",
-        model: "fixture",
-        supportsImages: true,
-        reasoningEffort: "off",
-        supportsReasoningEffort: false
-      })
-    );
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) => !/^(FORMICAND_|PI_|FORMICAND_)/.test(name))
-    );
-    const pending = exec(
-      process.execPath,
-      [
-        "scripts/start-pi.mjs",
-        "--print",
-        "--mode",
-        "json",
-        "Open the test page, save input, wait for result, download and verify its screenshot."
-      ],
-      {
-        cwd: resolve("."),
-        timeout: 45000,
-        maxBuffer: 16 * 1024 * 1024,
-        env: {
-          ...env,
-          FORMICAND_CONFIG: configPath,
-          FORMICAND_PROJECT_DIR: project,
-          FORMICAND_WORKSPACE: workspace,
-          FORMICAND_AGENT_LAUNCH: "1",
-          FORMICAND_TASK_ID: "browser-task",
-          FORMICAND_RUN_ID: "browser-run",
-          FORMICAND_BROWSER_EXECUTABLE: executable,
-          PI_CODING_AGENT_DIR: join(root, "pi"),
-          FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-          FORMICAND_DISABLE_SESSION_TITLES: "1",
-          PI_OFFLINE: "1"
-        }
-      }
-    );
-    pending.child.stdin.end();
-    const { stdout, stderr } = await pending;
+    const { stdout, stderr } = await runBrowserMain({
+      executable,
+      root,
+      project,
+      workspace,
+      provider,
+      supportsImages: true,
+      prompt: "Open the test page, save input, wait for result, download and verify its screenshot."
+    });
     assert.ok(stdout.includes("BROWSER_PI_VERIFIED"), stderr);
     assert.equal(provider.requests.length, process.platform === "darwin" ? 14 : 13);
     const results = provider.requests.slice(1).map((request) => {
@@ -209,5 +171,67 @@ test(
     );
     assert.ok(JSON.stringify(provider.requests[6].body.messages).includes("data:image/png;base64,"));
     assert.ok(provider.requests[1].body.tools.some((tool) => tool.function.name === "browser_open"));
+  }
+);
+
+test(
+  "text-only Main drives a real Chromium form in QuickJS without sending images and rejects image branches",
+  { ...browserTestOptions, timeout: 60000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-text-chromium-"));
+    const fixture = await browserFixture(),
+      project = join(root, "project"),
+      workspace = join(root, "workspace");
+    t.after(async () => {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    await mkdir(project);
+    await mkdir(workspace);
+    const provider = await modelProtocolFixture("openai-completions", (_body, requests) => {
+      if (requests.length === 1)
+        return { name: "enable_tools", arguments: { groups: ["browser", "cua", "images"] } };
+      if (requests.length === 2)
+        return {
+          name: "cua_script",
+          arguments: {
+            code: `
+    const tab=await cua.browser.open(${JSON.stringify(fixture.url)});
+    await tab.getByLabel('Name').fill('No pixels');
+    await tab.getByRole('button',{name:'Save'}).click();
+    const saved=tab.observation.ariaSnapshot;
+    const refused=await tab.clickAt(4,4).catch(e=>e.errorCode);
+    const image=await cua.emitImage('img_11111111-1111-4111-8111-111111111111').catch(e=>e.errorCode);
+    return {saved,refused,image};`
+          }
+        };
+      return { text: "TEXT_BROWSER_VERIFIED" };
+    });
+    t.after(() => provider.close());
+    const { stdout, stderr } = await runBrowserMain({
+      executable,
+      root,
+      project,
+      workspace,
+      provider,
+      supportsImages: false,
+      prompt: "Complete the test form using semantic actions."
+    });
+    assert.ok(stdout.includes("TEXT_BROWSER_VERIFIED"), stderr);
+    assert.equal(provider.requests.length, 3);
+    const request = provider.requests.at(-1).body;
+    const names = request.tools.map((tool) => tool.function.name);
+    assert.ok(names.includes("browser_act") && names.includes("cua_script"));
+    assert.ok(!names.includes("read_image"));
+    const script = JSON.parse(
+      withoutMainState(request.messages.findLast((message) => message.role === "tool").content)
+    );
+    assert.equal(script.vmReset, false, JSON.stringify(script));
+    assert.match(script.value.saved, /Saved No pixels/);
+    assert.equal(script.value.refused, "image_input_required");
+    assert.equal(script.value.image, "image_input_required");
+    assert.equal(script.visualFeedback.delivered, 0);
+    assert.equal(script.calls.filter((call) => call.imageRef).length, 0);
+    assert.doesNotMatch(JSON.stringify(request.messages), /data:image/);
   }
 );

@@ -1,4 +1,4 @@
-import { setImmediate as yieldToHost } from "node:timers/promises";
+import { setImmediate as yieldToHost, setTimeout as delay } from "node:timers/promises";
 import {
   newQuickJSWASMModuleFromVariant,
   type QuickJSContext,
@@ -7,6 +7,9 @@ import {
   type QuickJSHandle
 } from "quickjs-emscripten";
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
+import { randomUUID } from "node:crypto";
+import { scriptInput } from "../kit/computer/computer-after.js";
+import { maySendInput } from "../kit/computer/input-effects.js";
 import { installCuaGuest } from "./cua-script-guest.js";
 
 const QuickJS = await newQuickJSWASMModuleFromVariant(variant);
@@ -36,8 +39,15 @@ export type CuaScriptDispatcher = (
   signal: AbortSignal
 ) => Promise<CuaScriptToolResult>;
 type CallSummary = {
+  step: number;
+  action?: string;
   toolName: string;
   operation?: string;
+  requestId?: string;
+  checkStatus?: string;
+  next?: string;
+  currentTarget?: { kind: "window"; sessionId: string } | { kind: "page"; pageId: string } | null;
+  requiresObservation?: boolean;
   status: "pending" | "completed" | "error";
   dispatchStatus?: string;
   errorCode?: string;
@@ -79,12 +89,8 @@ const HOST_TOOLS = new Set([
   "browser_close",
   "browser_handoff"
 ]);
-const MUTATIONS = new Set(["computer_act", "computer_open_app", "browser_act", "browser_open"]);
-// Extension reads (list, observe, show) send no page input.
-const HANDOFF_MUTATIONS = new Set(["open", "click", "fill", "select", "paste"]);
 const mutates = (call: Pick<CallSummary, "toolName" | "operation">) =>
-  MUTATIONS.has(call.toolName) ||
-  (call.toolName === "browser_handoff" && HANDOFF_MUTATIONS.has(call.operation ?? ""));
+  maySendInput(call.toolName, call.operation);
 const imageRefPattern = /^img_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 class ScriptFailure extends Error {
   constructor(
@@ -132,8 +138,33 @@ function summarize(summary: CallSummary, value: Record<string, unknown>) {
     value.observation && typeof value.observation === "object"
       ? (value.observation as Record<string, unknown>)
       : value;
-  const session =
-    value.session && typeof value.session === "object" ? (value.session as Record<string, unknown>) : value;
+  if (typeof value.requiresObservation === "boolean") summary.requiresObservation = value.requiresObservation;
+  if (
+    value.check &&
+    typeof value.check === "object" &&
+    "status" in value.check &&
+    typeof value.check.status === "string"
+  )
+    summary.checkStatus = value.check.status.slice(0, 64);
+  if (typeof value.next === "string") summary.next = value.next.slice(0, 64);
+  const current = value.currentTarget;
+  if (current === null) summary.currentTarget = null;
+  else if (
+    current &&
+    typeof current === "object" &&
+    "sessionId" in current &&
+    typeof current.sessionId === "string"
+  )
+    summary.currentTarget = { kind: "window", sessionId: current.sessionId.slice(0, 256) };
+  else if (
+    current &&
+    typeof current === "object" &&
+    "pageId" in current &&
+    typeof current.pageId === "string"
+  )
+    summary.currentTarget = { kind: "page", pageId: current.pageId.slice(0, 256) };
+  const target = value.followedWindow ?? value.session;
+  const session = target && typeof target === "object" ? (target as Record<string, unknown>) : value;
   for (const field of ["dispatchStatus", "errorCode"] as const)
     if (typeof value[field] === "string") summary[field] = String(value[field]).slice(0, 128);
   if (typeof session.sessionId === "string") summary.sessionId = session.sessionId.slice(0, 256);
@@ -173,8 +204,8 @@ export class CuaScriptController {
       Boolean(
         this.active &&
         (this.active.signal.aborted ||
-          Date.now() >= this.active.deadline ||
-          Date.now() >= this.active.cpuDeadline)
+          performance.now() >= this.active.deadline ||
+          performance.now() >= this.active.cpuDeadline)
       )
     );
     // No module loader, host eval, filesystem, Node objects or network are exposed.
@@ -221,6 +252,8 @@ export class CuaScriptController {
       context = this.context!;
     if (!cell?.accepting || cell.signal.aborted)
       throw new ScriptFailure("cancelled", "CUA cell is no longer active");
+    const poll = name === "__poll_observe";
+    if (poll) name = "browser_handoff";
     if (
       (!HOST_TOOLS.has(name) && name !== "__emit_image") ||
       cell.calls.length >= CUA_SCRIPT_LIMITS.hostCalls
@@ -241,8 +274,17 @@ export class CuaScriptController {
     )
       throw new ScriptFailure("invalid_argument", "emitImage accepts only a Task imageRef");
     const toolName = name === "__emit_image" ? "read_image" : name;
-    const operation = (params as Record<string, unknown>).operation;
+    const { operation, pageId, sessionId, action, after } = params as Record<string, unknown>;
+    if (poll && operation !== "observe")
+      throw new ScriptFailure("tool_not_allowed", "Polling is for observations only");
     const summary: CallSummary = {
+      step: cell.calls.length + 1,
+      ...(typeof pageId === "string" && { pageId: pageId.slice(0, 128) }),
+      ...(typeof sessionId === "string" && { sessionId: sessionId.slice(0, 128) }),
+      ...(typeof action === "object" &&
+        action &&
+        "type" in action &&
+        typeof action.type === "string" && { action: action.type.slice(0, 32) }),
       toolName,
       ...(toolName === "browser_handoff" && typeof operation === "string"
         ? { operation: operation.slice(0, 32) }
@@ -262,9 +304,33 @@ export class CuaScriptController {
         cell.signal.throwIfAborted();
         if (!cell.accepting || this.active !== cell)
           throw new ScriptFailure("cancelled", "CUA cell is no longer active");
+        if (poll) {
+          const pause = "pauseMs" in params ? params.pauseMs : 125;
+          if ("pauseMs" in params) delete (params as Record<string, unknown>).pauseMs;
+          const ms =
+            typeof pause === "number" && Number.isInteger(pause) ? Math.max(1, Math.min(750, pause)) : 125;
+          await delay(ms, undefined, { signal: cell.signal });
+        }
+        if (mutating) {
+          const wait =
+            after && typeof after === "object" && "kind" in after && after.kind === "condition"
+              ? "timeoutMs" in after && typeof after.timeoutMs === "number"
+                ? Math.min(14500, after.timeoutMs)
+                : 5000
+              : 0;
+          if (cell.deadline - performance.now() < 500 + wait)
+            throw new ScriptFailure(
+              "budget_exhausted",
+              "CUA cell lacks time for the next input and its check"
+            );
+        }
         started = true;
         if (mutating) summary.dispatchStatus = "unknown";
-        const result = await cell.dispatcher(toolName, params as Record<string, unknown>, cell.signal);
+        const run = () => cell.dispatcher(toolName, params as Record<string, unknown>, cell.signal);
+        if (toolName === "computer_act") summary.requestId = randomUUID();
+        const result = await (summary.requestId
+          ? scriptInput.run({ requestId: summary.requestId, deadline: cell.deadline }, run)
+          : run());
         received = true;
         // Record certainty before processing images/large metadata or touching the guest.
         const direct = result.details;
@@ -335,7 +401,7 @@ export class CuaScriptController {
     return deferred.handle;
   }
   private slice<T>(cell: Cell, work: () => T): T {
-    cell.cpuDeadline = Math.min(cell.deadline, Date.now() + CUA_SCRIPT_LIMITS.cpuSliceMs);
+    cell.cpuDeadline = Math.min(cell.deadline, performance.now() + CUA_SCRIPT_LIMITS.cpuSliceMs);
     return work();
   }
   private guestError(handle: QuickJSHandle): Record<string, unknown> {
@@ -347,7 +413,8 @@ export class CuaScriptController {
       if (result.error) {
         result.error.dispose();
         return {
-          message: this.active && Date.now() >= this.active.cpuDeadline ? "interrupted" : "CUA script failed"
+          message:
+            this.active && performance.now() >= this.active.cpuDeadline ? "interrupted" : "CUA script failed"
         };
       }
       try {
@@ -366,8 +433,11 @@ export class CuaScriptController {
     signal?: AbortSignal
   ): Promise<CuaScriptResult> {
     const version = this.epoch;
-    // eslint-disable-next-line no-restricted-syntax -- 上一次脚本执行的失败已返回给它的调用方，这里只需保证后续脚本仍能排队执行
-    const result = this.tail.catch(() => {}).then(() => this.run(input, dispatcher, signal, version));
+    const queuedAt = performance.now();
+    const result = this.tail
+      // eslint-disable-next-line no-restricted-syntax -- 上一次脚本执行的失败已返回给它的调用方，这里只需保证后续脚本仍能排队执行
+      .catch(() => {})
+      .then(() => this.run(input, dispatcher, signal, version, queuedAt));
     this.tail = result;
     return result;
   }
@@ -375,7 +445,8 @@ export class CuaScriptController {
     input: { code: string; timeoutMs?: number },
     dispatcher: CuaScriptDispatcher,
     signal: AbortSignal | undefined,
-    version: number
+    version: number,
+    queuedAt: number
   ): Promise<CuaScriptResult> {
     let cell: Cell | undefined, promise: QuickJSHandle | undefined;
     let succeeded = false;
@@ -394,13 +465,16 @@ export class CuaScriptController {
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > CUA_SCRIPT_LIMITS.maxTimeoutMs)
         throw new ScriptFailure("invalid_argument", "CUA timeout must be 1 to 60000 ms");
       signal?.throwIfAborted();
+      const deadline = queuedAt + timeoutMs;
+      if (performance.now() >= deadline)
+        throw new ScriptFailure("budget_exhausted", "CUA cell budget exhausted in queue");
       this.initialize();
       const abort = new AbortController();
       const combined = AbortSignal.any([abort.signal, ...(signal ? [signal] : [])]);
       cell = {
         abort,
         signal: combined,
-        deadline: Date.now() + timeoutMs,
+        deadline,
         cpuDeadline: Infinity,
         accepting: true,
         dispatcher,
@@ -416,7 +490,7 @@ export class CuaScriptController {
       this.active = cell;
       timer = setTimeout(
         () => abort.abort(new ScriptFailure("script_timeout", "CUA cell timed out")),
-        timeoutMs
+        Math.max(1, deadline - performance.now())
       );
       const context = this.context!,
         runtime = this.runtime!;
@@ -500,7 +574,7 @@ export class CuaScriptController {
       const errorCode = cell?.signal.aborted
         ? cell.signal.reason?.errorCode || "cancelled"
         : interrupted
-          ? Date.now() >= cell!.deadline
+          ? performance.now() >= cell!.deadline
             ? "script_timeout"
             : "cpu_budget_exceeded"
           : typeof failure.metadata?.errorCode === "string"

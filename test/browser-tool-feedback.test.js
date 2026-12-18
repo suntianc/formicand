@@ -37,7 +37,10 @@ test(
       tools.get(name).execute("browser-text-only", params, new AbortController().signal, () => {}, {
         model: { input }
       });
-    const opened = await execute("browser_open", { url: fixture.url, observation: "aria" });
+    const opened = await execute("browser_open", { url: fixture.url });
+    assert.match(opened.details.ariaSnapshot, /Save/);
+    assert.equal(opened.details.observationId, undefined);
+    assert.equal(opened.details.imageRef, undefined);
     const pageId = opened.details.pageId;
     for (const action of [
       { type: "click_at", x: 40, y: 40 },

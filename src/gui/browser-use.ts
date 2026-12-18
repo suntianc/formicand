@@ -9,6 +9,7 @@ import {
   type Browser,
   type BrowserContext,
   type Download,
+  type ElementHandle,
   type Frame,
   type Locator,
   type Page
@@ -211,60 +212,68 @@ export class BrowserUse {
           dispatched = "sent";
           combined.throwIfAborted();
         } else {
-          const target = await this.locator(page, action.target);
-          await this.unique(target);
-          if (action.type === "click") {
-            await target.click({ trial: true, timeout: remaining(), signal: combined });
-            const listening = new AbortController();
-            let received: Download | undefined;
-            if (action.expectDownload) this.expectedDownloads.add(page);
-            // Register before input so an immediate download cannot be missed.
-            const pending = action.expectDownload
-              ? page
-                  .waitForEvent("download", {
-                    timeout: remaining(),
-                    signal: AbortSignal.any([combined, listening.signal])
-                  })
-                  .then(
-                    (item) => {
-                      received = item;
-                      return { item };
-                    },
-                    (error) => ({ error })
-                  )
-              : undefined;
-            try {
-              dispatched = "unknown";
-              await target.click({ timeout: remaining(), signal: combined });
-              dispatched = "sent";
-              if (pending) {
-                const event = await pending;
-                if ("error" in event)
-                  throw new BrowserUseError(
-                    "download_timeout",
-                    "Expected download did not arrive; input was sent. Reobserve before any further action.",
-                    "sent",
-                    true
-                  );
-                download = await this.saveDownload(event.item, combined);
+          const binding = await this.actionTarget(page, action.target, end, combined);
+          const target = binding.target;
+          try {
+            if (action.type === "click") {
+              await target.click({ trial: true, timeout: remaining(), signal: combined });
+              await binding.validate();
+              const listening = new AbortController();
+              let received: Download | undefined;
+              if (action.expectDownload) this.expectedDownloads.add(page);
+              // Register before input so an immediate download cannot be missed.
+              const pending = action.expectDownload
+                ? page
+                    .waitForEvent("download", {
+                      timeout: remaining(),
+                      signal: AbortSignal.any([combined, listening.signal])
+                    })
+                    .then(
+                      (item) => {
+                        received = item;
+                        return { item };
+                      },
+                      (error) => ({ error })
+                    )
+                : undefined;
+              try {
+                dispatched = "unknown";
+                await target.click({ timeout: remaining(), signal: combined });
+                dispatched = "sent";
+                if (pending) {
+                  const event = await pending;
+                  if ("error" in event)
+                    throw new BrowserUseError(
+                      "download_timeout",
+                      "Expected download did not arrive; input was sent. Reobserve before any further action.",
+                      "sent",
+                      true
+                    );
+                  download = await this.saveDownload(event.item, combined);
+                }
+              } finally {
+                listening.abort();
+                this.expectedDownloads.delete(page);
+                // eslint-disable-next-line no-restricted-syntax -- 下载已落盘或操作已失败；取消未保存的下载属清理，失败不影响已经确定的返回或抛出结果
+                if (received && !download) await received.cancel().catch(() => {});
               }
-            } finally {
-              listening.abort();
-              this.expectedDownloads.delete(page);
-              // eslint-disable-next-line no-restricted-syntax -- 下载已落盘或操作已失败；取消未保存的下载属清理，失败不影响已经确定的返回或抛出结果
-              if (received && !download) await received.cancel().catch(() => {});
+            } else {
+              await target.waitForElementState("visible", { timeout: remaining(), signal: combined });
+              await target.waitForElementState(action.type === "fill" ? "editable" : "enabled", {
+                timeout: remaining(),
+                signal: combined
+              });
+              await binding.validate();
+              dispatched = "unknown";
+              if (action.type === "fill")
+                await target.fill(action.value, { timeout: remaining(), signal: combined });
+              else if (action.type === "press")
+                await target.press(action.key, { timeout: remaining(), signal: combined });
+              else await target.selectOption(action.value, { timeout: remaining(), signal: combined });
+              dispatched = "sent";
             }
-          } else {
-            await target.waitFor({ state: "visible", timeout: remaining(), signal: combined });
-            if (!(await target.isEnabled()))
-              throw new BrowserUseError("element_disabled", "Target element is disabled");
-            dispatched = "unknown";
-            if (action.type === "fill")
-              await target.fill(action.value, { timeout: remaining(), signal: combined });
-            else if (action.type === "press")
-              await target.press(action.key, { timeout: remaining(), signal: combined });
-            else await target.selectOption(action.value, { timeout: remaining(), signal: combined });
-            dispatched = "sent";
+          } finally {
+            await binding.dispose();
           }
         }
         return await this.after(
@@ -272,6 +281,10 @@ export class BrowserUse {
           {
             dispatchStatus: "sent",
             dispatched: true,
+            currentTarget: { kind: "page", pageId: value.pageId },
+            check: download
+              ? { kind: "download", status: "condition_met" }
+              : { kind: "none", status: "not_requested" },
             ...(download ? { download } : {})
           },
           remaining(),
@@ -529,13 +542,67 @@ export class BrowserUse {
     }
     return this.atom(root, target);
   }
-  private async unique(target: Locator) {
-    const count = await target.count();
-    if (count !== 1)
-      throw new BrowserUseError(
-        count ? "ambiguous_target" : "target_not_found",
-        `Semantic locator matched ${count} elements; specify one unique target`
+  // Wait only for a missing match. Once a container or element exists, bind
+  // its actual DOM identity so a rerender cannot redirect input to a new row.
+  private async actionTarget(page: Page, spec: BrowserLocator, end: number, signal: AbortSignal) {
+    const epoch = this.observationEpochs.get(page);
+    const frame = this.frame(page, spec.frameId);
+    const bound: { locator: Locator; handle: ElementHandle }[] = [];
+    const changed = () =>
+      new BrowserUseError(
+        "target_changed",
+        "Page, frame or target changed while locating input. Observe again."
       );
+    const check = () => {
+      signal.throwIfAborted();
+      if (page.isClosed() || epoch !== this.observationEpochs.get(page)) throw changed();
+      if (Date.now() >= end)
+        throw new BrowserUseError("target_not_found", "No unique actionable target before the deadline");
+    };
+    const validate = async () => {
+      check();
+      for (const { locator, handle } of bound) {
+        const same = await locator.evaluateAll(
+          (nodes, previous) => nodes.length === 1 && nodes[0] === previous,
+          handle
+        );
+        if (!same) throw changed();
+      }
+      check();
+    };
+    const dispose = () => Promise.allSettled(bound.map(({ handle }) => handle.dispose()));
+    try {
+      let root: Frame | Locator = frame;
+      for (const atom of [...(spec.scope ?? []), spec]) {
+        const locator = this.atom(root, atom);
+        for (;;) {
+          await validate();
+          const count = await locator.count();
+          if (count > 1)
+            throw new BrowserUseError(
+              "ambiguous_target",
+              "Semantic locator matched multiple elements. Specify a unique scope or nth."
+            );
+          if (count === 1) {
+            const handles = await locator.elementHandles();
+            if (handles.length === 1) {
+              bound.push({ locator, handle: handles[0] });
+              break;
+            }
+            await Promise.allSettled(handles.map((h) => h.dispose()));
+            throw changed();
+          }
+          await delay(Math.min(50, Math.max(1, end - Date.now())), undefined, { signal });
+        }
+        root = locator;
+      }
+      await validate();
+      return { target: bound.at(-1)!.handle, validate, dispose };
+    } catch (error) {
+      await dispose();
+      if (epoch !== this.observationEpochs.get(page)) throw changed();
+      throw error;
+    }
   }
   private async matches(page: Page, condition: BrowserCondition) {
     if (condition.type === "url") return page.url() === browserUrl(condition.url);
@@ -646,6 +713,9 @@ export class BrowserUse {
       const observation = await this.observe(pageId, Math.max(timeout, 1000), signal, mode, frameId);
       return {
         ...result,
+        ...(result.dispatched === true
+          ? { next: mode === "none" && this.needsObservation.has(pageId) ? "observe" : "continue" }
+          : {}),
         requiresObservation: mode === "none" && this.needsObservation.has(pageId),
         observationMode: mode,
         observationStatus: mode === "none" ? "omitted" : "captured",
@@ -661,6 +731,7 @@ export class BrowserUse {
         ...result,
         observationMode: mode,
         observationStatus: "failed",
+        next: "observe",
         requiresObservation: true,
         observationError: error instanceof BrowserUseError ? error.errorCode : "capture_failed",
         pages: this.pageList()

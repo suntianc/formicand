@@ -1,3 +1,4 @@
+import { actionOptions } from "./computer-after.js";
 import { ComputerUse, ComputerUseError, type ComputerRequestEpoch } from "./computer-use.js";
 
 /** What the computer tools ask the desktop owner for, whatever carries the request. */
@@ -38,6 +39,8 @@ export async function runComputerOperation(
   if (operation === "select") {
     computer.assertRequestEpoch(taskId, epoch);
     if (
+      (body.expectedSessionId !== undefined &&
+        (typeof body.expectedSessionId !== "string" || !body.expectedSessionId.trim())) ||
       !Number.isSafeInteger(body.pid) ||
       Number(body.pid) <= 0 ||
       !Number.isSafeInteger(body.windowId) ||
@@ -46,7 +49,15 @@ export async function runComputerOperation(
     )
       throw new ComputerUseError(400, "窗口选择参数不合法");
     return {
-      session: await computer.select(taskId, Number(body.pid), Number(body.windowId), body.mode, signal)
+      actionProtocol: 1,
+      session: await computer.select(
+        taskId,
+        Number(body.pid),
+        Number(body.windowId),
+        body.mode,
+        signal,
+        body.expectedSessionId
+      )
     };
   }
   if (typeof body.sessionId !== "string") throw new ComputerUseError(400, "需要当前会话 ID");
@@ -70,9 +81,16 @@ export async function runComputerOperation(
       body.action.type !== "restore")
   )
     throw new ComputerUseError(400, "需要最近观察 ID");
-  if (body.observeAfter !== undefined && typeof body.observeAfter !== "boolean")
-    throw new ComputerUseError(400, "observeAfter 必须是布尔值");
-  return computer.act(taskId, body.sessionId, observationId, body.action, signal, body.observeAfter === true);
+  const options = actionOptions(body);
+  return computer.act(
+    taskId,
+    body.sessionId,
+    observationId,
+    body.action,
+    signal,
+    body.observeAfter === true,
+    options
+  );
 }
 
 /**
@@ -90,7 +108,8 @@ export function computerFailure(
         error: error.message,
         errorCode: error.errorCode,
         dispatchStatus: error.dispatchStatus,
-        requiresObservation: error.requiresObservation
+        requiresObservation: error.requiresObservation,
+        ...(error.parts && { parts: error.parts })
       }
     };
   if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {

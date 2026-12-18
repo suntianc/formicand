@@ -1,7 +1,11 @@
 import { grantFiles } from "./grant-files.js";
+import { createPageCursor } from "./macos-grant.js";
+import { negotiate, pageResult } from "./page-identity.js";
+import { readSource } from "./source-read.js";
 
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
 export function createBrowserGrant({
+  macOS,
   host,
   version,
   task,
@@ -26,6 +30,15 @@ export function createBrowserGrant({
   ended
 }) {
   const files = grantFiles(end);
+  const cursor = macOS ? createPageCursor() : undefined;
+  let groupName,
+    reportIndex = false;
+  let features = [];
+  const separatePages = () => features.includes("pageIdentity");
+  const copyOf = (source) =>
+    [...sessions.values()].find(
+      (page) => page.working && page.sourcePageId === source.id && page.sourceTabId === source.tabId
+    );
   const native = chrome.runtime.connectNative(host);
   const sessions = new Map();
   const ids = new Map();
@@ -37,14 +50,19 @@ export function createBrowserGrant({
     connected = false,
     heartbeat;
   const changed = new Set();
+  const awaitingSource = new Set();
   let discovering = false;
   function remove(tabId) {
     if (discovering) changed.add(tabId);
     const s = sessions.get(tabId);
     if (!s) return;
+    awaitingSource.delete(s);
     if (s.current) reply(s, s.current, failure("页面已关闭或导航", "unknown"));
     ids.delete(s.id);
+    cursor?.remove(s);
     forget(s);
+    const copy = copyOf(s);
+    if (copy) postState(copy);
     if (s.sourceTabId !== undefined && copiedSources.delete(s.sourceTabId) && active)
       chrome.tabs.get(s.sourceTabId).then(
         (tab) => index(tab),
@@ -65,7 +83,28 @@ export function createBrowserGrant({
       remove(tab.id);
       return;
     }
-    if (s?.opening && (!tab.url || tab.url === "about:blank")) return;
+    const staging = !tab.url || tab.url === "about:blank";
+    if (s?.opening && staging) return;
+    if (s?.earlyCommit) {
+      // A get() overtook the initial events. Do not let an old about:blank
+      // remove the page or a delayed loading event invalidate the bound port.
+      if (staging || (loading && tab.url === s.earlyCommit)) {
+        chrome.tabs.get(tab.id).then(
+          (latest) => {
+            if (!s.earlyCommit || sessions.get(tab.id) !== s || latest.url === s.earlyCommit) return;
+            s.earlyCommit = undefined;
+            index(latest, latest.status === "loading");
+          },
+          (error) => {
+            // onRemoved owns cleanup when the tab closes during this read.
+            if (active && sessions.get(tab.id) === s && !/No tab with id/i.test(error.message))
+              console.warn("无法复核工作页加载状态", error.name);
+          }
+        );
+        return;
+      }
+      s.earlyCommit = undefined;
+    }
     if (
       !origin ||
       tab.incognito ||
@@ -90,6 +129,7 @@ export function createBrowserGrant({
       if (s.working && s.groupId !== undefined) void rememberPage(s);
       navigated(s, "页面已导航，请重新观察");
       postState(s);
+      if (!s.working) for (const page of sessions.values()) if (page.sourceTabId === s.tabId) postState(page);
     }
     if (s?.opening && !opening) {
       s.opening = false;
@@ -108,7 +148,9 @@ export function createBrowserGrant({
           remove(s.tabId);
         },
         addDetail,
-        id: adopted ? saved.pageId : crypto.randomUUID(),
+        features,
+        cursorSuppressed: cursor?.suppressed,
+        id: adopted && !separatePages() ? saved.pageId : crypto.randomUUID(),
         tabId: tab.id,
         windowId: tab.windowId,
         task,
@@ -125,10 +167,26 @@ export function createBrowserGrant({
         remove(tab.id);
         return;
       }
-      if (adopted) s.sourceTabId = saved.source;
+      if (adopted) {
+        s.sourceTabId = saved.source;
+        if (separatePages() && saved.source !== undefined) {
+          const source = sessions.get(saved.source);
+          if (source && !source.working) s.sourcePageId = source.id;
+          else if (discovering) awaitingSource.add(s);
+        }
+      }
       sessions.set(tab.id, s);
       ids.set(s.id, s);
       postState(s);
+      // An onUpdated event can restore a copy while tabs.query is still pending.
+      // Only link it during discovery, never to a later navigation of the source.
+      if (!s.working)
+        for (const copy of awaitingSource)
+          if (copy.sourceTabId === tab.id) {
+            awaitingSource.delete(copy);
+            copy.sourcePageId = s.id;
+            postState(copy);
+          }
     } else {
       s.windowId = tab.windowId;
       if (loading) {
@@ -143,6 +201,8 @@ export function createBrowserGrant({
         s.title = title;
         if (tab.url) s.url = tab.url.slice(0, 2048);
         postState(s);
+        const copy = copyOf(s);
+        if (copy) postState(copy);
       }
     }
     return s;
@@ -163,9 +223,13 @@ export function createBrowserGrant({
     let navigating = false;
     try {
       if (!current()) throw Error("原页操作已中断");
-      const s = source ?? index({ ...tab, url }, false, true);
-      if (source) {
-        // Keep the logical page ID. Later commands and observations resolve directly to the copy.
+      const s = source && !separatePages() ? source : index({ ...tab, url }, false, true);
+      if (!s) throw Error("详情页不可操作");
+      if (source && separatePages()) {
+        s.sourceTabId = source.tabId;
+        s.sourcePageId = source.id;
+      } else if (source) {
+        // Installed receivers that only know a single logical page keep their old behavior.
         source.sourceTabId = source.tabId;
         copiedSources.add(source.tabId);
         sessions.delete(source.tabId);
@@ -174,15 +238,14 @@ export function createBrowserGrant({
         source.opening = true;
         sessions.set(tab.id, source);
       }
-      if (!s) throw Error("详情页不可操作");
-      await groupCopy(s);
+      await groupCopy(s, groupName);
       if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
+      if (!source && !parent && id) cursor?.move(s, "open");
       navigating = true;
       await chrome.tabs.update(tab.id, { url });
-      if (!source && !parent) {
+      if (!macOS && !source && !parent) {
         // The receiver must know this page ID before open returns it to the next command.
-        const committed = await waitForDocument(tab.id, false);
-        if (sessions.get(tab.id) !== s || index(committed) !== s) throw Error("新标签页已变化");
+        await publishDocument(s, false);
       }
       return s.id;
     } catch (error) {
@@ -229,40 +292,146 @@ export function createBrowserGrant({
       chrome.tabs.onRemoved.removeListener(closed);
     }
   }
+  async function publishDocument(s, requireComplete = true) {
+    const committed = await waitForDocument(s.tabId, requireComplete);
+    if (sessions.get(s.tabId) !== s) throw Error("新标签页已变化");
+    const early = s.opening;
+    if ((early || !requireComplete) && index(committed) !== s) throw Error("新标签页已变化");
+    if (early) s.earlyCommit = committed.url;
+  }
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
-    const tab = await chrome.tabs.update(s.tabId, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true });
-    if (active)
-      native.postMessage({
-        type: "reply",
-        id,
-        result: {
-          ok: true,
-          text: JSON.stringify({ windowTitle: tab.title?.slice(0, 256) || s.title }),
-          dispatchStatus: "sent"
-        }
-      });
+    cursor?.show(s);
+    const { id: pageId, tabId, epoch } = s;
+    const current = () => active && ids.get(pageId) === s && s.tabId === tabId && s.epoch === epoch;
+    let tab;
+    try {
+      tab = await chrome.tabs.update(tabId, { active: true });
+      if (!current()) throw Error("页面已变化");
+      await chrome.windows.update(tab.windowId, { focused: true });
+      if (!current()) throw Error("页面已变化");
+    } catch {
+      // Activation can succeed even when the subsequent focus request fails.
+      const result = failure(
+        tab
+          ? "标签页已激活，无法确认窗口焦点或页面状态。请重新观察。"
+          : "无法确认标签页的激活结果，请重新 list。",
+        tab ? "sent" : "unknown"
+      );
+      if (active)
+        native.postMessage({
+          type: "reply",
+          id,
+          result: separatePages()
+            ? pageResult(current() ? s : undefined, {
+                ...result,
+                requiresObservation: true,
+                errorCode: current() ? "focus_failed" : "stale_page"
+              })
+            : result
+        });
+      return;
+    }
+    native.postMessage({
+      type: "reply",
+      id,
+      result: pageResult(s, {
+        ok: true,
+        text: JSON.stringify({ windowTitle: tab.title?.slice(0, 256) || s.title }),
+        dispatchStatus: "sent"
+      })
+    });
   }
   async function command(message) {
-    const s = ids.get(message.command.pageId);
+    const cmd = message.command;
+    let s = ids.get(cmd.pageId);
     try {
-      if (message.command.operation === "open") {
-        const pageId = await addDetail(message.command.url);
+      if (macOS && cmd.groupName) groupName = cmd.groupName;
+      if (cmd.operation === "open") {
+        const pageId = await addDetail(cmd.url, undefined, message.id);
         if (active)
           native.postMessage({
             type: "reply",
             id: message.id,
-            result: { ok: true, text: "已在会话组后台打开，请观察新页面。", pageId, dispatchStatus: "sent" }
+            result: pageResult(ids.get(pageId), {
+              ok: true,
+              text: "已在会话组后台打开，请观察新页面。",
+              pageId,
+              dispatchStatus: "sent"
+            })
           });
         return;
       }
-      if (!s) throw Error("网页授权已结束");
+      if (!s) throw Error("页面标识已失效，请重新 list");
+      if (cmd.target !== undefined) {
+        if (
+          cmd.target !== "source" ||
+          cmd.operation !== "observe" ||
+          !features.includes("sourceRead") ||
+          s.working ||
+          !cmd.query ||
+          cmd.cursor
+        )
+          throw Error("无法读取指定原页");
+        const result = await readSource(s, cmd.query, () => active && ids.get(cmd.pageId) === s, isCopy);
+        if (active) native.postMessage({ type: "reply", id: message.id, result: pageResult(s, result) });
+        return;
+      }
+      if ((cmd.query || cmd.cursor) && !features.includes("scopedObserve")) throw Error("不支持范围观察");
+      if (
+        cmd.desiredChecked !== undefined &&
+        (!features.includes("guardedClick") ||
+          cmd.operation !== "click" ||
+          typeof cmd.desiredChecked !== "boolean" ||
+          cmd.double ||
+          cmd.button === "right" ||
+          cmd.expectDownload)
+      )
+        throw Error("不支持此状态操作");
       // Even paste, select, show or same-document navigation expires earlier pixels.
       if (!["observe", "screenshot", "click_at", "drag"].includes(message.command.operation)) s.shot = null;
       if (message.command.operation === "show") {
         await showPage(message.id, s);
         return;
+      }
+      if (separatePages() && !s.working) {
+        const source = s;
+        if (cmd.operation !== "observe" || cmd.cursor) {
+          files.discard(message.id);
+          native.postMessage({
+            type: "reply",
+            id: message.id,
+            result: {
+              ...failure("原页只读，请观察工作页"),
+              workingPageId: copyOf(source)?.id,
+              requiresObservation: true,
+              errorCode: "working_page_required"
+            }
+          });
+          return;
+        }
+        const epoch = source.epoch;
+        const original = await chrome.tabs.get(source.tabId);
+        if (
+          !active ||
+          ids.get(cmd.pageId) !== source ||
+          epoch !== source.epoch ||
+          isCopy(original) ||
+          original.incognito ||
+          site(original.url) !== source.origin ||
+          original.windowId !== source.windowId ||
+          original.url.slice(0, 2048) !== source.url ||
+          (original.pendingUrl && original.pendingUrl !== original.url)
+        )
+          throw Error("原标签页已变化，请重新观察");
+        s = copyOf(source);
+        if (!s) {
+          const id = await addDetail(original.url, undefined, undefined, source);
+          s = ids.get(id);
+        }
+        if (!s || !s.working || source.id !== s.sourcePageId || !active)
+          throw Error("工作页已变化，请重新 list");
+        message = { ...message, command: { ...cmd, pageId: s.id } };
       }
       const answer = files.prepare(s.tabId, message);
       if (answer) {
@@ -289,7 +458,7 @@ export function createBrowserGrant({
         await navigatePage(s, message);
         return;
       }
-      if (!s.ready) await waitForDocument(s.tabId);
+      if (!s.ready) await publishDocument(s);
       if (!active || ids.get(message.command.pageId) !== s) throw Error("页面已变化，请重新观察");
       if (!s.ready) {
         const ready = Promise.withResolvers();
@@ -305,6 +474,7 @@ export function createBrowserGrant({
       }
       if (!active) return;
       if (!s.ready || ids.get(message.command.pageId) !== s) throw Error("网页尚未就绪，请重新观察");
+      cursor?.move(s, message.command.operation);
       await dispatch(s, message);
     } catch (error) {
       files.discard(message.id);
@@ -351,18 +521,31 @@ export function createBrowserGrant({
     });
     native.onMessage.addListener((message) => {
       if (!active || files.receive(message)) return;
+      if (message.type === "ended") {
+        end(message.reason === "released" ? undefined : "ended");
+        return;
+      }
       if (message.type === "connected") {
         if (message.protocol !== 2) {
           handshake.reject(Error(chrome.i18n.getMessage("session_update_required")));
           return;
         }
+        features = negotiate(message.capabilities);
         native.postMessage({
           type: "client",
+          ...(features.length && { capabilities: features }),
+          ...(macOS && { namedGroups: true }),
+          ...(macOS &&
+            message.capabilities?.includes("indexed") && { indexComplete: true, taskControls: true }),
           version,
           browserName: navigator.userAgent.includes("Edg/") ? "Edge" : "Chrome"
         });
-        native.postMessage({ type: "browser" });
-      } else if (message.type === "browser-ready") handshake.resolve();
+        if (!macOS) native.postMessage({ type: "browser" });
+      } else if (message.type === "browser-ready") {
+        features = negotiate(features.filter((name) => message.capabilities?.includes(name)));
+        reportIndex = macOS && message.capabilities?.includes("indexed") === true;
+        handshake.resolve();
+      } else if (message.type === "cursor-suppressed") cursor?.suppress(message.suppressed === true);
       else if (message.type === "command") void command(message);
       else if (message.error) handshake.reject(Error(message.error));
     });
@@ -373,13 +556,18 @@ export function createBrowserGrant({
       if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
       const record = await recordOf(recordKey);
       restored = new Map(Object.entries(record?.pages ?? {}).map(([id, page]) => [Number(id), page]));
-      for (const page of restored.values()) if (page.source !== undefined) copiedSources.add(page.source);
+      if (!separatePages())
+        for (const page of restored.values()) if (page.source !== undefined) copiedSources.add(page.source);
       connected = true;
       discovering = true;
       const tabs = await chrome.tabs.query({});
+      // Index originals before restoring copy links, regardless of the order in the tab strip.
+      if (separatePages()) tabs.sort((a, b) => Number(restored.has(a.id)) - Number(restored.has(b.id)));
       for (const tab of tabs) if (!changed.has(tab.id)) index(tab);
       discovering = false;
       changed.clear();
+      awaitingSource.clear();
+      if (reportIndex) native.postMessage({ type: "indexed" });
       if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
       heartbeat = setInterval(() => native.postMessage({ type: "heartbeat" }), 30000);
       updatePopup();

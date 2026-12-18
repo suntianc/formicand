@@ -698,3 +698,238 @@ test("wait restarts at the root after navigation invalidates a native page ancho
   assert.deepEqual(starts, [undefined, [2], undefined]);
   assert.equal(result.scan.elementCount, 1);
 });
+
+async function postAction(computer, sessionId, observationId, after, extra = {}) {
+  const { runComputerOperation } = await import("../dist/src/kit/computer/computer-requests.js");
+  return runComputerOperation(
+    computer,
+    "task",
+    "act",
+    { sessionId, observationId, action: { type: "press", elementId: "e1" }, after, ...extra },
+    undefined,
+    computer.requestEpoch("task")
+  );
+}
+const receiptCondition = {
+  kind: "condition",
+  condition: { type: "accessibility_text", text: "receipt 73", state: "present" },
+  timeoutMs: 100
+};
+test("an after condition distinguishes new evidence, preexisting notices and an expired check", async () => {
+  for (const state of ["condition_met", "preexisting", "timeout"]) {
+    let n = 0;
+    const { computer, effects } = fixture({
+      observe: async () =>
+        frame([node()], {
+          accessibilityText:
+            state === "preexisting" || (++n > 1 && state === "condition_met") ? "receipt 73" : "Ready"
+        })
+    });
+    const { sessionId } = await authorize(computer);
+    const before = await computer.observe("task", sessionId);
+    const result = await postAction(computer, sessionId, before.observationId, receiptCondition);
+    assert.equal(result.dispatchStatus, "sent");
+    assert.equal(result.check.status, state === "preexisting" ? "unavailable" : state);
+    if (state === "preexisting") assert.equal(result.check.reason, "preexisting");
+    assert.equal(result.requiresObservation, state !== "condition_met");
+    assert.equal(effects.length, 1);
+    if (result.requiresObservation) {
+      await assert.rejects(
+        computer.act("task", sessionId, result.observation?.observationId, { type: "activate" }),
+        { errorCode: "stale_observation" }
+      );
+      assert.equal(effects.length, 1);
+    }
+  }
+});
+test("post-action options are validated before input, including conflicting legacy options and insufficient time", async () => {
+  const { computer, effects } = fixture();
+  const { sessionId } = await authorize(computer);
+  const { observationId } = await computer.observe("task", sessionId);
+  for (const [after, extra] of [
+    [{ kind: "field" }, {}],
+    [{ kind: "bad" }, {}],
+    [{ kind: "dispatch", timeoutMs: 4 }, {}],
+    [receiptCondition, { observeAfter: true }],
+    [{ kind: "condition", condition: {} }, {}],
+    [receiptCondition, { budgetMs: 25 }],
+    [{ ...receiptCondition, timeoutMs: 2000 }, { budgetMs: 1500 }]
+  ]) {
+    await assert.rejects(postAction(computer, sessionId, observationId, after, extra), {
+      dispatchStatus: "not_sent"
+    });
+  }
+  assert.deepEqual(effects, []);
+});
+test("request IDs retain dispatch across observation loss and window changes, and do not allow replay", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const requestId = randomUUID();
+  let n = 0;
+  const { computer, effects } = fixture({
+    observe: async () => {
+      if (n++ === 1) {
+        assert.equal(computer.access("task").inputReceipts.at(-1).dispatchStatus, "sent");
+        throw Error("post-dispatch capture failed");
+      }
+      return frame();
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const before = await computer.observe("task", sessionId);
+  const r = await postAction(computer, sessionId, before.observationId, { kind: "settled" }, { requestId });
+  assert.equal(r.requestId, requestId);
+  assert.equal(r.requiresObservation, true);
+  computer.release("task", sessionId);
+  const next = await authorize(computer);
+  const current = await computer.observe("task", next.sessionId);
+  assert.equal(computer.access("task").inputReceipts.at(-1).dispatchStatus, "sent");
+  assert.ok(!JSON.stringify(computer.access("other")).includes(requestId));
+  assert.ok(!JSON.stringify(computer.access()).includes(requestId));
+  await assert.rejects(
+    postAction(computer, next.sessionId, current.observationId, { kind: "dispatch" }, { requestId }),
+    { errorCode: "duplicate_input" }
+  );
+  assert.equal(effects.length, 1);
+  await assert.rejects(
+    computer.select("task", target.pid, target.windowId, "control", undefined, sessionId),
+    { errorCode: "session_changed" }
+  );
+  assert.equal(computer.current("task").sessionId, next.sessionId);
+});
+test("field checks rely on the driver's complete comparison without trusting a truncated AX value", async () => {
+  for (const match of [true, false]) {
+    const long = "x".repeat(240);
+    const { computer } = fixture({
+      observe: async () =>
+        frame([node({ role: "AXTextField", actions: ["set_value"], value: long })], { pixelDigest: "same" }),
+      act: async () => ({ fieldMatches: match })
+    });
+    const { sessionId } = await authorize(computer);
+    const before = await computer.observe("task", sessionId);
+    const result = await postAction(
+      computer,
+      sessionId,
+      before.observationId,
+      { kind: "field" },
+      { action: { type: "set_value", elementId: "e1", value: long + "end" } }
+    );
+    assert.equal(result.check.status, match ? "condition_met" : "mismatch");
+    assert.equal(JSON.stringify(result).includes(long + "end"), false);
+  }
+});
+
+test("a new window interrupts a pending condition and invalidates the old observation", async () => {
+  let reads = 0;
+  const popup = { ...target, windowId: 201 };
+  const { computer, effects } = fixture({
+    status: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      windows: reads >= 2 ? [target, popup] : [target]
+    }),
+    observe: async () => {
+      reads++;
+      return frame();
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const before = await computer.observe("task", sessionId);
+  const result = await postAction(computer, sessionId, before.observationId, {
+    ...receiptCondition,
+    timeoutMs: 1500
+  });
+  assert.equal(result.check.reason, "window_changed");
+  assert.equal(result.check.status, "unavailable");
+  assert.deepEqual(result.openedWindows, [popup]);
+  assert.equal(result.observation, undefined);
+  assert.equal(result.requiresObservation, true);
+  assert.equal(reads, 2);
+  assert.equal(effects.length, 1);
+});
+test("an incomplete pre-action tree cannot establish that a receipt is new", async () => {
+  let first = true;
+  const { computer } = fixture({
+    observe: async () => {
+      if (!first) return frame([node()], { accessibilityText: "receipt 73" });
+      first = false;
+      return frame([node()], { accessibility: { elements: [node()], available: true, truncated: true } });
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const before = await computer.observe("task", sessionId);
+  const result = await postAction(computer, sessionId, before.observationId, receiptCondition);
+  assert.equal(result.check.status, "unavailable");
+  assert.equal(result.check.reason, "incomplete_baseline");
+  assert.equal(result.requiresObservation, true);
+});
+test("a proven field match survives loss of the post-action frame", async () => {
+  let reads = 0;
+  const { computer } = fixture({
+    observe: async () => {
+      if (reads++) throw Error("capture failed");
+      return frame([node({ actions: ["set_value"], role: "AXTextField" })]);
+    },
+    act: async () => ({ fieldMatches: true })
+  });
+  const { sessionId } = await authorize(computer);
+  const before = await computer.observe("task", sessionId);
+  const result = await postAction(
+    computer,
+    sessionId,
+    before.observationId,
+    { kind: "field" },
+    { action: { type: "set_value", elementId: "e1", value: "done" } }
+  );
+  assert.equal(result.dispatchStatus, "sent");
+  assert.equal(result.check.status, "condition_met");
+  assert.equal(result.requiresObservation, true);
+  assert.equal(result.observation, undefined);
+});
+test("cancellation after typing prevents the trailing key and preserves the typed part", async () => {
+  const stop = new AbortController();
+  const inputs = [];
+  const { computer } = fixture({
+    act: async (_window, input) => {
+      inputs.push(input.type);
+      stop.abort();
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const before = await computer.observe("task", sessionId);
+  await assert.rejects(
+    computer.act(
+      "task",
+      sessionId,
+      before.observationId,
+      { type: "type", text: "ready", keys: ["Enter"] },
+      stop.signal,
+      true
+    ),
+    { dispatchStatus: "sent", requiresObservation: true }
+  );
+  assert.deepEqual(inputs, ["type"]);
+});
+
+test("observation and wait advertise only actions the selected mode and driver permit", async () => {
+  for (const mode of ["observe", "control"]) {
+    const { computer } = fixture({
+      actionTypes: ["press", "key", "click"],
+      observe: async () =>
+        frame([node({ actions: ["press", "confirm"] })], { coordinateClick: false, supportedKeys: [] })
+    });
+    const { sessionId } = await authorize(computer, mode);
+    const observed = await computer.observe("task", sessionId);
+    const waited = await computer.wait(
+      "task",
+      sessionId,
+      { type: "element", name: "Save", state: "present" },
+      200
+    );
+    for (const view of [observed, waited.observation]) {
+      const permitted = mode === "observe" ? [] : ["press"];
+      assert.deepEqual(view.actionTypes, permitted);
+      assert.deepEqual(view.accessibility.elements[0].actions, permitted);
+    }
+  }
+});

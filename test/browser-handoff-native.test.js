@@ -93,7 +93,20 @@ for (const vendor of ["Edge", "Chrome"])
       const beforeReload = await list();
       assert.equal(beforeReload.extensionVersion, manifest.version);
       const oldPage = beforeReload.pages.find((p) => p.origin === origin);
-      assert.equal((await receiver.execute({ operation: "observe", pageId: oldPage.pageId })).ok, true);
+      assert.equal(oldPage.pageKind, "source");
+      const copy = await receiver.execute({ operation: "observe", pageId: oldPage.pageId });
+      assert.equal(copy.ok, true, copy.text);
+      assert.equal(copy.pageKind, "working");
+      assert.notEqual(copy.pageId, oldPage.pageId);
+      assert.equal(copy.sourcePageId, oldPage.pageId);
+      const draft = await receiver.execute({
+        operation: "observe",
+        target: "source",
+        query: { name: "Note", read: "value" },
+        pageId: oldPage.pageId
+      });
+      assert.ok(draft.ok, draft.text);
+      assert.equal(JSON.parse(draft.text).value, "unsaved operator draft");
       assert.equal(
         ctx.pages().filter((p) => p.url() === platform.url()).length,
         2,
@@ -111,11 +124,14 @@ for (const vendor of ["Edge", "Chrome"])
           state.extensionConnected &&
           state.extensionVersion === nextVersion &&
           state.browsers.some((browser) => browser.browserId !== oldPage.browserId) &&
-          state.pages.some((p) => p.origin === origin && p.pageId === oldPage.pageId),
+          state.pages.some(
+            (p) =>
+              p.origin === origin && p.pageKind === "working" && p.sourcePageId && p.pageId !== copy.pageId
+          ),
         "updated extension reconnects to the existing receiver without opening its popup"
       );
       assert.ok(linked.lastHeartbeatAt);
-      const target = linked.pages.find((p) => p.origin === origin);
+      const target = linked.pages.find((p) => p.origin === origin && p.pageKind === "working");
       const inspect = async () =>
         JSON.parse((await receiver.execute({ operation: "observe", pageId: target.pageId })).text);
       const other = await ctx.newPage();
@@ -126,7 +142,7 @@ for (const vendor of ["Edge", "Chrome"])
         (x) => x.pages.some((p) => p.origin.includes("localhost")),
         "new tab across sites"
       );
-      assert.equal(refreshed.pages.length, 2);
+      assert.equal(refreshed.pages.length, 3);
       const bridge = ctx.serviceWorkers().find((w) => w.url().endsWith("/worker.js"));
       await bridge.evaluate(async (url) => {
         const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url && t.groupId < 0);
@@ -199,25 +215,28 @@ for (const vendor of ["Edge", "Chrome"])
         );
       const consoleTabs = (await groups()).filter((t) => t.url.endsWith("/console"));
       assert.ok(consoleTabs.some((t) => t.title === "Formicand · Operator tabs"));
-      assert.ok(consoleTabs.some((t) => t.title.includes("Fixture conversation") && !t.active));
+      assert.ok(consoleTabs.some((t) => /^Formicand [a-z0-9]+$/i.test(t.title) && !t.active));
       assert.equal((await groups()).find((t) => t.url.endsWith("/work")).group, -1);
       const second = new BrowserHandoff(join(root, "sessions"), "Second conversation", join(root, "task-B"));
       t.after(() => second.close());
       const secondList = await second.execute({ operation: "wait_for_handoff", timeoutMs: 6000 });
       const sameSource = secondList.pages.find((p) => p.origin === origin);
       assert.equal((await second.execute({ operation: "observe", pageId: sameSource.pageId })).ok, true);
-      const separate = secondList.pages.find((p) => p.origin.includes("localhost"));
-      const otherResult = await second.execute({ operation: "observe", pageId: separate.pageId });
+      const secondSource = secondList.pages.find((p) => p.origin.includes("localhost"));
+      const otherResult = await second.execute({ operation: "observe", pageId: secondSource.pageId });
+      const separate = otherResult;
       assert.equal(otherResult.ok, true, otherResult.text);
       assert.ok(
         (await groups()).some(
-          (t) => t.url.endsWith("/work") && t.title.includes("Second conversation") && !t.active
+          (t) => t.url.endsWith("/work") && /^Formicand [a-z0-9]+$/i.test(t.title) && !t.active
         )
       );
       await other.locator("#draft").fill("operator keeps typing");
       const secondCopy = ctx.pages().find((p) => p !== other && p.url() === other.url());
       await secondCopy.locator("#draft").fill("operator edits the working copy");
-      const previousControl = JSON.parse(otherResult.text).controls.find((c) => c.role === "textarea");
+      const previousControl = JSON.parse(otherResult.text).controls.find(
+        (c) => c.role === "textbox" && c.tag === "textarea"
+      );
       const stale = await second.execute({
         operation: "fill",
         pageId: separate.pageId,
@@ -229,7 +248,9 @@ for (const vendor of ["Edge", "Chrome"])
       assert.equal(await secondCopy.locator("#draft").inputValue(), "operator edits the working copy");
       const afterTyping = await second.execute({ operation: "observe", pageId: separate.pageId });
       assert.equal(afterTyping.ok, true, afterTyping.text);
-      const draftControl = JSON.parse(afterTyping.text).controls.find((c) => c.role === "textarea");
+      const draftControl = JSON.parse(afterTyping.text).controls.find(
+        (c) => c.role === "textbox" && c.tag === "textarea"
+      );
       const fillDraft = await second.execute({
         operation: "fill",
         pageId: separate.pageId,
@@ -246,10 +267,10 @@ for (const vendor of ["Edge", "Chrome"])
         elementId: favorite.id
       });
       assert.equal(opened.ok, true, opened.text);
-      const withFavorites = await until(list, (x) => x.pages.length === 3, "cross-site background detail");
+      const withFavorites = await until(list, (x) => x.pages.length === 4, "cross-site background detail");
       await until(
         groups,
-        (ts) => ts.some((t) => t.url.includes("localhost") && t.title.includes("Fixture conversation")),
+        (ts) => ts.some((t) => t.url.includes("localhost") && /^Formicand [a-z0-9]+$/i.test(t.title)),
         "new detail already belongs to the first group"
       );
       const detail = withFavorites.pages.find((p) => !refreshed.pages.some((old) => old.pageId === p.pageId));
@@ -322,7 +343,7 @@ for (const vendor of ["Edge", "Chrome"])
         );
         return { ids, group, active: active.id };
       }, origin + "/work");
-      await until(list, (x) => x.pages.length === 17, "all tabs over single-page grant limit");
+      await until(list, (x) => x.pages.length === 18, "all tabs over single-page grant limit");
       assert.equal(
         await worker.evaluate(async (id) => (await chrome.tabs.get(id)).groupId, grouped.active),
         grouped.group
@@ -335,8 +356,7 @@ for (const vendor of ["Edge", "Chrome"])
       assert.match(firstObservation.text, /Container console/);
       await until(
         groups,
-        (ts) =>
-          ts.some((t) => t.url.endsWith("?new") && t.title.includes("Fixture conversation") && !t.active),
+        (ts) => ts.some((t) => t.url.endsWith("?new") && /^Formicand [a-z0-9]+$/i.test(t.title) && !t.active),
         "new URL in conversation group"
       );
       assert.ok(await other.evaluate(() => document.hasFocus()));
@@ -391,7 +411,7 @@ for (const vendor of ["Edge", "Chrome"])
       });
       const beforeFrameClick = await second.execute({ operation: "observe", pageId: separate.pageId });
       const beforeFrameControl = JSON.parse(beforeFrameClick.text).controls.find(
-        (c) => c.role === "textarea"
+        (c) => c.role === "textbox" && c.tag === "textarea"
       );
       const frame = secondCopy.frameLocator("iframe");
       await frame.locator("textarea").click();
@@ -424,7 +444,7 @@ for (const vendor of ["Edge", "Chrome"])
       assert.equal(login.ok, true, login.text);
       assert.ok(
         !JSON.parse(login.text).controls.some(
-          (control) => control.role === "input" && /password/i.test(control.name)
+          (control) => control.tag === "input" && /password/i.test(control.name)
         )
       );
       await secondCopy.locator("input[type=password]").evaluate((el) => el.remove());

@@ -1,3 +1,4 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
 
 type Element = {
@@ -100,6 +101,45 @@ export function createComputerView() {
       }
       if (!request.paged) baselines.set(request.sessionId, { lines, imageHash });
       return { accessibility, imageUnchanged };
+    }
+  };
+}
+
+/** Use deltas only while the observations they depend on still reach the model. */
+export function modelComputerView(pi: Partial<Pick<ExtensionAPI, "on">>) {
+  let view = createComputerView();
+  let current: string | undefined;
+  const dependencies = new Set<string>();
+  const reset = () => {
+    view = createComputerView();
+    dependencies.clear();
+    current = undefined;
+  };
+  pi.on?.("context", ({ messages }) => {
+    if (!dependencies.size) return;
+    const pending = new Set(dependencies);
+    for (const message of messages) {
+      if (message.role !== "toolResult" || !pending.has(message.toolCallId)) continue;
+      const block = message.content.at(0);
+      // Archived previews and cleared messages have replaced the JSON body.
+      if (!message.isError && block?.type === "text" && block.text.startsWith("{"))
+        pending.delete(message.toolCallId);
+    }
+    if (pending.size) reset();
+  });
+  return {
+    reset,
+    render(observation: Record<string, unknown>, request: ViewRequest, id: string) {
+      if (request.sessionId !== current || request.full || dependencies.size >= 32) reset();
+      // Script calls consume structured details. Their observations may never
+      // appear in the outer tool result, so they cannot anchor a model delta.
+      if (id.startsWith("cua-rpc-")) {
+        reset();
+        return createComputerView().render(observation, request);
+      }
+      current = request.sessionId;
+      if (!request.paged) dependencies.add(id);
+      return view.render(observation, request);
     }
   };
 }

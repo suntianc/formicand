@@ -142,27 +142,29 @@ export class ComputerObservations {
       accessibility,
       ...observation
     } = session.observation;
+    // Preserve the private frame used for identity checks. The public view
+    // advertises only enabled actions usable with this session and driver.
+    const tree = accessibilityObservation(accessibility);
+    const types = session.mode === "observe" ? [] : this.driver.actionTypes;
+    if (tree)
+      for (const el of tree.elements) {
+        el.actions = el.enabled ? el.actions.filter((type) => !types || types.includes(type)) : [];
+      }
+    const actionTypes = types?.filter((type) => {
+      if (type === "restore") return false;
+      if (type === "press" || type === "set_value" || type === "confirm")
+        return tree?.elements.some((el) => el.actions.includes(type));
+      if (["click", "double_click", "drag", "scroll"].includes(type))
+        return captured.coordinateClick !== false;
+      if (type === "type") return captured.textInput !== false;
+      if (type === "key") return captured.supportedKeys === undefined || captured.supportedKeys.length > 0;
+      return true;
+    });
     return {
       ...observation,
       ...(accessibility?.next ? { nextCursor: observation.observationId } : {}),
-      ...(this.driver.actionTypes
-        ? {
-            actionTypes:
-              session.mode === "observe"
-                ? []
-                : this.driver.actionTypes.filter((type) => {
-                    if (type === "restore") return false;
-                    if (type === "press" || type === "set_value")
-                      return accessibility?.elements.some((el) => el.actions.includes(type));
-                    if (type === "click") return captured.coordinateClick === true;
-                    if (type === "type") return captured.textInput !== false;
-                    if (type === "key")
-                      return captured.supportedKeys === undefined || captured.supportedKeys.length > 0;
-                    return true;
-                  })
-          }
-        : {}),
-      accessibility: accessibilityObservation(accessibility),
+      ...(actionTypes && { actionTypes }),
+      accessibility: tree,
       target: session.target,
       mimeType: "image/png" as const
     };

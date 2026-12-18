@@ -176,3 +176,18 @@ test("extension reads fail as not sent while extension input failures stay uncer
   assert.equal(input.details.dispatchStatus, "unknown");
   assert.equal(input.details.requiresObservation, true);
 });
+
+test("a text-only turn blocks emitImage even with an image tool left in the active list", async () => {
+  const f = fixture();
+  f.active.add("read_image");
+  f.add("read_image", async () => assert.fail("image input was attempted"));
+  f.ctx.model.input = ["text"];
+  const result = await f.bridge.dispatch(
+    "read_image",
+    { imageRef: "img_11111111-1111-4111-8111-111111111111" },
+    undefined,
+    f.ctx
+  );
+  assert.equal(result.details.errorCode, "image_input_required");
+  assert.equal(result.details.dispatchStatus, "not_sent");
+});

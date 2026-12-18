@@ -134,6 +134,7 @@ test("the brain discovers, selects, observes and operates a window through the s
     "formicand-agent-menu"
   ]);
   assert.equal(results[1].session.state, "active");
+  assert.match(results[1].observation.accessibility.text, /Button "Save"/);
   assert.equal(results[3].dispatchStatus, "sent");
   assert.deepEqual(
     effects.map((effect) => [effect.selected.windowId, effect.action.type]),

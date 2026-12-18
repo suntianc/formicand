@@ -1,6 +1,7 @@
 import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 import type { Static, TSchema } from "typebox";
 import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { maySendInput } from "../../../dist/src/kit/computer/input-effects.js";
 import { randomUUID } from "node:crypto";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 
@@ -91,6 +92,8 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
   ): Promise<RuntimeToolResult> {
     if (signal?.aborted) return failed("cancelled", "CUA 操作已取消");
     if (!CUA_TOOLS.has(name)) return failed("tool_not_allowed", `脚本不能调用 ${name}`);
+    if (name === "read_image" && !ctx.model?.input.includes("image"))
+      return failed("image_input_required", "当前模型不接收图片，请使用语义观察。");
     const tool = tools.get(name);
     if (!tool || !pi.getActiveTools().includes(name))
       return failed("tool_unavailable", `${name} 当前未启用；脚本不能启用工具或扩大授权`);
@@ -125,15 +128,7 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
       return await tool.invoke(id, validated, signal, ctx);
     } catch (error) {
       const operation = (validated as { operation?: unknown }).operation;
-      return failed(
-        "tool_failed",
-        errorMessage(error),
-        name === "computer_act" ||
-          name === "computer_open_app" ||
-          name === "browser_act" ||
-          (name === "browser_handoff" &&
-            ["open", "click", "fill", "select", "paste"].includes(String(operation)))
-      );
+      return failed("tool_failed", errorMessage(error), maySendInput(name, operation));
     }
   }
   return { capturePi, dispatch };

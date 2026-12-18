@@ -16,7 +16,8 @@ export async function waitForObservation(
   condition: ReturnType<typeof computerWaitCondition>,
   timeoutMs: number,
   observations: ComputerObservations,
-  record: (outcome: string) => void
+  record: (outcome: string) => void,
+  beforePoll?: (signal: AbortSignal) => Promise<void>
 ) {
   const started = performance.now();
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -58,6 +59,7 @@ export async function waitForObservation(
     combined.throwIfAborted();
     const previous: ComputerSession["observation"] = session.observation;
     try {
+      await beforePoll?.(polling);
       observation = await observations.capture(session, polling, maxElements, start);
     } catch (error) {
       combined.throwIfAborted();

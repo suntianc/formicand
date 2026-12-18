@@ -22,6 +22,7 @@ import {
   type WindowDetails
 } from "./context-handoff.js";
 import { withFallbackModel, writeHandoffSummary, type SummaryModel } from "./handoff-summary.js";
+import { computerPreview } from "./computer-preview.js";
 import { archiveNotice, archiveToolResult, sessionDataDirectory } from "./tool-results.js";
 import { truncateToolText } from "../tool-output.js";
 
@@ -614,11 +615,14 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
       isError
     });
     const size = Math.ceil(Buffer.byteLength(text || structuredText) / 1024);
+    const preview =
+      computerPreview(toolName, details, path) ??
+      truncateToolText(text || structuredText, RESULT_PREVIEW_CHARS);
     return {
       content: [
         {
           type: "text",
-          text: `${archiveNotice(path, size)}\n\nPreview:\n${truncateToolText(text || structuredText, RESULT_PREVIEW_CHARS)}`
+          text: `${archiveNotice(path, size)}\n\nPreview:\n${preview}`
         },
         ...content.filter((block) => block.type === "image")
       ],

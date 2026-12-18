@@ -1,5 +1,6 @@
 import type { ComputerWindow, ComputerDriver, ComputerStatus } from "./computer-driver.js";
 import { ComputerObservations, type ComputerSession as Session } from "./computer-observation.js";
+import { checkBudget, InputReceipts, type ActionOptions } from "./computer-after.js";
 import { waitForObservation } from "./computer-wait.js";
 import { dispatchComputerAction, abortAfterDispatch } from "./computer-dispatch.js";
 import { ComputerSharing, includesWindow } from "./computer-sharing.js";
@@ -66,6 +67,7 @@ export class ComputerUse {
   private changed = new Set<() => void>();
   private readonly sharing: ComputerSharing;
   private readonly observations: ComputerObservations;
+  private readonly inputs = new InputReceipts();
   constructor(
     private readonly driver: ComputerDriver,
     private readonly clock = Date.now,
@@ -156,6 +158,7 @@ export class ComputerUse {
   access(taskId?: string) {
     return {
       connected: this.connected,
+      ...(taskId !== undefined && { actionProtocol: 1, inputReceipts: this.inputs.recent(taskId) }),
       supportsOpenApp: Boolean(this.driver.openApp),
       owner:
         this.session && this.session.state !== "ended"
@@ -283,7 +286,25 @@ export class ComputerUse {
     return target;
   }
   /** FIFO acquisition holds the desktop across the complete observe/action workflow. */
-  select(taskId: string, pid: number, windowId: number, mode: "observe" | "control", signal?: AbortSignal) {
+  select(
+    taskId: string,
+    pid: number,
+    windowId: number,
+    mode: "observe" | "control",
+    signal?: AbortSignal,
+    expectedSessionId?: string
+  ) {
+    const expected = () =>
+      expectedSessionId === undefined ||
+      (this.session?.taskId === taskId &&
+        this.session.sessionId === expectedSessionId &&
+        this.session.state === "active");
+    const changed = () => new ComputerUseError(409, "当前会话已改变，请重新发现窗口", "session_changed");
+    if (
+      !expected() ||
+      (expectedSessionId && [...this.pendingSelections].some((item) => item.taskId === taskId))
+    )
+      return Promise.reject(changed());
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mode 由 HTTP/IPC 请求传入，声明为联合类型但运行期可能是任意字符串
     if (mode !== "observe" && mode !== "control")
       return Promise.reject(new ComputerUseError(400, "授权模式不合法"));
@@ -292,11 +313,13 @@ export class ComputerUse {
       mode,
       signal,
       async (request, check) => {
+        if (!expected()) throw changed();
         const combined = request.signal;
         const owned =
           this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
         const target = await this.validateTarget(pid, windowId, mode, combined, owned, request);
         check();
+        if (!expected()) throw changed();
         if (owned && this.session !== owned)
           throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
         const current = this.session;
@@ -504,7 +527,7 @@ export class ComputerUse {
     taskId: string,
     sessionId: string,
     operation: string,
-    work: (session: Session, signal: AbortSignal) => Promise<T>,
+    work: (session: Session, signal: AbortSignal, deadline: number) => Promise<T>,
     signal?: AbortSignal,
     timeoutMs = 15_000
   ): Promise<T> {
@@ -524,6 +547,7 @@ export class ComputerUse {
             "窗口会话已释放或被替换，请重新发现并选择目标窗口",
             "session_unavailable"
           );
+        const deadline = performance.now() + timeoutMs;
         const combined = AbortSignal.any([
           session.abort.signal,
           AbortSignal.timeout(timeoutMs),
@@ -548,7 +572,7 @@ export class ComputerUse {
           await this.project(session, combined);
           await this.driver.prepare?.(session.target, session.sessionId, session.mode, combined);
           combined.throwIfAborted();
-          const value = await work(session, combined);
+          const value = await work(session, combined, deadline);
           if (
             combined.aborted &&
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- work 的泛型返回值 T 没有约束，运行期可能为 null，而 typeof null === "object" 会让后面的 in 抛 TypeError
@@ -709,24 +733,50 @@ export class ComputerUse {
     observationId: string | undefined,
     input: unknown,
     signal?: AbortSignal,
-    observeAfter = false
+    observeAfter = false,
+    options?: ActionOptions
   ) {
     const action = computerAction(input);
+    const after = options?.check;
+    if (after?.kind === "field" && action.type !== "set_value")
+      throw new ComputerUseError(400, "仅 set_value 支持字段核验");
+    if (action.type === "restore" && after && after.kind !== "dispatch")
+      throw new ComputerUseError(400, "还原窗口后需要另行观察");
+    const receipt = options?.requestId
+      ? this.inputs.begin(taskId, sessionId, action.type, options.requestId)
+      : undefined;
     return this.enqueue(
       taskId,
       sessionId,
       action.type,
-      (session, signal) =>
-        dispatchComputerAction(session, signal, {
+      (session, signal, operationDeadline) => {
+        checkBudget(options?.deadline, after);
+        return dispatchComputerAction(session, signal, {
           action,
           observationId,
-          observeAfter,
+          observeAfter: after ? after.kind !== "dispatch" : observeAfter,
+          after,
+          deadline: options?.deadline,
+          operationDeadline,
           driver: this.driver,
           observations: this.observations,
           clock: this.clock,
-          record: (operation, outcome) => this.record(session, operation, outcome)
-        }),
+          record: (operation, outcome) => {
+            if (receipt && outcome === "dispatched") receipt.dispatchStatus = "sent";
+            this.record(session, operation, outcome);
+          }
+        });
+      },
       signal
-    );
+    )
+      .then((value) => (receipt ? { ...value, requestId: receipt.requestId } : value))
+      .catch((error: unknown) => {
+        if (receipt && receipt.dispatchStatus !== "sent" && error instanceof ComputerUseError)
+          receipt.dispatchStatus = error.dispatchStatus;
+        throw error;
+      })
+      .finally(() => {
+        if (receipt) receipt.pending = false;
+      });
   }
 }
