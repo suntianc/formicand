@@ -127,7 +127,7 @@ personal Agent 在工作页侧栏的置顶会话和项目上方占一组（[视�
 
 Native Messaging 协议 2 通过 `connected`、`client` 和 `browser-ready` 逐连接协商 `pageIdentity`、`scopedObserve`、`guardedClick` 和 `sourceRead`。[页面身份](../scripts/browser-handoff/extension/page-identity.js)区分原页与工作页。首次观察返回前登记工作页标识，重连时按原标签页 ID 恢复关联。[工作页观察](../scripts/browser-handoff/extension/scoped-observation.js)先匹配再分页，`within` 可穿过 `display: contents` 包裹层和开放的 Shadow DOM。[页面操作](../scripts/browser-handoff/extension/page.js)在同源 iframe 内使用控件所属文档的焦点、输入事件和链接目标，状态点击在投递前复查行与控件。[原页采集](../scripts/browser-handoff/extension/source-read.js)只在主文档隔离环境短暂运行，无需逐页授权，不加载工作页脚本。旧版连接沿用原格式，缺少所需能力时在输入前报错。
 
-QuickJS 按脚本单元调度一次性计时器，沿用宿主调用次数与单元总时限。回调在 QuickJS 内运行，取消或重置时丢弃。Chrome 的 `waitFor` 等待控件状态，固定延时不提供操作回执。按名称定位时，先前的角色或名称筛选可能排除下一个控件。脚本保留 `scope` 和 `within` 补查一次，仍有歧义就停止输入。工作页正文接受 `read: "text"`，脚本可直接读取 `result.text`，也兼容 `result.value.text`，序列化时只输出一份页面数据。原页选区和字段值仍需显式指定 `target: "source"`。
+QuickJS 按脚本单元调度一次性计时器，沿用宿主调用次数与单元总时限。回调在 QuickJS 内运行，取消或重置时丢弃。Chrome 的 `waitFor` 等待控件状态，固定延时不提供操作回执。按名称定位时，先前的角色或名称筛选可能排除下一个控件。脚本保留 `scope` 和 `within` 补查一次，仍有歧义就停止输入。工作页正文接受 `read: "text"`，脚本可直接读取 `result.text`，也兼容 `result.value.text`，序列化时只输出一份页面数据。脚本明确指定 `target: "source"` 时，可沿扩展返回的 `sourcePageId` 读取原页，工作页句柄保持不变。此时省略查询只读取可见正文，选区和字段值仍需显式指定。底层接口继续校验原页 ID 和查询范围。按名称查询已精确匹配，脚本可向 `find` 和 `waitFor` 传 `exact: true`。
 
 macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩展和 Chrome 应用商店版的 Native Messaging 来源。macOS 的[通信宿主](../src/kit/browser/browser-handoff-host.ts)也校验调用来源。
 

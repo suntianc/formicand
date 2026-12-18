@@ -468,13 +468,15 @@ test(
          const source=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
          const { text }=await p.observe({query:{read:"text",scope:"viewport"}});
          const fields=await p.find({role:"textbox",name:"Notes"});
+         const linked=await p.observe({target:"source"});
+         const draft=await p.observe({target:"source",query:{read:"value",name:"Notes"}});
          const set=await p.click({role:"checkbox",name:"Remind"},{desiredChecked:true});
          await p.wait(10);
          await new Promise(resolve=>setTimeout(resolve,5));
          const query={scope:"document",role:"checkbox",name:"Remind"};
-         const verified=await p.waitFor(query,{checked:true,timeoutMs:2000});
+         const verified=await p.waitFor({...query,exact:true},{checked:true,timeoutMs:2000});
          const repeat=await p.click(verified.controls[0].id,{desiredChecked:true});
-         return {text,fields:fields.controls.map(c=>c.name),source:source.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
+         return {text,fields:fields.controls.map(c=>c.name),source:source.value,linkedText:linked.text,draft:draft.value,working:p.pageId,sourceId:p.sourcePageId,set:set.check,again:repeat.dispatchStatus};`
             }
           };
         default:
@@ -501,6 +503,9 @@ test(
     assert.match(script.value.text, /Preferences/);
     assert.deepEqual(script.value.fields, ["Notes"]);
     assert.equal(script.value.source, "unsaved test draft");
+    assert.match(script.value.linkedText, /Preferences/);
+    assert.doesNotMatch(script.value.linkedText, /unsaved test draft|sensitive field sentinel/);
+    assert.equal(script.value.draft, "unsaved test draft");
     assert.equal(script.value.sourceId, sourceId);
     assert.notEqual(script.value.working, sourceId);
     assert.equal(script.value.set.status, "condition_met");

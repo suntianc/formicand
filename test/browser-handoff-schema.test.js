@@ -63,6 +63,7 @@ for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handof
         const result = schema.safeParse({ ...observe, query: { read, name: "Notes" } });
         assert.equal(result.success, false);
         assert.match(result.error.message, /target.*source/);
+        if (read === "value") assert.match(result.error.message, /valueMatchesInput/);
       }
       const invalid = schema.safeParse({ ...observe, query: { read: "text" }, cursor: crypto.randomUUID() });
       assert.equal(invalid.success, false);

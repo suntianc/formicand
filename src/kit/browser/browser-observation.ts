@@ -41,8 +41,10 @@ type ObservationOptions = { target?: string; query?: z.infer<typeof query>; curs
 function observationIssue({ target, query, cursor }: ObservationOptions) {
   if (cursor && (query || target)) return "工作页续读只传 cursor，请移除 query 和 target。";
   if (target !== "source") {
-    if (query?.read === "value" || query?.read === "selection")
-      return "读取原页选区或字段请用原页 pageId 和 target='source'。工作页正文直接用 observe()。";
+    if (query?.read === "value")
+      return "工作页请检查 fill 回执的 valueMatchesInput。要读原页草稿，请用原页 pageId 和 target='source'。";
+    if (query?.read === "selection")
+      return "读取原页选区请用原页 pageId 和 target='source'。工作页正文直接用 observe()。";
     return;
   }
   if (!query || query.scope === "document")

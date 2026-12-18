@@ -694,6 +694,97 @@ test("Chrome SDK reads a source without changing it, binds the copy and uses bou
   assert.equal(run.details.calls[3].pageId, "copy");
 });
 
+test("an explicit source observation reads the linked original without rebinding the working handle", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const output = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("original");
+        const first=await p.observe({target:"source"});
+        const work=await p.observe();
+        const source=await p.observe({target:"source",query:{read:"value",name:"Title"}});
+        await p.click({name:"Edit"});
+        return [first.text,work.pageId,source.value,source.pageId,p.pageId];`
+    },
+    async (_, p) => {
+      trace.push(p);
+      if (p.operation === "click") return result({ dispatchStatus: "sent" });
+      if (p.target === "source")
+        return result({
+          pageId: "original",
+          pageKind: "source",
+          text: JSON.stringify(p.query?.read === "value" ? { value: "draft" } : { text: "Home" })
+        });
+      return result({
+        pageKind: "working",
+        sourcePageId: "original",
+        pageId: "copy",
+        text: JSON.stringify({ controls: [{ name: "Edit", id: "edit" }] })
+      });
+    }
+  );
+  assert.deepEqual(output.details.value, ["Home", "copy", "draft", "original", "copy"], output.details.error);
+  assert.deepEqual(trace[0].query, { read: "text" });
+  assert.deepEqual(trace[2].query, { read: "value", name: "Title" });
+  assert.deepEqual(
+    trace.map((p) => [p.operation, p.pageId]),
+    [
+      ["observe", "original"],
+      ["observe", "original"],
+      ["observe", "original"],
+      ["click", "copy"]
+    ]
+  );
+});
+
+test("a linked read rejects a different original and never substitutes the working page", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const output = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("original");await p.observe();
+      return (await p.observe({target:"source",query:{read:"text"}})).text;`
+    },
+    async (_, p) => {
+      trace.push(p.pageId);
+      return p.target === "source"
+        ? result({ pageId: "unrelated", pageKind: "source", text: '{"text":"other"}' })
+        : result({ pageId: "copy", pageKind: "working", sourcePageId: "original", text: '{"text":"copy"}' });
+    }
+  );
+  assert.equal(output.details.errorCode, "source_required");
+  assert.equal(output.details.dispatchStatus, "not_sent");
+  assert.deepEqual(trace, ["original", "original"]);
+});
+
+test("Chrome waitFor accepts the same exact name as click without replaying a sent navigation", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+      await p.click("next");
+      const q={role:"button", name:"Previous", exact:true};
+      const seen=await p.waitFor(q,{timeoutMs:400});
+      return [seen.status,q.exact];`
+    },
+    async (_, p) => {
+      trace.push(p);
+      if (p.operation === "click") return result({ dispatchStatus: "sent" });
+      if ("exact" in p.query) throw new Error("Unexpected query key");
+      return result({
+        text: JSON.stringify({ controls: [{ role: "button", name: "Previous", id: "prev" }] })
+      });
+    }
+  );
+  assert.deepEqual(out.details.value, ["condition_met", true], out.details.error);
+  assert.deepEqual(
+    trace.map((p) => p.operation),
+    ["click", "observe"]
+  );
+  assert.deepEqual(trace[1].query, { role: "button", name: "Previous" });
+});
+
 test("working observations expose their payload once and preserve original field values", async (t) => {
   const vm = controller(t);
   const snapshot = { text: "Drafts", controls: [{ role: "button", name: "Open" }], coverage: { matches: 1 } };

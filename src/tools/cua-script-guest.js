@@ -329,9 +329,19 @@ export function installCuaGuest() {
       this.requiresObservation = false;
     }
     async observe(options = {}, poll = false) {
-      // Remember the scope actually observed, not a caller-owned query that can change later.
       const request = optionsFor(options, ["query", "target", "cursor", "groupName"]);
-      if (request.query) request.query = parse(boundedStringify(request.query));
+      if (request.target === "source") {
+        // A read of the linked original cannot refresh the working snapshot or its input permissions.
+        if (this.pageKind === "working" && this.sourcePageId)
+          return new ChromePage(this.sourcePageId).observe(request);
+        if (request.query === undefined && request.cursor === undefined) request.query = { read: "text" };
+      }
+      if (request.query) {
+        // Snapshot the actual scope. Working-page name queries already match exactly.
+        request.query = parse(boundedStringify(request.query));
+        if (!request.target && request.query?.exact === true && request.query.name)
+          delete request.query.exact;
+      }
       const query = request.cursor
         ? request.cursor === this.snapshot?.nextCursor
           ? this.observedQuery
@@ -352,7 +362,10 @@ export function installCuaGuest() {
         snapshot = { text: value.text };
       }
       const identity = optionsFor(value, ["pageKind", "sourcePageId", "stateOrigin", "urlDiverged"]);
-      if (options.target === "source" && value.pageKind !== "source")
+      if (
+        request.target === "source" &&
+        (value.pageKind !== "source" || (value.pageId !== undefined && value.pageId !== this.pageId))
+      )
         throw Object.assign(new GuestError("No verified source observation"), {
           errorCode: "source_required",
           dispatchStatus: "not_sent"
