@@ -119,7 +119,7 @@ export async function saveHandoffDownload<R extends { ok: boolean; text: string;
     if (!socket.destroyed) writeMessage(socket, { type: "download-saved", downloadId: download.downloadId });
     return {
       ...result,
-      text: "已下载到任务目录。download.path 指向文件，可直接读回并报告原路径，无需另存。",
+      text: "下载完成。download.path 是任务目录下的相对文件路径。脚本外用 browse_workspace（mode=read）传原路径，或用 read 传绝对路径。可直接报告原路径，无需另存。",
       download: saved,
       check: { kind: "download", status: "condition_met" }
     };
