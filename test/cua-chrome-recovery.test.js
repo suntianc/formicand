@@ -365,6 +365,95 @@ test("Chrome paste, press and scroll never fall back to focus when a target was 
   ]);
 });
 
+test("Chrome find and waitFor keep the same complete row for reads and the next input", async (t) => {
+  const vm = controller(t);
+  const sent = [],
+    queries = [];
+  const controls = ["North", "South Bay"].map((row, i) => ({
+    row,
+    role: "button",
+    name: "Open",
+    id: "b" + i
+  }));
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+        const q=Object.freeze({role:"button", name:"Open", row:"South  Bay"});
+        const found=await p.find(q);
+        const missing=await p.find({...q,row:"South"});
+        const wait=await p.waitFor(q);
+        await p.click({nth:0});
+        return [found.count,found.controls.map(c=>c.row),missing.count,wait.status,wait.controls[0].row,q.row]`
+    },
+    async (_, params) => {
+      if (params.operation === "observe") {
+        queries.push(params.query);
+        return view("page", controls);
+      }
+      sent.push(params.elementId);
+      return { content: [], details: { dispatchStatus: "sent" } };
+    }
+  );
+  assert.deepEqual(
+    result.details.value,
+    [1, ["South Bay"], 0, "condition_met", "South Bay", "South  Bay"],
+    result.details.error
+  );
+  assert.deepEqual(queries, Array(3).fill({ role: "button", name: "Open" }));
+  assert.deepEqual(sent, ["b1"]);
+});
+
+test("Chrome row lookup stops on incomplete coverage and never uses a different row as a fallback", async (t) => {
+  const vm = controller(t);
+  const rpc = [];
+  const rows = [
+    [{ name: "Open", row: "North", id: "n" }],
+    [{ name: "Open", row: "North", id: "n" }],
+    [{ name: "Next", row: "South", id: "s" }],
+    [{ name: "Open", row: "North", id: "n", ambiguous: true }]
+  ];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      const q={name:"Open",row:"North"};
+      const results=[];
+      for(const bad of [{...q,row:" "},{...q,read:"value"}])
+        results.push(await p.find(bad).catch(e=>e.errorCode));
+      results.push(await p.find({...q,limit:1}).catch(e=>e.errorCode));
+      results.push(await p.press("Enter").catch(e=>e.errorCode));
+      await p.find(q);
+      results.push(await p.click({name:"Next",exact:true}).catch(e=>e.dispatchStatus));
+      results.push((await p.waitFor(q)).status);
+      results.push(await p.click("n").catch(e=>e.errorCode));
+      return results;`
+    },
+    async (_, params) => {
+      rpc.push(params.operation);
+      if (params.operation !== "observe") return { content: [], details: { dispatchStatus: "sent" } };
+      const controls = rows.shift();
+      return view(
+        "page",
+        controls,
+        params.query.limit ? { coverage: { scope: "document", matches: 2 } } : {}
+      );
+    }
+  );
+  assert.deepEqual(
+    result.details.value,
+    [
+      "invalid_argument",
+      "invalid_argument",
+      "ambiguous_target",
+      "observation_required",
+      "not_sent",
+      "ambiguous_target",
+      "observation_required"
+    ],
+    result.details.error
+  );
+  assert.deepEqual(rpc, Array(4).fill("observe"));
+});
+
 test("Chrome waits accept inline options without passing them to the browser or rewriting the query", async (t) => {
   const vm = controller(t);
   const queries = [];

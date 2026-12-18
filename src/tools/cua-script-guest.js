@@ -453,9 +453,17 @@ export function installCuaGuest() {
     }
     const name = normalizeTarget(target.name),
       row = normalizeTarget(target.row);
-    const hasFilter = [role, name, row, nth, within, query?.role, query?.name, query?.within].some(
-      (field) => field !== undefined
-    );
+    const hasFilter = [
+      role,
+      name,
+      row,
+      nth,
+      within,
+      query?.role,
+      query?.name,
+      query?.row,
+      query?.within
+    ].some((field) => field !== undefined);
     if (
       (role !== undefined && (typeof role !== "string" || !role.trim())) ||
       (name !== undefined && (typeof name !== "string" || (!name && id === undefined))) ||
@@ -692,8 +700,39 @@ export function installCuaGuest() {
       return this.snapshot;
     }
     async find(query = {}, poll = false, pollFloor = 0) {
-      const snapshot = await this.observe({ query }, poll, pollFloor);
-      const controls = snapshot.controls || [];
+      // Row names describe both list items and table rows. Filter the same
+      // control.row as click(), without guessing a container role in the DOM.
+      const { row: raw, ...criteria } = query;
+      const row = normalizeTarget(raw);
+      if (hasOwn(query, "row") && (typeof row !== "string" || !row || criteria.read === "value"))
+        invalidTarget("Use a full row name for controls. Read field values directly with observe().");
+      let snapshot = await this.observe({ query: criteria }, poll, pollFloor);
+      let controls = snapshot.controls || [];
+      if (row !== undefined) {
+        if (this.snapshot !== snapshot) throw observationRequired();
+        const coverage = snapshot.coverage;
+        if (
+          coverage?.ambiguousWithin ||
+          coverage?.scanLimited ||
+          coverage?.matches > controls.length ||
+          (coverage?.matches === undefined && snapshot.truncated)
+        ) {
+          this.requiresObservation = true;
+          throw this.#lookupError(
+            "ambiguous_target",
+            "Incomplete row results. Narrow by name, role or within and observe again."
+          );
+        }
+        controls = controls.filter((control) => control.row === row);
+        snapshot = chromeResult({
+          ...snapshot,
+          controls,
+          coverage: { ...coverage, matches: controls.length }
+        });
+        this.snapshot = snapshot;
+        this.observedQuery = { ...this.observedQuery, row };
+        if (this.#lookup) this.#lookup.snapshot = snapshot;
+      }
       return { ...snapshot, count: snapshot.coverage?.matches ?? controls.length, controls };
     }
     wait(ms) {
@@ -726,6 +765,7 @@ export function installCuaGuest() {
             found.count > 1 &&
             criteria.name &&
             !criteria.within &&
+            !criteria.row &&
             criteria.exact !== false &&
             wait.checked === undefined
           )
@@ -808,6 +848,7 @@ export function installCuaGuest() {
         await this.find({
           scope: previous.scope ?? "document",
           within: previous.within,
+          ...(previous.row && { row: row ?? previous.row }),
           role,
           ...(exact && { name })
         });
