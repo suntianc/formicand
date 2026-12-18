@@ -382,6 +382,13 @@ export function installCuaGuest() {
     // fresh named lookup on this copy may recover that specific failure.
     #fieldMiss;
     constructor(pageId) {
+      if (typeof pageId !== "string" || !pageId.trim())
+        throw Object.assign(
+          new GuestError(
+            "Missing Chrome pageId. Use cua.chrome.use(tab.pageId) with a listed tab or a working page ID."
+          ),
+          { errorCode: "invalid_argument", dispatchStatus: "not_sent" }
+        );
       this.pageId = pageId;
       this.snapshot = null;
       this.requiresObservation = false;
