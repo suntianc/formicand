@@ -9,6 +9,8 @@ import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { createDashboardApplication } from "../dist/src/dashboard/application.js";
 import {
   backendPaths,
+  codeBuild,
+  codeRoot,
   readBackendInstance,
   ensureBackendIdentity,
   removeBackendInstance,
@@ -50,6 +52,9 @@ async function isolatedBackend(data, helper) {
   await once(application.server, "listening");
   await writeBackendInstance(paths, {
     ...identity,
+    // The desktop replaces an outdated backend on launch. This backend runs in the test worker.
+    build: await codeBuild(),
+    codeRoot: await codeRoot(),
     pid: process.pid,
     port,
     url: application.dashboardUrl,
