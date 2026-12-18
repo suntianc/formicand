@@ -362,6 +362,10 @@ export function installCuaGuest() {
       this.pageKind = value.pageKind;
       this.observedQuery = query;
       this.snapshot = { ...snapshot, ...identity, pageId: this.pageId };
+      // Accept the outer script tool's result.value convention without serializing
+      // a second copy of the page or replacing an original field's actual value.
+      if (this.pageKind === "working" && !hasOwn(this.snapshot, "value"))
+        Object.defineProperty(this.snapshot, "value", { value: snapshot });
       this.requiresObservation = false;
       return this.snapshot;
     }

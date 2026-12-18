@@ -694,6 +694,38 @@ test("Chrome SDK reads a source without changing it, binds the copy and uses bou
   assert.equal(run.details.calls[3].pageId, "copy");
 });
 
+test("working observations expose their payload once and preserve original field values", async (t) => {
+  const vm = controller(t);
+  const snapshot = { text: "Drafts", controls: [{ role: "button", name: "Open" }], coverage: { matches: 1 } };
+  const output = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("source");
+      const draft=await p.observe({target:"source",query:{read:"value",name:"Title"}});
+      const original=await p.observe({target:"source",query:{read:"text"}});
+      const r=await p.observe();
+      return [draft.value, "value" in original, r.value.text, r.value.controls[0].name,
+        r.value.coverage.matches, r, (await p.observe()).value];`
+    },
+    async (_, p) => {
+      if (p.target === "source")
+        return result({
+          pageKind: "source",
+          text: JSON.stringify(p.query.read === "value" ? { value: "unsaved" } : { text: "Notes" })
+        });
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        text: JSON.stringify(p.pageId === "copy" ? { ...snapshot, value: "existing" } : snapshot)
+      });
+    }
+  );
+  assert.deepEqual(
+    output.details.value,
+    ["unsaved", false, "Drafts", "Open", 1, { ...snapshot, pageKind: "working", pageId: "copy" }, "existing"],
+    output.details.error
+  );
+});
+
 test("short waits after a click keep the page, execute one input and deliver only live timers", async (t) => {
   const vm = controller(t);
   const trace = [];
