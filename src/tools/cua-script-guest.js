@@ -84,7 +84,40 @@ export function installCuaGuest() {
   function pause(ms) {
     return schedule(ms).done;
   }
+  // QuickJS has typed arrays but no Web TextEncoder. Keep receipt encoding
+  // inside the VM, subject to the same memory and execution limits as the script.
+  class TextEncoder {
+    get encoding() {
+      return "utf-8";
+    }
+    encode(input = "") {
+      const text = `${input}`;
+      const bytes = new Uint8Array(text.length * 3);
+      const { written } = this.encodeInto(text, bytes);
+      return bytes.slice(0, written);
+    }
+    encodeInto(input, bytes) {
+      if (!(bytes instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
+      let read = 0,
+        written = 0;
+      for (const char of `${input}`.toWellFormed()) {
+        const point = char.codePointAt(0);
+        const size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+        if (written + size > bytes.length) break;
+        if (size === 1) bytes[written++] = point;
+        else {
+          const prefix = size === 2 ? 0xc0 : size === 3 ? 0xe0 : 0xf0;
+          bytes[written++] = prefix | (point >> ((size - 1) * 6));
+          for (let shift = (size - 2) * 6; shift >= 0; shift -= 6)
+            bytes[written++] = 0x80 | ((point >> shift) & 0x3f);
+        }
+        read += char.length;
+      }
+      return { read, written };
+    }
+  }
   Object.defineProperties(globalThis, {
+    TextEncoder: { value: TextEncoder },
     setTimeout: {
       value(callback, ms = 0, ...args) {
         if (typeof callback !== "function") throw new GuestError("setTimeout requires a function");

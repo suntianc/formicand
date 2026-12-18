@@ -21,6 +21,40 @@ function controller(t) {
   return value;
 }
 
+test("QuickJS counts UTF-8 receipt bytes without dispatch and never splits a character", async (t) => {
+  const vm = controller(t);
+  const sample = "A\u007f\u0080\u07ff\u0800差异😀\ud800!\udc00\u{10ffff}";
+  const native = new TextEncoder();
+  const bytes = native.encode(sample);
+  const expected = Array.from({ length: bytes.length + 1 }, (_, length) => {
+    const output = new Uint8Array(length).fill(255);
+    return [native.encodeInto(sample, output), [...output]];
+  });
+  const encoded = await vm.execute(
+    {
+      code: `const text = ${JSON.stringify(sample)};
+        const encoder = new TextEncoder();
+        const bytes = encoder.encode(text);
+        return {
+          encoding:encoder.encoding, empty:encoder.encode().length, bytes:[...bytes],
+          prefixes:Array.from({length:bytes.length+1},(_,size)=>{
+            const output=new Uint8Array(size).fill(255);
+            return [encoder.encodeInto(text,output),[...output]];
+          })
+        };`
+    },
+    unavailable
+  );
+  assert.equal(encoded.details.vmReset, false, encoded.details.error);
+  assert.deepEqual(encoded.details.calls, []);
+  assert.deepEqual(encoded.details.value, {
+    encoding: "utf-8",
+    empty: 0,
+    bytes: [...bytes],
+    prefixes: expected
+  });
+});
+
 test("QuickJS state persists explicit variables and real SDK objects; local declarations do not", async (t) => {
   const vm = controller(t),
     calls = [];
