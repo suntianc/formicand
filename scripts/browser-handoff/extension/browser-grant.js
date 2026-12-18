@@ -266,7 +266,9 @@ export function createBrowserGrant({
   }
   async function waitForDocument(tabId, requireComplete = true) {
     // The first observe must bind to the committed document, never the staging about:blank page.
-    const loaded = Promise.withResolvers();
+    let loaded = Promise.withResolvers();
+    let removed = false;
+    let expired = false;
     const ready = (tab) => site(tab.url) && (!requireComplete || tab.status === "complete");
     const check = (tab) => {
       if (ready(tab)) loaded.resolve();
@@ -275,17 +277,28 @@ export function createBrowserGrant({
       if (id === tabId) check(tab);
     };
     const closed = (id) => {
-      if (id === tabId) loaded.resolve();
+      if (id !== tabId) return;
+      removed = true;
+      loaded.resolve();
     };
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onRemoved.addListener(closed);
-    const timer = setTimeout(loaded.resolve, 4000);
+    const timer = setTimeout(() => {
+      expired = true;
+      loaded.resolve();
+    }, 4000);
     try {
       check(await chrome.tabs.get(tabId));
-      await loaded.promise;
-      const tab = await chrome.tabs.get(tabId);
-      if (!ready(tab)) throw Error("副本正在加载，请重新观察");
-      return tab;
+      for (;;) {
+        await loaded.promise;
+        // A completion can belong to an earlier load. Arm the next notification
+        // before checking the live tab so an update during get() isn't lost.
+        loaded = Promise.withResolvers();
+        const tab = removed ? undefined : await chrome.tabs.get(tabId);
+        if (removed || !tab) throw Error("新标签页已关闭");
+        if (ready(tab)) return tab;
+        if (expired) throw Error("副本正在加载，请重新观察");
+      }
     } finally {
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(updated);

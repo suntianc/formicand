@@ -95,6 +95,85 @@ test("the first observation publishes a usable working ID even before tabs.onUpd
   assert.equal(listed.has(first.pageId), false);
 });
 
+function watchTabChanges() {
+  const events = {};
+  for (const name of ["onUpdated", "onRemoved"]) {
+    const listeners = new Set();
+    chrome.tabs[name] = {
+      addListener: (callback) => listeners.add(callback),
+      removeListener: (callback) => listeners.delete(callback)
+    };
+    events[name] = (...args) => {
+      for (const listener of listeners) listener(...args);
+      return listeners.size;
+    };
+  }
+  return events;
+}
+
+test("the first read survives a complete event overtaken by another load on the same tab", async (t) => {
+  const { sourceId, observe, tabs, listed } = await grant(t);
+  const updates = watchTabChanges();
+  const get = chrome.tabs.get;
+  let reads = 0;
+  chrome.tabs.get = async (id) => {
+    const tab = await get(id);
+    if (id !== 2) return tab;
+    if (++reads === 1) return tab;
+    if (reads === 2) {
+      // The new completion can arrive before this stale lookup returns.
+      updates.onUpdated(id, { status: "complete" }, tab);
+      return { ...tab, status: "loading" };
+    }
+    return { ...tab, title: "Final" };
+  };
+  const first = await observe(sourceId);
+  assert.ok(first.ok, first.text);
+  assert.equal(listed.get(first.pageId)?.title, "Final");
+  assert.equal(tabs.size, 2);
+  assert.equal(updates.onUpdated(2, {}, tabs.get(2)), 0);
+  assert.equal(updates.onRemoved(2), 0);
+});
+
+test("a closing tab stops the first read even if a stale complete result arrives", async (t) => {
+  const { sourceId, observe, listed } = await grant(t);
+  const updates = watchTabChanges();
+  const get = chrome.tabs.get;
+  chrome.tabs.get = async (id) => {
+    const tab = await get(id);
+    if (id === 2) updates.onRemoved(id);
+    return tab;
+  };
+  const closed = await observe(sourceId);
+  assert.equal(closed.ok, false);
+  assert.equal(listed.size, 1);
+  assert.equal(updates.onRemoved(2), 0);
+});
+
+test("repeated load events do not extend the first observation deadline", async (t) => {
+  const { sourceId, observe, tabs } = await grant(t);
+  const updates = watchTabChanges();
+  const get = chrome.tabs.get;
+  chrome.tabs.get = async (id) => {
+    const tab = await get(id);
+    return id === 2 ? { ...tab, status: "loading" } : tab;
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = observe(sourceId);
+  await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(1000);
+    assert.equal(updates.onUpdated(2, { status: "complete" }, tabs.get(2)), 1);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.tick(1000);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.match(result.text, /正在加载/);
+  assert.equal(updates.onUpdated(2, {}, tabs.get(2)), 0);
+  assert.equal(updates.onRemoved(2), 0);
+});
+
 test("a real navigation away still removes an early working ID", async (t) => {
   const { sourceId, observe, listed, tabs, scope } = await grant(t);
   const first = await observe(sourceId);
