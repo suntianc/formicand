@@ -362,13 +362,13 @@ export function installCuaGuest() {
   }
   // Only the next working observation in this cell can use a click as evidence.
   let lastButton;
-  function buttonBusy(snapshot, button) {
+  function matchingButton(snapshot, button) {
     const controls = snapshot.controls;
-    if (!button.name || !controls || snapshot.coverage?.matches > controls.length) return false;
+    if (!button.name || !controls || snapshot.coverage?.matches > controls.length) return;
     const matches = controls.filter(
       (c) => c.role === "button" && c.name === button.name && c.row === button.row
     );
-    return matches.length === 1 && !matches[0].ambiguous && matches[0].disabled;
+    if (matches.length === 1 && !matches[0].ambiguous) return matches[0];
   }
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
@@ -451,12 +451,15 @@ export function installCuaGuest() {
           this.#fieldMiss = { pageId, within: query.within };
         throw error;
       });
-      // At most one fresh read. A disabled button can signal work in progress
-      // even when the text changed, or the prior lookup had no page text.
+      // Recheck at most once. With no prior text, the same unique button is
+      // the only sign of the old view. A disabled button can signal work in progress.
       if (settling && snapshot && !snapshot.coverage?.scanLimited && !snapshot.coverage?.ambiguousWithin) {
-        const busy = buttonBusy(snapshot, button);
-        if (busy || (button.text && snapshot.text === button.text))
-          ({ value, snapshot } = await read(Math.max(1, button.at + (busy ? 500 : 250) - Date.now())));
+        const match = matchingButton(snapshot, button);
+        const unchanged = button.text ? snapshot.text === button.text : Boolean(match);
+        if (match?.disabled || unchanged)
+          ({ value, snapshot } = await read(
+            Math.max(1, button.at + (match?.disabled ? 500 : 250) - Date.now())
+          ));
       }
       if (
         field &&

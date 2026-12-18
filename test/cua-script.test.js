@@ -1334,7 +1334,13 @@ function pageTurnFixture(options = {}) {
       pageKind: "working",
       pageId: refreshed && options.changed ? "other" : "copy",
       text: JSON.stringify({
-        text: refreshed ? "Second" : reads.length === 2 && options.loaded ? "Different list" : "First",
+        text: p.query?.name
+          ? ""
+          : refreshed
+            ? "Second"
+            : reads.length === 2 && options.loaded
+              ? "Different list"
+              : "First",
         controls
       })
     });
@@ -1350,6 +1356,23 @@ test("Chrome rechecks an unchanged page after a button click and dispatches each
   const vm = controller(t);
   const { clicks, reads, dispatch } = pageTurnFixture();
   const out = await vm.execute({ code: turnPage + openItem }, dispatch);
+  assert.equal(out.details.value?.dispatchStatus, "sent", out.details.error);
+  assert.deepEqual(clicks, ["page", "row0"]);
+  assert.equal(reads.length, 3);
+  assert.deepEqual(reads[2], reads[1]);
+});
+
+test("Chrome recognizes the previous button when a name lookup omitted the old page text", async (t) => {
+  const vm = controller(t);
+  const { clicks, reads, dispatch } = pageTurnFixture();
+  const out = await vm.execute(
+    {
+      code:
+        'const p=cua.chrome.use("copy"); await p.find({name:"Next"}); await p.click({name:"Next"}); await p.observe();' +
+        openItem
+    },
+    dispatch
+  );
   assert.equal(out.details.value?.dispatchStatus, "sent", out.details.error);
   assert.deepEqual(clicks, ["page", "row0"]);
   assert.equal(reads.length, 3);
