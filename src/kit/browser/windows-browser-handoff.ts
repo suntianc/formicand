@@ -4,6 +4,7 @@ import { mkdir, readFile, unlink } from "node:fs/promises";
 import { createServer, type Socket, type Server } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { observationChanged, watchObservation } from "./observation-change.js";
 import {
   checkPageCommand,
   desiredChecked,
@@ -112,6 +113,7 @@ const browserMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("browser") }).strict(),
   tabMetadata.extend({ type: z.literal("tab") }).strict(),
   z.object({ type: z.literal("removed"), pageId }).strict(),
+  z.object({ type: z.literal("observation-changed"), id: z.uuid() }).strict(),
   z.object({ type: z.literal("heartbeat") }).strict()
 ]);
 type ListedTab = z.infer<typeof tabMetadata>;
@@ -327,6 +329,8 @@ export class BrowserHandoff {
           }
         } else if (!page) {
           socket.destroy();
+        } else if (data.type === "observation-changed") {
+          if (page.capabilities.includes("observeChanges")) observationChanged(socket, data.id);
         } else if (data.type === "removed") {
           page.tabs.delete(data.pageId);
         } else if (data.type === "tab") {
@@ -513,7 +517,14 @@ export class BrowserHandoff {
           command.operation === "upload" && uploads
             ? writeUploadParts(page.socket, id, command, uploads)
             : withSourceTextDefault(command);
-        writeMessage(page.socket, { type: "command", id, command: input });
+        writeMessage(page.socket, {
+          type: "command",
+          id,
+          ...(command.operation === "observe" &&
+            !command.target &&
+            watchObservation(page.socket, id, command.pageId, page.capabilities)),
+          command: input
+        });
       } catch (error) {
         if (error instanceof Error && error.message === "浏览器消息过长")
           finish({ ok: false, text: error.message, dispatchStatus: "not_sent" });

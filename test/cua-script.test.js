@@ -668,6 +668,58 @@ test("Chrome pages find controls by name, observe again after input and count on
   assert.equal(lost.details.dispatchStatus ?? lost.details.calls[0].dispatchStatus, "unknown");
 });
 
+test("Chrome includes an immediate same-page observation with input but still caps total work", async (t) => {
+  const vm = controller(t);
+  const dispatch = async (_, q) =>
+    result({
+      pageId: q.pageId,
+      pageKind: "working",
+      dispatchStatus: q.operation === "click" ? "sent" : "not_sent",
+      text: "{}"
+    });
+  const pairs = 'const p=cua.chrome.use("work"); for(let i=0;i<48;i++){await p.click("e");await p.observe()}';
+  const full = await vm.execute({ code: pairs + 'return "done"' }, dispatch);
+  assert.equal(full.details.value, "done", full.details.error);
+  assert.equal(full.details.calls.length, 96);
+  const overflow = await vm.execute({ code: pairs + 'await p.click("extra")' }, dispatch);
+  assert.equal(overflow.details.errorCode, "host_call_limit");
+  assert.equal(overflow.details.calls.length, 96);
+  assert.equal(overflow.details.dispatchStatus, "sent");
+});
+
+test("Chrome observation allowance never covers writes, unrelated reads, timers or unconfirmed input", async (t) => {
+  const vm = controller(t);
+  for (const [code, status] of [
+    ['await p.click("e");await other.observe()', "sent"],
+    ['await p.click("e");await p.observe({query:{role:"button"}})', "sent"],
+    ['await p.click("e");await p.observe()', "unknown"],
+    ['await p.click("e");await p.observe()', "not_sent"],
+    ['await p.click("e");await p.click("f")', "sent"],
+    ['await p.click("e");await p.wait(1)', "sent"]
+  ]) {
+    let sent = 0;
+    const out = await vm.execute(
+      {
+        code:
+          'const p=cua.chrome.use("work"),other=cua.chrome.use("other");for(let i=0;i<32;i++){' +
+          code +
+          '} await p.click("extra")'
+      },
+      async (_, q) => {
+        if (q.operation === "click") sent++;
+        return result({
+          pageId: q.pageId,
+          pageKind: "working",
+          dispatchStatus: q.operation === "click" ? status : "not_sent",
+          text: "{}"
+        });
+      }
+    );
+    assert.equal(out.details.errorCode, "host_call_limit", code + ":" + out.details.error);
+    assert.ok(sent <= 64);
+  }
+});
+
 test("Chrome select accepts a single option value without losing the next form action", async (t) => {
   const vm = controller(t);
   const sent = [];
@@ -947,7 +999,7 @@ test("working observations expose their payload once and preserve original field
       const original=await p.observe({target:"source",query:{read:"text"}});
       const r=await p.observe();
       return [draft.value, "value" in original, r.value.text, r.value.controls[0].name,
-        r.value.coverage.matches, r, (await p.observe()).value];`
+        r.value.coverage.matches, r.value.pageId, r.value.pageKind, r, (await p.observe()).value];`
     },
     async (_, p) => {
       if (p.target === "source")
@@ -964,7 +1016,17 @@ test("working observations expose their payload once and preserve original field
   );
   assert.deepEqual(
     output.details.value,
-    ["unsaved", false, "Drafts", "Open", 1, { ...snapshot, pageKind: "working", pageId: "copy" }, "existing"],
+    [
+      "unsaved",
+      false,
+      "Drafts",
+      "Open",
+      1,
+      "copy",
+      "working",
+      { ...snapshot, pageKind: "working", pageId: "copy" },
+      "existing"
+    ],
     output.details.error
   );
 });

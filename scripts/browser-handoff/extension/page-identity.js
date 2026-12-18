@@ -8,7 +8,8 @@ export function negotiate(offered) {
     "guardedClick",
     "sourceRead",
     "workingValue",
-    "partialName"
+    "partialName",
+    "observeChanges"
   ].filter((name) => offered.includes(name));
 }
 

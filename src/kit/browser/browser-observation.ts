@@ -9,7 +9,8 @@ export const pageCapabilities = [
   "guardedClick",
   "sourceRead",
   "workingValue",
-  "partialName"
+  "partialName",
+  "observeChanges"
 ] as const;
 export type PageCapability = (typeof pageCapabilities)[number];
 export function negotiatedPageCapabilities(offered: unknown): PageCapability[] {
@@ -140,7 +141,7 @@ export function checkPageCommand(
       if (page?.pageKind !== "working")
         return fail(
           "working_page_required",
-          "用工作页 pageId 读取当前表单。要读原页草稿，请指定 target='source'。"
+          "读取工作表单请用上次 observe 返回的 pageId。读取原页指定字段请用 target:'source' 和 query:{read:'value',name}。"
         );
     }
     if (input.query?.exact === false && !capabilities.includes("partialName"))

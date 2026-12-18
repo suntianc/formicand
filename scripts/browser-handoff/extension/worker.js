@@ -367,6 +367,13 @@ async function bind(s) {
       postState(s);
       return;
     }
+    if (message.type === "observation-changed") {
+      if (s.watchId && s.watchId === message.id) {
+        s.watchId = undefined;
+        s.native.postMessage({ type: "observation-changed", id: message.id });
+      }
+      return;
+    }
     if (message.type !== "reply" || s.current !== message.id) return;
     const field = message.result?.fieldQuery;
     if (field) {
@@ -472,8 +479,15 @@ async function dispatch(s, message) {
         : operation === "press"
           ? "按键后页面跳转，请观察新页面。"
           : null;
+    const watchChanges =
+      message.watchChanges === true &&
+      operation === "observe" &&
+      s.working &&
+      s.features.includes("observeChanges");
+    s.watchId = watchChanges ? message.id : undefined;
     s.page.postMessage({
       ...message,
+      watchChanges,
       trusted,
       scoped: s.features.includes("scopedObserve"),
       cursor: !macOS ? "brief" : suppressed ? "none" : "hold"

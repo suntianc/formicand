@@ -358,7 +358,8 @@ export function installCuaGuest() {
   // of the JSON output and preserve any field value supplied by the browser.
   function chromeResult(payload, metadata) {
     const view = { ...payload, ...metadata };
-    if (!hasOwn(view, "value")) Object.defineProperty(view, "value", { value: payload });
+    if (!hasOwn(view, "value"))
+      Object.defineProperty(view, "value", { value: metadata ? { ...view } : payload });
     return view;
   }
   // Only the next working observation in this cell can use a click as evidence.
@@ -382,7 +383,7 @@ export function installCuaGuest() {
       this.snapshot = null;
       this.requiresObservation = false;
     }
-    async observe(options = {}, poll = false) {
+    async observe(options = {}, poll = false, pollFloor = 0) {
       const request = optionsFor(options, ["query", "target", "cursor", "groupName"]);
       if (request.target === "source") {
         // A read of the linked original cannot refresh the working snapshot or its input permissions.
@@ -414,6 +415,7 @@ export function installCuaGuest() {
         const value = await call(pauseMs ? "__poll_observe" : "browser_handoff", {
           operation: "observe",
           ...(pauseMs && { pauseMs }),
+          ...(pauseMs && pollFloor && { pollFloor }),
           pageId,
           ...request
         });
@@ -492,8 +494,8 @@ export function installCuaGuest() {
       if (field && fieldMiss) this.#fieldMiss = { pageId, within: query.within };
       return this.snapshot;
     }
-    async find(query = {}, poll = false) {
-      const snapshot = await this.observe({ query }, poll);
+    async find(query = {}, poll = false, pollFloor = 0) {
+      const snapshot = await this.observe({ query }, poll, pollFloor);
       const controls = snapshot.controls || [];
       return { ...snapshot, count: snapshot.coverage?.matches ?? controls.length, controls };
     }
@@ -508,7 +510,7 @@ export function installCuaGuest() {
       let poll = 0;
       const budgetInterval = Math.ceil(timeout / 40);
       for (;;) {
-        const found = await this.find(query, poll);
+        const found = await this.find(query, poll, budgetInterval);
         const ambiguous = found.count > 1 || found.coverage?.ambiguousWithin || found.controls[0]?.ambiguous;
         const unique =
           found.count === 1 && found.controls.length === 1 && !found.coverage?.scanLimited && !ambiguous;

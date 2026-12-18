@@ -18,7 +18,7 @@ The Formicand Chrome extension connects the current Chrome profile to the Formic
 
 ### Where the data goes
 
-The extension exchanges tab information, page observations, browser commands, and results with the local Formicand desktop app through Chrome Native Messaging. Working tabs use the existing browser profile and its sign-in state.
+The extension exchanges tab information, page observations, browser commands, and results with the local Formicand desktop app through Chrome Native Messaging. While a script waits for a control, a working tab may send a one-time change notification with just a request ID so the app can check again. Working tabs use the existing browser profile and its sign-in state.
 
 Formicand can include browser observations, including selected text and requested unsaved drafts, in requests to the model endpoint you configure. If you choose a remote model endpoint, those observations can leave your device, and the provider’s own data practices apply. If you ask Formicand to perform an action on a website, the site receives the normal browser requests and any information submitted as part of that action.
 
@@ -50,7 +50,7 @@ Formicand Chrome 扩展把当前浏览器配置连接到同一台电脑上的 Fo
 
 ### 数据去向
 
-扩展通过 Chrome 本机消息通道将标签页信息、网页观察、操作指令和结果与 Formicand 桌面端交换。工作标签页沿用当前浏览器配置和登录状态。
+扩展通过 Chrome 本机消息通道将标签页信息、网页观察、操作指令和结果与 Formicand 桌面端交换。脚本等待控件时，工作标签页可发出一次变化通知，让桌面端提前复查。通知只附带请求标识。工作标签页沿用当前浏览器配置和登录状态。
 
 Formicand 可能把网页观察结果加入发往你配置的模型服务的请求，其中可能包括选区文字和按要求读取的未保存草稿。如果选择远程模型服务，这些内容可能传出本机，并受该服务自身的数据政策约束。你要求 Formicand 操作网页时，目标网站会收到正常的浏览器请求和你通过该操作提交的信息。
 

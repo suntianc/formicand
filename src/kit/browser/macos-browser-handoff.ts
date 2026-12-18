@@ -4,6 +4,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { observationChanged, watchObservation } from "./observation-change.js";
 import {
   checkPageCommand,
   desiredChecked,
@@ -266,6 +267,10 @@ export class BrowserHandoff {
           case "removed":
             if (typeof msg.pageId === "string") peer.pages.delete(msg.pageId);
             break;
+          case "observation-changed":
+            if (peer.capabilities.includes("observeChanges") && typeof msg.id === "string")
+              observationChanged(socket, msg.id);
+            break;
           case "reply": {
             const pending = typeof msg.id === "string" && this.pending.get(msg.id);
             if (pending && pending.peer === peer) pending.done(resultSchema.parse(msg.result));
@@ -388,6 +393,9 @@ export class BrowserHandoff {
         writeMessage(peer.socket, {
           type: "command",
           id,
+          ...(input.operation === "observe" &&
+            !input.target &&
+            watchObservation(peer.socket, id, input.pageId, peer.capabilities)),
           command: { ...command, groupName: this.groupTitle }
         });
       } catch (error) {

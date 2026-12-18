@@ -8,6 +8,7 @@ import {
 } from "quickjs-emscripten";
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 import { randomUUID } from "node:crypto";
+import { ObservationChange } from "../kit/browser/observation-change.js";
 import { scriptInput } from "../kit/computer/computer-after.js";
 import { maySendInput } from "../kit/computer/input-effects.js";
 import { installCuaGuest } from "./cua-script-guest.js";
@@ -17,6 +18,7 @@ export const CUA_SCRIPT_LIMITS = Object.freeze({
   codeBytes: 64 * 1024,
   memoryBytes: 64 * 1024 * 1024,
   hostCalls: 64,
+  inputObservations: 32,
   outputBytes: 128 * 1024,
   metadataBytes: 512 * 1024,
   imageBytes: 10 * 1024 * 1024,
@@ -67,6 +69,9 @@ interface Cell {
   deferred: Set<QuickJSDeferredPromise>;
   timers: Map<number, { at: number; promise: QuickJSDeferredPromise }>;
   hostTail: Promise<unknown>;
+  inputObservations: number;
+  observation?: ObservationChange;
+  followUp?: { pageId: string; call: number };
   calls: CallSummary[];
   logs: string[];
   images: Array<{ type: "image"; mimeType: string; data: string }>;
@@ -273,8 +278,21 @@ export class CuaScriptController {
       );
       return context.undefined;
     }
-    // Timers share the cell budget even if cleared. They are not device actions.
-    if (cell.deferred.size >= CUA_SCRIPT_LIMITS.hostCalls)
+    // Only an immediate unfiltered read of the last confirmed working input can
+    // share its slot. Pending calls, unrelated reads and timers pay the full cost.
+    const slot = cell.deferred.size;
+    const paired =
+      cell.followUp?.call === slot &&
+      cell.inputObservations < CUA_SCRIPT_LIMITS.inputObservations &&
+      name === "browser_handoff" &&
+      "operation" in params &&
+      params.operation === "observe" &&
+      "pageId" in params &&
+      params.pageId === cell.followUp.pageId &&
+      !("target" in params || "query" in params || "cursor" in params);
+    cell.followUp = undefined;
+    if (paired) cell.inputObservations++;
+    else if (slot - cell.inputObservations >= CUA_SCRIPT_LIMITS.hostCalls)
       throw new ScriptFailure("host_call_limit", "CUA host call limit reached");
     if (name === "__timer") {
       const { id, ms } = params as Record<string, unknown>;
@@ -331,13 +349,29 @@ export class CuaScriptController {
         cell.signal.throwIfAborted();
         if (!cell.accepting || this.active !== cell)
           throw new ScriptFailure("cancelled", "CUA cell is no longer active");
+        const previous = cell.observation;
         if (poll) {
           const pause = "pauseMs" in params ? params.pauseMs : 125;
           if ("pauseMs" in params) delete (params as Record<string, unknown>).pauseMs;
           const ms =
             typeof pause === "number" && Number.isInteger(pause) ? Math.max(1, Math.min(750, pause)) : 125;
-          await delay(ms, undefined, { signal: cell.signal });
+          const floor = "pollFloor" in params ? params.pollFloor : undefined;
+          if ("pollFloor" in params) delete (params as Record<string, unknown>).pollFloor;
+          if (
+            typeof floor === "number" &&
+            Number.isInteger(floor) &&
+            floor > 0 &&
+            floor <= 750 &&
+            typeof pageId === "string"
+          ) {
+            if (previous?.pageId === pageId) await previous.wait(ms, floor, cell.signal);
+            else await delay(ms, undefined, { signal: cell.signal });
+            cell.observation = new ObservationChange(pageId);
+          } else await delay(ms, undefined, { signal: cell.signal });
         }
+        previous?.dispose();
+        if (cell.observation === previous) cell.observation = undefined;
+        cell.signal.throwIfAborted();
         if (mutating) {
           const wait =
             after && typeof after === "object" && "kind" in after && after.kind === "condition"
@@ -357,7 +391,9 @@ export class CuaScriptController {
         if (toolName === "computer_act") summary.requestId = randomUUID();
         const result = await (summary.requestId
           ? scriptInput.run({ requestId: summary.requestId, deadline: cell.deadline }, run)
-          : run());
+          : cell.observation
+            ? cell.observation.run(run)
+            : run());
         received = true;
         // Record certainty before processing images/large metadata or touching the guest.
         const direct = result.details;
@@ -392,6 +428,18 @@ export class CuaScriptController {
         if (Buffer.byteLength(json) > CUA_SCRIPT_LIMITS.metadataBytes)
           throw new ScriptFailure("output_limit", "CUA tool metadata exceeds the limit");
         context.newString(json).consume((handle) => deferred.resolve(handle));
+        if (
+          toolName === "browser_handoff" &&
+          mutating &&
+          !result.isError &&
+          value.dispatchStatus === "sent" &&
+          value.pageKind === "working" &&
+          typeof pageId === "string" &&
+          value.pageId === pageId &&
+          !value.download &&
+          !value.requiresObservation
+        )
+          cell.followUp = { pageId, call: slot + 1 };
       } catch (error) {
         if (!cell.accepting || this.active !== cell) return;
         const failure = error as Error & {
@@ -509,6 +557,7 @@ export class CuaScriptController {
         deferred: new Set(),
         timers: new Map(),
         hostTail: Promise.resolve(),
+        inputObservations: 0,
         calls: [],
         logs: [],
         images: [],
@@ -698,6 +747,7 @@ export class CuaScriptController {
       if (cell) {
         cell.accepting = false;
         cell.abort.abort();
+        cell.observation?.dispose();
         cell.wake?.();
       }
       promise?.dispose();

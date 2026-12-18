@@ -30,6 +30,27 @@
       terminalViewport
     });
     let modern = false;
+    let stopWatching;
+    function watchChanges(id) {
+      const observer = new MutationObserver(() => {
+        stop();
+        if (channel === port) port.postMessage({ type: "observation-changed", id });
+      });
+      const timer = setTimeout(stop, 800);
+      function stop() {
+        clearTimeout(timer);
+        observer.disconnect();
+        stopWatching = undefined;
+      }
+      stopWatching = stop;
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["aria-label", "aria-disabled", "role", "disabled", "hidden", "aria-hidden", "inert"]
+      });
+    }
     let pendingCheck;
     let observedFrame;
     let screenshotCurrent = false;
@@ -215,6 +236,7 @@
     addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("visibilitychange", visibility);
     port.onDisconnect.addListener(() => {
+      stopWatching?.();
       invalidateObservation();
       if (channel === port) channel = undefined;
       for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
@@ -832,6 +854,7 @@
         return;
       }
       if (message.type !== "command") return;
+      stopWatching?.();
       modern = Boolean(message.scoped && scoped);
       pendingCheck = undefined;
       if (["hold", "brief", "none"].includes(message.cursor)) {
@@ -842,6 +865,17 @@
       let reply;
       try {
         reply = execute(message.command, message.trusted === true);
+        // A change is only a reason to repeat the query. Send no DOM content.
+        if (
+          message.watchChanges &&
+          modern &&
+          reply.ok &&
+          !elements.size &&
+          message.command.operation === "observe" &&
+          message.command.query &&
+          !message.command.query.read
+        )
+          watchChanges(message.id);
       } catch {
         reply = result(false, "无法确认页面操作结果", "unknown");
       }

@@ -14,6 +14,14 @@ import {
 import { readUploads } from "../dist/src/kit/browser/browser-handoff-files.js";
 import { PassThrough } from "node:stream";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { readMessages } from "../dist/src/kit/browser/browser-handoff-wire.js";
+import {
+  ObservationChange,
+  watchObservation,
+  observationChanged
+} from "../dist/src/kit/browser/observation-change.js";
+import { CuaScriptController } from "../dist/src/tools/cua-script.js";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -105,6 +113,99 @@ test("handoff framing takes only a small frame until the limit is raised", async
   early.write(header);
   await closed;
 });
+test(
+  "the Windows wire can wake one working-page query but still requires a fresh matching observation",
+  { timeout: 10000 },
+  async (t) => {
+    const task = await mkdtemp(join(tmpdir(), "formicand-watch-"));
+    const dir = join(task, "sessions"),
+      receiver = new BrowserHandoff(dir, "Watch", task);
+    t.after(async () => {
+      await receiver.close();
+      await rm(task, { recursive: true, force: true });
+    });
+    await receiver.start();
+    const [filename] = await readdir(dir);
+    const { key } = JSON.parse(await readFile(join(dir, filename), "utf8"));
+    const socket = createConnection(handoffPipe(filename.split(".")[0]));
+    t.after(() => socket.destroy());
+    const frames = readMessages(socket);
+    const next = async () => (await frames.next()).value;
+    const send = (value) => socket.write(handoffFrame(value));
+    send({ key });
+    assert.ok((await next()).capabilities.includes("observeChanges"));
+    const capabilities = ["pageIdentity", "scopedObserve", "observeChanges"];
+    send({ type: "client", version: "1.0.0", capabilities });
+    send({ type: "browser" });
+    const pageId = crypto.randomUUID();
+    send({ type: "tab", pageId, pageKind: "working", origin: "https://example.test", title: "Test" });
+    assert.deepEqual((await next()).capabilities, capabilities);
+    for (let i = 0; i < 100 && !(await receiver.execute({ operation: "list" })).pages.length; i++)
+      await delay(10);
+    const vm = new CuaScriptController();
+    t.after(() => vm.dispose());
+    const result = vm.execute(
+      { code: `const p=cua.chrome.use("${pageId}");return (await p.waitFor({name:"Done"})).controls[0].id` },
+      async (_, params, signal) => {
+        const details = await receiver.execute(handoffCommand.parse(params), signal);
+        return { content: [], details, isError: !details.ok };
+      }
+    );
+    for (let turn = 0; turn < 3; turn++) {
+      const request = await next();
+      assert.equal(request.type, "command");
+      assert.equal(request.watchChanges, turn > 0 ? true : undefined);
+      assert.deepEqual(request.command, { operation: "observe", query: { name: "Done" }, pageId });
+      if (turn === 1) send({ type: "observation-changed", id: request.id });
+      const text = JSON.stringify({
+        controls: turn === 2 ? [{ id: "ready", role: "button", name: "Done" }] : []
+      });
+      send({
+        type: "reply",
+        id: request.id,
+        result: { ok: true, dispatchStatus: "not_sent", pageId, pageKind: "working", text }
+      });
+    }
+    const { details } = await result;
+    assert.equal(details.value, "ready", details.error);
+    assert.deepEqual(
+      details.calls.map((c) => c.operation),
+      ["observe", "observe", "observe"]
+    );
+    assert.equal(details.dispatchStatus, "not_sent");
+  }
+);
+
+test("observation notifications belong to one peer and request, and cancellation wins", async () => {
+  const peer = {},
+    other = {},
+    id = crypto.randomUUID();
+  const change = new ObservationChange("w");
+  const request = () => watchObservation(peer, id, "w", ["observeChanges"]);
+  assert.deepEqual(request(), {});
+  change.run(() => {
+    assert.deepEqual(watchObservation(peer, id, "w", []), {});
+    assert.deepEqual(watchObservation(peer, id, "other", ["observeChanges"]), {});
+    assert.deepEqual(request(), { watchChanges: true });
+  });
+  observationChanged(other, id);
+  observationChanged(peer, "stale");
+  await assert.rejects(change.wait(5000, 1, AbortSignal.timeout(15)), { name: "TimeoutError" });
+  observationChanged(peer, id);
+  await change.wait(5000, 1, AbortSignal.timeout(1000));
+  const cancelled = new AbortController();
+  const waiting = change.wait(5000, 1000, cancelled.signal);
+  cancelled.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+  change.dispose();
+  const ended = new ObservationChange("w");
+  ended.run(request);
+  ended.dispose();
+  assert.deepEqual(ended.run(request), {});
+  observationChanged(peer, id);
+  await assert.rejects(ended.wait(5000, 1, AbortSignal.timeout(15)), { name: "TimeoutError" });
+});
+
 test(
   "a browser that drops during an in-flight command leaves its result unknown",
   // Node also carries the Windows wire protocol over a local socket on Unix.
@@ -227,7 +328,7 @@ test(
     const fresh = click();
     await replyDownload(); // No cleanup acknowledgement for the stale file.
     const saved = await fresh;
-    assert.equal(saved.text, "已下载并保存到任务目录");
+    assert.match(saved.text, /download\.path.*文件/);
     assert.deepEqual(saved.check, { kind: "download", status: "condition_met" });
     assert.equal(await readFile(join(task, saved.download.path), "utf8"), "recent file");
     assert.deepEqual(await next(), { type: "download-saved", downloadId: 7 });
