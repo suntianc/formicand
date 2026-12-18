@@ -1213,6 +1213,79 @@ test("a Chrome requery refuses ambiguity, stale continuations and missing target
   assert.equal(out.details.dispatchStatus, "not_sent");
 });
 
+test("a new handle can check the field just filled on its verified copy without reading the original", async (t) => {
+  const vm = controller(t);
+  const start = 'const p=cua.chrome.use("original");';
+  const edit =
+    start +
+    'await p.fill({name:"Memo"},"draft");await p.click({name:"Reviewed"},{desiredChecked:true});await p.observe()';
+  const trace = [];
+  let mode;
+  const rpc = async (_, q) => {
+    trace.push([q.operation, q.pageId, q.target]);
+    const copy = { pageId: "copy", pageKind: "working", sourcePageId: "original" };
+    if (q.operation !== "observe")
+      return result({ ...copy, dispatchStatus: mode === "unknown" ? "unknown" : "sent" });
+    if (q.target)
+      return result({ pageId: "original", pageKind: "source", text: '{"value":"original note"}' });
+    if (q.query?.read === "value") {
+      if (q.pageId === "original")
+        return {
+          ...result({ errorCode: "working_page_required", dispatchStatus: "not_sent" }),
+          isError: true
+        };
+      return result({
+        ...copy,
+        ...(mode === "detached" && { sourcePageId: "different" }),
+        text: '{"value":"live copy"}'
+      });
+    }
+    return result({
+      ...copy,
+      text: JSON.stringify({
+        controls: [
+          { id: "e1", role: mode === "selected" ? "combobox" : "textbox", name: "Memo" },
+          { id: "e2", role: "checkbox", name: "Reviewed" }
+        ]
+      })
+    });
+  };
+  for (mode of ["confirmed", "selected", "original", "other", "unknown", "detached", "navigated"]) {
+    const actions = mode === "selected" ? edit.replace("p.fill(", "p.select(") : edit;
+    const prepared = await vm.execute(
+      { code: actions + (mode === "navigated" ? ';await p.press("Enter")' : "") },
+      rpc
+    );
+    assert.ok(!prepared.details.errorCode, prepared.details.error);
+    trace.length = 0;
+    const opts = {
+      query: { read: "value", name: mode === "other" ? "Else" : "Memo" },
+      ...(mode === "original" && { target: "source" })
+    };
+    const check = await vm.execute(
+      { code: start + "return await p.observe(" + JSON.stringify(opts) + ")" },
+      rpc
+    );
+    const linked = mode === "confirmed" || mode === "selected";
+    const useCopy = linked || mode === "detached";
+    assert.deepEqual(trace, [["observe", useCopy ? "copy" : "original", opts.target]], mode);
+    if (linked || mode === "original") {
+      assert.equal(check.details.value?.value, linked ? "live copy" : "original note");
+      assert.equal(check.details.vmReset, false);
+      if (linked) {
+        const repeat = await vm.execute(
+          { code: start + "return await p.observe(" + JSON.stringify(opts) + ")" },
+          rpc
+        );
+        assert.equal(repeat.details.errorCode, "working_page_required");
+      }
+    } else {
+      assert.equal(check.details.errorCode, "working_page_required", mode);
+      assert.doesNotMatch(JSON.stringify(check.details), /live copy|original note/);
+    }
+  }
+});
+
 test("working field reads require an actual value from the requested copy and never clear recovery", async (t) => {
   const vm = controller(t);
   const read = 'await p.observe({query:{read:"value",name:"Notes"}})';

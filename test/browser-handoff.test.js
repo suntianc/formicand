@@ -176,6 +176,18 @@ test(
   }
 );
 
+test("a connection without change notifications stays responsive and respects the poll budget", async () => {
+  const change = new ObservationChange("w");
+  assert.deepEqual(
+    change.run(() => watchObservation({}, crypto.randomUUID(), "w", ["workingValue"])),
+    {}
+  );
+  await change.wait(500, 100, AbortSignal.timeout(390));
+  await assert.rejects(change.wait(700, 600, AbortSignal.timeout(245)), { name: "TimeoutError" });
+  await change.wait(20, 600, AbortSignal.timeout(390));
+  change.dispose();
+});
+
 test("observation notifications belong to one peer and request, and cancellation wins", async () => {
   const peer = {},
     other = {},

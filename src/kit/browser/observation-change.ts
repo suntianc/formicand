@@ -10,6 +10,7 @@ const pending = new WeakMap<Socket, Map<string, AbortController>>();
 export class ObservationChange {
   private readonly change = new AbortController();
   private disposed = false;
+  private pollingOnly = false;
   private remove?: () => void;
   constructor(readonly pageId: string) {}
 
@@ -17,8 +18,10 @@ export class ObservationChange {
     return current.run(this, work);
   }
 
-  listen(socket: Socket, id: string) {
+  listen(socket: Socket, id: string, capabilities: readonly string[]) {
     if (this.disposed || this.remove) return false;
+    this.pollingOnly = !capabilities.includes("observeChanges");
+    if (this.pollingOnly) return false;
     const requests = pending.get(socket) ?? new Map<string, AbortController>();
     pending.set(socket, requests);
     requests.set(id, this.change);
@@ -33,6 +36,9 @@ export class ObservationChange {
   }
 
   async wait(ms: number, floor: number, signal: AbortSignal) {
+    // Without wakeups, use the old 125 ms interval for long gaps. Keep
+    // shorter initial polls, the remaining deadline and the long-wait budget.
+    if (this.pollingOnly) ms = Math.min(ms, Math.max(125, floor));
     const started = performance.now();
     try {
       await delay(ms, undefined, { signal: AbortSignal.any([signal, this.change.signal]) });
@@ -54,8 +60,8 @@ export function watchObservation(
   capabilities: readonly string[]
 ) {
   const watch = current.getStore();
-  if (!watch || watch.pageId !== pageId || !capabilities.includes("observeChanges")) return {};
-  return watch.listen(socket, id) ? { watchChanges: true } : {};
+  if (!watch || watch.pageId !== pageId) return {};
+  return watch.listen(socket, id, capabilities) ? { watchChanges: true } : {};
 }
 
 export function observationChanged(socket: Socket, id: string) {

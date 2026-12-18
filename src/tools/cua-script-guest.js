@@ -364,6 +364,9 @@ export function installCuaGuest() {
   }
   // Only the next working observation in this cell can use a click as evidence.
   let lastButton;
+  // A fresh handle may still use the original ID after a named form edit.
+  // Remember only the verified link and field name, never its contents.
+  let editedField;
   function matchingButton(snapshot, button) {
     const controls = snapshot.controls;
     if (!button.name || !controls || snapshot.coverage?.matches > controls.length) return;
@@ -404,7 +407,19 @@ export function installCuaGuest() {
         : (request.query ?? {});
       const field = !request.target && request.query?.read === "value";
       const pending = this.requiresObservation;
-      const pageId = this.pageId;
+      const linked =
+        field &&
+        !pending &&
+        !this.pageKind &&
+        !request.cursor &&
+        !query.within &&
+        editedField &&
+        this.pageId === editedField.sourcePageId &&
+        query.name === editedField.name
+          ? editedField
+          : undefined;
+      const pageId = linked ? linked.pageId : this.pageId;
+      if (field || request.target) editedField = undefined;
       const fieldMiss = this.#fieldMiss;
       this.#fieldMiss = undefined;
       const button = lastButton?.page === this && !request.target ? lastButton : undefined;
@@ -466,13 +481,21 @@ export function installCuaGuest() {
       }
       if (
         field &&
-        (value.pageKind !== "working" || value.pageId !== pageId || typeof snapshot?.value !== "string")
+        (value.pageKind !== "working" ||
+          value.pageId !== pageId ||
+          (linked && value.sourcePageId !== linked.sourcePageId) ||
+          typeof snapshot?.value !== "string")
       )
         throw Object.assign(new GuestError("No verified working field value"), {
           errorCode: "working_page_required",
           dispatchStatus: "not_sent",
           requiresObservation: true
         });
+      if (
+        editedField &&
+        (value.pageId !== editedField.pageId || value.sourcePageId !== editedField.sourcePageId)
+      )
+        editedField = undefined;
       const identity = optionsFor(value, ["pageKind", "sourcePageId", "stateOrigin", "urlDiverged"]);
       if (
         request.target === "source" &&
@@ -615,6 +638,19 @@ export function installCuaGuest() {
     async input(fields) {
       if (this.requiresObservation) throw observationRequired();
       lastButton = undefined;
+      let fieldName;
+      if (fields.operation === "fill" || fields.operation === "select")
+        fieldName = this.snapshot?.controls?.find((c) => c.id === fields.elementId)?.name;
+      else if (
+        fields.operation === "click" &&
+        fields.desiredChecked !== undefined &&
+        editedField &&
+        editedField.pageId === this.pageId &&
+        editedField.sourcePageId === this.sourcePageId
+      )
+        fieldName = editedField.name;
+      editedField = undefined;
+      const inputPage = this.pageId;
       const clicked =
         fields.operation === "click" &&
         !fields.expectDownload &&
@@ -636,6 +672,17 @@ export function installCuaGuest() {
         const result = await call("browser_handoff", { ...fields, pageId: this.pageId });
         if (result.pageId) this.pageId = result.pageId;
         this.requiresObservation = Boolean(result.requiresObservation);
+        if (
+          fieldName &&
+          result.dispatchStatus === "sent" &&
+          !this.requiresObservation &&
+          result.pageKind === "working" &&
+          result.pageId === inputPage &&
+          result.sourcePageId &&
+          result.sourcePageId === this.sourcePageId &&
+          result.valueMatchesInput !== false
+        )
+          editedField = { pageId: inputPage, sourcePageId: result.sourcePageId, name: fieldName };
         if (
           button &&
           result.dispatchStatus === "sent" &&
