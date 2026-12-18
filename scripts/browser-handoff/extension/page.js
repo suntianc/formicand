@@ -48,7 +48,16 @@
         childList: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["aria-label", "aria-disabled", "role", "disabled", "hidden", "aria-hidden", "inert"]
+        attributeFilter: [
+          "aria-label",
+          "aria-disabled",
+          "role",
+          "disabled",
+          "hidden",
+          "aria-hidden",
+          "inert",
+          "open"
+        ]
       });
     }
     let pendingCheck;

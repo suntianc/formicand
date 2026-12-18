@@ -8,8 +8,37 @@
       (filter.exact === false ? name.includes(norm(filter.name)) : norm(filter.name) === name));
   const rowSelector = "tr,[role=row],[role=listitem],li";
   const maxDepth = 8;
-  const noText =
-    "script,style,template,noscript,textarea,input,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[aria-hidden=true],[hidden],[inert],[data-sensitive],[data-private],[aria-secret=true]";
+  const supportsModal = globalThis.CSS?.supports?.("selector(dialog:modal)");
+  // Only a native modal blocks its document. With stacked dialogs DOM order
+  // is unrelated to the top layer. After blur, a hit on the backdrop also
+  // identifies that dialog. Do not infer modality from roles or styling.
+  function activeModal(doc) {
+    if (!supportsModal) return null;
+    for (const hit of [false, true]) {
+      let root = doc,
+        modal = null;
+      for (let depth = 0; root && depth <= maxDepth; depth++) {
+        const el = hit ? root.elementFromPoint(0, 0) : root.activeElement;
+        if (!el || el.getRootNode() !== root) break;
+        modal = el.closest("dialog:modal") ?? modal;
+        root = el.shadowRoot;
+      }
+      if (modal) return modal;
+    }
+    return null;
+  }
+  // A native modal escapes an inert ancestor, but explicit marks on the
+  // dialog or its descendants and all privacy exclusions still apply.
+  function inert(el) {
+    const marked = el.closest("[inert]");
+    if (!marked) return false;
+    const modal = supportsModal && el.closest("dialog:modal");
+    return !modal || modal.contains(marked);
+  }
+  const omitText = (el) =>
+    el.closest(
+      "script,style,template,noscript,textarea,input,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[aria-hidden=true],[hidden],[data-sensitive],[data-private],[aria-secret=true]"
+    ) || inert(el);
   const roles = {
     a: "link",
     textarea: "textbox",
@@ -49,14 +78,14 @@
     return roles[el.localName] || (el.isContentEditable ? "textbox" : el.localName);
   }
   function description(el) {
-    if (!el || el.closest(noText)) return "";
+    if (!el || omitText(el)) return "";
     const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let out = "",
       node,
       count = 0;
     while ((node = walker.nextNode()) && out.length < 512 && ++count <= 100) {
       if (
-        !node.parentElement.closest(noText) &&
+        !omitText(node.parentElement) &&
         node.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })
       )
         out += " " + node.data.slice(0, 512);
@@ -109,7 +138,7 @@
     if (value === "mixed") return value;
     if (value === "true" || value === "false") return value === "true";
   }
-  const disabled = (el) => el.matches(":disabled") || Boolean(el.closest("[inert],[aria-disabled=true]"));
+  const disabled = (el) => el.matches(":disabled") || Boolean(el.closest("[aria-disabled=true]"));
   const focused = (el) => el.getRootNode().activeElement === el;
   function state(el) {
     const result = { disabled: disabled(el), focused: focused(el), checked: checked(el) };
@@ -236,7 +265,8 @@
     const allowed = (el) =>
       el.isConnected &&
       !sensitive(el) &&
-      !el.closest("[hidden],[inert],[aria-hidden=true],[data-sensitive],[data-private],[aria-secret=true]");
+      !el.closest("[hidden],[aria-hidden=true],[data-sensitive],[data-private],[aria-secret=true]") &&
+      !inert(el);
     const contents = (el) => el.ownerDocument.defaultView?.getComputedStyle(el).display === "contents";
     const safe = (el) => visible(el) && allowed(el);
     function snapshot(query) {
@@ -259,22 +289,35 @@
         canvas = false;
       const filtered = Boolean(query.role || query.name || query.within);
       const rowCounts = new Map();
-      function visit(root, path, scope) {
+      function visit(root, path, scope, parentActive = () => true) {
+        const doc = root.ownerDocument || root;
+        // A same-origin frame has its own top layer. Shadow trees share the
+        // enclosing document's layer and still need their host checks.
+        const modal = root.host ? null : activeModal(doc);
+        const active = root.host ? parentActive : () => parentActive() && activeModal(doc) === modal;
+        if (modal) {
+          coverage.modal = true;
+          const shadows = [];
+          for (let tree = modal.getRootNode(); tree.host; tree = tree.host.getRootNode()) {
+            if (!allowed(tree.host) || !(visible(tree.host) || contents(tree.host))) return;
+            shadows.unshift(tree);
+          }
+          path = [...path, ...shadows];
+          root = modal;
+        }
         if (path.length > maxDepth) {
           partial = true;
           return;
         }
-        const doc = root.ownerDocument || root;
         const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-        let node;
         const containers = new Map();
-        while ((node = walker.nextNode())) {
+        for (let node = modal ?? walker.nextNode(); node; node = walker.nextNode()) {
           if (++scanned > 25000 || (scanned % 128 === 0 && performance.now() - started > 300)) {
             partial = true;
             break;
           }
           if (node.nodeType === Node.TEXT_NODE) {
-            if (filtered || textLength >= 128000 || !node.parentElement || node.parentElement.closest(noText))
+            if (filtered || textLength >= 128000 || !node.parentElement || omitText(node.parentElement))
               continue;
             const chunk = node.data.slice(0, 128000 - textLength).trim();
             if (
@@ -335,9 +378,10 @@
             }
             if (container) containers.set(el, container);
           }
-          if (el.shadowRoot) visit(el.shadowRoot, [...path, el.shadowRoot], container);
+          if (el.shadowRoot) visit(el.shadowRoot, [...path, el.shadowRoot], container, active);
           if (el.localName === "iframe") {
-            if (el.contentDocument?.body) visit(el.contentDocument, [...path, el.contentDocument], container);
+            if (el.contentDocument?.body)
+              visit(el.contentDocument, [...path, el.contentDocument], container, active);
             else coverage.crossOriginFrames++;
           }
           if (
@@ -382,6 +426,7 @@
             : 0;
           const valid = () =>
             safe(el) &&
+            active() &&
             !disabled(el) &&
             sig === fingerprint(el) &&
             rowKey(row) === key &&

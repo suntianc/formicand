@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyModalScope } from "./browser-modal.mjs";
 
 // Called with the actual installed extension and a private Chromium profile.
 export async function verifySourceRead({ execute, front, worker, context }) {
@@ -215,6 +216,7 @@ export async function verifyWorkingPage({ execute, tab, pageId }) {
     return JSON.parse(result.text);
   };
   await verifyWorkingFields(tab, run, inspect);
+  await verifyModalScope(tab, run, inspect, pageId);
   await tab.evaluate(() => {
     document.body.innerHTML = `<div id="settings">
      <input type="checkbox" aria-label="Mixed">
