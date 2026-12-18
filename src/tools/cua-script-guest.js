@@ -356,7 +356,11 @@ export function installCuaGuest() {
       return call("browser_close", { pageId: this.pageId });
     }
     frame(frameId) {
-      return new Tab(this.pageId, null, frameId);
+      return new Tab(
+        this.pageId,
+        null,
+        handleId(frameId, "Use tab.frame(frame.frameId) from the observed frames.")
+      );
     }
     locator(target) {
       return new Locator(this, { ...target, ...(this.frameId ? { frameId: this.frameId } : {}) });

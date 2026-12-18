@@ -159,6 +159,7 @@ export class BrowserUse {
         if (operation === "browser_wait") {
           const condition = value.condition!;
           if (condition.type === "url") browserUrl(condition.url);
+          else if (value.frameId) condition.target.frameId ??= value.frameId;
           const started = Date.now();
           let met = false;
           for (;;) {
@@ -212,6 +213,9 @@ export class BrowserUse {
           dispatched = "sent";
           combined.throwIfAborted();
         } else {
+          // A frame-bound action must never default to the main page. An explicit
+          // target can still differ from the frame requested for feedback.
+          if (value.frameId) action.target.frameId ??= value.frameId;
           const binding = await this.actionTarget(page, action.target, end, combined);
           const target = binding.target;
           try {

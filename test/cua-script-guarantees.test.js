@@ -67,6 +67,24 @@ test("SDK stops on sent input with missing observation, preserves sent evidence 
   assert.deepEqual(calls, ["browser_act"]);
 });
 
+test("a missing SDK frame ID never falls back to a control on the main page", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  const calls = [];
+  for (const id of ["undefined", "''"]) {
+    const output = await vm.execute(
+      { code: `await cua.browser.use("owned").frame(${id}).getByRole("button",{name:"Save"}).click()` },
+      async (name) => {
+        calls.push(name);
+        return result({});
+      }
+    );
+    assert.equal(output.details.errorCode, "invalid_argument");
+    assert.equal(output.details.dispatchStatus, "not_sent");
+  }
+  assert.deepEqual(calls, []);
+});
+
 test(
   "real Chromium SDK composes scoped/nth/frame locators, cheap actions and fresh coordinate input",
   browserTestOptions,

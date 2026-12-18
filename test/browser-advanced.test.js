@@ -104,6 +104,41 @@ test(
 );
 
 test(
+  "a frame scopes both input and waits, even when the main page has a matching button",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId, opened } = await setup(t);
+    const frameId = opened.frames.find((entry) => entry.name === "editor").frameId;
+    const inFrame = { pageId, frameId, observation: "aria" };
+    const firstSave = { type: "click", target: { ...role("Save"), nth: 0 } };
+    const saved = await controller.execute("browser_act", { ...inFrame, action: firstSave });
+    assert.match(saved.observation.ariaSnapshot, /Frame saved/);
+    const waited = await controller.execute("browser_wait", {
+      ...inFrame,
+      condition: { type: "element", target: { kind: "text", text: "Frame saved" }, state: "visible" },
+      timeoutMs: 500
+    });
+    assert.equal(waited.status, "condition_met");
+    await assert.rejects(
+      controller.execute("browser_act", { ...inFrame, frameId: "detached", action: firstSave }),
+      error("frame_not_found")
+    );
+    const main = await controller.execute("browser_observe", { pageId, observation: "aria" });
+    assert.doesNotMatch(main.ariaSnapshot, /First saved/);
+    // An explicit locator can still target the parent while observing the child.
+    const parent = await controller.execute("browser_act", {
+      ...inFrame,
+      action: { ...firstSave, target: { ...firstSave.target, frameId: main.frameId } }
+    });
+    assert.match(parent.observation.ariaSnapshot, /Frame saved/);
+    assert.match(
+      (await controller.execute("browser_observe", { pageId, observation: "aria" })).ariaSnapshot,
+      /First saved/
+    );
+  }
+);
+
+test(
   "iframe IDs explicitly select a frame and cannot cross pages or survive detach",
   browserTestOptions,
   async (t) => {
