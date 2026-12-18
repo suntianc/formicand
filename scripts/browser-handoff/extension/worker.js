@@ -99,6 +99,7 @@ const connections = connectConversations({
       adoptCopy,
       isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
       site,
+      idleDocument,
       bind,
       dispatch,
       navigatePage,
@@ -327,7 +328,22 @@ async function openDetail(s, id, url) {
   await s.addDetail(url, s, id);
   reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
 }
-async function bind(s) {
+async function idleDocument(s, tab) {
+  if (!s.working || owners.get(s.tabId) !== s || tab.groupId !== s.groupId || tab.windowId !== s.windowId)
+    return;
+  try {
+    // document_idle runs after parsing. readyState alone also says "interactive" before defer scripts.
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: s.tabId, frameIds: [0] },
+      func: () => performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd > 0
+    });
+    if (frame?.result) return frame.documentId;
+  } catch (error) {
+    // A closed, redirected or restricted document can reject the probe. Normal tab events still apply.
+    console.debug("无法提前确认工作页就绪", error.name);
+  }
+}
+async function bind(s, documentId) {
   const epoch = ++s.epoch;
   const current = () => s.registry.get(s.tabId) === s && s.epoch === epoch;
   const old = s.page;
@@ -340,9 +356,9 @@ async function bind(s) {
     s.leaveGroup();
     throw Error("标签页已移出会话组");
   }
-  if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
+  if (site(tab.url) !== s.origin || (documentId && tab.pendingUrl)) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({
-    target: { tabId: s.tabId },
+    target: documentId ? { tabId: s.tabId, documentIds: [documentId] } : { tabId: s.tabId },
     files: s.features.includes("scopedObserve") ? ["scoped-observation.js", "page.js"] : ["page.js"]
   });
   if (!current()) return;

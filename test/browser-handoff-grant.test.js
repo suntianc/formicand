@@ -3,7 +3,7 @@ import test from "node:test";
 import { identity, pageResult } from "../scripts/browser-handoff/extension/page-identity.js";
 
 // Deliver tab events in a fixed order relative to get/query, without racing a timer.
-async function grant(t, restore = false) {
+async function grant(t, restore = false, idleDocument = async () => undefined) {
   const source = { id: 1, windowId: 1, groupId: -1, url: "https://example.test/", status: "complete" };
   const copy = { ...source, id: 2, groupId: 5 };
   const tabs = new Map([[source.id, source]]);
@@ -54,11 +54,14 @@ async function grant(t, restore = false) {
     postState(s) {
       if (!s.opening) listed.set(s.id, { ...identity(s), title: s.title });
     },
-    bind(s) {
+    idleDocument,
+    bind(s, documentId) {
       s.ready = true;
+      s.boundDocument = documentId;
       s.bound();
     },
-    dispatch: (s) => reply(pageResult(s, { ok: true })),
+    dispatch: (s) => reply(pageResult(s, { ok: true, documentId: s.boundDocument })),
+    navigated() {},
     failure: (text) => ({ ok: false, text }),
     forget: (s) => s.registry.delete(s.tabId),
     ended() {},
@@ -148,6 +151,42 @@ test("a closing tab stops the first read even if a stale complete result arrives
   assert.equal(closed.ok, false);
   assert.equal(listed.size, 1);
   assert.equal(updates.onRemoved(2), 0);
+});
+
+test("a parsed working copy binds only the document that passed the slow-load check", async (t) => {
+  const { sourceId, observe } = await grant(t, false, async () => "parsed");
+  const updates = watchTabChanges();
+  const get = chrome.tabs.get;
+  chrome.tabs.get = async (id) => (id === 2 ? { ...(await get(id)), status: "loading" } : get(id));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = observe(sourceId);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  const result = await pending;
+  assert.ok(result.ok, result.text);
+  assert.equal(result.documentId, "parsed");
+  assert.equal(updates.onRemoved(2), 0);
+});
+
+test("an old idle signal cannot approve the next load at the very same address", async (t) => {
+  const probe = Promise.withResolvers();
+  const { sourceId, observe, scope, tabs } = await grant(t, false, () => probe.promise);
+  const updates = watchTabChanges();
+  const get = chrome.tabs.get;
+  chrome.tabs.get = async (id) => (id === 2 ? { ...(await get(id)), status: "loading" } : get(id));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = observe(sourceId);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  scope.index({ ...tabs.get(2), status: "loading" }, true);
+  probe.resolve("old");
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(3000);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.match(result.text, /正在加载/);
+  assert.equal(updates.onUpdated(2, {}, tabs.get(2)), 0);
 });
 
 test("repeated load events do not extend the first observation deadline", async (t) => {

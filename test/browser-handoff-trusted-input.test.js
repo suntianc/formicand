@@ -73,6 +73,12 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
       const execute = (command) =>
         windows ? task.execute(handoffCommand.parse(command)) : task.run(handoffInput.parse(command));
       const web = createServer((req, res) => {
+        if (req.url === "/preview.png") return; // Held open until the test browser closes.
+        if (req.url === "/preview") {
+          res.setHeader("content-type", "text/html; charset=utf-8");
+          res.end('<button>Review draft</button><img src="/preview.png" alt="Pending preview">');
+          return;
+        }
         if (req.url === "/file.txt" || req.url === "/report.csv") {
           res.setHeader("content-type", "application/octet-stream");
           res.setHeader("content-disposition", "attachment; filename=" + req.url.slice(1));
@@ -497,6 +503,15 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         await verifySourceRead({ execute, front, worker, context });
         await verifyWorkingPage({ execute, tab, pageId });
         await verifyFrameActions({ execute, tab, pageId, worker, uploadPath: join(folder, "a.txt") });
+
+        // A slow image must not hide the usable controls of the committed page.
+        const preview = await execute({ operation: "open", url: url + "/preview" });
+        assert.ok(preview.ok, preview.text);
+        const available = await execute({ operation: "observe", pageId: preview.pageId });
+        assert.ok(available.ok, available.text);
+        assert.match(available.text, /Review draft/);
+        const page = context.pages().find((item) => item.url() === url + "/preview");
+        assert.equal(await page.evaluate(() => document.readyState), "interactive");
 
         // Once the Agent lets go of the browser, so does the debugger.
         await task.close();

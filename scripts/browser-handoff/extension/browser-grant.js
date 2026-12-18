@@ -18,6 +18,7 @@ export function createBrowserGrant({
   adoptCopy,
   isCopy,
   site,
+  idleDocument,
   bind,
   dispatch,
   navigatePage,
@@ -264,14 +265,18 @@ export function createBrowserGrant({
       throw error;
     }
   }
-  async function waitForDocument(tabId, requireComplete = true) {
+  async function waitForDocument(s, requireComplete) {
     // The first observe must bind to the committed document, never the staging about:blank page.
+    const { tabId } = s;
     let loaded = Promise.withResolvers();
     let removed = false;
     let expired = false;
+    let inspect = false;
+    let parsed;
     const ready = (tab) => site(tab.url) && (!requireComplete || tab.status === "complete");
+    const loading = (tab) => tab.status === "loading" && !tab.pendingUrl && site(tab.url) === s.origin;
     const check = (tab) => {
-      if (ready(tab)) loaded.resolve();
+      if (ready(tab) || (inspect && loading(tab))) loaded.resolve();
     };
     const updated = (id, change, tab) => {
       if (id === tabId) check(tab);
@@ -283,6 +288,14 @@ export function createBrowserGrant({
     };
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onRemoved.addListener(closed);
+    // Keep the common path free of extra injection. A stalled image needn't block a parsed
+    // document. Race a single idle probe against normal completion, navigation and the same deadline.
+    const slow =
+      requireComplete &&
+      setTimeout(() => {
+        inspect = true;
+        loaded.resolve();
+      }, 500);
     const timer = setTimeout(() => {
       expired = true;
       loaded.resolve();
@@ -296,21 +309,35 @@ export function createBrowserGrant({
         loaded = Promise.withResolvers();
         const tab = removed ? undefined : await chrome.tabs.get(tabId);
         if (removed || !tab) throw Error("新标签页已关闭");
-        if (ready(tab)) return tab;
+        if (ready(tab)) return { tab };
         if (expired) throw Error("副本正在加载，请重新观察");
+        if (!loading(tab) || !active || sessions.get(tabId) !== s) continue;
+        if (parsed && parsed.epoch === s.epoch && parsed.url === tab.url)
+          return { tab, documentId: parsed.documentId };
+        if (inspect) {
+          inspect = false;
+          const epoch = s.epoch;
+          void idleDocument(s, tab).then((documentId) => {
+            if (!documentId || expired || removed || epoch !== s.epoch) return;
+            parsed = { epoch, url: tab.url, documentId };
+            loaded.resolve();
+          });
+        }
       }
     } finally {
+      clearTimeout(slow);
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(updated);
       chrome.tabs.onRemoved.removeListener(closed);
     }
   }
   async function publishDocument(s, requireComplete = true) {
-    const committed = await waitForDocument(s.tabId, requireComplete);
+    const { tab: committed, documentId } = await waitForDocument(s, requireComplete);
     if (sessions.get(s.tabId) !== s) throw Error("新标签页已变化");
     const early = s.opening;
     if ((early || !requireComplete) && index(committed) !== s) throw Error("新标签页已变化");
     if (early) s.earlyCommit = committed.url;
+    return documentId;
   }
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
@@ -491,14 +518,14 @@ export function createBrowserGrant({
         await navigatePage(s, message);
         return;
       }
-      if (!s.ready) await publishDocument(s);
+      const documentId = s.ready ? undefined : await publishDocument(s);
       if (!active || ids.get(message.command.pageId) !== s) throw Error("页面已变化，请重新观察");
       if (!s.ready) {
         const ready = Promise.withResolvers();
         s.bound = ready.resolve;
         const timer = setTimeout(ready.resolve, 3500);
         try {
-          await bind(s);
+          await bind(s, documentId);
           await ready.promise;
         } finally {
           clearTimeout(timer);
