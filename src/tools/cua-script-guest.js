@@ -502,8 +502,7 @@ export function installCuaGuest() {
         throw new GuestError("waitFor timeoutMs must be 1 to 30000");
       const end = Date.now() + timeout;
       let poll = 0;
-      let interval = 55;
-      const ceiling = Math.max(500, Math.ceil(timeout / 40));
+      const budgetInterval = Math.ceil(timeout / 40);
       for (;;) {
         const found = await this.find(query, poll);
         const ambiguous = found.count > 1 || found.coverage?.ambiguousWithin || found.controls[0]?.ambiguous;
@@ -524,9 +523,10 @@ export function installCuaGuest() {
           this.requiresObservation = true;
           return waited({ ...found, status: "timeout" }, options);
         }
-        // Catch quick changes early, then conserve the cell's host calls.
-        poll = Math.min(interval, remaining);
-        interval = Math.min(ceiling, interval * 2);
+        // Once located, a control can become enabled or checked quickly.
+        // Spread very long waits across the cell's host-call budget.
+        const ceiling = Math.max(unique ? 150 : 500, budgetInterval);
+        poll = Math.min(poll ? poll * 2 : 55, ceiling, remaining);
       }
     }
     async control(target) {

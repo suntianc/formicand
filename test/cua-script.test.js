@@ -1511,6 +1511,32 @@ test("Chrome backs off on a missing control and preserves the last observation a
   assert.equal(out.details.dispatchStatus, "not_sent");
 });
 
+test("Chrome checks a newly found control promptly through disabled and unchecked states", async (t) => {
+  const vm = controller(t);
+  let reads = 0;
+  const out = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("copy");
+ const w=await p.waitFor({role:"checkbox",name:"Ready"},{checked:true,timeoutMs:1400});
+ return [w.status,w.controls[0].id];`
+    },
+    async (_, params) => {
+      assert.equal(params.operation, "observe");
+      reads++;
+      // The form arrives in stages. Only the last observation has a usable, checked control.
+      const control = { name: "Ready", role: "checkbox", disabled: reads < 6, checked: reads >= 8 };
+      if (!control.disabled) control.id = "choice-" + reads;
+      return result({
+        pageKind: "working",
+        pageId: "copy",
+        text: JSON.stringify({ controls: reads < 3 ? [] : [control] })
+      });
+    }
+  );
+  assert.deepEqual(out.details.value, ["condition_met", "choice-8"], out.details.error);
+  assert.equal(out.details.dispatchStatus, "not_sent");
+});
+
 test("Chrome wait polls observations only, keeps ambiguity and refuses a dependent click", async (t) => {
   const vm = controller(t);
   let attempts = 0;
