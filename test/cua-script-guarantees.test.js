@@ -370,6 +370,116 @@ test(
 );
 
 test(
+  "isolated visible text reads use semantic targets, frames and live content without form values or hidden text",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, calls, dispatch } = await isolatedFixture(t);
+    const { pageId } = await browser.execute("browser_open", { url: fixture.url, observation: "none" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+   <main>
+     <h1>Status <span>board</span></h1>
+     <table><tr><th>Route</th><td>West</td><td>52</td></tr></table>
+     <section aria-label="Now">
+       <ul><li>First <b>note</b><span hidden>private-hidden</span></li><li>Second</li></ul>
+       <button>Open</button>
+     </section>
+     <section aria-label="Next"><button>Reserve</button><p role="status">Ready</p></section>
+     <section data-private><p>private-note</p></section>
+     <p aria-hidden="true">private-aria</p>
+     <p style="opacity:0">private-opacity</p>
+     <p style="-webkit-text-security:disc">private-mask</p>
+     <textarea>private-draft</textarea><input type="password" value="private-password">
+     <label>Area<select><option>private-option</option></select></label>
+     <div contenteditable="true">private-edit</div>
+     <script>window.example="private-script"</script>
+     <style>/* private-style */</style>
+     <iframe name="summary" srcdoc="<h2>Child</h2><button>Verify</button>"></iframe>
+   </main>`);
+    const frame = (await browser.execute("browser_observe", { pageId, observation: "aria" })).frames.find(
+      (f) => f.name === "summary"
+    );
+    const response = await vm.execute(
+      {
+        code: `const p=state.page=cua.browser.use(${JSON.stringify(pageId)});
+   const child=p.frame(${JSON.stringify(frame.frameId)});
+   const now=p.getByRole("region",{name:"Now"});
+   return {
+     heading:await p.getByRole("heading").innerText(),
+     items:await now.getByRole("listitem").allTextContents(),
+     scoped:await now.getByRole("button").allInnerTexts(),
+     second:await p.getByRole("button").nth(1).innerText({timeoutMs:700}),
+     empty:await p.getByRole("link").allTextContents(),
+     body:await p.locator("body").innerText(),frame:await child.locator("body").innerText(),
+     child:await child.getByRole("button").allTextContents()
+   };`
+      },
+      dispatch
+    );
+    assert.equal(response.isError, undefined, JSON.stringify(response.details));
+    const { body, frame: child, ...value } = response.details.value;
+    assert.doesNotMatch(JSON.stringify(response.details.value), /private-/);
+    assert.match(body, /Status board/);
+    assert.match(body, /Route\tWest\t52/);
+    assert.match(body, /Ready/);
+    assert.doesNotMatch(body, /Verify/);
+    assert.match(child, /Child/);
+    assert.doesNotMatch(child, /Reserve/);
+    assert.deepEqual(value, {
+      heading: "Status board",
+      items: ["First note", "Second"],
+      scoped: ["Open"],
+      second: "Reserve",
+      empty: [],
+      child: ["Verify"]
+    });
+    assert.ok(calls.every((c) => c.name === "browser_wait" && c.params.observation === "none"));
+    await page.getByRole("status").evaluate((node) => {
+      node.textContent = "Done";
+    });
+    const read = await vm.execute(
+      { code: 'return await state.page.getByRole("status").innerText()' },
+      dispatch
+    );
+    assert.equal(read.details.value, "Done");
+  }
+);
+
+test(
+  "isolated visible text reads report ambiguity and size limits before a following input",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, dispatch } = await isolatedFixture(t);
+    const { pageId } = await browser.execute("browser_open", { url: fixture.url, observation: "none" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`<p data-testid="many">One</p><p data-testid="many">Two</p>
+   <p data-testid="hidden" hidden>private-label</p>
+   <p data-testid="long">${"x".repeat(33000)}</p><button onclick="document.title='clicked'">Next</button>`);
+    for (const [method, expected] of [
+      ["getByTestId('many').innerText()", "ambiguous_target"],
+      ["getByTestId('long').allTextContents()", "text_limit"],
+      ["getByTestId('hidden').innerText()", "text_unreadable"],
+      ["getByText('Missing').innerText({timeoutMs:150})", "wait_timeout"],
+      ["locator('.arbitrary').innerText()", "invalid_argument"],
+      ["getByRole('button').innerText({nth:2})", "invalid_argument"],
+      ["locator('body').click()", "invalid_argument"]
+    ]) {
+      const r = await vm.execute(
+        {
+          code: `const p=cua.browser.use(${JSON.stringify(pageId)});
+     await p.${method}; await p.getByRole('button').click();`
+        },
+        dispatch
+      );
+      assert.equal(r.details.errorCode, expected, method);
+      assert.equal(r.details.dispatchStatus, "not_sent");
+      assert.doesNotMatch(JSON.stringify(r), /private-label/);
+    }
+    assert.notEqual(await page.title(), "clicked");
+  }
+);
+
+test(
   "isolated field snapshots keep ordinary values without including private fields",
   browserTestOptions,
   async (t) => {

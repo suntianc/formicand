@@ -329,22 +329,40 @@ export function installCuaGuest() {
     select(value, options = {}) {
       return this.tab.act({ type: "select", target: this.target, value }, options);
     }
-    async #readField(read, options) {
+    async #read(type, read, options) {
       const { settings, rest } = splitInput(options, ["timeoutMs"]);
-      if (ownKeys(rest).length) invalidTarget("Field reads accept only timeoutMs. Narrow the locator first.");
+      if (ownKeys(rest).length) invalidTarget("Reads accept only timeoutMs. Narrow the locator first.");
       const result = await this.tab.wait(
-        { type: "field", target: this.target, read },
+        { type, target: this.target, read },
         { ...settings, observation: "none" }
       );
+      if (type === "text") {
+        if (
+          !Array.isArray(result.texts) ||
+          result.texts.some((t) => typeof t !== "string") ||
+          (read === "innerText" && result.texts.length !== 1)
+        )
+          invalidTarget("Missing page text. Observe and confirm the target.");
+        return read === "innerText" ? result.texts[0] : result.texts;
+      }
       if (typeof result.fieldValue !== (read === "value" ? "string" : "boolean"))
         invalidTarget("Missing field state. Observe the page and confirm the target.");
       return result.fieldValue;
     }
     inputValue(options = {}) {
-      return this.#readField("value", options);
+      return this.#read("field", "value", options);
     }
     isChecked(options = {}) {
-      return this.#readField("checked", options);
+      return this.#read("field", "checked", options);
+    }
+    innerText(options = {}) {
+      return this.#read("text", "innerText", options);
+    }
+    allInnerTexts(options = {}) {
+      return this.#read("text", "allInnerTexts", options);
+    }
+    allTextContents(options = {}) {
+      return this.#read("text", "allTextContents", options);
     }
     async count() {
       const value = await this.tab.wait({ type: "count", target: this.target }, { observation: "none" });
@@ -514,6 +532,11 @@ export function installCuaGuest() {
       );
     }
     locator(target) {
+      if (target === "body") target = { kind: "body" };
+      if (typeof target === "string")
+        invalidTarget(
+          "Use getByRole, getByLabel, getByText or getByTestId. Only 'body' is accepted for a page text read."
+        );
       if (this.frameId && hasOwn(target, "frameId") && this.frameId !== target.frameId)
         invalidTarget("Conflicting frame IDs. Bind the intended frame before locating the control.");
       return new Locator(this, { ...target, ...(this.frameId ? { frameId: this.frameId } : {}) });

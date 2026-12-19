@@ -26,7 +26,7 @@ import {
   type BrowserObservationMode,
   type BrowserOperation
 } from "./browser-contracts.js";
-import { maskFieldText, sampleFields } from "./browser-fields.js";
+import { maskFieldText, sampleContent } from "./browser-reads.js";
 import { maxDownloadBytes, saveTaskDownload } from "../kit/browser/task-download.js";
 
 export interface BrowserUseOptions {
@@ -36,7 +36,7 @@ export interface BrowserUseOptions {
   headless?: boolean;
   maxDownloadBytes?: number;
 }
-type ConditionSample = { met: boolean; count?: number; fieldValue?: string | boolean };
+type ConditionSample = { met: boolean; count?: number; fieldValue?: string | boolean; texts?: string[] };
 type Dispatch = "not_sent" | "sent" | "unknown";
 const MAX_SNAPSHOT_CHARS = 64_000;
 
@@ -247,6 +247,7 @@ export class BrowserUse {
               elapsedMs: Date.now() - started,
               condition,
               ...(sample.count !== undefined ? { count: sample.count } : {}),
+              ...(sample.texts ? { texts: sample.texts } : {}),
               ...(sample.fieldValue !== undefined ? { fieldValue: sample.fieldValue } : {})
             },
             remaining(),
@@ -758,7 +759,7 @@ export class BrowserUse {
     for (let current: Frame | null = frame; current?.parentFrame(); current = current.parentFrame()) {
       const element = await current.frameElement();
       try {
-        if ((await element.evaluate(sampleFields, "frame" as const)).kind !== "visible") return false;
+        if ((await element.evaluate(sampleContent, "frame" as const)).kind !== "visible") return false;
       } finally {
         await element.dispose();
       }
@@ -767,11 +768,30 @@ export class BrowserUse {
   }
   private async checkCondition(page: Page, condition: BrowserCondition): Promise<ConditionSample> {
     if (condition.type === "url") return { met: page.url() === browserUrl(condition.url) };
+    if (condition.type === "text") {
+      const frame = this.frame(page, condition.target.frameId);
+      if (!(await this.readableFrame(frame)))
+        throw new BrowserUseError("text_unreadable", "Use a visible frame.");
+      const target =
+        condition.target.kind === "body" ? frame.locator("body") : await this.locator(page, condition.target);
+      const result = await target.evaluateAll(sampleContent, condition.read);
+      if (result.kind === "missing") return { met: false };
+      if (result.kind === "ambiguous")
+        throw new BrowserUseError("ambiguous_target", "Choose one match or read all matching texts.");
+      if (result.kind === "limit")
+        throw new BrowserUseError("text_limit", "Too much text. Narrow by name or container.");
+      if (result.kind !== "texts")
+        throw new BrowserUseError(
+          "text_unreadable",
+          "Choose visible page text. Use a field read to get a control value."
+        );
+      return { met: true, texts: result.texts };
+    }
     const target = await this.locator(page, condition.target);
     if (condition.type === "field") {
       if (!(await this.readableFrame(this.frame(page, condition.target.frameId))))
         throw new BrowserUseError("field_unreadable", "Use a field in a visible frame.");
-      const result = await target.evaluateAll(sampleFields, condition.read);
+      const result = await target.evaluateAll(sampleContent, condition.read);
       if (result.kind === "missing") return { met: false };
       if (result.kind === "ambiguous")
         throw new BrowserUseError("ambiguous_target", "Multiple fields match. Use a container or nth.");
@@ -818,7 +838,7 @@ export class BrowserUse {
     let safe: string | undefined;
     if (snapshot !== undefined) {
       const read = (await this.readableFrame(frame)) ? ("privacy" as const) : ("privateFrame" as const);
-      const fields = await frame.locator("input, textarea").evaluateAll(sampleFields, read);
+      const fields = await frame.locator("input, textarea").evaluateAll(sampleContent, read);
       if (fields.kind !== "privacy")
         throw new BrowserUseError("observation_failed", "Could not verify field visibility.");
       safe = maskFieldText(snapshot, fields);

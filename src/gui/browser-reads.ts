@@ -1,8 +1,16 @@
 // Playwright serializes this function into the isolated task page. Keep the
 // classifier and the explicit read together. Never return a protected value.
-export function sampleFields(
+export function sampleContent(
   elements: Node | Element[],
-  read: "value" | "checked" | "privacy" | "frame" | "privateFrame"
+  read:
+    | "value"
+    | "checked"
+    | "privacy"
+    | "frame"
+    | "privateFrame"
+    | "innerText"
+    | "allInnerTexts"
+    | "allTextContents"
 ) {
   const nodes = Array.isArray(elements) ? elements : elements instanceof Element ? [elements] : [];
   function restricted(element: Element) {
@@ -83,6 +91,75 @@ export function sampleFields(
       }
     }
     return { kind: "privacy" as const, roles: [...roles], values: [...values] };
+  }
+  if (read === "innerText" || read === "allInnerTexts" || read === "allTextContents") {
+    const single = read === "innerText";
+    if (single && !nodes.length) return { kind: "missing" as const };
+    if (single && nodes.length !== 1) return { kind: "ambiguous" as const };
+    // Do not use raw textContent. It includes scripts, hidden markup and
+    // initial form contents. Preserve order and one slot per matched node.
+    const limit = { kind: "limit" as const };
+    if (nodes.length > 200) return limit;
+    const skip =
+      'script,style,noscript,template,iframe,object,embed,input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"]';
+    let remaining = 32_000,
+      visited = 0;
+    const texts: string[] = [];
+    const range = document.createRange();
+    for (const el of nodes) {
+      if (!visible(el) || el.closest(skip)) {
+        if (single) return { kind: "blocked" as const };
+        texts.push("");
+        continue;
+      }
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let previous: DOMRect | undefined;
+      let lastCell: Element | null = null;
+      let result = "";
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (++visited > 10_000) return limit;
+        const parent = node.parentElement;
+        if (
+          !parent ||
+          parent.closest(skip) ||
+          restricted(parent) ||
+          !parent.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+            contentVisibilityAuto: true
+          })
+        )
+          continue;
+        const mask = getComputedStyle(parent).getPropertyValue("-webkit-text-security");
+        if (mask && mask !== "none") continue;
+        range.selectNodeContents(node);
+        const lines = range.getClientRects();
+        if (!lines.length) continue;
+        const value = node.nodeValue ?? "";
+        if (value.length > remaining) return limit;
+        let chunk = value;
+        if (read !== "allTextContents") {
+          const cell = parent.closest(
+            'th,td,[role="cell"],[role="columnheader"],[role="rowheader"],[role="gridcell"]'
+          );
+          const separator =
+            previous && lines[0].top >= previous.bottom
+              ? "\n"
+              : cell && lastCell && cell !== lastCell
+                ? "\t"
+                : "";
+          const preserve = /^(pre|pre-wrap|break-spaces)$/.test(getComputedStyle(parent).whiteSpace);
+          chunk = separator + (preserve ? value : value.replace(/\s+/gu, " "));
+          lastCell = cell;
+          previous = lines[lines.length - 1];
+        }
+        remaining -= chunk.length;
+        if (remaining < 0) return limit;
+        result += chunk;
+      }
+      texts.push(read === "allTextContents" ? result : result.trim().replace(/ *\n */gu, "\n"));
+    }
+    return { kind: "texts" as const, texts };
   }
   if (!nodes.length) return { kind: "missing" as const };
   if (nodes.length !== 1) return { kind: "ambiguous" as const };
