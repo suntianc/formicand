@@ -191,6 +191,8 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 复选框和开关用 `desiredChecked` 指定目标状态，仅适用于单次左键点击。已经符合时返回 `dispatchStatus: "not_sent"` 与 `check.status: "condition_met"`。状态不同才执行一次变更并核对原控件，状态混合、目标不唯一或同时请求下载时不发输入。网页拒绝变更或替换控件后要重新观察。
 
+脚本执行不带截图和 ARIA 的读取、等待或动作后，`tab.observation` 保留本次返回的页面和框架列表。此时 `observationStatus` 为 `omitted`，没有可复用的旧文字、截图或坐标标识，也不会清除此前的待核实状态。
+
 隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。每次 `open` 都新建标签。观察和列表都返回从 1 开始的 `openedOrder`，同网址的页面可以按打开顺序区分，关闭标签后保留原顺序号。列表还包含 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 
 隔离页输入请求回读时，捕获反馈前会短暂等待派发期间该页新发起的 Fetch 和 XHR，最多取 200 毫秒和剩余时间的三分之一中的较小值。无待完成请求时直接回读。导航、滚动、预期下载和 `observation:"none"` 跳过这一步。最终状态仍用页面上明确的结果或 `browser_wait` 核对。

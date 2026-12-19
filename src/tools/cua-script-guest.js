@@ -382,6 +382,22 @@ export function installCuaGuest() {
       return this.tab.wait(condition, settings);
     }
   }
+  // A cheap read or action returns the current tab/frame inventory. Never
+  // carry pixels, coordinates or old page text over from a previous capture.
+  function tabFeedback(value, pending = false) {
+    if (value.observationStatus !== "omitted") return value.observation || null;
+    if (!Array.isArray(value.frames) || !Array.isArray(value.pages)) return null;
+    return {
+      pageId: value.pageId,
+      pages: value.pages,
+      frameId: value.frameId,
+      frames: value.frames,
+      framesTruncated: value.framesTruncated,
+      observationMode: value.observationMode,
+      observationStatus: value.observationStatus,
+      requiresObservation: pending || value.requiresObservation === true
+    };
+  }
   class Tab {
     constructor(pageId, observation = null, frameId) {
       this.pageId = requiredText(
@@ -401,7 +417,7 @@ export function installCuaGuest() {
         ...(this.frameId ? { frameId: this.frameId } : {}),
         ...optionsFor(options, ["timeoutMs", "observation", "frameId"])
       });
-      this.observation = value.observationStatus === "omitted" ? null : value;
+      this.observation = value.observationStatus === "omitted" ? tabFeedback(value, wasRequired) : value;
       this.requiresObservation =
         value.requiresObservation === true || (value.observationStatus === "omitted" ? wasRequired : false);
       return value;
@@ -432,7 +448,7 @@ export function installCuaGuest() {
           this.requiresObservation = false;
         throw error;
       });
-      this.observation = value.observation || null;
+      this.observation = tabFeedback(value);
       if (value.requiresObservation) throw observationRequired(value);
       this.requiresObservation = false;
       return value;
@@ -513,9 +529,10 @@ export function installCuaGuest() {
           this.requiresObservation = wasRequired;
         throw error;
       });
-      this.observation = value.observation || null;
+      this.observation = tabFeedback(value, wasRequired);
       this.requiresObservation =
-        value.requiresObservation === true || (this.observation ? false : wasRequired);
+        value.requiresObservation === true ||
+        (wasRequired && (!value.observation || value.observationStatus === "omitted"));
       if (value.requiresObservation) throw observationRequired(value);
       return waited(value, options);
     }

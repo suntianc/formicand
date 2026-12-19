@@ -370,6 +370,79 @@ test(
 );
 
 test(
+  "isolated cheap reads and actions keep fresh frame metadata without reusing old screenshots",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, dispatch } = await isolatedFixture(t);
+    const result = await vm.execute(
+      {
+        code: `
+  const p=state.page=await cua.browser.open(${JSON.stringify(fixture.url + "advanced")},{observation:"both"});
+  const old=p.observation.observationId;
+  const text=await p.locator('body').innerText();
+  const editor=p.observation.frames.find(f=>f.name==='editor');
+  const summary=()=>[p.observation.pageId===p.pageId,p.observation.observationStatus,p.observation.pages.length,p.observation.frames.length,p.observation.framesTruncated,
+   'image' in p.observation,'observationId' in p.observation,'ariaSnapshot' in p.observation];
+  const first=summary();
+  const childText=await p.frame(editor.frameId).locator('body').innerText();
+  await p.getByRole('button',{name:'Remove frame'}).click({observation:'none'});
+  const removed=summary();
+  await p.observe({observation:'none'});
+  const refreshed=summary();
+  await p.getByRole('button').count();
+  const counted=summary();
+  const stale=await p.clickAt(50,330,{observationId:old}).then(()=>'sent',e=>e.dispatchStatus);
+  return {first,childText,removed,refreshed,counted,stale};`
+      },
+      dispatch
+    );
+    assert.equal(result.isError, undefined, JSON.stringify(result.details));
+    const info = (n) => [true, "omitted", 1, n, false, false, false, false];
+    const details = result.details.value;
+    assert.deepEqual(details.first, info(2));
+    assert.match(details.childText, /Frame ready/);
+    assert.deepEqual(details.removed, info(1));
+    assert.deepEqual(details.refreshed, info(1));
+    assert.deepEqual(details.counted, info(1));
+    assert.equal(details.stale, "not_sent");
+    assert.equal(await browser.context.pages()[0].locator("#pointer").innerText(), "Pointer ready");
+  }
+);
+
+test("metadata alone cannot clear an earlier action that still requires observation", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  let actions = 0;
+  const out = await vm.execute(
+    {
+      code: `
+   const p=cua.browser.use('owned');
+   await p.getByText('First').click().catch(e=>e.errorCode);
+   await p.getByRole('button').count();
+   const next=await p.getByText('Second').click().then(()=>true,e=>e.errorCode);
+   return {state:p.observation?.observationStatus,pending:p.observation?.requiresObservation,next};`
+    },
+    async (name) => {
+      if (name === "browser_wait")
+        return result({
+          status: "condition_met",
+          count: 2,
+          pageId: "owned",
+          observationStatus: "omitted",
+          observationMode: "none",
+          pages: [],
+          frames: [],
+          requiresObservation: false
+        });
+      actions++;
+      return result({ dispatchStatus: "sent", requiresObservation: true });
+    }
+  );
+  assert.deepEqual(out.details.value, { state: "omitted", pending: true, next: "observation_required" });
+  assert.equal(actions, 1);
+});
+
+test(
   "isolated visible text reads use semantic targets, frames and live content without form values or hidden text",
   browserTestOptions,
   async (t) => {

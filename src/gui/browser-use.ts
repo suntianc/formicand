@@ -930,7 +930,13 @@ export class BrowserUse {
         observationMode: mode,
         observationStatus: mode === "none" ? "omitted" : "captured",
         ...(mode === "none"
-          ? { pageId, pages: observation.pages, frames: observation.frames }
+          ? {
+              pageId,
+              pages: observation.pages,
+              frameId: observation.frameId,
+              frames: observation.frames,
+              framesTruncated: observation.framesTruncated
+            }
           : { observation })
       };
     } catch (error) {
