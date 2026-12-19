@@ -12,7 +12,8 @@ import {
   type ElementHandle,
   type Frame,
   type Locator,
-  type Page
+  type Page,
+  type Request
 } from "playwright-core";
 import {
   browserInputs,
@@ -59,6 +60,48 @@ async function checkedState(target: ElementHandle, afterClick = false): Promise<
     "invalid_target",
     "Use desiredChecked on a checkbox or switch with a definite state."
   );
+}
+
+// Capture short responses started during the input. An existing request,
+// another tab or a background poll must not hold the feedback indefinitely.
+// This only affects capture timing. Completion still needs a page condition.
+function watchActionRequests(page: Page, dispatching: () => boolean) {
+  const pending = new Set<Request>();
+  let ready: (() => void) | undefined;
+  function start(request: Request) {
+    if (dispatching() && (request.resourceType() === "xhr" || request.resourceType() === "fetch"))
+      pending.add(request);
+  }
+  function finish(request: Request) {
+    if (pending.delete(request) && !pending.size) ready?.();
+  }
+  page.on("request", start);
+  page.on("requestfinished", finish);
+  page.on("requestfailed", finish);
+  return {
+    async wait(remaining: number, signal: AbortSignal) {
+      page.off("request", start);
+      const budget = Math.min(200, Math.floor(remaining / 3));
+      if (!pending.size || !budget) return;
+      signal.throwIfAborted();
+      await new Promise<void>((resolve) => {
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        }
+        const timer = setTimeout(done, budget);
+        ready = done;
+        signal.addEventListener("abort", done, { once: true });
+      });
+      signal.throwIfAborted();
+    },
+    dispose() {
+      page.off("request", start);
+      page.off("requestfinished", finish);
+      page.off("requestfailed", finish);
+    }
+  };
 }
 
 /** Task-owned ephemeral Chromium. No user profiles, CDP attachment or page evaluation API. */
@@ -129,6 +172,7 @@ export class BrowserUse {
       const timeoutMs = value.timeoutMs ?? (operation === "browser_wait" ? 5000 : 10_000);
       const end = Date.now() + timeoutMs;
       const remaining = () => Math.max(1, end - Date.now());
+      let requests: ReturnType<typeof watchActionRequests> | undefined;
       let dispatched: Dispatch = "not_sent",
         deadlineExceeded = false;
       const abort = () => {
@@ -224,6 +268,13 @@ export class BrowserUse {
         this.observations.delete(value.pageId!);
         let download: Record<string, unknown> | undefined;
         let checked: boolean | undefined;
+        if (
+          mode !== "none" &&
+          action.type !== "navigate" &&
+          action.type !== "scroll" &&
+          !(action.type === "click" && action.expectDownload)
+        )
+          requests = watchActionRequests(page, () => dispatched !== "not_sent");
         if (action.type === "navigate") {
           const url = browserUrl(action.url);
           dispatched = "unknown";
@@ -345,6 +396,11 @@ export class BrowserUse {
             await binding.dispose();
           }
         }
+        // Raw mouse input can resolve before Chromium reports the handler's
+        // requests. Use a read-only browser round trip, like the handle disposal
+        // above, before freezing the pending set. No fixed delay on local clicks.
+        if (coordinate && requests) await page.title();
+        if (dispatched === "sent") await requests?.wait(remaining(), combined);
         return await this.after(
           value.pageId!,
           {
@@ -409,6 +465,7 @@ export class BrowserUse {
           requiresObservation
         );
       } finally {
+        requests?.dispose();
         clearTimeout(timer);
         combined.removeEventListener("abort", abort);
         if (this.active === local) this.active = undefined;

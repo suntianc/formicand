@@ -179,6 +179,51 @@ test("caught isolated misses allow a corrected semantic action only with explici
   }
 });
 
+test("caught isolated read misses keep a prior observation requirement and otherwise allow a corrected action", async (t) => {
+  const vm = new CuaScriptController();
+  t.after(() => vm.dispose());
+  for (const [prior, required, safe] of [
+    [false, false, true],
+    [false, true, false],
+    [true, false, false],
+    [true, true, false]
+  ]) {
+    const seen = [];
+    const response = await vm.execute(
+      {
+        code: `
+     const tab=cua.browser.use('page');
+     ${prior ? `await tab.getByText('First').click().catch(e=>e.errorCode);` : ""}
+     const miss=await tab.getByLabel('Email').inputValue().catch(e=>e.errorCode);
+     const saved=await tab.getByText('Second').click().then(s=>s.dispatchStatus,e=>e.errorCode);
+     return [miss,saved];`
+      },
+      async (name, params) => {
+        seen.push(name);
+        if (name === "browser_wait")
+          return {
+            content: [],
+            isError: true,
+            details: {
+              errorCode: "ambiguous_target",
+              dispatchStatus: "not_sent",
+              requiresObservation: required
+            }
+          };
+        if (params.action.target.text === "First")
+          return result({ dispatchStatus: "sent", requiresObservation: true });
+        return result({ dispatchStatus: "sent" });
+      }
+    );
+    assert.deepEqual(response.details.value, ["ambiguous_target", safe ? "sent" : "observation_required"]);
+    assert.deepEqual(seen, [
+      ...(prior ? ["browser_act"] : []),
+      "browser_wait",
+      ...(safe ? ["browser_act"] : [])
+    ]);
+  }
+});
+
 test("a missing SDK frame ID never falls back to a control on the main page", async (t) => {
   const vm = new CuaScriptController();
   t.after(() => vm.dispose());

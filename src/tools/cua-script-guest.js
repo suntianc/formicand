@@ -488,6 +488,12 @@ export function installCuaGuest() {
           ? { frameId: condition.target?.frameId || this.frameId }
           : {}),
         ...optionsFor(options, ["timeoutMs", "observation"])
+      }).catch((error) => {
+        // A failed read cannot clear an earlier uncertain action. A definite
+        // locator miss, by itself, is safe to correct on the current page.
+        if (error.dispatchStatus === "not_sent" && error.requiresObservation === false)
+          this.requiresObservation = wasRequired;
+        throw error;
       });
       this.observation = value.observation || null;
       this.requiresObservation =

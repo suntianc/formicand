@@ -191,7 +191,9 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离浏览器用 `browser_observe({list:true})` 或 `await cua.browser.list()` 取回本任务的 `pages`。每次 `open` 都新建标签。观察和列表都返回从 1 开始的 `openedOrder`，同网址的页面可以按打开顺序区分，关闭标签后保留原顺序号。列表还包含 ID、网址和弹出页来源，由控制器按队列顺序读取。列出页面不会启动浏览器、截图或消除待核实的输入。脚本重置后，按 `pageId` 重新绑定并观察目标。
 
-脚本捕获隔离浏览器的定位错误时，若回执明确为 `dispatchStatus:"not_sent"` 且 `requiresObservation:false`，可直接指定新的语义目标。浏览器重新定位，不重放上一次动作。空的框架 ID 和显式传入的空截图 ID 会在发送前报错。
+隔离页输入请求回读时，捕获反馈前会短暂等待派发期间该页新发起的 Fetch 和 XHR，最多取 200 毫秒和剩余时间的三分之一中的较小值。无待完成请求时直接回读。导航、滚动、预期下载和 `observation:"none"` 跳过这一步。最终状态仍用页面上明确的结果或 `browser_wait` 核对。
+
+脚本捕获隔离浏览器的定位或读取错误时，若此前没有待核实的动作，且回执明确为 `dispatchStatus:"not_sent"` 且 `requiresObservation:false`，可直接指定新的语义目标。浏览器重新定位，不重放上一次动作。空的框架 ID 和显式传入的空截图 ID 会在发送前报错。
 
 脚本调用不存在的方法时，QuickJS 常返回 `not a function`。这类 `script_error` 的 `apiHint` 列出常用对象的调用方式，`nextStep` 仍优先用于核实已发送或结果不确定的输入。
 

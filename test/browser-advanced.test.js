@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -21,6 +22,60 @@ async function setup(t) {
   const opened = await controller.execute("browser_open", { url: `${fixture.url}advanced` });
   return { controller, fixture, opened, pageId: opened.pageId };
 }
+
+test(
+  "isolated action feedback catches a short request without retrying input or waiting for the whole network",
+  browserTestOptions,
+  async (t) => {
+    const { controller, pageId } = await setup(t);
+    const page = controller.context.pages()[0];
+    const sent = [];
+    await page.route("**/stock", async (route) => {
+      sent.push(route.request().postData());
+      await delay(55);
+      await route.fulfill({ contentType: "text/plain", body: "Stock confirmed" });
+    });
+    await page.setContent(`<button onclick="check()">Check</button><output>Last result</output>
+    <script>
+    async function check(){
+      const status=document.querySelector("output");
+      status.textContent="Checking";
+      const reply=await fetch("/stock",{method:"POST",body:"one"});
+      status.textContent=await reply.text();
+    }
+    </script>`);
+    const request = page.waitForRequest((r) => r.url().endsWith("/slow"));
+    await page.evaluate(() => {
+      void fetch("/slow");
+    });
+    await request;
+    const listeners = () =>
+      ["request", "requestfinished", "requestfailed"].map((name) => page.listenerCount(name));
+    const before = listeners();
+    const result = await controller.execute("browser_act", {
+      pageId,
+      action: { type: "click", target: role("Check") },
+      observation: "aria",
+      timeoutMs: 1800
+    });
+    assert.equal(result.dispatchStatus, "sent");
+    assert.equal(result.check.status, "not_requested");
+    assert.match(result.observation.ariaSnapshot, /Stock confirmed/);
+    assert.deepEqual(sent, ["one"]);
+    const shot = await controller.execute("browser_observe", { pageId, observation: "screenshot" });
+    const box = await page.locator("button").boundingBox();
+    const point = await controller.execute("browser_act", {
+      pageId,
+      observationId: shot.observationId,
+      action: { type: "click_at", x: box.x + 5, y: box.y + 5 },
+      observation: "aria",
+      timeoutMs: 1800
+    });
+    assert.match(point.observation.ariaSnapshot, /Stock confirmed/);
+    assert.deepEqual(sent, ["one", "one"]);
+    assert.deepEqual(listeners(), before);
+  }
+);
 
 test(
   "isolated tab listing only includes live pages in its Task and preserves input evidence",
