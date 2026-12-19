@@ -40,6 +40,18 @@ export function sampleContent(
     const rect = element.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   }
+  // A wrapping label also contains the raw text of textarea defaults and
+  // select options. Those contents do not describe the field's purpose.
+  function labelText(label: Element | null) {
+    if (!label) return null;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let name = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.parentElement?.closest("script,style,textarea,select,option,[contenteditable]"))
+        name += node.nodeValue ?? "";
+    }
+    return name;
+  }
   function sensitive(element: Element) {
     if (element.matches('input[type="password" i],:autofill')) return true;
     const mask = getComputedStyle(element).getPropertyValue("-webkit-text-security");
@@ -50,44 +62,68 @@ export function sampleContent(
     const root = element.getRootNode();
     if (root instanceof Document || root instanceof ShadowRoot) {
       for (const id of (element.getAttribute("aria-labelledby") || "").split(/\s+/))
-        if (id) metadata.push(root.getElementById(id)?.textContent ?? null);
+        if (id) metadata.push(labelText(root.getElementById(id)));
     }
     if (
       element instanceof HTMLInputElement ||
       element instanceof HTMLTextAreaElement ||
       element instanceof HTMLSelectElement
     )
-      for (const label of Array.from(element.labels ?? [])) metadata.push(label.textContent);
-    return /password|passcode|secret|one.time|verification.?code|security.code|pin.code|(?:^|[^a-z])(?:otp|cv[vc]|csc|pin)(?:$|[^a-z])|cc-|card.?(?:number|num|no|code|expiry)|credit.?card|debit.?card|auth.?code|token|api.?key|验证码|密码|口令|密钥|卡号|银行卡|信用卡|安全码|支付码|动态码|卡有效期|助记词|私钥/i.test(
-      metadata.join(" ")
+      for (const label of Array.from(element.labels ?? [])) metadata.push(labelText(label));
+    const name = metadata.join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
+    return /pass.?word|pass.?code|secret.?key|one.?time|verification.?code|security.?code|pin.?code|(?:^|[^a-z])(?:otp|cv[vc]|csc|pin|secret|token)(?:$|[^a-z])|(?:^|[^a-z])cc-|card.?(?:number|num|no|code|expiry)|credit.?card|debit.?card|auth(?:orization|entication)?.?code|api.?key|验证码|授权码|认证码|密码|口令|密钥|卡号|银行卡|信用卡|安全码|支付码|动态码|卡有效期|助记词|私钥/i.test(
+      name
     );
+  }
+  function textInput(el: HTMLInputElement) {
+    return [
+      "text",
+      "search",
+      "email",
+      "tel",
+      "url",
+      "number",
+      "date",
+      "datetime-local",
+      "month",
+      "time",
+      "week"
+    ].includes(el.type);
   }
   if (read === "privacy" || read === "privateFrame") {
     // Playwright may emit the same role for an ordinary and a masked field.
-    // Only return a bounded allowlist of public values. A disappearing field
-    // (between capturing the tree and sampling the DOM) is never trusted.
+    // Only return a bounded allowlist. Values that appear or change between
+    // sampling the DOM and capturing the tree require a fresh observation.
     const roles = new Set<string>(["textbox", "searchbox", "spinbutton", "combobox"]);
-    const values = new Set<string>();
+    // Bind each allowed value to one control. Value equality alone would
+    // disclose a password matching a different input or a checkbox default.
+    const values = new Map<string, string>();
+    const occupied = new Set<string>();
     let remaining = 64_000;
     for (const el of nodes) {
       const explicit = el.getAttribute("role")?.trim().split(/\s+/);
-      for (const role of explicit ?? []) if (role) roles.add(role.toLowerCase());
-      if (
-        read === "privateFrame" ||
-        remaining <= 0 ||
-        !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
-      )
+      for (const role of explicit ?? [])
+        if (/^[a-z][a-z0-9-]*$/i.test(role) && role.toLowerCase() !== "text") roles.add(role.toLowerCase());
+      if (read === "privateFrame" || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement))
         continue;
-      if (!visible(el) || sensitive(el)) continue;
+      const rect = el.getBoundingClientRect();
+      const box = [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(",");
+      if (occupied.has(box)) {
+        values.delete(box);
+        continue;
+      }
+      occupied.add(box);
+      if (remaining <= 0 || !visible(el) || sensitive(el)) continue;
+      if (el instanceof HTMLInputElement && !textInput(el)) continue;
       const value = el.value;
       if (!value || value.length > remaining) continue;
       const text = value
         .replace(/[\u200B\u00AD]/gu, "")
         .trim()
         .replace(/\s+/gu, " ");
-      if (text && !values.has(text)) {
+      if (text) {
         remaining -= value.length;
-        values.add(text);
+        values.set(box, text);
       }
     }
     return { kind: "privacy" as const, roles: [...roles], values: [...values] };
@@ -178,22 +214,7 @@ export function sampleContent(
   }
   if (sensitive(el)) return blocked;
   if (el instanceof HTMLInputElement) {
-    if (
-      ![
-        "text",
-        "search",
-        "email",
-        "tel",
-        "url",
-        "number",
-        "date",
-        "datetime-local",
-        "month",
-        "time",
-        "week"
-      ].includes(el.type)
-    )
-      return blocked;
+    if (!textInput(el)) return blocked;
   } else if (el instanceof HTMLSelectElement) {
     if (el.multiple || el.size > 1) return blocked;
     const choice = el.selectedOptions.item(0);
@@ -204,24 +225,43 @@ export function sampleContent(
   return { kind: "field" as const, value };
 }
 
-// Only edit the value in Playwright's ARIA text. A placeholder moves the
-// scalar to a child "text" line. Names, options and other page text remain.
-export function maskFieldText(snapshot: string, fields: { roles: string[]; values: string[] }): string {
+// Playwright's boxes identify fields across the capture and DOM sample.
+// Strip only the actual box annotation, never a lookalike in a label or
+// value. A placeholder moves the scalar to a child "text" line.
+export function maskFieldText(
+  snapshot: string,
+  fields: { roles: string[]; values: [string, string][] }
+): string {
   const roles = new Set(fields.roles);
-  const visible = new Set(fields.values.flatMap((value) => [value, JSON.stringify(value)]));
+  const visible = new Map(fields.values);
   let depth = -1;
+  let allowed: string | undefined;
   return snapshot
     .split("\n")
     .map((line) => {
-      const item = /^(\s*)- '?([a-z]+)\b/.exec(line);
+      const item = /^(\s*)- '?([a-z][a-z0-9-]*)\b/.exec(line);
       if (!item) return line;
       const indent = item[1].length;
       if (indent <= depth) depth = -1;
-      if (!roles.has(item[2]) && !(depth !== -1 && indent === depth + 2 && item[2] === "text")) return line;
-      if (item[2] !== "text") depth = indent;
-      const head = /^(\s*- '?[a-z]+(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*'?)(?:: (.*)|:)?$/.exec(line);
-      if (!head) return item[1] + "- " + item[2];
-      return !head[2] || visible.has(head[2]) ? line : head[1] + ": [redacted]";
+      const child = depth !== -1 && indent === depth + 2 && item[2] === "text";
+      const field = roles.has(item[2]);
+      if (!field && !child && !visible.size) return line;
+      const head =
+        /^(\s*- '?[a-z][a-z0-9-]*(?: "(?:[^"\\]|\\.)*")?(?: \[(?!box=)[^\]]*\])*)(?: \[box=(-?\d+,-?\d+,\d+,\d+)\])?('?)((?::(?: .*)?)?)$/.exec(
+          line
+        );
+      if (field) {
+        depth = indent;
+        allowed = head ? visible.get(head[2]) : undefined;
+      }
+      if (!head) return field || child ? item[1] + "- " + item[2] : line;
+      const [, label, , quote, suffix] = head;
+      const key = label + quote;
+      if ((field || child) && suffix.length > 1) {
+        const value = suffix.slice(2);
+        if (value !== allowed && value !== JSON.stringify(allowed)) return key + ": [redacted]";
+      }
+      return key + suffix;
     })
     .join("\n");
 }

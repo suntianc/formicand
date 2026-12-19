@@ -480,6 +480,42 @@ test(
 );
 
 test(
+  "isolated field privacy follows control labels instead of draft text or unrelated options",
+  browserTestOptions,
+  async (t) => {
+    const { browser, fixture } = await isolatedFixture(t);
+    const { pageId } = await browser.execute("browser_open", { url: fixture.url, observation: "none" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+   <label>Notes<textarea data-testid="notes">Discuss password reset on Friday</textarea></label>
+   <label>Help topic<select data-testid="topic"><option value="start">Getting started</option><option>Password reset</option></select></label>
+   <input aria-label="Secretary" data-testid="person" value="Taylor">
+   <input name="acc-city" data-testid="city" value="Lyon">
+   <label>Authorization code<input data-testid="auth" value="masked-marker"></label>
+   <span id="caption">API <b>secret</b></span><input aria-labelledby="caption" data-testid="secret" value="masked-marker">
+   <input name="cardToken" data-testid="card" value="masked-marker">`);
+    const read = (text) =>
+      browser.execute("browser_wait", {
+        pageId,
+        observation: "none",
+        condition: { type: "field", target: { kind: "testId", text }, read: "value" }
+      });
+    for (const [name, want] of [
+      ["notes", "Discuss password reset on Friday"],
+      ["topic", "start"],
+      ["person", "Taylor"],
+      ["city", "Lyon"]
+    ])
+      assert.equal((await read(name)).fieldValue, want);
+    for (const id of ["auth", "secret", "card"])
+      await assert.rejects(read(id), (e) => e.errorCode === "field_unreadable");
+    const { ariaSnapshot } = await browser.execute("browser_observe", { pageId, observation: "aria" });
+    assert.doesNotMatch(ariaSnapshot, /masked-marker/);
+    assert.match(ariaSnapshot, /Discuss password reset on Friday/);
+  }
+);
+
+test(
   "isolated field snapshots keep ordinary values without including private fields",
   browserTestOptions,
   async (t) => {
@@ -497,6 +533,12 @@ test(
     <div data-private><textarea>masked-notes</textarea></div>
     <input style="opacity:0" value="masked-invisible">
     <input aria-label="Receipt" value="safe text">
+    <input aria-label="Key" type="password" value="safe text">
+    <input aria-label="First" value="shared" placeholder="Displayed">
+    <input aria-label="Second" type="password" value="shared" placeholder="Private">
+    <input type="checkbox" aria-label="Toggle">
+    <input aria-label="Third" type="password" value="on">
+    <p>Keep [box=8,9,10,11]</p>
     <iframe name="private" style="display:none" srcdoc="<input value=masked-frame aria-label=Address>"></iframe>
     <p>Order received</p>`);
     const observation = await browser.execute("browser_observe", { pageId, observation: "aria" });
@@ -505,7 +547,13 @@ test(
     assert.match(observation.ariaSnapshot, /Order received/);
     assert.match(observation.ariaSnapshot, /123/);
     assert.match(observation.ariaSnapshot, /Checked in: room 5/);
-    assert.match(observation.ariaSnapshot, /safe text/);
+    assert.match(observation.ariaSnapshot, /textbox "Receipt": safe text/);
+    assert.equal(observation.ariaSnapshot.split("safe text").length, 2);
+    assert.match(observation.ariaSnapshot, /textbox "First":\s+- \/placeholder: Displayed\s+- text: shared/);
+    assert.equal(observation.ariaSnapshot.split("shared").length, 2);
+    assert.doesNotMatch(observation.ariaSnapshot, /textbox "Third": "on"/);
+    assert.match(observation.ariaSnapshot, /Keep \[box=8,9,10,11\]/);
+    assert.equal(observation.ariaSnapshot.split("[box=").length, 2);
     const frameId = observation.frames.find((x) => x.name === "private").frameId;
     const child = await browser.execute("browser_observe", { pageId, frameId, observation: "aria" });
     assert.doesNotMatch(child.ariaSnapshot, /masked-/);

@@ -185,7 +185,7 @@ macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 
 
 隔离页通过 `await locator.innerText()` 读取一个目标的可见文字，整页用 `await tab.locator("body").innerText()`，框架用 `tab.frame(frameId)`。批量读取用 `await locator.allInnerTexts()`，按定位顺序返回当前结果，空集合返回 `[]`。`allTextContents()` 保留可见文本节点的原始空白。三种方式都过滤表单内容、隐藏和私有节点以及脚本。批量结果保留不可读项的空串占位。一次最多 200 个目标、10,000 个文本节点、32,000 个字符，超限返回 `text_limit` 并提示缩小范围。直接工具 `browser_wait` 的 `condition:{type:"text",target,read:"innerText"}` 用同名读取方法，结果是 `texts` 数组。整页目标 `{kind:"body"}` 只用于读取正文。
 
-隔离页中，`await locator.inputValue()` 读取一个可见普通输入框、文本区或单选下拉框的当前值，包括空串。`await locator.isChecked()` 读取复选框、单选按钮或开关的确定布尔状态。两者只等待目标出现，接受 `timeoutMs`，不触发输入或截图。直接工具使用 `browser_wait` 的 `condition:{type:"field",target,read:"value"}` 或 `read:"checked"`，匹配后返回 `fieldValue`。多个目标须先消歧，隐藏、受保护、状态不确定或不支持的字段返回 `field_unreadable`。隔离页的 ARIA 文本保留控件名，对密码等受保护的输入值做遮挡。页面另行呈现的正文和截图仍按原方式返回。
+隔离页中，`await locator.inputValue()` 读取一个可见普通输入框、文本区或单选下拉框的当前值，包括空串。`await locator.isChecked()` 读取复选框、单选按钮或开关的确定布尔状态。两者只等待目标出现，接受 `timeoutMs`，不触发输入或截图。直接工具使用 `browser_wait` 的 `condition:{type:"field",target,read:"value"}` 或 `read:"checked"`，匹配后返回 `fieldValue`。多个目标须先消歧，隐藏、受保护、状态不确定或不支持的字段返回 `field_unreadable`。隔离页的 ARIA 文本保留控件名，对密码等受保护的输入值做遮挡。用标签和属性判断字段类型，排除标签中嵌套的表单内容。普通字段的位置和值均能核对时才在快照中保留其值，同值或位置重叠时避免把另一个控件的内容当成授权依据。页面另行呈现的正文和截图仍按原方式返回。
 
 隔离浏览器的语义点击和脚本定位器支持 `button:"right"`、`double:true`，默认左键单击。用 `getByRole(role, {name, nth})` 按完整名称和从 0 开始的序号定位，也可链式调用 `.nth(index)`。脚本和直接工具的角色名称、标签、文本默认完整匹配，显式传 `exact:false` 可做不区分大小写的子串匹配，例如 `getByText("处理中",{exact:false})`。容器和目标分别指定，`testId` 始终完整匹配。脚本在序列化前检查空缺的定位字段、框架冲突及未支持的操作选项。例如 `trial:true` 会报参数错误并停止点击。
 

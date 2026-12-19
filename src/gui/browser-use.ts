@@ -831,16 +831,20 @@ export class BrowserUse {
     const epoch = this.observationEpochs.get(page);
     const url = page.url();
     const viewport = page.viewportSize()!;
-    const snapshot =
-      mode === "both" || mode === "aria"
-        ? await frame.locator("body").ariaSnapshot({ depth: 8, timeout, signal })
-        : undefined;
     let safe: string | undefined;
-    if (snapshot !== undefined) {
+    if (mode === "both" || mode === "aria") {
       const read = (await this.readableFrame(frame)) ? ("privacy" as const) : ("privateFrame" as const);
       const fields = await frame.locator("input, textarea").evaluateAll(sampleContent, read);
       if (fields.kind !== "privacy")
         throw new BrowserUseError("observation_failed", "Could not verify field visibility.");
+      // Avoid computing geometry for every node in a large document unless a
+      // public field has a value to preserve. Unknown input values stay masked.
+      const snapshot = await frame.locator("body").ariaSnapshot({
+        depth: 8,
+        boxes: fields.values.length > 0,
+        timeout,
+        signal
+      });
       safe = maskFieldText(snapshot, fields);
     }
     const image =
