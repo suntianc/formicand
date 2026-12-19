@@ -182,6 +182,13 @@ export const browserConditionSchema = z.discriminatedUnion("type", [
       value: z.number().int().min(0).optional()
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("field"),
+      target: browserLocatorSchema,
+      read: z.enum(["value", "checked"])
+    })
+    .strict(),
   z.object({ type: z.literal("url"), url: text }).strict()
 ]);
 export type BrowserCondition = z.infer<typeof browserConditionSchema>;

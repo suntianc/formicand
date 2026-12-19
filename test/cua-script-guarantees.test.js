@@ -324,6 +324,156 @@ test(
   }
 );
 
+test(
+  "isolated field snapshots keep ordinary values without including private fields",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, dispatch } = await isolatedFixture(t);
+    const { pageId } = await browser.execute("browser_open", { url: fixture.url, observation: "none" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+    <label>Order <input value="123"></label>
+    <textarea aria-label="Note" placeholder="details">Checked
+      in: room 5</textarea>
+    <input type="password" aria-label="Password" value="masked-password">
+    <input type="password" aria-label="Personal: key" placeholder="your key" value="masked-key">
+    <input type="password" aria-label="Other" role="button" value="masked-custom">
+    <label>验证码 <input value="masked-otp"></label>
+    <div data-private><textarea>masked-notes</textarea></div>
+    <input style="opacity:0" value="masked-invisible">
+    <input aria-label="Receipt" value="safe text">
+    <iframe name="private" style="display:none" srcdoc="<input value=masked-frame aria-label=Address>"></iframe>
+    <p>Order received</p>`);
+    const observation = await browser.execute("browser_observe", { pageId, observation: "aria" });
+    assert.doesNotMatch(observation.ariaSnapshot, /masked-/);
+    assert.match(observation.ariaSnapshot, /textbox "Password"/);
+    assert.match(observation.ariaSnapshot, /Order received/);
+    assert.match(observation.ariaSnapshot, /123/);
+    assert.match(observation.ariaSnapshot, /Checked in: room 5/);
+    assert.match(observation.ariaSnapshot, /safe text/);
+    const frameId = observation.frames.find((x) => x.name === "private").frameId;
+    const child = await browser.execute("browser_observe", { pageId, frameId, observation: "aria" });
+    assert.doesNotMatch(child.ariaSnapshot, /masked-/);
+    const result = await vm.execute(
+      {
+        code: `const t=cua.browser.use(${JSON.stringify(pageId)});
+    return await t.frame(${JSON.stringify(frameId)}).getByLabel('Address').inputValue({timeoutMs:200});`
+      },
+      dispatch
+    );
+    assert.equal(result.details.errorCode, "field_unreadable");
+    assert.doesNotMatch(JSON.stringify(result), /masked-/);
+  }
+);
+
+test(
+  "isolated field reads sample the live matching control without sending another input",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, calls, dispatch } = await isolatedFixture(t);
+    const opened = await browser.execute("browser_open", { url: fixture.url, observation: "aria" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+    <section aria-label="North"><input aria-label="Code" value="North"></section>
+    <section aria-label="South"><input aria-label="Code" oninput="this.value=this.value.toUpperCase()"></section>
+    <label>Kind<select><option value="">Choose</option><option value="s">Standard</option></select></label>
+    <textarea aria-label="Note">two lines</textarea>
+    <input type="checkbox" aria-label="Keep">
+    <button role="switch" aria-checked="true">Alert</button>
+    <input type="radio" aria-label="Daily" checked>
+    <iframe name="child" srcdoc="<input aria-label=Code value=Child>"></iframe>
+    <script>window.changes=0;document.addEventListener('input',()=>changes++);</script>`);
+    const output = await vm.execute(
+      {
+        code: `
+    const t=state.tab=cua.browser.use(${JSON.stringify(opened.pageId)});
+    const frame=t.frame((await t.observe({observation:'aria'})).frames.find(x=>x.name==='child').frameId);
+    const code=t.getByRole('region',{name:'South'}).getByLabel('Code');
+    const kind=t.getByRole('combobox');
+    const before=[await code.inputValue(),await kind.inputValue(),await t.getByLabel('Keep').isChecked()];
+    await code.fill('ab42',{observation:'none'});
+    await kind.select('s',{observation:'none'});
+    const scoped=await code.inputValue({timeoutMs:800});
+    return [before,scoped,await t.getByLabel('Code').nth(0).inputValue(),await kind.inputValue(),
+      await t.getByLabel('Note').inputValue(),await t.getByRole('switch').isChecked(),
+      await t.getByRole('radio').isChecked(),await frame.getByLabel('Code').inputValue()];`
+      },
+      dispatch
+    );
+    assert.equal(output.isError, undefined, JSON.stringify(output.details));
+    assert.deepEqual(output.details.value, [
+      ["", "", false],
+      "AB42",
+      "North",
+      "s",
+      "two lines",
+      true,
+      true,
+      "Child"
+    ]);
+    assert.equal(await page.evaluate(() => window.changes), 2);
+    assert.deepEqual(
+      calls.filter((x) => x.name === "browser_act").map((x) => x.params.action.type),
+      ["fill", "select"]
+    );
+    assert.ok(calls.filter((x) => x.name === "browser_wait").every((x) => x.params.observation === "none"));
+    await page.getByLabel("Code").last().fill("de57");
+    const reread = await vm.execute(
+      { code: `return await state.tab.getByLabel('Code').nth(1).inputValue()` },
+      dispatch
+    );
+    assert.equal(reread.details.value, "DE57");
+  }
+);
+
+test(
+  "isolated field reads reject ambiguous, private, hidden or inappropriate targets before a subsequent click",
+  browserTestOptions,
+  async (t) => {
+    const { browser, vm, fixture, dispatch } = await isolatedFixture(t);
+    const opened = await browser.execute("browser_open", { url: fixture.url, observation: "none" });
+    const page = browser.context.pages()[0];
+    await page.setContent(`
+    <input aria-label="Repeat" value="one"><input aria-label="Repeat" value="two">
+    <input data-testid="password" value="masked-marker" type="password">
+    <input data-testid="otp" autocomplete="one-time-code" value="masked-marker">
+    <label>Card number <input data-testid="card" value="masked-marker"></label>
+    <input data-testid="private" style="-webkit-text-security:disc" value="masked-marker">
+    <div data-private><textarea data-testid="notes">masked-marker</textarea></div>
+    <input type="hidden" data-testid="hidden" value="masked-marker">
+    <input data-testid="invisible" style="opacity:0" value="masked-marker">
+    <input data-testid="huge" value="${"a".repeat(16385)}">
+    <button role="checkbox" aria-checked="mixed">Mixed</button>
+    <button onclick="document.title='unexpected'">Continue</button>`);
+    await page.evaluate(() => {
+      document.title = "ready";
+    });
+    const start = `const t=cua.browser.use(${JSON.stringify(opened.pageId)});`;
+    const reads = [
+      ["t.getByLabel('Repeat').inputValue()", "ambiguous_target"],
+      ...["password", "otp", "card", "private", "notes", "hidden", "invisible", "huge"].map((id) => [
+        `t.getByTestId('${id}').inputValue({timeoutMs:150})`,
+        "field_unreadable"
+      ]),
+      ["t.getByRole('checkbox').isChecked()", "field_unreadable"],
+      ["t.getByRole('button').inputValue()", "field_unreadable"],
+      ["t.getByLabel('Repeat').nth(0).isChecked()", "field_unreadable"],
+      ["t.getByLabel('Absent').inputValue({timeoutMs:100})", "wait_timeout"],
+      ["t.getByLabel('Repeat').inputValue({nth:0})", "invalid_argument"]
+    ];
+    for (const [read, error] of reads) {
+      const out = await vm.execute(
+        { code: start + `await ${read};await t.getByRole("button").click()` },
+        dispatch
+      );
+      assert.equal(out.details.errorCode, error, read);
+      assert.equal(out.details.dispatchStatus, "not_sent", read);
+      assert.doesNotMatch(JSON.stringify(out), /masked-marker/);
+    }
+    assert.equal(await page.title(), "ready");
+  }
+);
+
 test("isolated waits retain the requested count and reject incompatible bindings before action", async (t) => {
   const vm = new CuaScriptController();
   t.after(() => vm.dispose());

@@ -329,6 +329,23 @@ export function installCuaGuest() {
     select(value, options = {}) {
       return this.tab.act({ type: "select", target: this.target, value }, options);
     }
+    async #readField(read, options) {
+      const { settings, rest } = splitInput(options, ["timeoutMs"]);
+      if (ownKeys(rest).length) invalidTarget("Field reads accept only timeoutMs. Narrow the locator first.");
+      const result = await this.tab.wait(
+        { type: "field", target: this.target, read },
+        { ...settings, observation: "none" }
+      );
+      if (typeof result.fieldValue !== (read === "value" ? "string" : "boolean"))
+        invalidTarget("Missing field state. Observe the page and confirm the target.");
+      return result.fieldValue;
+    }
+    inputValue(options = {}) {
+      return this.#readField("value", options);
+    }
+    isChecked(options = {}) {
+      return this.#readField("checked", options);
+    }
     async count() {
       const value = await this.tab.wait({ type: "count", target: this.target }, { observation: "none" });
       return value.count;

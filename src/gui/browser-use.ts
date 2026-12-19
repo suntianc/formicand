@@ -25,6 +25,7 @@ import {
   type BrowserObservationMode,
   type BrowserOperation
 } from "./browser-contracts.js";
+import { maskFieldText, sampleFields } from "./browser-fields.js";
 import { maxDownloadBytes, saveTaskDownload } from "../kit/browser/task-download.js";
 
 export interface BrowserUseOptions {
@@ -34,7 +35,7 @@ export interface BrowserUseOptions {
   headless?: boolean;
   maxDownloadBytes?: number;
 }
-type ConditionSample = { met: boolean; count?: number };
+type ConditionSample = { met: boolean; count?: number; fieldValue?: string | boolean };
 type Dispatch = "not_sent" | "sent" | "unknown";
 const MAX_SNAPSHOT_CHARS = 64_000;
 
@@ -201,7 +202,8 @@ export class BrowserUse {
               status: sample.met ? "condition_met" : "timeout",
               elapsedMs: Date.now() - started,
               condition,
-              ...(sample.count !== undefined ? { count: sample.count } : {})
+              ...(sample.count !== undefined ? { count: sample.count } : {}),
+              ...(sample.fieldValue !== undefined ? { fieldValue: sample.fieldValue } : {})
             },
             remaining(),
             combined,
@@ -695,10 +697,35 @@ export class BrowserUse {
       throw error;
     }
   }
+  private async readableFrame(frame: Frame): Promise<boolean> {
+    for (let current: Frame | null = frame; current?.parentFrame(); current = current.parentFrame()) {
+      const element = await current.frameElement();
+      try {
+        if ((await element.evaluate(sampleFields, "frame" as const)).kind !== "visible") return false;
+      } finally {
+        await element.dispose();
+      }
+    }
+    return true;
+  }
   private async checkCondition(page: Page, condition: BrowserCondition): Promise<ConditionSample> {
     if (condition.type === "url") return { met: page.url() === browserUrl(condition.url) };
-    const target = await this.locator(page, condition.target),
-      count = await target.count();
+    const target = await this.locator(page, condition.target);
+    if (condition.type === "field") {
+      if (!(await this.readableFrame(this.frame(page, condition.target.frameId))))
+        throw new BrowserUseError("field_unreadable", "Use a field in a visible frame.");
+      const result = await target.evaluateAll(sampleFields, condition.read);
+      if (result.kind === "missing") return { met: false };
+      if (result.kind === "ambiguous")
+        throw new BrowserUseError("ambiguous_target", "Multiple fields match. Use a container or nth.");
+      if (result.kind !== "field")
+        throw new BrowserUseError(
+          "field_unreadable",
+          "Use one visible, non-sensitive field or a checkbox, radio or switch with a definite state."
+        );
+      return { met: true, fieldValue: result.value };
+    }
+    const count = await target.count();
     if (condition.type === "count")
       return { met: condition.value === undefined || count === condition.value, count };
     if (count > 1)
@@ -731,6 +758,14 @@ export class BrowserUse {
       mode === "both" || mode === "aria"
         ? await frame.locator("body").ariaSnapshot({ depth: 8, timeout, signal })
         : undefined;
+    let safe: string | undefined;
+    if (snapshot !== undefined) {
+      const read = (await this.readableFrame(frame)) ? ("privacy" as const) : ("privateFrame" as const);
+      const fields = await frame.locator("input, textarea").evaluateAll(sampleFields, read);
+      if (fields.kind !== "privacy")
+        throw new BrowserUseError("observation_failed", "Could not verify field visibility.");
+      safe = maskFieldText(snapshot, fields);
+    }
     const image =
       mode === "both" || mode === "screenshot"
         ? await page.screenshot({ type: "png", scale: "css", timeout, signal })
@@ -776,11 +811,11 @@ export class BrowserUse {
       title: title.slice(0, 2048),
       ...(mode === "none" ? currentViewport : viewport),
       deviceScaleFactor: 1,
-      ...(snapshot === undefined
+      ...(safe === undefined
         ? {}
         : {
-            ariaSnapshot: snapshot.slice(0, MAX_SNAPSHOT_CHARS),
-            accessibilityTruncated: snapshot.length > MAX_SNAPSHOT_CHARS
+            ariaSnapshot: safe.slice(0, MAX_SNAPSHOT_CHARS),
+            accessibilityTruncated: safe.length > MAX_SNAPSHOT_CHARS
           }),
       ...(image ? { image: image.toString("base64"), mimeType: "image/png" } : {}),
       frames: frames.slice(0, 64).map((item) => ({

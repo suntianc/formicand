@@ -30,7 +30,7 @@ test(
       task = join(workspace, "browser-task");
     await mkdir(project);
     await mkdir(workspace);
-    let pageId, download, imageRef, observationId;
+    let pageId, download, imageRef, observationId, formPageId;
     const provider = await modelProtocolFixture("openai-completions", (body, requests) => {
       const last = body.messages.findLast((message) => message.role === "tool");
       const result = last?.content.startsWith("{") ? JSON.parse(withoutMainState(last.content)) : undefined;
@@ -41,6 +41,7 @@ test(
       const index = requests.length;
       if (index === 1) return { name: "enable_tools", arguments: { groups: ["browser"] } };
       if (index === 2) return { name: "browser_open", arguments: { url: fixture.url } };
+      if (index === 3) formPageId = pageId;
       if (index === 3)
         return {
           name: "browser_act",
@@ -121,8 +122,20 @@ test(
             observation: "none"
           }
         };
-      if (index === 13) return { name: "browser_close", arguments: {} };
-      if (index === 14 && process.platform === "darwin")
+      if (index === 13 || index === 14)
+        return {
+          name: "browser_wait",
+          arguments: {
+            pageId: formPageId,
+            observation: "none",
+            condition:
+              index === 13
+                ? { type: "field", target: { kind: "label", text: "Name" }, read: "value" }
+                : { type: "field", target: { kind: "label", text: "Agree" }, read: "checked" }
+          }
+        };
+      if (index === 15) return { name: "browser_close", arguments: {} };
+      if (index === 16 && process.platform === "darwin")
         return { name: "browser_handoff", arguments: { operation: "release" } };
       return { text: "BROWSER_PI_VERIFIED" };
     });
@@ -137,16 +150,19 @@ test(
       prompt: "Open the test page, save input, wait for result, download and verify its screenshot."
     });
     assert.ok(stdout.includes("BROWSER_PI_VERIFIED"), stderr);
-    assert.equal(provider.requests.length, process.platform === "darwin" ? 15 : 14);
+    assert.equal(provider.requests.length, process.platform === "darwin" ? 17 : 16);
     const results = provider.requests.slice(1).map((request) => {
       const message = request.body.messages.findLast((entry) => entry.role === "tool");
       return message?.content.startsWith("{") ? JSON.parse(withoutMainState(message.content)) : undefined;
     });
     if (process.platform === "darwin") {
-      assert.ok(provider.requests[13].body.tools.some((tool) => tool.function.name === "browser_handoff"));
+      assert.ok(provider.requests[15].body.tools.some((tool) => tool.function.name === "browser_handoff"));
       assert.equal(results.at(-1).transport, "extension");
       assert.equal(results.at(-1).released, true);
     }
+    assert.equal(results[12].fieldValue, "Pi Chromium");
+    assert.equal(results[13].fieldValue, false);
+    assert.equal(results[13].observationStatus, "omitted");
     assert.equal(results[11].count, 2);
     assert.equal(results[11].status, "condition_met");
     assert.equal(results[11].observationStatus, "omitted");
