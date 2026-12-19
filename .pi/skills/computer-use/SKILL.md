@@ -30,7 +30,7 @@ Use the observation returned by `computer_act` when valid. The default checks a 
 
 ## Check the outcome
 
-`visualFeedback.imageIncluded` records whether a screenshot accompanies the observation. Read `dispatchStatus` for input delivery. After `not_sent`, correct the cause before retrying. After `sent` or `unknown`, check the expected URL, text, control or receipt. If a target is obscured, a screenshot is missing, or the last action is unclear after restart or compaction, observe or wait read-only before sending input again.
+`visualFeedback.imageIncluded` flags a screenshot. Check `dispatchStatus`. After `not_sent`, fix the cause before retrying. After `sent` or `unknown`, verify the URL, text, control or receipt. If the page is validating an edit, wait for the result and recheck affected values before using them. For obscured targets, missing screenshots or unclear actions after restart or compaction, observe or wait read-only before more input.
 
 On macOS, `renderStability: "verified"` requires two matching screenshots and meaningful AX content on web pages. For `pageLoadState` of `loading` or `empty`, wait for the expected content. For `unverified` or unknown AX content, use the returned evidence or observe again. For downloads, arm `expectDownload` on the click and check the returned file, size and SHA-256.
 
