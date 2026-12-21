@@ -1,5 +1,5 @@
-/* Shared by the desktop renderer and Queen. The Han ranges keep unrelated
-   symbols and emoji from fetching both regional subsets. */
+/* Shared by the desktop renderer and Queen. The regional subsets include
+   full-width ㉑–㊿ and ㊀–㊉. Keep unrelated symbols and emoji out of these ranges. */
 @font-face {
   font-family: "Formicand Sans";
   src: url("./fonts/FormicandSans-Regular.woff2") format("woff2");
@@ -41,56 +41,56 @@
   src: url("./fonts/FormicandUISC-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand UI SC";
   src: url("./fonts/FormicandUISC-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand UI TC";
   src: url("./fonts/FormicandUITC-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand UI TC";
   src: url("./fonts/FormicandUITC-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand Han SC";
   src: url("./fonts/FormicandHanSC-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand Han SC";
   src: url("./fonts/FormicandHanSC-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand Han TC";
   src: url("./fonts/FormicandHanTC-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 @font-face {
   font-family: "Formicand Han TC";
   src: url("./fonts/FormicandHanTC-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+  unicode-range: U+3000-303F, U+3251-325F, U+3280-3289, U+32B1-32BF, U+3400-9FFF, U+FF01-FF65;
 }
 
 /* Prefer the region of an explicitly tagged passage, even in an English UI.

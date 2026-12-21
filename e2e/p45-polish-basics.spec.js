@@ -50,13 +50,30 @@ async function seedConversation(page, dashboard, reply) {
   );
 }
 
+function characterWidthsInEm(element) {
+  const range = document.createRange();
+  const em = Number.parseFloat(getComputedStyle(element).fontSize);
+  return Array.from(element.textContent, (_, i) => {
+    range.setStart(element.firstChild, i);
+    range.setEnd(element.firstChild, i + 1);
+    return range.getBoundingClientRect().width / em;
+  });
+}
+
 test("local reading and code fonts preserve Chinese columns and verbatim copy", async ({ page, context }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const summary = "结果：已完成 12 项检查。\n下一步：核对文件。";
-    const reply = ["Formicand 正文", "", "```text", summary, "```", "", "```text", "iW10中日", "```"];
-    await seedConversation(page, dashboard, reply.join("\n"));
+    const markers = "⓪①②⑨⑩⑳㉑㉟㊱㊿㊀";
+    const reply = [
+      "Formicand 正文",
+      markers,
+      "**⑩㊿**",
+      "```text\n" + summary + "\n```",
+      "```text\niW10中日\n```"
+    ];
+    await seedConversation(page, dashboard, reply.join("\n\n"));
     await page.goto(dashboard.base);
     await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
     const body = '[data-answer-kind="final"] .markdown-body';
@@ -65,22 +82,21 @@ test("local reading and code fonts preserve Chinese columns and verbatim copy", 
     expect(await renderedFonts(page, `${body} p`)).toEqual(
       expect.arrayContaining(["FormicandText-Regular", "FormicandHanSC-Regular"])
     );
+    // Single-digit markers used to take up 1.39 em and ⑩ switched to a system font.
+    const markerWidths = await page
+      .locator(body)
+      .getByText(markers, { exact: true })
+      .evaluate(characterWidthsInEm);
+    for (const width of markerWidths) expect(width).toBeCloseTo(1, 2);
+    expect(await renderedFonts(page, `${body} strong`)).toEqual(
+      expect.arrayContaining(["FormicandText-SemiBold", "FormicandHanSC-SemiBold"])
+    );
     expect(await renderedFonts(page, `${body} figure:last-child code`)).toEqual(
       expect.arrayContaining(["FormicandMono-Regular", "FormicandHanSC-Regular"])
     );
-    const widths = await blocks
-      .last()
-      .locator("code")
-      .evaluate((code) => {
-        const range = document.createRange();
-        return Array.from(code.textContent, (_, i) => {
-          range.setStart(code.firstChild, i);
-          range.setEnd(code.firstChild, i + 1);
-          return range.getBoundingClientRect().width;
-        });
-      });
-    for (const width of widths.slice(0, 4)) expect(width).toBeCloseTo(widths[4] / 2, 1);
-    expect(widths[5]).toBeCloseTo(widths[4], 1);
+    const widths = await blocks.last().locator("code").evaluate(characterWidthsInEm);
+    for (const width of widths.slice(0, 4)) expect(width).toBeCloseTo(widths[4] / 2, 2);
+    expect(widths[5]).toBeCloseTo(widths[4], 2);
     const prose = blocks.first();
     await expect(prose.locator("code")).toHaveCSS("font-family", /Formicand Text/);
     await expect(prose.locator("pre")).toHaveCSS("white-space", "pre-wrap");

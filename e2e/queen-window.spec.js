@@ -10,7 +10,7 @@ test("Queen shows the request fingerprint and names the exact device before remo
     { id: "phone", name: "iPhone 16 Pro", pairedAt: now, lastSeenAt: now },
     { id: "tablet", name: "iPad Air", pairedAt: now, lastSeenAt: now }
   ];
-  let pending = { id: "new", name: "MacBook Pro", fingerprint: "C0D5 F486 40A7 4D16" };
+  let pending = { id: "new", name: "MacBook Pro ①㉑", fingerprint: "C0D5 F486 40A7 4D16" };
   const actions = [];
   await page.route("https://queen.test/**", async (route) => {
     const req = route.request();
@@ -52,10 +52,13 @@ test("Queen shows the request fingerprint and names the exact device before remo
   });
   await page.goto("https://queen.test/index.html");
   const request = page.getByRole("dialog", { name: "配对请求" });
-  await expect(request).toContainText("MacBook Pro");
+  await expect(request).toContainText("MacBook Pro ①㉑");
   await expect(request).toContainText("C0D5 F486 40A7 4D16");
   expect(await renderedFonts(page, "#request-title")).toContainEqual(
     expect.stringMatching(/^FormicandUISC-/)
+  );
+  expect(await renderedFonts(page, "#request-device")).toEqual(
+    expect.arrayContaining(["FormicandSans-SemiBold", "FormicandUISC-SemiBold"])
   );
   expect(await renderedFonts(page, "#request-fingerprint")).toContainEqual(
     expect.stringMatching(/^FormicandMono-/)
