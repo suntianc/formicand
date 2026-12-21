@@ -138,7 +138,7 @@ export function createConversationView({
   const { renderLiveActivity, renderRoundFold, renderThinkingPlaceholder, renderStreamingAnswerBody } =
     createConversationActivityView({
       markdown,
-      activityContext: () => ({ taskId: state.selected, detail: state.detail }),
+      activityContext: () => ({ taskId: state.selected, detail: state.detail ?? {} }),
       isHistoryOpen: isHistoryOpenFor,
       isActivityOpen: (key) => Boolean(activityStates.get(key)?.open),
       toolDetailFor
@@ -588,7 +588,11 @@ export function createConversationView({
         (editing || (renderedEditTask === task.taskId && !state.detail?.runtime?.active)));
     const previousScrollTop = scroll.scrollTop || 0;
     const previous =
-      lastRender?.taskId === task.taskId &&
+      lastRender &&
+      lastRender.taskId === task.taskId &&
+      // The welcome screen can replace a rejected first message with one node.
+      // Retrying the same draft reuses its task ID and markup, but not that DOM.
+      lastRender.firstChild === scroll.firstChild &&
       scroll.childNodes.length === lastRender.counts.reduce((sum, count) => sum + count, 0)
         ? lastRender
         : undefined;
@@ -700,6 +704,7 @@ export function createConversationView({
     if (changed) {
       lastRender = {
         taskId: task.taskId,
+        firstChild: scroll.firstChild,
         partSignatures,
         counts: nextCounts,
         exchangeKeys,
@@ -799,7 +804,10 @@ export function createConversationView({
           history.querySelector("summary")?.focus?.({ preventScroll: true });
       });
       if (focusedRecovery) scroll.querySelector(focusedRecovery)?.focus?.({ preventScroll: true });
-      const latestLocal = state.localMessages.at(-1);
+      // Creation, steering and its acknowledgement can replace a row. The
+      // upload snapshot belongs to one send and stays the same through all three.
+      const latest = state.localMessages.at(-1);
+      const latestLocal = latest?.localUploads ?? latest;
       const sent = Boolean(latestLocal) && latestLocal !== followedLocal;
       followedLocal = latestLocal;
       if (virtualScroll) {

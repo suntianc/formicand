@@ -92,15 +92,26 @@ export function createConversationDelivery({
     }
   });
   /** Send to the running task's steering or follow-up queue, preserving draft ownership. */
-  async function interject(taskId, text, delivery = "followUp", references = []) {
-    const draft = submissionDraft();
+  async function interject(taskId, text, delivery, references, draft) {
     const stopEpoch = stopEpochs.get(taskId) || 0;
     const model = composerModel.model || composerModel.defaultModel || undefined;
     const savedUsers = (state.detail?.messages || []).filter((message) => message.role === "user").length;
     const submission = beginSubmission(taskId);
     submission.draft = draft;
+    const message = {
+      role: "user",
+      content: text,
+      localUploads: draft.uploads,
+      taskId,
+      interjected: true,
+      delivery,
+      pending: delivery === "followUp",
+      timestamp: Date.now()
+    };
     updateSendButton();
     try {
+      // A queued follow-up stays beside the composer until it has a server ID.
+      if (!message.pending && draft.uploads.length) showMessage(message);
       let result;
       try {
         result = await api(`/api/tasks/${encodeURIComponent(taskId)}/interject`, {
@@ -109,11 +120,12 @@ export function createConversationDelivery({
           body: JSON.stringify({
             message: text,
             delivery,
-            attachmentIds: uploadedFileIds(JSON.parse(draft.attachments)),
+            attachmentIds: uploadedFileIds(draft.uploads),
             ...(references.length ? { references } : {})
           })
         });
       } catch (error) {
+        removeMessage(message);
         // A finished turn accepts the original complete message as a new run.
         // Neither navigation nor further typing may change its destination/input.
         if (error.status !== 409 || !/没有正在运行/.test(error.message)) throw error;
@@ -129,7 +141,7 @@ export function createConversationDelivery({
           thinkingLevel: composerModel.sentThinkingLevel(),
           resume: false,
           savedUsers,
-          attachmentIds: uploadedFileIds(JSON.parse(draft.attachments)),
+          attachmentIds: uploadedFileIds(draft.uploads),
           references
         });
         clearSubmittedDraft(taskId, draft);
@@ -140,27 +152,28 @@ export function createConversationDelivery({
       }
       clearSubmittedDraft(taskId, draft);
       if (state.selected === taskId) {
-        state.localMessages = [
-          ...state.localMessages,
-          {
-            role: "user",
-            content: text,
-            taskId,
-            interjected: true,
-            delivery,
-            pending: delivery === "followUp",
-            id: result.messageId,
-            timestamp: Date.now()
-          }
-        ];
-        renderAll();
+        // A detail event can deliver the saved message before this response.
+        removeMessage(message);
+        if (!state.detail?.messages?.some((saved) => saved.id === result.messageId))
+          state.localMessages = [...state.localMessages, { ...message, id: result.messageId }];
       }
     } catch (error) {
       showToast(ui`补充失败：${requestErrorMessage(error)}`, rejectedDraftNotice(draft));
     } finally {
       finishSubmission(submission);
-      updateSendButton();
+      if (state.selected === taskId) renderAll();
+      else updateSendButton();
     }
+  }
+
+  function showMessage(message) {
+    state.localMessages = [...state.localMessages, message];
+    renderAll();
+  }
+
+  function removeMessage(message) {
+    if (message && state.localMessages.includes(message))
+      state.localMessages = state.localMessages.filter((item) => item !== message);
   }
 
   function currentSubmission() {
@@ -193,6 +206,7 @@ export function createConversationDelivery({
     return {
       input: $("#composer-input").value,
       attachments: JSON.stringify(state.attachments),
+      uploads: state.attachments.filter((file) => typeof file.uploadId === "string"),
       token: composerSession.currentToken,
       identity: composerSession.shownDraftIdentity,
       focusedSend: document.activeElement === $("#send-button")
@@ -279,10 +293,11 @@ export function createConversationDelivery({
   ) {
     if (submission) submission.launching = true;
     let optimisticMessage;
-    if (state.selected === taskId && prompt) {
+    if (state.selected === taskId && (prompt || attachmentIds.length)) {
       optimisticMessage = {
         role: "user",
         content: prompt,
+        localUploads: submission.draft.uploads,
         taskId,
         savedUsers,
         savedUserTail:
@@ -290,9 +305,8 @@ export function createConversationDelivery({
             ? latestSavedUser(state.detail.messages)
             : undefined
       };
-      state.localMessages = [...state.localMessages, optimisticMessage];
       state.submittingTaskId = taskId;
-      renderAll();
+      showMessage(optimisticMessage);
     }
     try {
       const run = await api(`/api/tasks/${encodeURIComponent(taskId)}/run`, {
@@ -337,7 +351,7 @@ export function createConversationDelivery({
       }
       return run;
     } catch (error) {
-      state.localMessages = state.localMessages.filter((message) => message !== optimisticMessage);
+      removeMessage(optimisticMessage);
       throw error;
     }
   }
@@ -613,7 +627,8 @@ export function createConversationDelivery({
           state.selected,
           composePrompt(text, state.attachments),
           queue ? "followUp" : "steer",
-          references
+          references,
+          draft
         );
       } catch (error) {
         showToast(error.message);
@@ -627,7 +642,7 @@ export function createConversationDelivery({
     const runOptions = {
       submission,
       body: draft.input,
-      attachmentIds: uploadedFileIds(JSON.parse(draft.attachments)),
+      attachmentIds: uploadedFileIds(draft.uploads),
       references,
       resume: detail?.task?.status === "waiting",
       model: composerModel.model || composerModel.defaultModel || undefined,
@@ -644,11 +659,20 @@ export function createConversationDelivery({
       showToast(error.message);
       return;
     }
+    let creatingMessage;
     try {
       // A new session is named by its words, or by its files when there are none.
       const title = text || state.attachments.map((file) => file.name).join("、");
       const taskId =
-        selectedTask || (await createTask(title, (taskId) => associateSubmission(submission, taskId)));
+        selectedTask ||
+        (await createTask(title, (taskId) => {
+          associateSubmission(submission, taskId);
+          // The draft owns this first row until creation transfers it to the task.
+          if (draft.uploads.length && !creatingMessage) {
+            creatingMessage = { role: "user", content: prompt, localUploads: draft.uploads, taskId };
+            showMessage(creatingMessage);
+          }
+        }));
       associateSubmission(submission, taskId);
       await launchPrompt(taskId, prompt, runOptions);
       clearSubmittedDraft(taskId, draft);
@@ -656,6 +680,7 @@ export function createConversationDelivery({
       updateSendButton();
       await refresh();
     } catch (error) {
+      removeMessage(creatingMessage);
       showToast(ui`发送失败：${requestErrorMessage(error)}`, rejectedDraftNotice(draft));
     } finally {
       finishSubmission(submission);

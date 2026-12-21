@@ -7,19 +7,18 @@ const draft = Array.from({ length: 12 }, (_, i) => `第二轮要求 ${i + 1}：�
   "\n"
 );
 
-async function setup(page, dashboard) {
+async function setup(page, dashboard, running = false) {
   await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
     data: { taskId, goal: "多轮输入可见性" }
   });
+  // Incremental reads can omit the task. Build the fixture from one complete snapshot.
+  const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
   await page.route(`**/api/tasks/${taskId}`, async (route) => {
-    const response = await route.fetch();
-    const detail = await response.json();
     await route.fulfill({
-      response,
       json: {
         ...detail,
-        task: { ...detail.task, status: "completed" },
-        runtime: { active: false },
+        task: { ...detail.task, status: running ? "running" : "completed" },
+        runtime: { active: running },
         runtimeEvents: [],
         messages: [
           { role: "user", content: "先给出完整的分析结果。", timestamp: 1 },
@@ -40,7 +39,8 @@ async function setup(page, dashboard) {
                   marker
               }
             ]
-          }
+          },
+          ...(running ? [{ role: "user", content: "继续分析", timestamp: 3 }] : [])
         ]
       }
     });
@@ -111,6 +111,51 @@ test("typing the next round, adding an attachment and shrinking the draft keep t
         await page.screenshot({ path: test.info().outputPath(`${width}.png`) });
     }
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    await dashboard.stop();
+  }
+});
+
+test("acknowledging a visible attachment does not scroll away from older output", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  const held = Promise.withResolvers();
+  try {
+    await page.setViewportSize({ width: 1050, height: 600 });
+    await setup(page, dashboard, true);
+    await page.route("**/interject", async (route) => {
+      await held.promise;
+      await route.fulfill({ status: 202, json: { messageId: "accepted" } });
+    });
+    const scroll = page.locator("#conversation");
+    const input = page.locator("#composer-input");
+    await page.locator("#file-input").setInputFiles({
+      name: "more.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("more")
+    });
+    await expect(page.locator("#attachment-strip [data-upload-preview]")).toBeVisible();
+    await input.fill("补充参考资料");
+    await input.press("Enter");
+    await expect(scroll.locator(".upload-card")).toBeInViewport();
+    await expect(page.locator("#send-button")).toHaveAttribute("aria-busy", "true");
+    await scroll.evaluate((el) => {
+      el.scrollTop = 180;
+    });
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    );
+    const before = await scroll.evaluate((el) => el.scrollTop);
+    expect(before).toBeCloseTo(180, 0);
+    await expect(scroll.locator(".upload-card")).not.toBeInViewport();
+    held.resolve();
+    await expect(input).toHaveValue("");
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    );
+    await expect(scroll.locator(".upload-card")).toHaveCount(1);
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0);
+  } finally {
+    held.resolve();
     await page.unrouteAll({ behavior: "wait" });
     await dashboard.stop();
   }

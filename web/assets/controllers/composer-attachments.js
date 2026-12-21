@@ -24,7 +24,7 @@ export function createComposerAttachments({
   const strip = $("#attachment-strip");
   const area = $(".composer");
   const fileInput = $("#file-input");
-  const preview = installAttachmentPreview({ openUpload, mediaUrl });
+  const preview = installAttachmentPreview({ state, openUpload, mediaUrl });
   let pending = [];
   let waiting = [];
   let reading = false;

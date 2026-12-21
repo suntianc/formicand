@@ -1,3 +1,15 @@
+/** Both the file reader and the image viewer use the bound backend's display format. */
+export function uploadUrls(id, name, revision) {
+  const base = `/api/uploads/${encodeURIComponent(id)}`;
+  const version = revision ? "?v=" + encodeURIComponent(revision) : "";
+  const convert = /\.(heic|heif|avif)$/i.test(name);
+  return {
+    downloadUrl: base,
+    previewUrl: base + "/preview" + version,
+    rawUrl: base + version + (convert ? (version ? "&" : "?") + "display=1" : "")
+  };
+}
+
 /** Only a valid trailing upload manifest is interpreted as attachment metadata. */
 export function splitUploadedFiles(source) {
   const text = String(source || "");

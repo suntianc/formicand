@@ -1609,6 +1609,38 @@ test("saved plain text from a stopped request remains visible without runtime lo
   assert.match(document.querySelector("#conversation").textContent, /还有一部分需要核对。/);
 });
 
+test("an attachment-only send keeps the open list when history confirms it, independent of the next draft", () => {
+  const { document, state, render } = fixture("pending-attachments", "");
+  const files = [1, 2, 3].map((i) => ({
+    uploadId: `upload-00000000-0000-0000-0000-00000000000${i}`,
+    name: `notes-${i}.txt`,
+    kind: "text"
+  }));
+  state.detail.runtimeEvents = [];
+  state.localMessages = [{ taskId: state.selected, role: "user", content: "", localUploads: files }];
+  render([]);
+  const group = document.querySelector(".att-message");
+  assert.equal(group.querySelectorAll("[data-upload-preview]").length, 3);
+  assert.equal(document.querySelector(".user-message-bubble"), null);
+  group.querySelector(".att-toggle").setAttribute("aria-expanded", "true");
+  state.attachments = [{ ...files[0], name: "next.txt" }];
+  state.localMessages = [];
+  const manifest = JSON.stringify({ version: 1, files });
+  render([
+    {
+      role: "user",
+      id: "saved",
+      content: `\n\n<formicand_uploaded_files>\n${manifest}\n</formicand_uploaded_files>`
+    }
+  ]);
+  assert.equal(document.querySelectorAll(".chat-message.user").length, 1);
+  assert.equal(document.querySelector(".att-toggle").getAttribute("aria-expanded"), "true");
+  assert.doesNotMatch(
+    document.querySelector("#conversation").textContent,
+    /next.txt|formicand_uploaded_files/
+  );
+});
+
 test("upload filenames and thumbnails render without exposing prompt metadata or executing filename markup", () => {
   const { document, state, render } = fixture("uploaded-files", "");
   const id = "upload-00000000-0000-0000-0000-000000000000";

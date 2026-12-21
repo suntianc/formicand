@@ -2,9 +2,11 @@ import { ui } from "../ui/language.js";
 import { createModal } from "../ui/modal.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { uploadUrls } from "../uploaded-files.js";
+import { sessionUploads } from "./session-files.js";
 
 /** Local previews share the shell's keyboard and focus behavior. */
-export function installAttachmentPreview({ openUpload, mediaUrl }) {
+export function installAttachmentPreview({ state, openUpload, mediaUrl }) {
   const panel = document.createElement("div");
   panel.className = "modal-overlay attachment-preview";
   panel.hidden = true;
@@ -119,20 +121,30 @@ export function installAttachmentPreview({ openUpload, mediaUrl }) {
         ? chip.querySelector("[data-upload-preview]")
         : null);
     if (!button || !/^upload-[a-f0-9-]{36}$/.test(button.dataset.uploadPreview)) return;
-    const group = button.closest(".att-pictures");
-    const buttons = group ? [...group.querySelectorAll("[data-upload-preview]")] : [];
-    if (buttons.length > 1) {
-      position = buttons.indexOf(button);
-      gallery = buttons.map((item) => {
-        const url = "/api/uploads/" + encodeURIComponent(item.dataset.uploadPreview);
-        return {
-          name: item.title,
-          source: url + (/\.(?:heic|heif|avif)$/i.test(item.title) ? "?display=1" : ""),
-          download: url
-        };
-      });
-      step(0);
-    } else openUpload(button.dataset.uploadPreview, button.title);
+    // A draft only mounts its first cards. A message keeps all cards, even when folded.
+    const group = button.closest(".att-message");
+    let files = state.attachments;
+    if (group) {
+      const uploads = sessionUploads(state);
+      files = [...group.querySelectorAll("[data-upload-preview]")].map((item) =>
+        uploads.get(item.dataset.uploadPreview)
+      );
+    }
+    const images = files.filter((file) => file?.kind === "image" && file.uploadId);
+    const id = button.dataset.uploadPreview;
+    position = images.findIndex((file) => file.uploadId === id);
+    if (position < 0) return openUpload(id, button.title);
+    gallery = images.map((file) => {
+      // Reopen local originals from disk. The contents of a copied upload never change.
+      const { rawUrl, downloadUrl } = uploadUrls(
+        file.uploadId,
+        file.name,
+        file.reference ? crypto.randomUUID() : undefined
+      );
+      return { name: file.name, source: rawUrl, download: downloadUrl };
+    });
+    if (gallery.length === 1) openImage(gallery[0]);
+    else step(0);
   });
   return { close: modal.close, openImage };
 }

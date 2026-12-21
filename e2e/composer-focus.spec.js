@@ -229,7 +229,8 @@ test("a rejected chip message restores both unsent drafts in their conversation"
       mimeType: "text/plain",
       buffer: Buffer.from("next")
     });
-    await expect(page.locator(".attachment-name")).toHaveText("next.txt");
+    await expect(page.locator("#conversation .upload-card")).toHaveAttribute("title", "original.txt");
+    await expect(page.locator("#attachment-strip .attachment-name")).toHaveText("next.txt");
     await page.locator('.conversation-item[data-task="composer-focus-other"]').click();
     await input.fill("另一会话");
     gate.resolve();
@@ -262,13 +263,14 @@ for (const addFile of [false, true])
       await input.press("Enter");
       const firstIds = (await first).postDataJSON().attachmentIds;
       expect(firstIds).toHaveLength(1);
+      await expect(page.locator("#conversation .upload-card")).toHaveAttribute("title", "first.txt");
       if (addFile) {
         await page.locator("#file-input").setInputFiles({
           name: "second.txt",
           mimeType: "text/plain",
           buffer: Buffer.from("second file")
         });
-        await expect(page.locator(".attachment-name")).toHaveText("second.txt");
+        await expect(page.locator("#attachment-strip .attachment-name")).toHaveText("second.txt");
         await expect(input).toHaveValue("");
       }
       await input.pressSequentially("second");

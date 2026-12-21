@@ -44,6 +44,7 @@ export function createWorkView({
   }
 
   function renderAll(options) {
+    if (!state.selected) return renderEmpty();
     void trustPrompt.check();
     const detail = state.detail || {};
     const task = detail.task || {};
@@ -64,7 +65,9 @@ export function createWorkView({
   }
   function renderEmpty() {
     markRendered(undefined);
-    if (firstUse.active()) firstUse.render();
+    const firstMessage = state.localMessages[0];
+    if (firstMessage) renderConversation([], { taskId: firstMessage.taskId });
+    else if (firstUse.active()) firstUse.render();
     else newSession.render();
     syncIdleComposer();
     humanQuestions.update(null);

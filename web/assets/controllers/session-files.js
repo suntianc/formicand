@@ -12,14 +12,20 @@ function messageText(content) {
       : "";
 }
 
-// Use the manifest from the actual user message. Assistant text can mention
-// project paths, but it cannot register an upload.
+// Assistant text can mention project paths, but it cannot register an upload.
+export function messageUploads(message) {
+  if (message.role !== "user") return [];
+  const { text } = splitReferences(messageText(message.content));
+  return splitUploadedFiles(text).files;
+}
+
 export function sessionUploads(state) {
   const files = new Map();
   for (const item of state.detail?.messages ?? []) {
-    if (item.role !== "user") continue;
-    const { text } = splitReferences(messageText(item.content));
-    for (const file of splitUploadedFiles(text).files) files.set(file.uploadId, file);
+    for (const file of messageUploads(item)) files.set(file.uploadId, file);
+  }
+  for (const item of state.localMessages ?? []) {
+    for (const file of item.localUploads ?? []) files.set(file.uploadId, file);
   }
   for (const file of state.attachments ?? []) {
     if (file.uploadId) files.set(file.uploadId, file);

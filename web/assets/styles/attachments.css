@@ -338,7 +338,7 @@ button.att-row,
 }
 
 /* The strip never scrolls the input. Overflow opens a complete, keyboard-operable list. */
-.att-drafts:not([hidden]) {
+.att-drafts:not([hidden], .is-sent) {
   display: flex;
   gap: 7px;
   align-items: stretch;
