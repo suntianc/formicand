@@ -398,11 +398,15 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".chat-message.main .markdown-body")).toHaveText("你好，我在。");
 
     // A turn that used a tool folds its steps as Formicand does; opened, it lists the command.
-    await input.fill("看看目录");
+    await input.fill("看看目录\n列出这些文件：\nREADME.md\npackage.json\nindex.html\nmain.js");
     await input.press("Enter");
     await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("目录看完了", {
       timeout: 30_000
     });
+    const directoryPrompt = conversation.locator(".chat-message.user").last();
+    await directoryPrompt.getByRole("button", { name: "展开全文" }).click();
+    await expect(directoryPrompt.locator(".user-text")).toContainText("main.js");
+    await directoryPrompt.getByRole("button", { name: "收起", exact: true }).click();
     const steps = conversation.locator(".execution-history").last();
     await expect(steps.locator("summary")).toContainText("用时");
     await steps.locator("summary").click();

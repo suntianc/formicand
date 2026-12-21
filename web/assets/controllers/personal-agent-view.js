@@ -13,6 +13,7 @@ import { replyTime } from "../ui/time-format.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 import { sentAttachments } from "../ui/attachment-cards.js";
+import { userText } from "./conversation-user-text.js";
 import { installReplySources, replySources } from "../ui/reply-sources.js";
 import { agentOffers, upgradeNeeded } from "./personal-agent-client.js";
 import { avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
@@ -196,7 +197,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     if (message && message.via !== "confirmation") {
       const text = message.text.replace(/\s+$/, "");
       parts.push(
-        `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy">${filesMarkup(message.files)}${text ? `<div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(text)}</div></div></div>` : ""}</div></article>`
+        `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy">${filesMarkup(message.files)}${text ? `<div class="user-message-bubble"><div class="markdown-body">${userText(esc(text))}</div></div>` : ""}</div></article>`
       );
     }
     const active = !turn.settled && Boolean(message) && !message.pending;

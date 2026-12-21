@@ -21,6 +21,15 @@
   <body class="output-collapsed">
     <svg aria-hidden="true" class="icon-defs">
       <defs>
+        <!-- The preview is six lines tall. Leave the first five sharp. -->
+        <filter id="user-text-edge" x="0" y="0" width="100%" height="100%">
+          <feOffset in="SourceGraphic" height="83.3333%" result="lines" />
+          <feGaussianBlur in="SourceGraphic" y="83.3333%" height="16.6667%" stdDeviation="2" result="edge" />
+          <feMerge>
+            <feMergeNode in="lines" />
+            <feMergeNode in="edge" />
+          </feMerge>
+        </filter>
         <symbol id="i-code" viewBox="0 0 24 24">
           <path d="m7 6-4.5 6L7 18M17 6l4.5 6-4.5 6" stroke-width="2.6" />
           <path d="M14 4 10 20" stroke-width="2.45" opacity="0.55" />

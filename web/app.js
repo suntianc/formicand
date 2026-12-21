@@ -18,6 +18,7 @@ import { installDesktopUpdates } from "./assets/controllers/desktop-updates.js";
 import { createArtifactController } from "./assets/controllers/artifact-controller.js";
 import { createConversationView } from "./assets/controllers/conversation-view.js";
 import { createConversationLayout } from "./assets/controllers/conversation-layout.js";
+import { installUserText } from "./assets/controllers/conversation-user-text.js";
 import { createConnectionController } from "./assets/controllers/connection-controller.js";
 import { revealScrollbarsWhileScrolling } from "./assets/ui/scrollbars.js";
 import { createTaskNotifications } from "./assets/controllers/task-notifications.js";
@@ -384,6 +385,7 @@ const conversationView = createConversationView({
   hydrateImages: (roots) => backendFiles.hydrateImages(roots)
 });
 installMotion();
+installUserText();
 installSelectionGlide();
 installCodeBlockActions(document, {
   openFile: (path, line, options) => {

@@ -1,4 +1,5 @@
 import { sentAttachments } from "../ui/attachment-cards.js";
+import { userText } from "./conversation-user-text.js";
 import { criteriaReceipt } from "./requirement-sections.js";
 import { mainAuthor } from "../ui/reply-author.js";
 import { ui } from "../ui/language.js";
@@ -40,7 +41,7 @@ function sameSingleExchange(left, right) {
  */
 function typedTextOf(text, references = []) {
   const shown = text.replace(/\s+$/, "");
-  return shown ? `<div class="user-text">${markReferences(shown, references, esc)}</div>` : "";
+  return shown ? userText(markReferences(shown, references, esc)) : "";
 }
 
 /**
