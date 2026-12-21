@@ -308,17 +308,23 @@ test("SQLite 17 to 18 backfills by the first parent once, including deleted and 
   const next = new ProjectDataRuntime(options);
   deferCleanup(t, () => next.close());
   const service = await next.service();
+  const identity = { projectId: project, projectName: "项目", backendId: "backend" };
   const bind = async (projectDirectory) => {
-    await service.ensureProject({
-      projectId: project,
-      projectName: "项目",
-      backendId: "backend",
-      projectDirectory
-    });
+    await service.ensureProject({ ...identity, projectDirectory });
     await service.mergePathsSettled();
   };
   assert.equal(service.description.schemaVersion, 18);
-  await bind(join(dataRoot, "gone"));
+  const previousDirectory = join(dataRoot, "gone");
+  await bind(previousDirectory);
+  assert.equal((await service.getMerge(project, "merge")).changedPaths, undefined);
+  // Only a catalog move may replace the missing checkout. Backfill starts
+  // when the project opens and is shared by both concurrent opens.
+  await assert.rejects(bind(directory), { code: "project_directory_conflict" });
+  await service.ensureProject(
+    { ...identity, projectDirectory: directory, bindingChange: { kind: "move", previousDirectory } },
+    { bindingOnly: true }
+  );
+  await service.mergePathsSettled();
   assert.equal((await service.getMerge(project, "merge")).changedPaths, undefined);
   await Promise.all([bind(directory), bind(directory)]);
   const merge = await service.getMerge(project, "merge");

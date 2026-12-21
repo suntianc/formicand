@@ -9,7 +9,11 @@ import type { LocalAccess } from "./local-access.js";
 import { handleSessionRequest } from "./session-routes.js";
 import { type CommandRunner } from "./management-commands.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
-import { ProjectDataConflictError, ProjectDataError } from "../domain/project-ledger.js";
+import {
+  ProjectDataConflictError,
+  ProjectDataError,
+  ProjectDirectoryConflictError
+} from "../domain/project-ledger.js";
 import { handleProjectDataRequest } from "./project-data-routes.js";
 import type { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import type { MainRunLauncher } from "./main-run-launch.js";
@@ -407,6 +411,9 @@ export function createDashboardHandler(
                   : "服务内部错误",
           ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
           ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
+          ...(error instanceof ProjectDirectoryConflictError && error.restoreProject
+            ? { details: { restoreProject: error.restoreProject } }
+            : {}),
           ...(error instanceof ProjectDataConflictError && error.currentRevision !== undefined
             ? { currentRevision: error.currentRevision }
             : {}),

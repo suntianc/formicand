@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import type { LocalPrincipal } from "./local-access.js";
+import { ledgerBindingChange, ledgerBindingTargets } from "../domain/project-ledger.js";
 import {
   boardActorId,
   type BoardActionContext,
@@ -123,6 +124,16 @@ export async function handleProjectDataRequest(
     sendJson(response, 200, { projects: await service.projects() });
     return true;
   }
+  if (url.pathname === "/api/project-data/bindings/check") {
+    if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+    const body = await readJsonBody(request);
+    const backendId = declaredBackend(request, ports.backendId) ?? ports.backendId;
+    const service = await ports.runtime.service();
+    sendJson(response, 200, {
+      checks: await service.checkBindings(backendId, ledgerBindingTargets(body.targets))
+    });
+    return true;
+  }
   if (url.pathname === "/api/project-data/bindings") {
     if (request.method !== "POST" && request.method !== "DELETE")
       throw new HttpError(405, "method not allowed");
@@ -143,6 +154,7 @@ export async function handleProjectDataRequest(
         projectId: body.projectId,
         projectName: body.projectName,
         projectDirectory: body.projectDirectory,
+        bindingChange: ledgerBindingChange(body.bindingChange),
         backendId
       },
       { bindingOnly: true }

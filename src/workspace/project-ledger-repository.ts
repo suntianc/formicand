@@ -1,5 +1,6 @@
 import {
   describeFeature,
+  ledgerBindingTargets,
   ledgerAliases,
   ledgerDescription,
   ledgerHistoryText,
@@ -19,7 +20,11 @@ import {
   ProjectDataConflictError,
   ProjectDataInvalidError,
   ProjectDataNotFoundError,
+  ProjectDirectoryConflictError,
   type LedgerSource,
+  type ProjectBindingChange,
+  type ProjectBindingCheck,
+  type ProjectBindingTarget,
   type ProjectIdentity,
   type RequirementAlias,
   type RequirementDetail,
@@ -152,50 +157,106 @@ export class ProjectLedgerRepository {
     protected readonly lockRows = false
   ) {}
 
+  /** Match a catalog page without exposing the other directories held by the authority. */
+  async checkBindings(backendId: string, input: ProjectBindingTarget[]): Promise<ProjectBindingCheck[]> {
+    const targets = ledgerBindingTargets(input);
+    if (!targets.length) return [];
+    const slots = targets.map(() => "?").join(",");
+    const rows = await this.transaction.query<{
+      project_id: string;
+      local_directory: string | null;
+      updated_at: string | null;
+    }>(
+      `SELECT p.project_id, b.local_directory, b.updated_at FROM project_data_projects p
+       LEFT JOIN project_data_bindings b ON b.project_id = p.project_id AND b.backend_id = ?
+       WHERE p.project_id IN (${slots})
+       UNION ALL
+       SELECT project_id, local_directory, updated_at FROM project_data_bindings
+        WHERE backend_id = ? AND local_directory IN (${slots})`,
+      [backendId, ...targets.map((t) => t.projectId), backendId, ...targets.map((t) => t.projectDirectory)]
+    );
+    const projects = new Map(rows.map((row) => [row.project_id, row]));
+    const owners = new Map(rows.map((row) => [row.local_directory, row.project_id]));
+    return targets.map(({ projectId, projectDirectory }) => {
+      const binding = projects.get(projectId);
+      return {
+        ownerId: owners.get(projectDirectory) ?? null,
+        registered: projects.has(projectId),
+        elsewhereSince:
+          binding?.local_directory && binding.local_directory !== projectDirectory ? binding.updated_at : null
+      };
+    });
+  }
+
   /** Record the shared identity and this backend's directory binding, keeping both apart. */
   async ensureProject(input: {
     projectId: unknown;
     projectName: unknown;
     projectDirectory: unknown;
     backendId: string;
+    /** Only a catalog edit may move a binding. A late ledger read must never undo that edit. */
+    bindingChange?: ProjectBindingChange;
   }): Promise<ProjectIdentity> {
     const projectId = ledgerProjectId(input.projectId);
     const projectName = ledgerProjectName(input.projectName);
     const projectDirectory = ledgerProjectDirectory(input.projectDirectory);
     const timestamp = now();
-    const existing = await this.transaction.query<ProjectRow>(
-      "SELECT * FROM project_data_projects WHERE project_id = ?",
-      [projectId]
-    );
-    let createdAt = timestamp;
-    if (existing.length) {
-      createdAt = existing[0].created_at;
-      if (existing[0].project_name !== projectName)
-        await this.transaction.execute(
-          "UPDATE project_data_projects SET project_name = ?, updated_at = ? WHERE project_id = ?",
-          [projectName, timestamp, projectId]
-        );
-    } else {
-      await this.transaction.execute(
-        "INSERT INTO project_data_projects (project_id, project_name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    // Serialize changes to an existing project with releaseProject. Concurrent
+    // first use on two backends elects one creator of the misc requirement.
+    const readProject = async () =>
+      (
+        await this.transaction.query<ProjectRow>(
+          `SELECT * FROM project_data_projects WHERE project_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
+          [projectId]
+        )
+      ).at(0);
+    let existing = await readProject();
+    if (!existing) {
+      const created = await this.transaction.execute(
+        "INSERT INTO project_data_projects (project_id, project_name, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (project_id) DO NOTHING",
         [projectId, projectName, timestamp, timestamp]
       );
-      await insertMiscRequirement(this.transaction, projectId, timestamp);
+      if (created) await insertMiscRequirement(this.transaction, projectId, timestamp);
+      else existing = await readProject();
     }
-    const binding = await this.transaction.query<{ local_directory: string }>(
-      "SELECT local_directory FROM project_data_bindings WHERE backend_id = ? AND project_id = ?",
-      [input.backendId, projectId]
-    );
-    if (!binding.length)
+    const createdAt = existing?.created_at ?? timestamp;
+    if (existing && existing.project_name !== projectName)
       await this.transaction.execute(
-        "INSERT INTO project_data_bindings (backend_id, project_id, local_directory, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        [input.backendId, projectId, projectDirectory, timestamp, timestamp]
+        "UPDATE project_data_projects SET project_name = ?, updated_at = ? WHERE project_id = ?",
+        [projectName, timestamp, projectId]
       );
-    else if (binding[0].local_directory !== projectDirectory)
-      await this.transaction.execute(
-        "UPDATE project_data_bindings SET local_directory = ?, updated_at = ? WHERE backend_id = ? AND project_id = ?",
-        [projectDirectory, timestamp, input.backendId, projectId]
-      );
+
+    const binding = (
+      await this.transaction.query<{ local_directory: string; updated_at: string }>(
+        "SELECT local_directory, updated_at FROM project_data_bindings WHERE backend_id = ? AND project_id = ?",
+        [input.backendId, projectId]
+      )
+    ).at(0);
+    const change = input.bindingChange;
+    const changed = () => new ProjectDirectoryConflictError("项目已绑定其他文件夹，请在原工作区核对项目目录");
+    try {
+      if (!binding) {
+        if (change?.kind === "restore" || change?.kind === "repair") throw changed();
+        await this.transaction.execute(
+          "INSERT INTO project_data_bindings (backend_id, project_id, local_directory, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+          [input.backendId, projectId, projectDirectory, timestamp, timestamp]
+        );
+      } else if (binding.local_directory !== projectDirectory) {
+        if (
+          !(change?.kind === "move" && change.previousDirectory === binding.local_directory) &&
+          !(change?.kind === "repair" && change.previousUpdatedAt === binding.updated_at)
+        )
+          throw changed();
+        await this.transaction.execute(
+          "UPDATE project_data_bindings SET local_directory = ?, updated_at = ? WHERE backend_id = ? AND project_id = ?",
+          [projectDirectory, timestamp, input.backendId, projectId]
+        );
+      }
+    } catch (error) {
+      if (error instanceof ProjectDataConflictError && error.code === "duplicate")
+        throw new ProjectDirectoryConflictError();
+      throw error;
+    }
     return { projectId, projectName, projectDirectory, createdAt, updatedAt: timestamp };
   }
 

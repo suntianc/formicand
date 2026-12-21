@@ -49,6 +49,7 @@ export interface TaskLocation {
 }
 
 import { dirname, join, resolve } from "node:path";
+import type { ProjectBindings } from "../workspace/project-bindings.js";
 import { TemporaryWorkspaceStore } from "../workspace/temporary-workspaces.js";
 import { LocalWorkspaceStore, TaskNotFound } from "../workspace/workspace-store.js";
 import {
@@ -79,11 +80,12 @@ export function createWorkspaceDirectory(
   workspaceRoot: string,
   globalIndexPath: string,
   runtimeValue: (name: "FORMICAND_MODEL") => string | undefined,
-  ownsMainProcess?: (root: string, taskId: string, runId: string) => boolean
+  ownsMainProcess?: (root: string, taskId: string, runId: string) => boolean,
+  bindings?: ProjectBindings
 ) {
   const temporaryWorkspaces = new TemporaryWorkspaceStore(dirname(globalIndexPath));
   // Projects live in the local index of the storage root that holds their conversations.
-  const projectCatalog = new ProjectCatalog(workspaceRoot);
+  const projectCatalog = new ProjectCatalog(workspaceRoot, bindings);
   const catalogReady = mkdir(workspaceRoot, { recursive: true });
 
   /**
@@ -343,11 +345,16 @@ export function createWorkspaceDirectory(
       return project?.tasks ?? [];
     },
     projectCatalog,
-    async createProject(input: { projectName: unknown; projectDirectory: unknown; projectId?: unknown }) {
+    async createProject(input: {
+      projectName: unknown;
+      projectDirectory: unknown;
+      projectId?: unknown;
+      restoreProjectId?: unknown;
+    }) {
       await catalogReady;
       const project = await projectCatalog.create(
         { projectName: input.projectName, projectDirectory: input.projectDirectory },
-        input.projectId === undefined ? {} : { projectId: input.projectId }
+        { projectId: input.projectId, restoreProjectId: input.restoreProjectId }
       );
       // A restored project brings back the conversations it had when it was removed.
       const tasks =

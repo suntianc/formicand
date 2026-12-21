@@ -383,6 +383,7 @@ export function createManagementClient({
             status: response.status
           }
         );
+        if (payload?.details !== undefined) error.details = payload.details;
         if (typeof detail === "object" && detail) {
           // The editor uses structured revision and retry information.
           if (detail.details !== undefined) error.details = detail.details;

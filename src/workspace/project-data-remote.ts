@@ -15,9 +15,13 @@ import {
   ProjectDataInvalidError,
   ProjectDataNotFoundError,
   ProjectDataUnavailableError,
+  ledgerBindingTargets,
   ledgerProjectDirectory,
   ledgerProjectId,
   ledgerProjectName,
+  type ProjectBindingChange,
+  type ProjectBindingCheck,
+  type ProjectBindingTarget,
   type ProjectIdentity
 } from "../domain/project-ledger.js";
 import type {
@@ -177,6 +181,40 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     }
   }
 
+  async checkBindings(_backendId: string, targets: ProjectBindingTarget[]): Promise<ProjectBindingCheck[]> {
+    const { checks } = await this.request("/api/project-data/bindings/check", {
+      body: { targets: ledgerBindingTargets(targets) }
+    }).catch((error: unknown) => {
+      if (error instanceof ProjectDataNotFoundError)
+        throw new ProjectDataConflictError(
+          "请先升级共享项目数据服务，再添加或移动项目",
+          undefined,
+          "binding_check_unsupported"
+        );
+      throw error;
+    });
+    const invalid = () => new ProjectDataUnavailableError("共享项目数据服务返回了无效的项目绑定信息");
+    if (!Array.isArray(checks) || checks.length !== targets.length) throw invalid();
+    return checks.map((item: unknown) => {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        !("ownerId" in item) ||
+        !("registered" in item) ||
+        typeof item.registered !== "boolean" ||
+        !("elsewhereSince" in item) ||
+        (item.elsewhereSince !== null &&
+          (typeof item.elsewhereSince !== "string" || !Number.isFinite(Date.parse(item.elsewhereSince))))
+      )
+        throw invalid();
+      return {
+        ownerId: item.ownerId === null ? null : ledgerProjectId(item.ownerId),
+        registered: item.registered,
+        elsewhereSince: item.elsewhereSince
+      };
+    });
+  }
+
   private readonly backfill = new MergePathBackfill();
   async ensureProject(
     input: {
@@ -184,34 +222,48 @@ export class RemoteProjectDataService implements ProjectDataGateway {
       projectName: unknown;
       projectDirectory: unknown;
       backendId: string;
+      bindingChange?: ProjectBindingChange;
     },
     options?: { bindingOnly?: boolean }
   ): Promise<ProjectIdentity> {
+    const projectId = ledgerProjectId(input.projectId);
+    const projectName = ledgerProjectName(input.projectName);
+    const projectDirectory = ledgerProjectDirectory(input.projectDirectory);
     const result = await this.request("/api/project-data/bindings", {
       body: {
-        projectId: ledgerProjectId(input.projectId),
-        projectName: ledgerProjectName(input.projectName),
-        projectDirectory: ledgerProjectDirectory(input.projectDirectory)
+        projectId,
+        projectName,
+        projectDirectory,
+        ...(input.bindingChange ? { bindingChange: input.bindingChange } : {})
       }
     });
-    const project = result.project as ProjectIdentity;
+    const project = result.project as Partial<ProjectIdentity> | undefined;
+    if (
+      project?.projectId !== projectId ||
+      project.projectDirectory !== projectDirectory ||
+      project.projectName !== projectName ||
+      typeof project.createdAt !== "string" ||
+      typeof project.updatedAt !== "string"
+    )
+      throw new ProjectDataUnavailableError("共享项目数据服务未确认请求的项目和目录");
     if (!options?.bindingOnly)
-      void this.backfill.open(
-        this,
-        ledgerProjectId(input.projectId),
-        ledgerProjectDirectory(input.projectDirectory),
-        input.backendId,
-        async () =>
-          (await this.queryMerges(input.projectId)).flatMap((merge) =>
-            merge.state === "merged" &&
-            merge.executionBackendId === input.backendId &&
-            merge.mergeCommit &&
-            merge.changedPaths === undefined
-              ? [{ mergeId: merge.mergeId, mergeCommit: merge.mergeCommit, revision: merge.revision }]
-              : []
-          )
+      void this.backfill.open(this, projectId, projectDirectory, input.backendId, async () =>
+        (await this.queryMerges(input.projectId)).flatMap((merge) =>
+          merge.state === "merged" &&
+          merge.executionBackendId === input.backendId &&
+          merge.mergeCommit &&
+          merge.changedPaths === undefined
+            ? [{ mergeId: merge.mergeId, mergeCommit: merge.mergeCommit, revision: merge.revision }]
+            : []
+        )
       );
-    return project;
+    return {
+      projectId,
+      projectName,
+      projectDirectory,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt
+    };
   }
 
   async releaseProject(projectId: unknown, _backendId: string): Promise<{ deleted: boolean }> {

@@ -1,5 +1,6 @@
 import {
   ledgerProjectId,
+  type ProjectBindingTarget,
   ProjectDataConflictError,
   ProjectDataInvalidError
 } from "../domain/project-ledger.js";
@@ -78,6 +79,10 @@ export class ProjectDataService implements ProjectDataGateway {
       (transaction) => action(new ProjectDataRepository(transaction, this.database.dialect === "postgres")),
       mode
     );
+  }
+
+  checkBindings(backendId: string, targets: ProjectBindingTarget[]) {
+    return this.transaction((repository) => repository.checkBindings(backendId, targets), "read");
   }
 
   private backfill = new MergePathBackfill();

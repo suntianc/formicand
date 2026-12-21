@@ -43,6 +43,7 @@ export function createAddProjectController({
 }) {
   let panel,
     dialog,
+    restore,
     epoch = 0,
     source = "local",
     busy = false;
@@ -77,6 +78,10 @@ export function createAddProjectController({
   const stateRow = () => $("#add-project-state");
 
   function hideState() {
+    if (restore) {
+      restore = undefined;
+      if (source === "local") submitButton().textContent = ui("添加项目");
+    }
     const row = stateRow();
     row.hidden = true;
     row.textContent = "";
@@ -128,6 +133,7 @@ export function createAddProjectController({
       if (!selected || panel.hidden || openedAt !== epoch) return;
       const name = forClone ? repositoryName(remoteInput().value) : "";
       input.value = name ? joinPath(selected, name) : selected;
+      if (!forClone) hideState();
     } catch (failure) {
       if (openedAt === epoch) showState("error", failure.message);
     } finally {
@@ -195,7 +201,11 @@ export function createAddProjectController({
     try {
       const result = await command("/api/projects", {
         method: "POST",
-        body: { projectName, projectDirectory }
+        body: {
+          projectName,
+          projectDirectory,
+          ...(restore?.directory === projectDirectory ? { restoreProjectId: restore.projectId } : {})
+        }
       });
       // The dialog was closed or opened again meanwhile: the project is added,
       // but what the person is doing now stays as it is.
@@ -209,6 +219,14 @@ export function createAddProjectController({
     } catch (failure) {
       if (runEpoch !== epoch) return;
       setBusy(false);
+      hideState();
+      const original = failure.details?.restoreProject;
+      if (failure.code === "project_directory_conflict" && original?.projectId && original.projectName) {
+        restore = { directory: projectDirectory, projectId: original.projectId };
+        submitButton().textContent = ui("恢复原项目");
+        showState("error", ui`此文件夹已绑定「${original.projectName}」。恢复后将沿用原项目的台账。`);
+        return;
+      }
       showState("error", failure.message);
     }
   }
@@ -238,6 +256,7 @@ export function createAddProjectController({
       panel.querySelector(`[data-add-project-source="${source}"]`).focus();
     });
     $("#add-project-cancel").addEventListener("click", () => dialog.close());
+    directoryInput().addEventListener("input", hideState);
     $("#add-project-directory-choose").addEventListener("click", () => void pickFolder(directoryInput()));
     $("#add-project-destination-choose").addEventListener(
       "click",

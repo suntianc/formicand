@@ -80,7 +80,7 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 新增一个 Maestro 工具      | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                                                                            |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                                                                                     |
-| 需求台账、开发、审查、合入 | [查询、登记与台账维护](../.pi/runtime/tools/project-ledger.ts)、[试改和正式开发](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                         |
+| 需求台账、开发、审查、合入 | [查询、登记与台账维护](../.pi/runtime/tools/project-ledger.ts)、[试改和正式开发](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)、[目录绑定](../src/workspace/project-bindings.ts)                                                       |
 | 模型连接和请求重试         | 连接测试 [connection-test](../src/kit/model/connection-test.ts)、后端直连 [role-completion](../src/runtime/role-completion.ts)、[model-profile](../src/kit/model/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/kit/model/model-levels.ts)（[models.dev 资料](../src/kit/model/models-dev.ts)） |
 | 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)、Maestro 的回合控制 [main-lifecycle](../.pi/runtime/main-lifecycle.ts)                                                                                                                               |
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                                                                                    |
@@ -401,6 +401,12 @@ Maestro 用 `project_preview` 的 `direct` 接续当前草稿，省略 `draftId`
 ## 项目数据
 
 项目、需求台账、看板、Maestro 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
+
+[本机项目清单](../src/workspace/project-catalog.ts)按存储目录加锁。添加和移动项目时，[目录绑定服务](../src/workspace/project-bindings.ts)先核对当前后端的项目 ID 和目录，在台账确认绑定后写入本机索引。台账读取、会话加载和启动 Run 不能改写已有绑定。移动时核对原目录，远端响应丢失时按同一后端、项目 ID 和目标目录回查。本机 SQLite 写事务不等待网络。
+
+启动时按目录释放顺序核对旧版移动记录。另一个本机项目正在使用旧目录，或保留的项目事件能证实该次移动，才可修复早于清单变更的旧绑定。旧版 `runtime/projects.json` 与台账的项目 ID、目录一致时可以恢复旧身份。若本机已为同一路径分配了新 ID，仅在该 ID 没有共享项目记录、所属会话都未启动时，才在同一事务中更新项目和会话归属。检查不清理历史记录。缺少旧清单时，用户可在添加窗口选择恢复原项目。
+
+`POST /api/projects` 遇到目录冲突返回 `409 project_directory_conflict`。响应含 `details.restoreProject` 时，可以在原请求中带上该项目的 `restoreProjectId` 重试，服务端会重新核对归属。已有的 `projectId` 用于显式映射共享项目，不能与 `restoreProjectId` 同传。远端通过 `POST /api/project-data/bindings/check` 按声明的后端身份分批核对，响应不列出其他工作目录。共享部署先升级持有台账的服务，再升级使用它的后端。旧服务缺少核对接口时仍可查看本机清单，添加和移动会提示升级。
 
 合入服务按合入提交与第一父提交的差异记录文件路径。第 18 版项目库用 `NULL` 标记未补录的合入，后端首次打开本机项目时由[补录服务](../src/workspace/merge-path-backfill.ts)读取 Git。缺少仓库或提交时保留空值，后续打开仍可补录。已记录的空差异保存为 `[]`。
 

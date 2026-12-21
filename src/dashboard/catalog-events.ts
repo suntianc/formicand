@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EventLedger, ManagementEventRecord } from "./event-ledger.js";
+import type { ProjectRecord } from "../workspace/project-catalog.js";
 
 /**
  * The catalog's public event surface: a snapshot with its cursor, and a
@@ -27,6 +28,7 @@ export type CursorRefusal =
 
 export interface CatalogEvents {
   snapshot(): Promise<CatalogSnapshot>;
+  previousProjectDirectories(project: ProjectRecord, since: string): Promise<string[]>;
   cursorState(after: number): Promise<CursorRefusal>;
   subscribe(request: IncomingMessage, response: ServerResponse, after: number): Promise<void>;
   task(item: object): Promise<void>;
@@ -103,6 +105,31 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
   }
 
   return {
+    async previousProjectDirectories(project, since) {
+      // Follow this exact catalog generation backwards to the last binding.
+      // A deletion, a different workspace, or a rename alone proves no move.
+      const records = (await ledger).replay(0, Infinity);
+      const previous = new Set<string>();
+      let current = true;
+      for (let i = records.length - 1; i >= 0; i--) {
+        const record = records[i];
+        if (record.scope !== "project" || record.objectId !== project.projectId) continue;
+        const { projectDirectory, createdAt, updatedAt } = record.payload;
+        if (
+          record.type !== "project.changed" ||
+          createdAt !== project.createdAt ||
+          typeof projectDirectory !== "string" ||
+          typeof updatedAt !== "string"
+        )
+          break;
+        if (current && (updatedAt !== project.updatedAt || projectDirectory !== project.projectDirectory))
+          break;
+        if (projectDirectory !== project.projectDirectory) previous.add(projectDirectory);
+        if (updatedAt <= since) break;
+        current = false;
+      }
+      return [...previous];
+    },
     async snapshot() {
       const catalog = await options.readCatalog();
       const ticket = await (await ledger).reconcile(catalog);

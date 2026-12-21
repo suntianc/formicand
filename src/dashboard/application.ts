@@ -55,6 +55,7 @@ import { createMainRunLauncher } from "./main-run-launch.js";
 import { conversationModelRequest } from "./main-launch-choice.js";
 import { MainCapacityStore, mainCapacityStatePath } from "../storage/main-capacity-store.js";
 import { withFileLock } from "../storage/file-lock.js";
+import { ProjectBindings } from "../workspace/project-bindings.js";
 import { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import { createProjectDevelopmentService } from "./project-development-service.js";
 import { createSubagentBackend } from "./subagent-backend.js";
@@ -115,18 +116,6 @@ export function createDashboardApplication(options: {
    * the backend identity so a restart can answer a retry with the saved result.
    */
   const commands = new FileCommandRunner(join(dirname(globalIndexPath), "operations"));
-  const workspaces = createWorkspaceDirectory(
-    workspaceRoot,
-    globalIndexPath,
-    runtimeValue,
-    (root, taskId, runId): boolean => runs.ownsMainProcess(root, taskId, runId)
-  );
-  /** A Task that no longer exists reads as absent; any other lookup failure reaches the caller. */
-  const locateExistingTask = (taskId: string): Promise<TaskLocation | undefined> =>
-    workspaces.locateTask(taskId).catch((error: unknown) => {
-      if (isMissingTask(error)) return undefined;
-      throw error;
-    });
   /**
    * The shared project ledger's one authority.
    *
@@ -141,6 +130,19 @@ export function createDashboardApplication(options: {
     dataRoot: dirname(globalIndexPath),
     backendId: backendIdentity.backendId
   });
+  const workspaces = createWorkspaceDirectory(
+    workspaceRoot,
+    globalIndexPath,
+    runtimeValue,
+    (root, taskId, runId): boolean => runs.ownsMainProcess(root, taskId, runId),
+    new ProjectBindings(() => projectData.service(), backendIdentity.backendId, dirname(globalIndexPath))
+  );
+  /** A Task that no longer exists reads as absent; any other lookup failure reaches the caller. */
+  const locateExistingTask = (taskId: string): Promise<TaskLocation | undefined> =>
+    workspaces.locateTask(taskId).catch((error: unknown) => {
+      if (isMissingTask(error)) return undefined;
+      throw error;
+    });
   const mainSessions = createMainSessionService({
     runtime: projectData,
     backendId: backendIdentity.backendId,
@@ -753,7 +755,9 @@ export function createDashboardApplication(options: {
     routePorts: routes,
     computerHostRequest,
     /** Resolves when the project data service is migrated and reachable. */
-    ready: projectData.ready,
+    ready: projectData.ready.then(() =>
+      workspaces.projectCatalog.recoverBindings(catalogEvents.previousProjectDirectories)
+    ),
     /** Resolves with how long each step took, so a slow restart names the step that held it. */
     async stop(): Promise<Record<string, number>> {
       const steps: Record<string, number> = {};
