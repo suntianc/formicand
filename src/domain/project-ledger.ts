@@ -44,6 +44,24 @@ export interface ProjectIdentity {
   updatedAt: string;
 }
 
+/** Only facts about the supplied project and directory on the requesting backend. */
+export interface ProjectBindingCheck {
+  ownerId: string | null;
+  registered: boolean;
+  /** Timestamp of this id's binding at a different path. Never disclose that path. */
+  elsewhereSince: string | null;
+}
+
+export type ProjectBindingChange =
+  | { kind: "move"; previousDirectory: string }
+  | { kind: "repair"; previousUpdatedAt: string }
+  | { kind: "restore" };
+
+export interface ProjectBindingTarget {
+  projectId: string;
+  projectDirectory: string;
+}
+
 export interface RequirementReference {
   referenceId: string;
   kind: RequirementReferenceKind;
@@ -136,6 +154,15 @@ export class ProjectDataConflictError extends ProjectDataError {
   }
 }
 
+export class ProjectDirectoryConflictError extends ProjectDataConflictError {
+  constructor(
+    message = "此文件夹已绑定其他项目，请从原工作区打开或重新添加此文件夹",
+    readonly restoreProject?: Pick<SharedProject, "projectId" | "projectName">
+  ) {
+    super(message, undefined, "project_directory_conflict");
+  }
+}
+
 export class ProjectDataNotFoundError extends ProjectDataError {
   constructor(message: string) {
     super(message, 404, "not_found");
@@ -185,6 +212,38 @@ export function ledgerProjectDirectory(value: unknown): string {
   if (!text.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(text))
     throw new ProjectDataInvalidError("项目目录必须是本机绝对路径");
   return text;
+}
+
+export function ledgerBindingChange(value: unknown): ProjectBindingChange | undefined {
+  if (value === undefined) return undefined;
+  if (value && typeof value === "object" && "kind" in value) {
+    if (value.kind === "restore") return { kind: "restore" };
+    if (value.kind === "move" && "previousDirectory" in value)
+      return { kind: "move", previousDirectory: ledgerProjectDirectory(value.previousDirectory) };
+    if (
+      value.kind === "repair" &&
+      "previousUpdatedAt" in value &&
+      typeof value.previousUpdatedAt === "string" &&
+      Number.isFinite(Date.parse(value.previousUpdatedAt))
+    )
+      return { kind: "repair", previousUpdatedAt: value.previousUpdatedAt };
+  }
+  throw new ProjectDataInvalidError("项目目录绑定操作不合法");
+}
+
+export const BINDING_CHECK_LIMIT = 256;
+
+export function ledgerBindingTargets(value: unknown): ProjectBindingTarget[] {
+  if (!Array.isArray(value) || value.length > BINDING_CHECK_LIMIT)
+    throw new ProjectDataInvalidError("项目绑定查询列表不合法");
+  return value.map((entry: unknown) => {
+    if (!entry || typeof entry !== "object" || !("projectId" in entry) || !("projectDirectory" in entry))
+      throw new ProjectDataInvalidError("项目绑定查询缺少项目 ID 或目录");
+    return {
+      projectId: ledgerProjectId(entry.projectId),
+      projectDirectory: ledgerProjectDirectory(entry.projectDirectory)
+    };
+  });
 }
 
 export function ledgerProjectName(value: unknown): string {

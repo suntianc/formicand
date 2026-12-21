@@ -79,7 +79,173 @@ async function closedPort() {
   return port;
 }
 
+/** An older backend had the ledger, but no project row in index.sqlite. */
+async function priorBinding(f, { legacy = true } = {}) {
+  const project = await createProject(f, "prior");
+  const result = await f.request(`/api/projects/${project.projectId}/ledger`, {
+    action: "create",
+    title: "保留的需求",
+    summary: "重新添加目录须保留原项目的需求。"
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const catalog = new ProjectCatalog(f.workspaceRoot);
+  await catalog.delete(project.projectId, (_project, commit) => commit());
+  if (legacy)
+    await writeFile(join(f.root, "projects.json"), JSON.stringify({ version: 1, projects: [project] }));
+  return { project, catalog, requirementId: result.body.requirement.requirementId };
+}
+
 for (const engine of PROJECT_DATA_ENGINES) {
+  test(`${engine}: concurrent directory claims are idempotent for one owner and reject a different owner`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const input = { projectName: "并发登记", projectDirectory: f.root, projectId: "project_011100" };
+    const claim = (body) => f.request("/api/project-data/bindings", body);
+    const results = await Promise.all(Array.from({ length: 4 }, () => claim(input)));
+    assert.deepEqual(
+      results.map((result) => result.status),
+      [200, 200, 200, 200]
+    );
+    const other = await claim({ ...input, projectId: "project_011101" });
+    assert.equal(other.status, 409);
+    assert.equal(other.body.code, "project_directory_conflict");
+    const shared = await f.request("/api/project-data/projects", undefined, "GET");
+    assert.equal(
+      shared.body.projects.some((project) => project.projectId === "project_011101"),
+      false
+    );
+  });
+
+  test(`${engine}: moving a project frees its old directory before the next ledger read`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const original = await createProject(f, "move");
+    const path = `/api/projects/${original.projectId}`;
+    assert.equal((await f.request(`${path}/ledger`, undefined, "GET")).status, 200);
+    const target = join(f.root, "destination");
+    await mkdir(target);
+    assert.equal((await f.request(path, { projectDirectory: target }, "PATCH")).status, 200);
+    assert.equal((await f.request(`${path}/archive`, {})).status, 200);
+    const replacement = await createProject(f, "move");
+    assert.notEqual(replacement.projectId, original.projectId);
+    const sessions = await f.request(
+      `/api/projects/${replacement.projectId}/main-sessions`,
+      undefined,
+      "GET"
+    );
+    assert.equal(sessions.status, 200, JSON.stringify(sessions.body));
+  });
+
+  test(`${engine}: a chain of stale bindings is recovered in one restart, including an archived owner`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const catalog = new ProjectCatalog(f.workspaceRoot);
+    const follower = await createProject(f, "follower");
+    const owner = await createProject(f, "owner");
+    for (const project of [follower, owner])
+      assert.equal(
+        (await f.request(`/api/projects/${project.projectId}/ledger`, undefined, "GET")).status,
+        200
+      );
+    const free = join(f.root, "free");
+    await mkdir(free);
+    // Reproduce a pre-fix catalog that moved both projects without moving their bindings.
+    const move = (project, projectDirectory) =>
+      catalog.update(project.projectId, { projectDirectory }, (_previous, _next, commit) => commit());
+    await move(owner, free);
+    await move(follower, owner.projectDirectory);
+    await catalog.archive(owner.projectId, (_previous, commit) => commit());
+    await f.restart();
+    const sessions = await f.request(`/api/projects/${follower.projectId}/main-sessions`, undefined, "GET");
+    assert.equal(sessions.status, 200, JSON.stringify(sessions.body));
+    const stale = await f.request("/api/project-data/bindings", follower);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.code, "project_directory_conflict");
+    const next = await createProject(f, "follower");
+    assert.notEqual(next.projectId, follower.projectId);
+  });
+
+  test(`${engine}: adding a legacy directory restores its corroborated project id and ledger`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const { project, requirementId } = await priorBinding(f);
+    const restored = await createProject(f, "prior");
+    assert.equal(restored.projectId, project.projectId);
+    const detail = await f.request(
+      `/api/projects/${restored.projectId}/ledger/${requirementId}`,
+      undefined,
+      "GET"
+    );
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    assert.equal(detail.body.requirement.title, "保留的需求");
+  });
+
+  test(`${engine}: an unrelated directory binding refuses creation and relocation without changing either project`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const { project, catalog, requirementId } = await priorBinding(f, { legacy: false });
+    const other = await createProject(f, "different");
+    const before = await catalog.list();
+    const input = { projectName: "新项目", projectDirectory: project.projectDirectory };
+    for (const result of [
+      await f.request("/api/projects", input),
+      await f.request("/api/projects", { ...input, projectId: "project_1111" }),
+      await f.request(`/api/projects/${other.projectId}`, input, "PATCH")
+    ]) {
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.equal(result.body.code, "project_directory_conflict");
+      assert.match(result.body.error, /文件夹/);
+    }
+    assert.deepEqual(await catalog.list(), before);
+    const recovered = await f.request("/api/projects", { ...input, projectId: project.projectId });
+    assert.equal(recovered.status, 201, JSON.stringify(recovered.body));
+    assert.equal(
+      (await f.request(`/api/projects/${project.projectId}/ledger/${requirementId}`, undefined, "GET"))
+        .status,
+      200
+    );
+  });
+
+  test(`${engine}: an existing failed first send keeps its task when a legacy binding is recovered`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const { project, catalog } = await priorBinding(f);
+    const provisional = await catalog.create({
+      projectName: "新名称",
+      projectDirectory: project.projectDirectory
+    });
+    const taskId = "failed-first-send";
+    const task = await f.request("/api/tasks", { taskId, goal: "重试", projectId: provisional.projectId });
+    assert.equal(task.status, 201, JSON.stringify(task.body));
+    await f.restart();
+    const detail = await f.request(`/api/tasks/${taskId}`, undefined, "GET");
+    assert.equal(detail.body.projectId, project.projectId);
+    assert.equal(detail.body.projectName, "新名称");
+    assert.equal(detail.body.task.status, "created");
+    const sessions = await f.request(
+      `/api/projects/${detail.body.projectId}/main-sessions`,
+      undefined,
+      "GET"
+    );
+    assert.equal(sessions.status, 200, JSON.stringify(sessions.body));
+  });
+
+  test(`${engine}: a binding recovery refuses a stale choice and preserves the unsent task`, async (t) => {
+    const f = await ledgerFixture(t, engine);
+    const { project, catalog } = await priorBinding(f, { legacy: false });
+    const input = { projectName: "未发送的会话", projectDirectory: project.projectDirectory };
+    const provisional = await catalog.create(input);
+    const task = await f.request("/api/tasks", {
+      taskId: "keep",
+      goal: "保留",
+      projectId: provisional.projectId
+    });
+    assert.equal(task.status, 201, JSON.stringify(task.body));
+    const conflict = await f.request("/api/projects", input);
+    assert.equal(conflict.body.details.restoreProject.projectId, project.projectId);
+    const stale = await f.request("/api/projects", { ...input, restoreProjectId: "project_2222" });
+    assert.equal(stale.status, 409);
+    assert.equal((await readTaskRecord(f.workspaceRoot, "keep")).projectId, provisional.projectId);
+    const recovered = await f.request("/api/projects", { ...input, restoreProjectId: project.projectId });
+    assert.equal(recovered.status, 201, JSON.stringify(recovered.body));
+    assert.equal(recovered.body.project.tasks[0].taskId, "keep");
+    assert.equal((await readTaskRecord(f.workspaceRoot, "keep")).projectId, project.projectId);
+  });
+
   test(`${engine}: ledger contract survives restart, conflicts, rollback and restore`, async (t) => {
     const f = await ledgerFixture(t, engine);
     const a = await createProject(f, "a");

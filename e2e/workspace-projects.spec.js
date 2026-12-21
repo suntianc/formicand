@@ -104,6 +104,53 @@ test("creating and editing an empty project survives a service restart without c
   }
 });
 
+test("adding a folder from a different workspace offers its original project and sends the first message", async ({
+  page
+}) => {
+  const provider = await modelProtocolFixture("openai-completions", () => ({ text: "恢复后已收到" }));
+  const dashboard = await startDashboard({ defaultProject: false, modelEndpoint: provider.baseUrl });
+  const projectId = "project_01234567-89ab-cdef-0123-456789abcdef";
+  const projectDirectory = join(dashboard.root, "existing");
+  try {
+    await mkdir(projectDirectory);
+    const bound = await fixtureRequest(page, "post", `${dashboard.base}/api/project-data/bindings`, {
+      data: { projectId, projectName: "原工作区项目", projectDirectory }
+    });
+    expect(bound.ok()).toBe(true);
+    await page.goto(dashboard.base);
+    await page.locator("#new-project").click();
+    const dialog = page.getByRole("dialog", { name: "添加项目", exact: true });
+    const directory = dialog.getByRole("textbox", { name: "工作文件夹" });
+    const add = dialog.getByRole("button", { name: "添加项目", exact: true });
+    const restore = dialog.getByRole("button", { name: "恢复原项目" });
+    await dialog.getByRole("textbox", { name: "项目名称" }).fill("恢复的项目");
+    await directory.fill(projectDirectory);
+    await add.click();
+    await expect(dialog.getByRole("alert")).toContainText("原工作区项目");
+    await expect(restore).toBeVisible();
+    await expect(page.locator(".project-group")).toHaveCount(0);
+    await directory.fill(dashboard.root);
+    await expect(add).toBeVisible();
+    await expect(dialog.getByRole("alert")).toBeHidden();
+    await directory.fill(projectDirectory);
+    await add.click();
+    await restore.click();
+    await expect(dialog).toBeHidden();
+    await expect(groupFor(page, projectId)).toContainText("恢复的项目");
+    await groupFor(page, projectId).locator(".project-heading").hover();
+    await newConversationFor(page, projectId).click();
+    await page.locator("#composer-input").fill("验证第一次发送");
+    await page.locator("#send-button").click();
+    await expect(page.locator("#conversation")).toContainText("恢复后已收到", { timeout: 30_000 });
+    await expect(page.locator("#stop-button")).toBeHidden();
+    const taskId = await page.locator(".conversation-item.active").getAttribute("data-task");
+    await expectTaskProject(page, dashboard, taskId, { projectId, projectDirectory });
+  } finally {
+    await dashboard.stop();
+    await provider.close();
+  }
+});
+
 test("project drafts inherit the selected project and canceling settings preserves the conversation draft", async ({
   page
 }) => {

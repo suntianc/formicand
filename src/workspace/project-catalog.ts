@@ -1,8 +1,10 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
+import { ProjectDataError, ProjectDirectoryConflictError } from "../domain/project-ledger.js";
 import { id, now } from "../domain/types.js";
 import { withFileLock } from "../storage/file-lock.js";
-import { localIndexLockPath, withLocalIndex } from "../storage/local-index.js";
+import { canRestoreTasks, restoreIdentity, type ProjectBindings } from "./project-bindings.js";
+import { localIndexLockPath, withExistingLocalIndex, withLocalIndex } from "../storage/local-index.js";
 import type { SqlTransaction } from "../storage/project-data/database.js";
 
 export interface ProjectRecord {
@@ -110,7 +112,36 @@ export async function projectForDirectory(
  * read from here, so changing it is one row.
  */
 export class ProjectCatalog {
-  constructor(private readonly storageRoot: string) {}
+  constructor(
+    private readonly storageRoot: string,
+    private readonly bindings?: ProjectBindings
+  ) {}
+
+  async recoverBindings(
+    previousDirectories: (project: ProjectRecord, since: string) => Promise<string[]>
+  ): Promise<void> {
+    const bindings = this.bindings;
+    if (!bindings) return;
+    try {
+      await this.withOperation(async () => {
+        const projects = await withExistingLocalIndex(this.storageRoot, listRows);
+        if (projects?.length)
+          await bindings.recover(projects, previousDirectories, async (projectId, ownerId) => {
+            await withLocalIndex(
+              this.storageRoot,
+              (index) => restoreIdentity(index, projectId, ownerId),
+              "write"
+            );
+          });
+      });
+    } catch (error) {
+      // Older authorities may not yet support binding checks. Keep the local
+      // catalog readable; mutations will still have to pass a fresh check.
+      console.error("[formicand] 项目目录核对未完成", {
+        code: error instanceof ProjectDataError ? error.code : error instanceof Error ? error.name : "unknown"
+      });
+    }
+  }
 
   list(): Promise<ProjectRecord[]> {
     return readProjects(this.storageRoot);
@@ -130,47 +161,69 @@ export class ProjectCatalog {
 
   async create(
     input: { projectName: unknown; projectDirectory: unknown },
-    { projectId: requestedProjectId }: { projectId?: unknown } = {}
-  ): Promise<ProjectRecord> {
+    {
+      projectId: requestedProjectId,
+      restoreProjectId: restore
+    }: { projectId?: unknown; restoreProjectId?: unknown } = {}
+  ): Promise<ProjectRecord & { replacedProjectId?: string }> {
     const name = projectName(input.projectName);
     const directory = await projectDirectory(input.projectDirectory);
     const sharedProjectId = requestedProjectId === undefined ? undefined : sharedId(requestedProjectId);
-    return this.withOperation(() =>
-      withLocalIndex(
+    const restoreProjectId = restore === undefined ? undefined : sharedId(restore);
+    if (restoreProjectId && (!this.bindings || sharedProjectId))
+      throw new ProjectCatalogError("恢复项目时请只指定原项目 ID");
+    return this.withOperation(async () => {
+      const projects = await this.list();
+      const existing = projects.find((project) => project.projectDirectory === directory);
+      if (existing && sharedProjectId && sharedProjectId !== existing.projectId)
+        throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+      if (sharedProjectId && !existing && projects.some((project) => project.projectId === sharedProjectId))
+        throw new ProjectCatalogError("该共享项目已在此后端映射，请刷新项目列表", 409);
+
+      const timestamp = now();
+      const proposed: ProjectRecord = {
+        projectId: existing?.projectId ?? sharedProjectId ?? id("project"),
+        projectName: name,
+        projectDirectory: directory,
+        createdAt: existing?.createdAt ?? timestamp,
+        updatedAt: timestamp
+      };
+      const mayRecover =
+        this.bindings &&
+        !sharedProjectId &&
+        (!existing ||
+          (await withLocalIndex(this.storageRoot, (index) => canRestoreTasks(index, existing.projectId))));
+      if (existing && !existing.removedAt && !mayRecover)
+        throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+      const project = this.bindings
+        ? await this.bindings.resolve(proposed, projects, mayRecover ? "new" : "shared", restoreProjectId)
+        : proposed;
+      const recovered = project.projectId !== proposed.projectId;
+      if (existing && !existing.removedAt && !recovered)
+        throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+      await this.bindings?.bind(project, recovered ? { kind: "restore" } : undefined);
+      return withLocalIndex(
         this.storageRoot,
         async (index) => {
-          const projects = await listRows(index);
-          if (sharedProjectId && projects.some((project) => project.projectId === sharedProjectId))
-            throw new ProjectCatalogError("该共享项目已在此后端映射，请刷新项目列表", 409);
-          const existing = projects.find((project) => project.projectDirectory === directory);
-          const timestamp = now();
-          // A removed project comes back with its identity, so its conversations return with it.
-          if (existing?.removedAt && (!sharedProjectId || sharedProjectId === existing.projectId)) {
+          if (existing) {
+            if (recovered && !(await restoreIdentity(index, existing.projectId, project.projectId)))
+              throw new ProjectDirectoryConflictError("该项目有会话历史，请从原工作区打开项目");
             await index.execute(
               `UPDATE projects SET project_name = ?, updated_at = ?, removed_at = NULL WHERE project_id = ?`,
-              [name, timestamp, existing.projectId]
+              [name, timestamp, project.projectId]
             );
-            const { removedAt: _removed, ...restored } = existing;
-            return { ...restored, projectName: name, updatedAt: timestamp };
+          } else {
+            await index.execute(
+              `INSERT INTO projects (project_id, project_name, project_directory, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?)`,
+              [project.projectId, name, directory, timestamp, timestamp]
+            );
           }
-          if (existing) throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
-          const created: ProjectRecord = {
-            projectId: sharedProjectId ?? id("project"),
-            projectName: name,
-            projectDirectory: directory,
-            createdAt: timestamp,
-            updatedAt: timestamp
-          };
-          await index.execute(
-            `INSERT INTO projects (project_id, project_name, project_directory, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?)`,
-            [created.projectId, created.projectName, created.projectDirectory, timestamp, timestamp]
-          );
-          return created;
+          return recovered && existing ? { ...project, replacedProjectId: existing.projectId } : project;
         },
         "write"
-      )
-    );
+      );
+    });
   }
 
   /**
@@ -219,13 +272,29 @@ export class ProjectCatalog {
       if (next.projectDirectory === previous.projectDirectory) return commit();
       // Refuse a taken folder before the idle check stops any of this project's work;
       // commit checks again in its own transaction.
+      const projects = await this.list();
       if (
-        (await this.list()).some(
+        projects.some(
           (project) => project.projectId !== projectId && project.projectDirectory === next.projectDirectory
         )
       )
         throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
-      return prepare(previous, next, commit);
+      await this.bindings?.resolve(next, projects, "move");
+      return prepare(previous, next, async () => {
+        const bindings = this.bindings;
+        if (!bindings) return commit();
+        await bindings.bind(next, { kind: "move", previousDirectory: previous.projectDirectory });
+        try {
+          return await commit();
+        } catch (error) {
+          // No SQLite writer is held during network I/O. Undo only the exact
+          // move we made, and only while the old catalog row still exists.
+          const current = await this.get(projectId);
+          if (current.projectDirectory === previous.projectDirectory)
+            await bindings.bind(previous, { kind: "move", previousDirectory: next.projectDirectory });
+          throw error;
+        }
+      });
     });
   }
 

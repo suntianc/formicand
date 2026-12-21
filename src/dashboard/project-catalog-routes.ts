@@ -49,14 +49,14 @@ export async function handleProjectCatalogRequest(
         command: "projects.create",
         content: commandContent(body),
         apply: async () => {
-          const project = await publishProject(
-            ports.events,
-            await ports.createProject({
-              projectName: body.projectName,
-              projectDirectory: body.projectDirectory,
-              ...(body.projectId === undefined ? {} : { projectId: body.projectId })
-            })
-          );
+          const { replacedProjectId, ...project } = await ports.createProject({
+            projectName: body.projectName,
+            projectDirectory: body.projectDirectory,
+            ...(body.projectId === undefined ? {} : { projectId: body.projectId }),
+            ...(body.restoreProjectId === undefined ? {} : { restoreProjectId: body.restoreProjectId })
+          });
+          if (replacedProjectId) await ports.events?.projectDeleted(replacedProjectId);
+          await publishProject(ports.events, project);
           // A restored project's conversations were published as deleted; publish
           // them again so subscribers see them return (reconciling alone would
           // not revive them, since their own revisions did not change).

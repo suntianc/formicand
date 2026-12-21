@@ -222,6 +222,8 @@ Archiving hides the project and its conversations. Add the original folder again
 
 Formicand stores project, requirement, review and merge records in `~/.formicand/runtime/project-data.sqlite` by default. You can also use PostgreSQL or a shared backend. Task files, conversation contents and worktrees stay on the computer that runs the task. See the [data layout](docs/development.md#数据布局) (Chinese).
 
+When you add a folder again, Formicand reuses the original project ID if it can verify ownership. If the folder is still linked to a project in another workspace, the dialog shows its name. Choose **Restore project** to reconnect its ledger, or choose another folder for a separate project. Existing conversation files stay in their original workspace.
+
 <details>
 <summary>Shared project data, backup and restore from a source checkout</summary>
 

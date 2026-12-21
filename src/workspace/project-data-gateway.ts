@@ -1,5 +1,7 @@
 import { type TidyDocuments } from "../domain/project-documents.js";
 import {
+  type ProjectBindingCheck,
+  type ProjectBindingTarget,
   type ProjectIdentity,
   type RequirementDetail,
   type RequirementSummary,
@@ -150,6 +152,7 @@ export interface ProjectDataRestore {
  */
 export interface ProjectDataGateway {
   readonly description: ProjectDataDescription;
+  checkBindings(backendId: string, targets: ProjectBindingTarget[]): Promise<ProjectBindingCheck[]>;
   ensureProject(
     input: Parameters<ProjectDataRepository["ensureProject"]>[0],
     options?: { bindingOnly?: boolean }
