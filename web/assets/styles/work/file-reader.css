@@ -317,6 +317,14 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
 #artifact-drawer .drawer-content {
   overscroll-behavior: contain;
 }
+html[data-theme] .artifact-markdown a[href^="#"] {
+  color: var(--color-review);
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+  &:is(:hover, :focus-visible) {
+    text-decoration-color: currentColor;
+  }
+}
 #artifact-drawer
   .drawer-content
   > :not(.reader-html, .drawer-pdf-pager, .artifact-preview-note, .artifact-image, .drawer-pdf-page) {

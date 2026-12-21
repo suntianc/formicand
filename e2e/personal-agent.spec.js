@@ -1164,6 +1164,29 @@ test("Queen drafts follow the paired device, including local originals and remot
     await expect(page.locator(".att-modal")).toContainText("office-only");
     await page.keyboard.press("Escape");
     await files.locator("[data-pa-file-remove]").click();
+    const preview = page.locator(".att-modal");
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "方案.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(
+        "# 目录\n\n[模块职责](#s02)\n\n" +
+          "正文。".repeat(7000) +
+          '\n\n<a id="s02"></a>\n\n## 02　模块职责\n\n[返回](#目录)'
+      )
+    });
+    await files.locator("[data-queen-preview]").click();
+    await expect(preview.getByRole("heading", { name: "目录" })).toBeVisible();
+    await preview.locator('[data-inspect="more"]').click();
+    await preview.getByRole("link", { name: "模块职责" }).click();
+    await expect(preview.locator("h2")).toBeInViewport();
+    await preview.getByRole("link", { name: "返回" }).click();
+    await expect(preview.locator("h1")).toBeInViewport();
+    await preview.getByRole("button", { name: "源码" }).click();
+    await expect(preview.locator("pre")).toContainText('<a id="s02"></a>');
+    await preview.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(preview.getByRole("link", { name: "模块职责" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await files.locator("[data-pa-file-remove]").click();
     const archive = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(18)]);
     await page.locator("[data-pa-file-input]").setInputFiles({
       name: "example.zip",
@@ -1198,7 +1221,6 @@ test("Queen drafts follow the paired device, including local originals and remot
       buffer: twoPagePdf()
     });
     await files.locator("[data-queen-preview]").click();
-    const preview = page.locator(".att-modal");
     await expect(preview).toContainText("1 / 2");
     await expect(preview.getByRole("dialog")).toBeInViewport({ ratio: 0.99 });
     await preview.locator('[data-inspect="next"]').click();

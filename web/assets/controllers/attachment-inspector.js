@@ -1,4 +1,6 @@
 import { attachmentPatch } from "./attachment-patch.js";
+import { previewSwitcher } from "./artifact-preview-content.js";
+import { mountMarkdownAnchors, renderMarkdownDocument } from "./preview-markdown.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 
@@ -26,7 +28,9 @@ function transcript(text) {
   });
   return `<div class="att-transcript">${rows.join("")}</div>`;
 }
-function renderSection(result, params) {
+function renderSection(result, params, markdown) {
+  const more = result.nextOffset != null ? button("more", ui("继续阅读")) : "";
+  if (markdown && result.text) return renderMarkdownDocument(result.text) + more;
   const page = params.page ?? 1;
   const pages =
     result.pages > 1
@@ -42,7 +46,6 @@ function renderSection(result, params) {
   const copy =
     patch ||
     (result.text ? (params.transcribe ? transcript(result.text) : `<pre>${esc(result.text)}</pre>`) : "");
-  const more = result.nextOffset != null ? button("more", ui("继续阅读")) : "";
   const next = result.nextTime != null ? button("continue", ui("转写下一段")) : "";
   return `${pages || label ? `<div class="att-section-tools">${label}${pages}</div>` : ""}${media}${copy || (!media ? `<p>${ui("没有可显示的内容")}</p>` : "")}${more}${next}`;
 }
@@ -53,6 +56,17 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
   let params = query;
   let controller;
   const playable = ["video", "audio"].includes(kind);
+  let markdown = kind === "md" && !initial.notice;
+  const views = markdown
+    ? previewSwitcher(
+        "inspect",
+        [
+          ["preview", ui("预览")],
+          ["source", ui("源码")]
+        ],
+        "preview"
+      )
+    : "";
   node.classList.add("att-inspector");
   const player =
     playable && source ? `<${kind} controls preload="metadata" src="${esc(source)}"></${kind}>` : "";
@@ -62,6 +76,7 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
   node.innerHTML =
     player +
     actions +
+    views +
     '<div role="status" class="att-read-state" hidden></div><div class="att-section"></div>';
   const status = node.querySelector(".att-read-state");
   const body = node.querySelector(".att-section");
@@ -72,7 +87,12 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
   }
   media?.addEventListener("error", () => failure(ui("当前播放器不支持此编码")));
   if (initial.notice) failure(initial.notice);
-  if (!initial.notice && (!playable || initial.text)) body.innerHTML = renderSection(result, params);
+  function display(part, options) {
+    body.innerHTML = renderSection(part, options, markdown);
+    const article = body.querySelector(".artifact-markdown");
+    if (article) mountMarkdownAnchors(article, node);
+  }
+  if (!initial.notice && (!playable || initial.text)) display(result, params);
   async function load(next, append = false) {
     controller?.abort();
     const current = new AbortController();
@@ -83,11 +103,10 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
       const part = await read(next, current.signal);
       if (current.signal.aborted || !node.isConnected) return;
       if (append) part.text = (result.text || "") + (next.transcribe ? "\n" : "") + (part.text || "");
-      const markup = renderSection(part, next);
+      display(part, next);
       params = next;
       result = part;
       status.hidden = true;
-      body.innerHTML = markup;
       if (!append) node.scrollTop = 0;
     } catch (error) {
       if (!current.signal.aborted) failure(ui(error.message));
@@ -104,6 +123,15 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
     }
     const time = Math.floor((media?.currentTime || 0) * 100) / 100;
     switch (inspect) {
+      case "preview":
+      case "source":
+        if (target.getAttribute("aria-pressed") === "true") return;
+        markdown = inspect === "preview";
+        for (const view of target.parentElement.querySelectorAll("button"))
+          view.setAttribute("aria-pressed", String(view === target));
+        display(result, params);
+        node.scrollTop = 0;
+        break;
       case "frame":
         void load({ time, render: 1 });
         break;

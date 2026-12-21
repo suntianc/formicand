@@ -618,7 +618,7 @@ button.att-row,
   border-radius: 14px;
 }
 .att-inspector .att-read-state,
-.att-inspector p {
+.att-inspector .att-section > p {
   font-size: 13px;
   padding: 10px 0;
   color: var(--color-text-2);
@@ -633,7 +633,7 @@ button.att-row,
   color: var(--color-text-2);
   margin-bottom: 9px;
 }
-.att-inspector strong {
+.att-inspector .att-section-tools strong {
   flex: 1;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -672,7 +672,17 @@ button.att-row,
   background: var(--color-action-soft);
   color: var(--color-action);
 }
-.att-inspector pre {
+.att-inspector .drawer-view-toggle {
+  margin: 0 0 12px;
+}
+.att-inspector .artifact-markdown {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.att-inspector .artifact-markdown > :first-child {
+  margin-top: 0;
+}
+.att-inspector .att-section > pre {
   color: var(--color-text);
   font: 14px/1.7 var(--ui-font);
   margin: 12px 0 20px;

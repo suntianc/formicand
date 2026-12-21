@@ -274,10 +274,10 @@ html[data-theme] {
     background: color-mix(in srgb, var(--ui-danger), var(--ui-panel) 94%);
     color: var(--ui-danger);
   }
-  .chat-pane .markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  :is(.chat-pane, .att-inspector) .markdown-body :is(h1, h2, h3, h4, h5, h6) {
     color: var(--ui-text);
   }
-  .chat-pane .markdown-body blockquote {
+  :is(.chat-pane, .att-inspector) .markdown-body blockquote {
     color: var(--ui-secondary);
     background: var(--control-fill);
     border-color: var(--ui-border-hover);
@@ -289,11 +289,11 @@ html[data-theme] {
     color: var(--ui-text);
     border-color: var(--ui-border);
   }
-  .chat-pane .markdown-body a {
+  :is(.chat-pane, .att-inspector) .markdown-body a {
     color: var(--ui-accent);
     text-decoration-color: var(--ui-accent);
   }
-  .chat-pane .markdown-body hr {
+  :is(.chat-pane, .att-inspector) .markdown-body hr {
     border-color: var(--ui-border);
   }
   .request-error {

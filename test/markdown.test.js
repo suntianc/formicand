@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { renderMarkdown } from "../web/assets/markdown.js";
+import { mountMarkdownAnchors, renderMarkdownDocument } from "../web/assets/controllers/preview-markdown.js";
 import { resolveArtifactLink } from "../web/assets/artifacts.js";
 import { createConversationView } from "../web/assets/controllers/conversation-view.js";
 import { assistantDisplayContent, normalizeReasoningDisplay } from "../web/assets/activity.js";
@@ -138,6 +139,51 @@ test("inline code stays literal and link labels cannot introduce HTML elements",
   assert.equal(document.querySelectorAll("a").length, 1);
   assert.equal(document.querySelector("img"), null);
   assert.equal(document.querySelector("a .link-chip-title").textContent, '<img src=x onerror="fail()">');
+});
+
+test("Markdown file navigation only recognizes empty anchors and keeps code and other HTML literal", () => {
+  const anchor = '<a id="s02"></a>';
+  const unsafe = '<a id="s02" onclick="fail()"></a>';
+  const content = '<a name="s03">visible</a>';
+  const source = [
+    "[**模块**](#s02)",
+    anchor,
+    "## 模块",
+    unsafe,
+    content,
+    "`" + anchor + "`",
+    "```html\n" + anchor + "\n[example](#s02)\n```",
+    "[<img src=x onerror=fail()>](#s02)",
+    '[跳转](<#s02" onclick="fail>)'
+  ].join("\n\n");
+  const doc = documentFor(source, { linkify: "sites", documentAnchors: true });
+  assert.equal(doc.querySelector('a[href="#s02"] strong')?.textContent, "模块");
+  assert.equal(doc.querySelector("h2").textContent, "模块");
+  assert.equal(doc.querySelector("p code").textContent, anchor);
+  assert.ok(doc.querySelector("pre").textContent.includes(anchor));
+  assert.ok(doc.querySelector("main").textContent.includes(unsafe));
+  assert.ok(doc.querySelector("main").textContent.includes(content));
+  assert.equal(doc.querySelector("img, [onclick], [onerror], #s02, [name=s03]"), null);
+  const chat = documentFor(source, { linkify: true });
+  assert.equal(chat.querySelector("a"), null);
+  assert.equal(chat.querySelectorAll("p")[1].textContent, anchor);
+});
+
+test("file links resolve once per heading even with a matching bookmark and a linked title", () => {
+  const source = [
+    "[一](#api) [二](#api-1) [无](#api-2) [别名](#Section:2) [越界](#outside)",
+    '<a id="api"></a>',
+    "## **API**",
+    '## [API](https://example.org/docs) <a name="Section:2"></a>'
+  ].join("\n\n");
+  const { document } = parseHTML(`<main id="outside">${renderMarkdownDocument(source)}</main>`);
+  const article = document.querySelector("article");
+  mountMarkdownAnchors(article, document.querySelector("main"));
+  assert.equal(article.querySelector("p").textContent, "一 二 无 别名 越界");
+  assert.deepEqual(
+    [...article.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    ["#api", "#api-1", "#Section:2", "https://example.org/docs"]
+  );
 });
 
 test("executable and protocol-relative destinations never become anchors", () => {

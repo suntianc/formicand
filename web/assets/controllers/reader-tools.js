@@ -4,9 +4,10 @@ import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { fileIcon } from "../ui/file-icons.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
-import { fileLanguage, previewLabel } from "./artifact-preview-content.js";
+import { fileLanguage, previewLabel, previewSwitcher } from "./artifact-preview-content.js";
 import { previewTable } from "./preview-table.js";
 import { mountStaticPage } from "./preview-html.js";
+import { mountMarkdownAnchors } from "./preview-markdown.js";
 import { createReadingPositions } from "./reading-position.js";
 import { createReaderSearch, searchBar } from "./reader-search.js";
 
@@ -31,15 +32,6 @@ function fitTabs(tabs, reveal = false) {
   const after = hidden > 0 && tabs.scrollLeft < hidden - 1;
   if (before || after) tabs.dataset.fade = before && after ? "both" : before ? "start" : "end";
   else delete tabs.dataset.fade;
-}
-
-function switcher(name, options, pressed) {
-  return `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${options
-    .map(
-      ([id, label]) =>
-        `<button type="button" data-${name}="${id}" aria-pressed="${id === pressed}">${label}</button>`
-    )
-    .join("")}</div>`;
 }
 
 function tool(data, glyph, label) {
@@ -222,7 +214,7 @@ export function createReaderTools({
     const lines = (text) => ui`${count(lineCount(text))} 行内容`;
     if (tab.kind === "change") {
       if (!["deleted", "image"].includes(change.content?.kind))
-        toggle = switcher(
+        toggle = previewSwitcher(
           "change-view",
           [
             ["content", ui("内容")],
@@ -232,7 +224,7 @@ export function createReaderTools({
         );
       if (view === "content" && change.content?.kind === "text") caption = lines(change.content.content);
     } else if (label) {
-      toggle = switcher(
+      toggle = previewSwitcher(
         "read-mode",
         [
           ["preview", label],
@@ -282,7 +274,10 @@ export function createReaderTools({
     const button = drawer.querySelector("[data-reader-full]");
     button.setAttribute("aria-pressed", String(full));
     const article = content.querySelector(".artifact-markdown");
-    if (article) linkObserver = hydrateLinkPreviews([article], content);
+    if (article) {
+      mountMarkdownAnchors(article, content);
+      linkObserver = hydrateLinkPreviews([article], content);
+    }
     const frame = content.querySelector(".reader-html");
     const image = content.querySelector(".artifact-image img");
     if (image) {

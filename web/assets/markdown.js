@@ -50,6 +50,7 @@ const BARE_DRIVE_PATH =
  * preview, which makes its chip a button. With `linkify: "sites"`, file
  * previews recognize bare web URLs and only look up each site's icon.
  * `linkify: true` also recognizes local paths and looks up page titles.
+ * `documentAnchors` enables same-document links for the file reader.
  */
 export function renderMarkdown(source, options = {}) {
   // Input cannot forge the internal fragment sentinels.
@@ -68,6 +69,11 @@ export function renderMarkdown(source, options = {}) {
 }
 
 const TASK_ITEM = /^\[([ xX])\]\s+(.*)$/;
+// Treat only empty, single-attribute bookmarks as Markdown navigation.
+// Never give user-supplied names to the surrounding application's DOM.
+const BOOKMARK = /<a\s+(?:id|name)\s*=\s*(["'])([^\s"'<>\p{Cc}]+)\1\s*>\s*<\/a\s*>/giu;
+const BOOKMARK_LINE = new RegExp(`^\\s*${BOOKMARK.source}\\s*$`, "iu");
+const bookmark = (name) => `<span data-markdown-anchor="${esc(name)}"></span>`;
 
 function listMarkup(type, items, options) {
   const tasks = items.map((item) => TASK_ITEM.exec(item));
@@ -165,6 +171,13 @@ function renderBlocks(source, options) {
           header.length
         )
       );
+      continue;
+    }
+    const anchor = options.documentAnchors && BOOKMARK_LINE.exec(line);
+    if (anchor) {
+      flushParagraph();
+      flushList();
+      output.push(bookmark(anchor[2]));
       continue;
     }
     const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
@@ -303,6 +316,8 @@ function inlineMarkdown(value, options, onReference) {
       // open-file grant. Only the caller can resolve a registered artifact.
       // eslint-disable-next-line no-control-regex -- 链接目标含控制字符时按普通文本显示。
       if (/[\x00-\x1f\x7f]/.test(url)) return protect(esc(match));
+      if (options.documentAnchors && url.startsWith("#") && !match.startsWith("!"))
+        return protect(`<a href="${esc(url)}">${inlineMarkdown(label, { linkify: false })}</a>`);
       if (/^https?:\/\//i.test(url) && !match.startsWith("!"))
         return protect(webLink(url, inlineMarkdown(label, { ...options, linkify: false })));
       if (/^https?:\/\//i.test(url))
@@ -344,6 +359,8 @@ function inlineMarkdown(value, options, onReference) {
       return protect(esc(match));
     }
   );
+  if (options.documentAnchors)
+    text = text.replace(BOOKMARK, (_match, _quote, name) => protect(bookmark(name)));
   if (options.linkify) {
     // Explicit links and inline code are already protected. Keep URL spelling
     // intact before emphasis processing, including underscores and query strings.

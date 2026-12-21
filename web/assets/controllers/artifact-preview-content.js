@@ -1,13 +1,22 @@
 import { attachmentPatch } from "./attachment-patch.js";
 import { renderArtifactMedia } from "../artifacts.js";
 import { icon } from "../ui/icons.js";
-import { renderMarkdown } from "../markdown.js";
+import { renderMarkdownDocument } from "./preview-markdown.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { mermaidBlock } from "../rich-blocks.js";
 import { staticPage } from "./preview-html.js";
 import { previewTable, renderTable } from "./preview-table.js";
 import { lineList } from "./preview-lines.js";
+
+export function previewSwitcher(name, options, pressed) {
+  return `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${options
+    .map(
+      ([id, label]) =>
+        `<button type="button" data-${name}="${id}" aria-pressed="${id === pressed}">${label}</button>`
+    )
+    .join("")}</div>`;
+}
 
 export function previewLabel(preview, path) {
   if (preview?.previewKind !== "text") return "";
@@ -227,8 +236,7 @@ export function createArtifactPreviewContent({ projectKey, selectedFile, changeV
       if (!table.invalid) return renderTable(table);
       return `<div class="artifact-preview-note">${ui("表格格式有误，已显示源码")}</div><div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
     }
-    if (language === "Markdown")
-      return `<article class="artifact-markdown markdown-body">${renderMarkdown(text, { linkify: "sites" })}</article>`;
+    if (language === "Markdown") return renderMarkdownDocument(text);
     let normalized = text;
     if (language === "JSON") {
       try {

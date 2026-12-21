@@ -189,6 +189,59 @@ test("HTML 默认加载本地阅读字体，保留网页定义的字体和源码
   });
 });
 
+test("Markdown 的表格和正文链接在当前文件内跳转，支持显式锚点和重复的中文标题", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    const space = "段落\n\n".repeat(35);
+    await seed(
+      "方案.md",
+      [
+        "# 目录",
+        "| 方案 | 章节 |\n| --- | --- |\n| P2.3 | [10](#s10) |",
+        "[02　模块职责](#s02) · [第二处](#" + encodeURIComponent("接口-api-1") + ")",
+        "[缺失](#conversation) · [错误编码](#%E4)",
+        space,
+        '<a id="s02"></a>',
+        "## 02　模块职责与信任范围",
+        "[回到目录](#目录)",
+        space,
+        "<a name='s10'></a>",
+        "## 10　扩展跨域访问",
+        "[返回](#目录)",
+        space,
+        "## 接口 **API**",
+        space,
+        "## 接口 **API**",
+        space
+      ].join("\n\n")
+    );
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="方案.md"]').click();
+    const article = drawer.locator(".artifact-markdown");
+    const link = (name) => article.getByRole("link", { name, exact: true });
+    const url = page.url();
+    await expect(article.locator("td a")).toHaveText("10");
+    await expect(article).not.toContainText("<a ");
+    await expect(article.getByText("缺失 · 错误编码")).toBeVisible();
+    await expect(article.getByRole("link")).toHaveCount(5);
+    await drawer.locator('[data-read-zoom="10"]').click();
+    await link("10").click();
+    await expect(article.locator("h2").filter({ hasText: "扩展跨域访问" })).toBeInViewport();
+    await link("返回").click();
+    await expect(article.locator("h1")).toBeInViewport();
+    await link("02 模块职责").press("Enter");
+    await expect(article.locator("h2").first()).toBeInViewport();
+    await drawer.locator('[data-read-mode="source"]').click();
+    await expect(drawer.locator(".artifact-code-wrap")).toContainText('<a id="s02"></a>');
+    await drawer.locator('[data-read-mode="preview"]').click();
+    await expect(article.locator("h2").first()).toBeInViewport();
+    await link("回到目录").click();
+    await link("第二处").click();
+    await expect(article.locator("h2").last()).toBeInViewport();
+    await expect(page).toHaveURL(url);
+  });
+});
+
 test("Markdown 行内链接按站点加载图标，保留原链接和标题，失败时显示地球", async ({ page }) => {
   await withReader(page, async ({ seed, start, drawer }) => {
     const requests = [];
