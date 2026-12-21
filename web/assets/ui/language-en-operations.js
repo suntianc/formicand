@@ -510,6 +510,7 @@ export default {
   等新需求: "Awaiting requirements",
   消息操作: "Message actions",
   复制消息: "Copy message",
+  展开全文: "Expand",
   "收起 ": "Hide ",
   "展开 ": "Show ",
   " 个子代理": " subagents",

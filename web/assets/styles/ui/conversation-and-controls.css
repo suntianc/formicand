@@ -200,9 +200,58 @@ body {
   line-height: 1.55;
 }
 /* The prompt as typed: its own line breaks and indentation, long tokens wrapped. */
+formicand-user-text {
+  display: block;
+  scroll-margin-block: 36px 16px;
+}
 .user-text {
+  /* A wider toggle must not resize the line box the observer measures. */
+  width: fit-content;
+  max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+formicand-user-text:defined .user-text:has(+ [aria-expanded="false"]) {
+  max-height: 6lh;
+  overflow: clip;
+}
+.user-text:has(+ .user-text-toggle[aria-expanded="false"]:not([hidden])) {
+  filter: url(#user-text-edge);
+  mask-image: linear-gradient(black 5lh, transparent 5.85lh);
+}
+.user-text-toggle:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 6em;
+  min-height: 32px;
+  margin: -4px 0 -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: var(--ui-weight-medium);
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.user-text-toggle[aria-expanded="true"] {
+  margin-top: 4px;
+}
+.user-text-toggle:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+.user-text-toggle:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+.user-text-toggle .ui-icon {
+  width: 14px;
+  height: 14px;
 }
 .user-message-bubble .markdown-body > :first-child {
   margin-top: 0;

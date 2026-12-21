@@ -64,6 +64,8 @@ Right-click a project name to open its folder in Finder, File Explorer or your s
 
 Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
+When a message you send to Maestro or Queen takes up more than five lines, you see the first five by default. Select **Expand** to read the rest and **Collapse** to return to the preview. Sending and copying always include the full text.
+
 When Maestro or Queen reads a webpage, select the source count at the bottom right of the reply to see page titles and open the originals. Each URL counts once per reply. Pages that appeared only in search results are left out.
 
 When Maestro asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Maestro works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
