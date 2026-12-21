@@ -24,6 +24,7 @@ import { escapeHtml as esc } from "../ui/html.js";
 import { createOpenWith } from "./open-with.js";
 import { createArtifactCatalog } from "./artifact-catalog.js";
 import { sessionUploads } from "./session-files.js";
+import { uploadUrls } from "../uploaded-files.js";
 import { createReaderTools } from "./reader-tools.js";
 import { isPrimaryModifier } from "../ui/keyboard-shortcuts.js";
 import { createDrawerResize } from "./artifact-drawer-resize.js";
@@ -533,16 +534,12 @@ export function createArtifactController({
   function fileEntry(tab) {
     if (tab.kind === "upload") {
       const upload = uploads.get(tab.path);
-      const base = `/api/uploads/${encodeURIComponent(tab.path)}`;
-      const version = upload?.revision ? "?v=" + upload.revision : "";
-      const convert = /\.(heic|heif|avif)$/i.test(upload?.name);
-      const rawUrl = base + version + (convert ? (version ? "&" : "?") + "display=1" : "");
       return {
         cache: uploadCache,
         key: tab.path,
         cached: uploadCache.get(tab.path),
         size: upload?.kind === "directory" ? undefined : (uploadCache.get(tab.path)?.size ?? upload?.size),
-        urls: { rawUrl, downloadUrl: base, previewUrl: base + "/preview" + version }
+        urls: uploadUrls(tab.path, upload?.name, upload?.revision)
       };
     }
     if (tab.kind === "attachment") {

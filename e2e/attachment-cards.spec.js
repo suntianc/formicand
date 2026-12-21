@@ -136,12 +136,17 @@ test("an image-only message keeps three tiles and its lightbox navigates hidden 
       .locator("#file-input")
       .setInputFiles([1, 2, 3, 4].map((i) => ({ name: i + ".png", mimeType: "image/png", buffer })));
     await expect(page.locator("#attachment-strip .att-more")).toHaveText("+2");
+    const viewer = page.locator(".attachment-preview");
+    await page.locator("#attachment-strip .att-visible [data-upload-preview]").first().click();
+    await expect(viewer.locator(".att-nav")).toContainText("1 / 4");
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "4.png");
+    await page.keyboard.press("Escape");
     await page.locator("#send-button").click();
     const pictures = page.locator(".chat-message.user .att-pictures");
     await expect(pictures.locator(".att-row:visible")).toHaveCount(3);
     await expect(pictures.locator(".att-count")).toHaveText("+1");
     await pictures.locator(".att-count").click();
-    const viewer = page.locator(".attachment-preview");
     await expect(viewer.locator(".att-nav")).toContainText("3 / 4");
     await page.keyboard.press("ArrowRight");
     await expect(viewer.locator("img")).toHaveAttribute("alt", "4.png");
@@ -151,6 +156,45 @@ test("an image-only message keeps three tiles and its lightbox navigates hidden 
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
     await capture(page, "images");
+  } finally {
+    await dashboard.stop();
+    await provider.close();
+  }
+});
+
+test("a mixed group browses only its own images from both the draft list and the sent cards", async ({
+  page
+}) => {
+  const provider = await modelProtocolFixture("openai-completions");
+  const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
+  try {
+    await page.goto(dashboard.base);
+    const buffer = await readFile("web/assets/brand/formicand-icon.png");
+    const image = (name) => ({ name, mimeType: "image/png", buffer });
+    const draft = page.locator("#attachment-strip");
+    const viewer = page.locator(".attachment-preview");
+    await page
+      .locator("#file-input")
+      .setInputFiles([image("first.png"), textFile("note.txt"), image("last.png")]);
+    await draft.locator(".att-more").click();
+    await draft.locator('.att-all [title="last.png"]').click();
+    await expect(viewer.locator(".att-nav")).toContainText("2 / 2");
+    await page.keyboard.press("ArrowLeft");
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "first.png");
+    await page.keyboard.press("Escape");
+    await page.locator("#send-button").click();
+    await expect(page.locator('[data-answer-kind="final"]')).toBeVisible({ timeout: 30_000 });
+    await page.locator("#file-input").setInputFiles(image("other.png"));
+    await expect(draft.locator("[data-upload-preview]")).toHaveAttribute("title", "other.png");
+    await page.locator('#conversation [title="first.png"]').click();
+    await expect(viewer.locator(".att-nav")).toContainText("1 / 2");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "last.png");
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await draft.locator('[title="other.png"]').click();
+    await expect(viewer.locator(".att-nav")).toBeHidden();
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "other.png");
   } finally {
     await dashboard.stop();
     await provider.close();

@@ -167,6 +167,11 @@ test("Windows image preview covers the caption buttons and restores them on dism
     );
     await page.locator("#file-input").setInputFiles(resolve("web/assets/brand/formicand-icon.png"));
     const preview = page.locator("#attachment-strip [data-upload-preview]");
+    await preview.click();
+    await expect(page.locator("[data-preview-tools]")).toBeVisible();
+    await expect.poll(buttons).toEqual(disabled);
+    await page.keyboard.press("Escape");
+    await expect.poll(buttons).toEqual(enabled);
     // Electron's bundled protocol handles this request before Playwright routing.
     const pending = await page.evaluateHandle(() => {
       const fetch = window.fetch;
@@ -178,8 +183,9 @@ test("Windows image preview covers the caption buttons and restores them on dism
       };
       return () => reply.resolve(Response.json({ error: "preview unavailable" }, { status: 400 }));
     });
-    await preview.click();
+    await page.locator("#files-pane-toggle").click();
     const reader = page.locator("#artifact-drawer");
+    await reader.locator("[data-upload]").click();
     await expect(reader.locator(".editor-spinner")).toBeVisible();
     await expect.poll(buttons).toEqual(enabled);
     await pending.evaluate((fail) => fail());
@@ -210,7 +216,6 @@ test("Windows image preview covers the caption buttons and restores them on dism
     await dismissModelSetup(page);
     // Quitting from the tray must still work with the image open.
     await preview.click();
-    await reader.locator(".artifact-image img").click();
     await expect(tools).toBeVisible();
     await expect.poll(buttons).toEqual(disabled);
     await quitDesktop(native);

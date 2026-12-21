@@ -49,16 +49,17 @@ function typedTextOf(text, references = []) {
  * which sit above the bubble as cards (an image as its thumbnail), as Codex
  * shows a prompt with files.
  */
-function renderUserText(source, markdown, key) {
+function renderUserText(source, markdown, key, localUploads) {
   // `/` and `@` words are marked where they stand; the manifest in front is for Main.
   const { text, references } = splitReferences(source);
   const typedText = (words) => typedTextOf(words, references);
-  const uploaded = splitUploadedFiles(text);
+  const uploaded = localUploads?.length ? { text, files: localUploads } : splitUploadedFiles(text);
   if (uploaded.files.length)
     return {
       hasText: Boolean(uploaded.text.trim()),
       body: typedText(uploaded.text),
-      uploads: sentAttachments(uploaded.files)
+      uploads: sentAttachments(uploaded.files),
+      uploadKey: uploaded.files.map((file) => file.uploadId).join(",")
     };
 
   const marker = "\n\nAttached files:\n";
@@ -185,7 +186,7 @@ export function createConversationRounds({
 
     const renderUserBubble = (message, viewKey, extraClass = "") => {
       const text = visibleText(message.content);
-      if (!text.trim()) return "";
+      if (!text.trim() && !message.localUploads?.length) return "";
       if (message.delivery === "followUp" && message.pending) return "";
       // An answer the person gave to Formicand's own question is not a new
       // request. It has to travel to the model as a user turn for the run to
@@ -200,7 +201,10 @@ export function createConversationRounds({
       const editor = messageEdit?.markup(task.taskId, message.id) || "";
       if (editor) inlineEditorRendered = true;
       const editable = message.id && message.id === state.detail?.editableMessage?.messageId;
-      const typed = renderUserText(text, markdown, viewKey + ":attachments");
+      const typed = renderUserText(text, markdown, viewKey + ":attachments", message.localUploads);
+      // Upload IDs already exist before the request and survive its acknowledgement.
+      // Keep the decoded thumbnails and any expanded list when the message ID arrives.
+      if (typed.uploadKey) viewKey = `${task.taskId}:uploads:${typed.uploadKey}`;
       // An attachment-only message has no words, so no empty bubble under its cards.
       const bubble = editor
         ? `<div class="markdown-body">${typed.body}</div>${editor}${messageEdit.actions?.(task.taskId, message.id) || ""}`

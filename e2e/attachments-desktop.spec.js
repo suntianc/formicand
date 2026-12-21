@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dashboardWindow, developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
@@ -93,6 +93,21 @@ test("desktop references follow an original, independent of a copy of the same f
     await page.locator("#attachment-strip [data-remove-attachment]").click();
     await drop(note, 1);
     await expect(cards).toContainText("本机引用");
+    await page.locator("#attachment-strip [data-remove-attachment]").click();
+    const originalImage = join(fixture, "original.png");
+    await copyFile("web/assets/brand/formicand-icon.png", originalImage);
+    await drop(originalImage, 1);
+    await expect(cards).toContainText("本机引用");
+    await cards.click();
+    const viewer = page.locator(".attachment-preview");
+    await expect(viewer.locator("img")).toBeVisible();
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
+    await page.keyboard.press("Escape");
+    // A reference must not silently reopen a cached copy after its source disappears.
+    await rm(originalImage);
+    await cards.click();
+    await expect(viewer.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.locator("#attachment-strip [data-remove-attachment]").click();
     await drop(note, 0);
     await expect(cards).not.toContainText("本机引用");

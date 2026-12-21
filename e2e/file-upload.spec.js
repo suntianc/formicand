@@ -48,8 +48,6 @@ for (const width of [1440, 900, 640])
       await page.reload();
       await expect(page.locator("#attachment-strip")).toContainText("截图.png");
       await expect(page.locator("#attachment-strip")).toContainText("示例.txt");
-      await page.locator("#attachment-strip [data-upload-preview]").nth(1).click();
-      await expect(reader.locator(".artifact-image img")).toBeVisible();
       // Sample every painted frame from the click, including the opening animation.
       const previewFrames = page.evaluate(
         () =>
@@ -73,7 +71,8 @@ for (const width of [1440, 900, 640])
             );
           })
       );
-      await reader.locator(".artifact-image img").click();
+      await page.locator("#attachment-strip [data-upload-preview]").nth(1).click();
+      await expect(reader).toBeHidden();
       const frames = await previewFrames;
       expect(frames.length).toBeGreaterThan(0);
       expect(frames.every(({ top, right }) => top === 16 && right === 16)).toBe(true);
@@ -126,8 +125,8 @@ for (const width of [1440, 900, 640])
       // The close key at the top right closes it.
       await page.getByRole("button", { name: "关闭图片预览" }).click();
       await expect(viewer).toBeHidden();
-      await expect(reader).toBeVisible();
-      await reader.locator("[data-reader-files]").click();
+      await expect(reader).toBeHidden();
+      await page.locator("#files-pane-toggle").click();
       await reader.locator("[data-upload]", { hasText: "示例.txt" }).click();
       await expect(reader.locator(".drawer-content")).toContainText("FILE_END");
       await expect(reader.locator("a[download]")).toBeVisible();
@@ -142,6 +141,13 @@ for (const width of [1440, 900, 640])
       expect(submitted.prompt).toBe("");
       // With no words, the new session is named by its files.
       await expect(page.locator(".conversation-item.active")).toContainText("截图.png");
+      const sent = page.locator("#conversation .user-message-bubble");
+      await expect(sent).toHaveCount(0);
+      await page.locator("#conversation .upload-card[title='截图.png']").click();
+      await expect(viewer).toBeVisible();
+      await expect(viewer.locator(".att-nav")).toBeHidden();
+      await expect(reader).toBeHidden();
+      await page.keyboard.press("Escape");
       const chips = page.locator("#attachment-strip");
       await expect(chips).toBeHidden();
       expect(errors).toEqual([]);
@@ -152,9 +158,14 @@ for (const width of [1440, 900, 640])
 
 test("a sent image is hydrated from the bound session without exposing upload metadata", async ({ page }) => {
   const model = await modelProtocolFixture("openai-completions");
+  const gate = Promise.withResolvers();
   let dashboard;
   try {
     dashboard = await startDashboard({ modelEndpoint: model.baseUrl });
+    await page.route("**/run", async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
     await page.goto(dashboard.base);
     await page.locator("#new-conversation").click();
     await page.locator("#composer-input").fill("查看图片");
@@ -170,17 +181,26 @@ test("a sent image is hydrated from the bound session without exposing upload me
     await expect(attachment).toContainText("截图.png", { timeout: 30_000 });
     await expect(thumbnail).toHaveAttribute("src", /^blob:/);
     await expect.poll(() => thumbnail.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+    const original = await thumbnail.elementHandle();
+    gate.resolve();
     await expect(page.locator(".chat-message.user").first()).not.toContainText("formicand_uploaded_files");
     await thumbnail.click();
     const reader = page.locator("#artifact-drawer");
-    await expect(reader.locator(".artifact-image img")).toBeVisible();
-    await reader.locator("[data-reader-files]").click();
+    await expect(page.locator("[data-preview-content] img")).toHaveAttribute("alt", "截图.png");
+    await expect(reader).toBeHidden();
+    await page.keyboard.press("Escape");
+    await page.locator("#files-pane-toggle").click();
     await expect(reader.locator("[data-upload]")).toContainText("截图.png");
-    await reader.locator("[data-close]").click();
+    await reader.locator("[data-upload]").click();
+    await expect(reader.locator(".artifact-image img")).toBeVisible();
+    await reader.locator("[data-close-drawer]").click();
     await expect(page.locator('[data-answer-kind="final"]')).toContainText("协议会话验证成功", {
       timeout: 30_000
     });
+    await expect(page.locator("#conversation .upload-card")).toHaveCount(1);
+    expect(await original.evaluate((image) => image.isConnected)).toBe(true);
   } finally {
+    gate.resolve();
     await dashboard?.stop();
     await model.close();
   }

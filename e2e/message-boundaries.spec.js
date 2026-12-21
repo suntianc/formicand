@@ -75,6 +75,8 @@ for (const status of [200, 409])
       await attach(page, "source.txt", "ORIGINAL_ATTACHMENT_END");
       await page.locator("#send-button").click();
       await expect.poll(() => steering?.attachmentIds?.length).toBe(1);
+      await expect(page.locator("#conversation .upload-card")).toHaveText(/source\.txt/);
+      await expect(page.locator("#conversation .user-message-bubble")).toContainText("A 的原始补充");
       await page.locator("#composer-input").fill("A 等待期间写的下一条");
       await select(page, "task-b");
       await expect(page.locator("#composer-input")).toHaveValue("");
@@ -234,8 +236,11 @@ test("late creation and run responses preserve navigation, independent drafts an
     await attach(page, "new.txt", "NEW_ATTACHMENT_END");
     await page.locator("#send-button").click();
     await expect.poll(() => creation?.goal).toBe("新任务的原始指令");
+    await expect(page.locator("#conversation .upload-card")).toBeInViewport();
+    await expect(page.locator("#conversation .user-message-bubble")).toContainText("新任务的原始指令");
     await page.keyboard.press("Meta+k");
     await expect(page.locator("#composer-input")).toHaveValue("");
+    await expect(page.locator("#conversation .upload-card")).toHaveCount(0);
     await page.locator("#composer-input").fill("慢请求期间新建的第二份草稿");
     await select(page, "task-b");
     await expect(page.locator("#composer-input")).toHaveValue("");
@@ -267,6 +272,77 @@ test("late creation and run responses preserve navigation, independent drafts an
   } finally {
     creationGate.resolve();
     runGate.resolve();
+    await dashboard.stop();
+  }
+});
+
+test("a failed first send restores the composer and shows the attachment again on retry", async ({
+  page
+}) => {
+  const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
+  const attempts = [deferred(), deferred()];
+  let count = 0;
+  try {
+    await page.route("**/api/tasks", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await attempts[count++].promise;
+      await route.fulfill({ status: 400, json: { error: "未能新建会话" } });
+    });
+    await page.goto(dashboard.base);
+    await page.locator("#new-conversation").click();
+    await attach(page, "initial.txt", "initial");
+    const card = page.locator("#conversation .upload-card");
+    for (const attempt of attempts) {
+      await page.locator("#send-button").click();
+      await expect(card).toBeInViewport();
+      await expect(page.locator("#conversation .new-session-start")).toHaveCount(0);
+      attempt.resolve();
+      await expect(page.locator("#send-button")).toBeEnabled();
+      await expect(card).toHaveCount(0);
+      await expect(page.locator("#attachment-strip")).toBeVisible();
+      await expect(page.locator("#conversation .new-session-start")).toBeVisible();
+    }
+    expect(count).toBe(2);
+  } finally {
+    for (const attempt of attempts) attempt.resolve();
+    await dashboard.stop();
+  }
+});
+
+test("a file is visible before acceptance and rolls back into its own draft on rejection", async ({
+  page
+}) => {
+  const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
+  const gate = deferred();
+  try {
+    await seedConversations(page, dashboard);
+    await page.route("**/run", async (route) => {
+      await gate.promise;
+      await route.fulfill({ status: 400, json: { error: "测试拒绝" } });
+    });
+    await page.goto(dashboard.base);
+    await select(page, "task-a");
+    await attach(page, "only.txt", "FILE_BODY");
+    const request = page.waitForRequest("**/run");
+    await page.locator("#send-button").click();
+    expect((await request).postDataJSON().prompt).toBe("");
+    const card = page.locator("#conversation .upload-card");
+    await expect(card).toBeInViewport();
+    await expect(page.locator("#attachment-strip")).toBeHidden();
+    await expect(page.locator("#conversation .user-message-bubble")).toHaveCount(0);
+    await page.locator("#composer-input").pressSequentially("下一条");
+    await card.click();
+    await expect(page.locator("#artifact-drawer .drawer-content")).toContainText("FILE_BODY");
+    await page.keyboard.press("Escape");
+    gate.resolve();
+    await expect(card).toHaveCount(0);
+    await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveAttribute(
+      "title",
+      "only.txt"
+    );
+    await expect(page.locator("#composer-input")).toHaveValue("下一条");
+  } finally {
+    gate.resolve();
     await dashboard.stop();
   }
 });

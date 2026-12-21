@@ -178,15 +178,20 @@ test("the same screenshot pasted twice becomes two numbered attachments with thu
     await expect(name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     // Anywhere on the chip opens the preview, not only its name.
     const icon = chips.first().locator(".attachment-chip-icon");
+    const viewer = page.locator(".attachment-preview");
     await icon.click();
-    await expect(page.locator("#artifact-drawer:not([hidden])")).toBeVisible();
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "image-1.png");
+    await expect(viewer.locator(".att-nav")).toContainText("1 / 2");
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
     await page.keyboard.press("Escape");
-    await expect(page.locator("#artifact-drawer:not([hidden])")).toHaveCount(0);
+    await expect(viewer).toBeHidden();
     await chips.first().locator("small").click();
-    await expect(page.locator("#artifact-drawer:not([hidden])")).toBeVisible();
+    await expect(viewer.locator("img")).toHaveAttribute("alt", "image-1.png");
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
     await page.keyboard.press("Escape");
     // Removing the first frees its number for the next paste.
     await chips.first().locator("[data-remove-attachment]").click();
+    await expect(viewer).toBeHidden();
     await input.press(pasteKey);
     await expect(page.locator("#attachment-strip .attachment-name")).toHaveText([
       "image-2.png",

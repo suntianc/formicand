@@ -94,7 +94,7 @@ Switch to **Observe** to see active tasks and questions waiting for you across p
 
 ## File preview
 
-Open **Files** at the top of a conversation to find attachments, deliverables, project files and changes by name or path. You can also open files directly from a message or preview an attachment before sending it. This sample HTML report compares the same offline search change using illustrative data.
+Open **Files** at the top of a conversation to find attachments, deliverables, project files and changes by name or path. You can also open files directly from a message or preview an attachment before sending it. In Maestro, click an image attached to a draft or sent message to open it at full size. Use the left and right arrow keys to browse the other images in that message. This sample HTML report compares the same offline search change using illustrative data.
 
 <p align="center">
   <picture>

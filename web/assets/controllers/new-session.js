@@ -107,7 +107,7 @@ export function createNewSessionView({ state, $, onSelectProject, onAddProject, 
     });
   }
   function sync() {
-    const composing = !state.selected;
+    const composing = !state.selected && !state.localMessages.length;
     placeComposer(composing);
     const newSession = $("#new-conversation");
     if (composing) newSession.setAttribute("aria-current", "page");

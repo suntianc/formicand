@@ -3,6 +3,7 @@ import { ui } from "../ui/language.js";
 import { applyMainParkEvent, mergeRuntimeEvents, streamRecordKey } from "../conversation.js";
 import { createCoalescedRead } from "./coalesced-read.js";
 import { conversationTitle } from "./work-title.js";
+import { messageUploads } from "./session-files.js";
 
 export const workspaceDisplayName = (value) => {
   const raw = String(value || "");
@@ -419,15 +420,23 @@ export function createSessionCatalog({
       state.workspaceLabel = workspaceDisplayName(state.workspacePath);
       const savedUsers = (detail.messages || []).filter((message) => message.role === "user").length;
       const localCount = state.localMessages.length;
-      state.localMessages = state.localMessages.filter(
-        (message) =>
-          message.taskId === taskId &&
-          (message.interjected
-            ? !(detail.messages || []).some((saved) => saved.id === message.id)
-            : message.savedUserTail !== undefined
-              ? latestSavedUser(detail.messages) === message.savedUserTail
-              : savedUsers <= message.savedUsers)
-      );
+      state.localMessages = state.localMessages.filter((message) => {
+        if (message.taskId !== taskId) return false;
+        if (message.interjected && message.id)
+          return !detail.messages?.some((saved) => saved.id === message.id);
+        // Counts can advance for an unrelated turn, including another pending send.
+        if (message.localUploads?.length)
+          return !detail.messages?.some((saved) => {
+            const files = messageUploads(saved);
+            return (
+              files.length === message.localUploads.length &&
+              files.every((file, i) => file.uploadId === message.localUploads[i].uploadId)
+            );
+          });
+        return message.savedUserTail !== undefined
+          ? latestSavedUser(detail.messages) === message.savedUserTail
+          : savedUsers <= message.savedUsers;
+      });
       if (
         !poll ||
         state.localMessages.length !== localCount ||
