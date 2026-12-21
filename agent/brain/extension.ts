@@ -12,6 +12,8 @@ import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
 import { WEB_RESEARCH_GUIDANCE, webToolGuidance } from "../../src/kit/web/web-guidance.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
 import type { WebToolOptions } from "../../src/kit/web/web-tools.js";
+import { ISOLATED_BROWSER_TOOLS, registerIsolatedBrowser } from "../../src/kit/browser/browser-tools.js";
+import { registerFileSearch } from "./file-search.js";
 import { COMPUTER_TOOLS, registerComputer } from "./computer.js";
 import { brainToolRefusal } from "./guard.js";
 import {
@@ -52,6 +54,7 @@ const OWN_TOOLS = [
   "remove_mcp_server",
   ...HISTORY_TOOLS,
   ...COMPUTER_TOOLS,
+  ...ISOLATED_BROWSER_TOOLS,
   "browser_handoff"
 ];
 /** Tools Pi's MCP support adds, kept when the brain sets its tools. */
@@ -114,10 +117,13 @@ export default async function brainExtension(pi: ExtensionAPI) {
   // Its own session only: the way back to results cleared or archived and to windows left behind.
   registerHistoryTools(pi);
   registerAttachmentTool(pi, home, settings.images);
+  registerFileSearch(pi, work);
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
   registerSetupTools(pi, home, work);
   registerComputer(pi, home, work);
+  const browser = registerIsolatedBrowser(pi, work, settings.images);
+  pi.on("session_shutdown", () => browser.dispose());
   for (const problem of await registerBrainMcp(pi, home, mcpSecrets))
     console.error(`MCP 服务未能注册：${problem}`);
   // A failing server's error can echo the secret it was started with.
@@ -132,7 +138,8 @@ export default async function brainExtension(pi: ExtensionAPI) {
           }
         : undefined
     );
-  pi.on("session_start", () => {
+  pi.on("session_start", async (event) => {
+    if (event.reason !== "startup") await browser.reset();
     const mcp = pi.getActiveTools().filter((name) => MCP_TOOL.test(name));
     // browser_handoff exists only where the extension's host does (macOS and Windows).
     const own = OWN_TOOLS.filter((name) => pi.getAllTools().some((tool) => tool.name === name));

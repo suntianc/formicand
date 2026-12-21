@@ -1,6 +1,5 @@
 /* Attachments share the work surface and the composer’s native focus treatment. */
 .att-row,
-.att-entry,
 .att-paths [role="option"] {
   display: flex;
   align-items: center;
@@ -21,16 +20,21 @@
     border-color var(--motion-fast),
     background-color var(--motion-fast);
 }
+a.att-open,
+a.att-row {
+  text-decoration: none;
+  color: inherit;
+}
+a.att-row,
 button.att-row,
 .att-row button,
 .att-toggle,
 .att-more,
-.att-entry,
 .att-picker button,
 .att-paths [role="option"] {
   cursor: pointer;
 }
-.att-row:is(button:hover, :focus-visible, :focus-within, :has(button:hover)) {
+.att-row:is(button:hover, a:hover, :focus-visible, :focus-within, :has(button:hover, a:hover)) {
   border-color: color-mix(in srgb, var(--color-text-3) 64%, var(--color-line));
   background: var(--color-raised);
 }
@@ -220,6 +224,9 @@ button.att-row,
   gap: 6px;
   grid-template-columns: minmax(0, 1fr);
 }
+.att-row[data-queen-download]:disabled .att-open-icon {
+  display: none;
+}
 .att-row .att-open-icon {
   width: 15px;
   height: 15px;
@@ -361,8 +368,7 @@ button.att-row,
 }
 .att-drafts button,
 .att-picker button,
-.att-paths button,
-.att-entry {
+.att-paths button {
   background: transparent;
   color: inherit;
   border: 0;
@@ -491,8 +497,7 @@ button.att-row,
   min-width: min(184px, 100%);
 }
 .att-picker button,
-.att-paths [role="option"],
-.att-entry {
+.att-paths [role="option"] {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -503,13 +508,11 @@ button.att-row,
   text-align: left;
 }
 .att-picker button:is(:hover, :focus-visible),
-.att-paths [role="option"]:is(:hover, [aria-selected="true"]),
-.att-entry:hover {
+.att-paths [role="option"]:is(:hover, [aria-selected="true"]) {
   background: var(--color-raised);
 }
 .att-picker .ui-icon,
-.att-paths button .ui-icon,
-.att-entry > .ui-icon:last-child {
+.att-paths button .ui-icon {
   width: 16px;
   height: 16px;
   color: var(--color-text-2);
@@ -526,8 +529,7 @@ button.att-row,
   background: var(--color-surface-3);
   border-radius: 8px;
 }
-.att-paths [role="option"] > span:nth-child(2),
-.att-entry > span:nth-child(2) {
+.att-paths [role="option"] > span:nth-child(2) {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -555,10 +557,12 @@ button.att-row,
   height: 19px;
 }
 
-/* Preview on the paired Queen, archive rows and media actions. */
+/* Preview on the paired Queen and media actions. */
 .att-modal {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   padding: 20px;
   background: var(--color-veil);
+  backdrop-filter: none;
 }
 .att-modal > section {
   display: flex;
@@ -566,6 +570,7 @@ button.att-row,
   width: min(740px, 100%);
   height: min(740px, 90dvh);
   max-width: 100%;
+  max-height: 100%;
   border: 1px solid var(--color-line);
   border-radius: 20px;
   overflow: hidden;
@@ -633,14 +638,6 @@ button.att-row,
   font-size: 13px;
   overflow-wrap: anywhere;
   min-width: 48px;
-}
-.att-inspector .att-entry {
-  border-bottom: 1px solid var(--color-line);
-  color: var(--color-text);
-}
-.att-inspector .att-entry small {
-  font-size: 12px;
-  color: var(--color-text-3);
 }
 .att-inspector .att-section-image {
   display: block;

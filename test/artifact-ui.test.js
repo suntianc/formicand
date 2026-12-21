@@ -71,13 +71,14 @@ test("only explicit text previews expose text and truncation to the viewer", () 
   });
   assert.equal(preview.content, "# Partial report");
   assert.equal(preview.truncated, true);
-  for (const previewKind of ["pdf", "image", "download", "unknown", undefined]) {
+  for (const previewKind of ["pdf", "image", "download", "archive", "unknown", undefined]) {
     const binary = normalizeArtifactPreview({
       previewKind,
       content: "PK\u0003\u0004binary",
       truncated: true
     });
     assert.equal(binary.content, undefined);
+    if (previewKind === "archive") assert.equal(binary.previewKind, "download");
     assert.equal(binary.truncated, false);
   }
 });

@@ -103,8 +103,8 @@ Maestro 有问题时，点输入框上方的「回答」。你可以先收起选
 
 - **阅读和查找**。拖动分隔线调整宽度，双击复位。在阅读区按 `⌘F` 或 `Ctrl+F` 查找文字。切换文件再回来，会恢复阅读位置。窄窗口按 `Esc` 回到对话。
 - **预览和源码**。Markdown、静态 HTML、CSV、TSV 和 Mermaid 可以切换源码。HTML 保留文件内的样式，禁用脚本和外部资源。Markdown 链接显示站点图标。
-- **文档和图片**。可预览图片、PDF、文本、代码、单栏 Word 文档（`.docx`）和只读 Excel 工作表（`.xlsx`）。PowerPoint（`.pptx`）预览提取的文字。Word 和 Excel 文件超过 20 MiB 或无法排版时，可查看提取的文字或下载原件。按住 `⌘` 或 `Ctrl` 点击文件链接可用系统默认应用打开。
-- **附件**。普通拖放、选择或粘贴文件会保存副本。要读取本机原件，在 `+` 菜单选择引用，或按住 `Option` / `Alt` 拖入文件。拖入文件夹仅引用目录清单。Maestro 每条最多 10 个附件，单个 25 MiB，合计 100 MiB。支持[补丁、笔记本、压缩包、音视频等格式](.pi/skills/formicand-docs/references/workspace-ui.md#可以读哪些附件)。部分格式需在执行端[安装本地解析工具](docs/development.md#附件读取)。
+- **文档和图片**。可预览图片、PDF、文本、代码、单栏 Word 文档（`.docx`）和只读 Excel 工作表（`.xlsx`）。内置 PDF 预览支持最大 128 MiB 的文件。需要密码的 PDF 请用其他应用打开。PowerPoint（`.pptx`）预览提取的文字。Word 和 Excel 文件超过 20 MiB 或无法排版时，可查看提取的文字或下载原件。按住 `⌘` 或 `Ctrl` 点击文件链接可用系统默认应用打开。
+- **附件**。普通拖放、选择或粘贴文件会保存副本。要读取本机原件，在 `+` 菜单选择引用，或按住 `Option` / `Alt` 拖入文件。拖入文件夹仅引用目录清单。Maestro 每条最多 10 个附件，单个 25 MiB，合计 100 MiB。支持[补丁、笔记本、压缩包、音视频等格式](.pi/skills/formicand-docs/references/workspace-ui.md#可以读哪些附件)。Maestro 和 Queen 都内置 PDF 预览与正文提取、Office 正文读取、图片转换和文件搜索。压缩包卡片只下载原件，可让 Agent 列目录、读文件。音视频抽帧与转写需[本地工具](docs/development.md#附件读取)。
 
 ## Formicand Queen
 
@@ -260,7 +260,7 @@ Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史
 
 ### 浏览器
 
-- **隔离浏览器**使用独立的临时 Chromium，默认不读取你的登录状态。若缺少浏览器，可设置 `FORMICAND_BROWSER_EXECUTABLE`，或运行 `npx --yes --package=playwright-core@1.63.0 playwright-core install chromium`。
+- **隔离浏览器**。Formicand 和 Queen 都随包提供 Chromium，使用独立的临时会话，不读取个人浏览器的登录状态。
 - **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。普通操作在独立标签组的后台副本中进行，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
 - **读取当前页**时，支持原页读取的扩展可以直接读取主文档当前可见的正文、选区或你点名的普通草稿字段。连接后无需逐个标签页确认。原页保持只读，未保存的内容不会同步到按网址打开的副本。读取结果可能进入模型请求和会话记录，详见[扩展隐私政策](docs/browser-extension-privacy.md#简体中文)。
 - **连续操作**时，Maestro 可以在一次脚本调用中填写多个字段、按完整名称回读工作页上的普通文本框或单选下拉框，再按完整或部分名称等待目标控件出现。等待控件时，支持变化通知的扩展可在工作页更新后提前复查。局部查询漏掉相邻控件时，脚本会在原范围内补查一次。点击按钮后若页面仍显示旧内容或按钮暂时禁用，脚本可再读一次页面，不会重复点击。

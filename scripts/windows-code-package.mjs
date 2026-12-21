@@ -100,7 +100,7 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
       if (!entry.isFile()) throw new Error("Unexpected link in Windows package: " + name);
       const member = name.startsWith(appPrefix) ? name.slice(appPrefix.length) : undefined;
       const file = join(appOutDir, name);
-      const dependency = member?.startsWith("node_modules/");
+      const dependency = member?.startsWith("node_modules/") || member?.startsWith("chromium/");
       if (member && !dependency && !bootstrap.has(member) && !/\.(exe|node|dll)$/i.test(member)) {
         // A desktop rollback must still be able to open the user's persistent state.
         if (member.startsWith("dist/src/storage/"))

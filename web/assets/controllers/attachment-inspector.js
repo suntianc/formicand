@@ -1,9 +1,6 @@
 import { attachmentPatch } from "./attachment-patch.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { icon } from "../ui/icons.js";
-import { fileSymbol } from "../ui/attachment-cards.js";
-import { formatArtifactSize } from "../artifacts.js";
 
 const button = (action, label, disabled = false) =>
   `<button type="button" class="app-button is-secondary" data-inspect="${action}"${disabled ? " disabled" : ""}>${esc(label)}</button>`;
@@ -30,21 +27,6 @@ function transcript(text) {
   return `<div class="att-transcript">${rows.join("")}</div>`;
 }
 function renderSection(result, params) {
-  if (result.entries) {
-    const start = params.start ?? 0;
-    const rows = result.entries.map(
-      (item) =>
-        `<button type="button" class="att-entry" data-att-entry="${esc(item.name)}">${fileSymbol(item)}<span>${esc(item.name)}</span><small>${esc(formatArtifactSize(item.size))}</small>${icon("chevron-right")}</button>`
-    );
-    const pager =
-      result.count > 100
-        ? button("back", ui("上一页"), !start) + button("forward", ui("下一页"), start + 100 >= result.count)
-        : "";
-    return `<div class="att-section-tools"><strong>${ui("共 {n} 个文件").replace("{n}", String(result.count))}</strong>${pager}</div>${rows.join("")}`;
-  }
-  const back = params.entry
-    ? button("root", ui("返回文件列表")) + `<strong>${esc(params.entry)}</strong>`
-    : "";
   const page = params.page ?? 1;
   const pages =
     result.pages > 1
@@ -53,25 +35,22 @@ function renderSection(result, params) {
         button("next", ui("下一页"), page >= result.pages)
       : "";
   const media = result.image
-    ? `<img class="att-section-image" src="${esc(imageSource(result))}" alt="${esc(params.entry || result.file?.name || ui("附件预览"))}">`
+    ? `<img class="att-section-image" src="${esc(imageSource(result))}" alt="${esc(result.file?.name || ui("附件预览"))}">`
     : "";
-  const patch = /\.(diff|patch)$/i.test(params.entry || result.file?.name)
-    ? attachmentPatch(result.text)
-    : "";
+  const patch = /\.(diff|patch)$/i.test(result.file?.name) ? attachmentPatch(result.text) : "";
   const label = result.cellType ? `<strong>${esc(result.cellType)}</strong>` : "";
   const copy =
     patch ||
     (result.text ? (params.transcribe ? transcript(result.text) : `<pre>${esc(result.text)}</pre>`) : "");
   const more = result.nextOffset != null ? button("more", ui("继续阅读")) : "";
   const next = result.nextTime != null ? button("continue", ui("转写下一段")) : "";
-  return `${back || pages || label ? `<div class="att-section-tools">${back}${label}${pages}</div>` : ""}${media}${copy || (!media ? `<p>${ui("没有可显示的内容")}</p>` : "")}${more}${next}`;
+  return `${pages || label ? `<div class="att-section-tools">${label}${pages}</div>` : ""}${media}${copy || (!media ? `<p>${ui("没有可显示的内容")}</p>` : "")}${more}${next}`;
 }
 
 /** Shared by the Main drawer and Queen preview. Keep the player mounted while another section loads. */
 export function mountInspector(node, { initial, query = {}, read, source, kind }) {
   let result = initial;
   let params = query;
-  let listing;
   let controller;
   const playable = ["video", "audio"].includes(kind);
   node.classList.add("att-inspector");
@@ -111,21 +90,16 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
       body.innerHTML = markup;
       if (!append) node.scrollTop = 0;
     } catch (error) {
-      if (!current.signal.aborted) failure(error.message);
+      if (!current.signal.aborted) failure(ui(error.message));
     }
   }
   node.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;
-    const { attEntry, inspect, attSeek } = target.dataset;
+    const { inspect, attSeek } = target.dataset;
     if (attSeek !== undefined && media) {
       media.currentTime = Number(attSeek);
       media.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    if (attEntry) {
-      listing = { result, params, scroll: node.scrollTop, entry: attEntry };
-      void load({ entry: attEntry, ...(/\.pdf$/i.test(attEntry) ? { render: 1, page: 1 } : {}) });
       return;
     }
     const time = Math.floor((media?.currentTime || 0) * 100) / 100;
@@ -141,22 +115,6 @@ export function mountInspector(node, { initial, query = {}, read, source, kind }
         break;
       case "more":
         void load({ ...params, offset: result.nextOffset }, true);
-        break;
-      case "root":
-        controller?.abort();
-        result = listing.result;
-        params = listing.params;
-        body.innerHTML = renderSection(result, params);
-        status.hidden = true;
-        node.scrollTop = listing.scroll;
-        body
-          .querySelector('[data-att-entry="' + CSS.escape(listing.entry) + '"]')
-          ?.focus({ preventScroll: true });
-        listing = undefined;
-        break;
-      case "back":
-      case "forward":
-        void load({ start: (params.start ?? 0) + (inspect === "back" ? -100 : 100) });
         break;
       case "prev":
       case "next":

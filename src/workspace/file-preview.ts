@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { renderPdfPage } from "../kit/attachments/pdf-page.js";
 import { extractDocument } from "./input-reader.js";
 import { mimeTypeOf, previewKindOf, type PreviewKind } from "./file-types.js";
 
@@ -44,22 +45,12 @@ export async function readFilePreview(input: {
   const base = { mimeType, size: input.size, truncated: false };
   if (kind === "pdf") {
     if (input.page === undefined) return { ...base, previewKind: "pdf" };
-    const rendered = await extractDocument(
-      input.absolutePath,
-      {
-        page: input.page,
-        render: true,
-        harnessRoot: input.harnessRoot
-      },
-      input.bytes
-    );
-    return {
-      ...base,
-      previewKind: "pdf",
-      ...(rendered.image ? { image: rendered.image } : {}),
-      ...(rendered.page === undefined ? {} : { page: rendered.page }),
-      ...(rendered.pages === undefined ? {} : { pages: rendered.pages })
-    };
+    const rendered = await renderPdfPage({
+      source: input.bytes ?? input.absolutePath,
+      page: input.page,
+      target: "preview"
+    });
+    return { ...base, previewKind: "pdf", ...rendered };
   }
   if (kind === "image" || kind === "download") return { ...base, previewKind: kind };
   if (kind === "office") {
@@ -79,7 +70,7 @@ export async function readFilePreview(input: {
         truncated: extracted.nextOffset !== null && extracted.nextOffset !== undefined
       };
     } catch (error) {
-      // A damaged file, or a machine without the parser, still downloads.
+      // A damaged or unsupported document still downloads.
       return { ...base, previewKind: "download", notice: (error as Error).message };
     }
   }

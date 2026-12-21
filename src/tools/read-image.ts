@@ -3,6 +3,8 @@ import { open, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { containsFilePath } from "../kit/file-path.js";
+import { attachmentFormat } from "../kit/attachments/formats.js";
+import { convertToPng, needsImageConversion } from "../kit/attachments/image.js";
 import {
   createImageArchive,
   type ImageMapping,
@@ -122,7 +124,9 @@ export function createImageTools(options: ImageReaderOptions) {
       if (!containsFilePath(root, path)) throw new Error("Image path escapes its allowed root");
     }
     assertImageActive(signal);
-    const mimeType = imageMimeType(extname(path));
+    const sourceMime = attachmentFormat(path)?.mimeType;
+    const convert = sourceMime && needsImageConversion(sourceMime);
+    const mimeType = convert ? "image/png" : imageMimeType(extname(path));
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     let data: Buffer;
     try {
@@ -142,6 +146,7 @@ export function createImageTools(options: ImageReaderOptions) {
     } finally {
       await handle.close();
     }
+    if (convert) data = await convertToPng(data, sourceMime);
     inspectImage(data, mimeType, limit);
     assertImageActive(signal);
     return {
@@ -243,7 +248,7 @@ export function createImageTools(options: ImageReaderOptions) {
   return {
     read_image: {
       executionMode: "parallel" as const,
-      description: `Inspect local PNG, JPEG, GIF or WebP files, or reread a historical Task imageRef. Use paths:[...] for one image or an ordered comparison of up to four (20 MiB total), or imageRef alone. ${direct} Paths are relative to scope=${workScope} or the shared Task (scope=task). Historical pixels do not authorize Computer Use actions.`,
+      description: `Inspect local PNG, JPEG, GIF, WebP, HEIC, HEIF or AVIF files, or reread a historical Task imageRef. Use paths:[...] for one image or an ordered comparison of up to four (20 MiB total), or imageRef alone. ${direct} Paths are relative to scope=${workScope} or the shared Task (scope=task). Historical pixels do not authorize Computer Use actions.`,
       parameters: {
         ...sourceSchema,
         properties: {

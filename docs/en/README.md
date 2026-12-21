@@ -27,7 +27,7 @@ On Windows 11 x64, the installer registers the browser host for the current user
 
 With an image-capable model, `screenshot` captures the background viewport at one image pixel per CSS pixel. Use its `shotId` once within 30 seconds for `click_at` or `drag`. Intervening input requires a fresh screenshot. Use `upload` on a file field or its chooser button for 1–10 project or Task files totaling up to 20 MB. When an action returns an alert, confirm or prompt, answer with `dialog` to continue on that page. To save a download, set `expectDownload: true` on `click` or `click_at`. After copying the file (up to 20 MB) into the Task’s `visual/downloads/`, the extension removes that file and its browser download entry.
 
-Formicand opens a throwaway Chromium per task, fully separate from the user's browser: no bookmarks, cookies or logins are read. The tools are `browser_open`, `browser_observe`, `browser_act`, `browser_wait` and `browser_close`.
+Formicand and Queen include Chromium. Each isolated session starts with a temporary profile and has no access to personal browser cookies, bookmarks or logins. The tools are `browser_open`, `browser_observe`, `browser_act`, `browser_wait` and `browser_close`.
 
 - **Find elements** by role, label, text or `testId`. Targets and scopes accept Playwright `getByRole` roles, including `rowheader`, `navigation` and `toolbar`. Use `getByRole("combobox")` for the only dropdown in scope or `getByRole("combobox", {name:"Sort by"})` to match its exact name. Role names, labels and text match exactly by default. For a case-insensitive substring use `getByText("processing", {exact:false})` or set `exact:false` on the corresponding target or scope. Test IDs always match exactly. `getByLabel("Sort by")` also handles a dropdown wrapped by its label. Each action needs one matching element. A missing target can appear within `timeoutMs`. Several matches raise `ambiguous_target`. Narrow the search with a container `scope` or `nth`. Navigation or replacement of the selected scope stops the pending input. CSS selectors and running arbitrary code in the page are not supported.
 - **Frames** come from the page observation. Use `tab.frame(frame.frameId)` or a top-level `frameId` for semantic actions, element waits and ARIA feedback in that frame. An explicit `target.frameId` overrides the search frame. If an existing call acts on the parent while reading a child, set `target.frameId` to the main frame ID.
@@ -45,13 +45,7 @@ Formicand opens a throwaway Chromium per task, fully separate from the user's br
 - **Logins** last only while that throwaway browser lives. Closing, cancelling or restarting means logging in again.
 - At most 8 pages per task in a 1280×800 window.
 
-Windows can use an installed Edge or Chrome executable for the isolated session. If no supported executable is available, the tools print the Chromium install command:
-
-```sh
-npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
-```
-
-`FORMICAND_BROWSER_EXECUTABLE` points at another browser path.
+The installed apps use the included headless browser. For a custom executable, set `FORMICAND_BROWSER_EXECUTABLE` to its absolute path on the machine running the Agent.
 
 ### Native windows
 

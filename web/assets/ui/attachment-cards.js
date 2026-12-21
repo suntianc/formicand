@@ -100,9 +100,25 @@ function picture(file, queen) {
   if (!file.uploadId) return fileSymbol(file);
   return `<img class="attachment-chip-icon" data-upload-src="${esc(file.uploadId)}" ${/\.(heic|heif|avif)$/i.test(file.name) ? "data-convert" : ""} alt="" draggable="false" />`;
 }
-function previewAttributes(file, queen) {
-  if (queen) return file.path ? `data-queen-preview="${esc(file.path)}"` : "";
-  return file.uploadId ? `data-upload-preview="${esc(file.uploadId)}"` : "";
+function cardAction(file, queen) {
+  const path = queen ? file.path : file.uploadId;
+  if (!path) return { tag: "span", attrs: "", action: "" };
+  if (attachmentType(file).kind === "archive") {
+    const label = esc(ui`下载 ${file.name}`);
+    return {
+      tag: queen ? "button" : "a",
+      attrs: queen
+        ? `type="button" data-queen-download="${esc(path)}" aria-label="${label}"`
+        : `href="/api/uploads/${encodeURIComponent(path)}" download="${esc(file.name)}" aria-label="${label}"`,
+      action: "download"
+    };
+  }
+  const attribute = queen ? "data-queen-preview" : "data-upload-preview";
+  return {
+    tag: "button",
+    attrs: `type="button" ${attribute}="${esc(path)}" aria-label="${esc(ui`预览 ${file.name}`)}"`,
+    action: "arrow-up-right"
+  };
 }
 function details(file, queen, draft) {
   const image = attachmentType(file).kind === "image";
@@ -110,19 +126,17 @@ function details(file, queen, draft) {
   return `${image ? picture(file, queen) : fileSymbol(file)}<span class="att-caption"><span class="attachment-name">${nameParts(file.name)}</span><small>${label}</small>${file.progress !== undefined ? `<progress data-upload-progress max="100" value="${file.progress}"></progress>` : ""}</span>`;
 }
 export function draftCard(file, queen, key, actions) {
-  const attrs = previewAttributes(file, queen);
-  const tag = attrs ? "button" : "span";
+  const { tag, attrs } = cardAction(file, queen);
   return `<div data-view-key="${esc(key)}" class="attachment-chip att-row${file.error ? " att-failed" : ""}${file.waiting ? " att-waiting" : ""}">
-    <${tag} ${attrs ? `type="button" ${attrs} aria-label="${esc(ui`预览 ${file.name}`)}"` : ""} class="att-open" title="${esc(file.error || file.name)}">${details(file, queen, true)}</${tag}>${actions}
+    <${tag} ${attrs} class="att-open" title="${esc(file.error || file.name)}">${details(file, queen, true)}</${tag}>${actions}
   </div>`;
 }
 function sentCard(file, queen, images, extra = 0) {
-  const attrs = previewAttributes(file, queen);
-  const tag = attrs ? "button" : "span";
+  const { tag, attrs, action } = cardAction(file, queen);
   const content = images
     ? `${picture(file, queen)}<span class="att-alt">${esc(file.name)}</span>${extra ? `<b class="att-count">+${extra}</b>` : ""}`
-    : `${details(file, queen, false)}${attrs ? icon("arrow-up-right", "att-open-icon") : ""}`;
-  return `<${tag} class="upload-card att-row${images ? " is-image" : ""}" title="${esc(file.name)}" ${attrs ? `type="button" ${attrs} aria-label="${esc(ui`预览 ${file.name}`)}"` : ""}>${content}</${tag}>`;
+    : `${details(file, queen, false)}${action ? icon(action, "att-open-icon") : ""}`;
+  return `<${tag} class="upload-card att-row${images ? " is-image" : ""}" title="${esc(file.name)}" ${attrs}>${content}</${tag}>`;
 }
 export function sentAttachments(files, queen = false) {
   if (!files?.length) return "";

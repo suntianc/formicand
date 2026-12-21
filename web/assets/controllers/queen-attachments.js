@@ -28,7 +28,8 @@ export function createQueenAttachments({
     Boolean(
       agent?.localReferences && client.reference && enabled() && agentOffers(features, "local-references")
     );
-  const preview = createQueenPreview({ pane, client, canRead, showToast });
+  const canDownload = () => enabled() && agentOffers(features, "archive-download");
+  const preview = createQueenPreview({ pane, client, canRead, canDownload, showToast });
   const cards = createDraftCards({
     strip,
     input,

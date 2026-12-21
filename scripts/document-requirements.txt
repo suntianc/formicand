@@ -1,11 +1,9 @@
-# Document attachment extraction and PDF rendering; verified with Python 3.11.
+# Python 3.11 fixture generation for the input-files tests. The apps bundle document and image readers.
 PyMuPDF==1.26.5
-pypdf==6.12.2
 python-docx==1.2.0
 python-pptx==1.0.2
 openpyxl==3.1.5
 Pillow==13.0.0
 pillow-heif==1.9.0
-striprtf==0.0.35
 # Optional offline transcription, configure FORMICAND_WHISPER_MODEL with a local GGML file.
 pywhispercpp==1.5.1

@@ -10,8 +10,8 @@ import {
   seedAssistantMessage
 } from "./p45-requirement-fixture.js";
 
-async function withReader(page, run) {
-  const dashboard = await startConfiguredDashboard({ defaultProject: false });
+async function withReader(page, run, env) {
+  const dashboard = await startConfiguredDashboard({ defaultProject: false, env });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
@@ -526,6 +526,32 @@ test("不同窗口宽度保持可操作，阅读、进度面板和对话互切�
     await expect(page.locator("#agent-pane")).toBeVisible();
     await expect(input).toHaveValue("保留输入");
   });
+});
+
+test("没有 Python 时提示损坏的 PDF，随后能预览项目里的正常 PDF", async ({ page }) => {
+  await withReader(
+    page,
+    async ({ directory, seed, start, drawer }) => {
+      await page.setContent("<p>Project document</p>");
+      await writeFile(join(directory, "项目.pdf"), await page.pdf());
+      const broken = Buffer.from("%PDF-1.4 broken");
+      await seed("损坏.pdf", broken);
+      await start();
+      await page.locator("#files-pane-toggle").click();
+      await drawer.locator('[data-artifact="损坏.pdf"]').click();
+      await expect(drawer.getByText("PDF 已损坏或格式不正确。")).toBeVisible();
+      const download = page.waitForEvent("download");
+      await drawer.locator("a[download]").click();
+      expect(await readFile(await (await download).path())).toEqual(broken);
+      await drawer.locator("[data-reader-files]").click();
+      await drawer.locator('[data-scope="project"]').click();
+      await drawer.locator('[data-project="项目.pdf"]').click();
+      const image = drawer.locator(".drawer-pdf-page img");
+      await expect(image).toHaveAttribute("alt", "1 / 1");
+      await expect.poll(() => image.evaluate((node) => node.naturalWidth)).toBeGreaterThan(100);
+    },
+    { FORMICAND_PYTHON: "formicand-test-no-python" }
+  );
 });
 
 test("PDF 按需读页，重新打开回到原页，下载保持原文件", async ({ page }) => {

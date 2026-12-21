@@ -174,7 +174,7 @@ test("the code map links the capability implementations", async () => {
   const map = await readFile("docs/development.md", "utf8");
   for (const file of [
     "src/tools/read-image.ts",
-    "src/gui/browser-contracts.ts",
+    "src/kit/browser/browser-contracts.ts",
     ".pi/runtime/tools/browser-use.ts",
     "src/tools/cua-script-guest.js"
   ])

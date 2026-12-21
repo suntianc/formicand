@@ -78,6 +78,15 @@ export default {
   找不到这个文件: "File not found",
   "PDF 翻页": "PDF pages",
   "无法预览这个 PDF。": "This PDF can’t be previewed.",
+  "PDF 已损坏或格式不正确。": "This PDF is damaged or invalid.",
+  "此 PDF 需要密码，请用其他应用打开。": "This PDF requires a password. Open it in another app.",
+  "此 PDF 的加密方式不受支持，请用其他应用打开。":
+    "This PDF uses unsupported encryption. Open it in another app.",
+  "无法读取 PDF，请检查文件是否仍可访问。":
+    "Couldn’t read this PDF. Check that the file is still accessible.",
+  "PDF 页码超出范围。": "The page number is outside this PDF’s page range.",
+  "PDF 超过 128 MiB，请用其他应用打开。": "This PDF exceeds 128 MiB. Open it in another app.",
+  "PDF 预览超时，请用其他应用打开。": "The PDF preview timed out. Open it in another app.",
   " 个同名文件": " matching files",
   选择打开方式: "Choose an app",
   默认应用: "Default app",

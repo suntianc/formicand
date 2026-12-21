@@ -78,10 +78,10 @@
 
 - **文本和工程文件**。支持 UTF-8 文本、Markdown、日志、CSV/TSV、JSON/YAML、SQL、SVG 源码，以及 Python、JavaScript/TypeScript、Go、Rust、Java、C/C++、C#、Kotlin、Swift、Vue、SCSS 等代码。可直接选 Dockerfile、Makefile 和 `.gitignore`。DIFF、PATCH 按文件显示增删和行号，IPYNB 按单元显示源码，跳过运行输出。
 - **文档和图片**。可读 PDF、DOCX、PPTX、XLSX、RTF、DOC、XLS、PPT、ODT、ODS，以及 PNG、JPG/JPEG、WebP、GIF、HEIC/HEIF、AVIF。读图片或扫描件的画面要用支持视觉的模型。
-- **压缩包**。ZIP、TAR.GZ 和 TGZ 先列清单，点条目再读内容。展开后合计最多 128 MiB，单项 25 MiB，最多 2,048 项。不展开嵌套包、加密文件或符号链接。
+- **压缩包**。ZIP、TAR.GZ 和 TGZ 卡片只提供原件下载。可让 Maestro 或 Queen 列出文件，再读取指定条目。展开后合计最多 128 MiB，单项 25 MiB，最多 2,048 项。不展开嵌套包、加密文件或符号链接。
 - **录音和录屏**。MP3、M4A、WAV、MP4、MOV、WebM 可定位播放，视频可以「查看当前帧」。选「从此处转写」每次读取最多 60 秒，结果带时间，点「转写下一段」继续。
 
-文档、图片转换和媒体处理在运行 Maestro 的电脑上完成。旧版 Office 转换用 LibreOffice，音视频处理用 FFmpeg，转写还需本地 Whisper 模型。解析工具缺失时查看卡片提示，或下载原件用系统应用打开。
+Maestro 和 Queen 都内置 PDF 预览与正文提取、Office 正文提取、图片转换和文件搜索。音视频信息与视频取帧需要执行端的 Python 和 FFmpeg，转写还要装转写库和本地 Whisper 模型。连接远程 Queen 时，在运行 Queen 的电脑上准备这些工具。
 
 ## 布局与观测
 

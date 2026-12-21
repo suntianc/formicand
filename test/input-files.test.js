@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createImageTools } from "../dist/src/tools/read-image.js";
 import {
   InputStore,
   readTaskInput,
@@ -303,6 +304,10 @@ for extension in ["odt","ods"]:
     if (name.startsWith("image")) {
       assert.equal(result.mimeType, "image/png");
       assert.equal(Buffer.from(result.image, "base64").readUInt32BE(16), 32);
+      const tools = createImageTools({ rootDirectory: root, supportsImages: true });
+      const inspected = await tools.read_image.execute({ path: name });
+      assert.equal(inspected.details.mimeType, "image/png");
+      assert.equal(inspected.content[1].data, result.image);
       await assert.rejects(readStoredDocument(input, {}), /模型不支持图片/);
     } else assert.match(result.text, /First paragraph\nData/);
     assert.deepEqual((await store.read(file.uploadId)).bytes, bytes);

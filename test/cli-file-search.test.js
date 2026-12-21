@@ -7,7 +7,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { findFiles, grepFiles, runDiskSearch, runFileSearch } from "../scripts/file-search.mjs";
+import { findFiles, grepFiles, runDiskSearch, runFileSearch } from "../dist/src/kit/search/file-search.mjs";
 import { installSearchToolAdapters, parseSearchToolArguments } from "../scripts/search-tool-adapter.mjs";
 
 const exec = promisify(execFile);

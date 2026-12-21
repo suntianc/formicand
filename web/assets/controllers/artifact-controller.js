@@ -586,9 +586,10 @@ export function createArtifactController({
       return `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
         name
       )}`}</strong></div>`;
-    // Without a rendered page (no PDF parser here, or a damaged file) the header's Open and Download remain.
-    if (entry.status === "error" || !entry.image)
-      return `<div class="drawer-state"><strong>${esc(name)}</strong><p>${ui("无法预览这个 PDF。")}</p></div>`;
+    if (entry.status === "error" || !entry.image) {
+      const notice = entry.status === "error" ? "无法读取 PDF，请检查文件是否仍可访问。" : entry.notice;
+      return `<div class="drawer-state"><strong>${esc(name)}</strong><p>${esc(ui(notice || "无法预览这个 PDF。"))}</p></div>`;
+    }
     const pages = Number(entry.pages) || 1;
     const pager =
       pages > 1
@@ -813,7 +814,7 @@ export function createArtifactController({
       content = `<div class="drawer-state is-error" role="alert"><strong>${ui("文件读取失败")}</strong><p>${esc(
         cached.mediaError || cached.error || ui("未知错误")
       )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
-    else if (["archive", "video", "audio", "notebook"].includes(cached.previewKind))
+    else if (["video", "audio", "notebook"].includes(cached.previewKind))
       content = "<div data-attachment-inspector></div>";
     else if (pdf) content = renderPdf(pdfState, info.position.page + 1, title);
     else

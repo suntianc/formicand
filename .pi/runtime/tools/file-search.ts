@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { IndexedFileSearch } from "../../../dist/src/runtime/indexed-file-search.js";
-import { assertPattern, resultLimit, runDiskSearch } from "../../../scripts/file-search.mjs";
+import { assertPattern, resultLimit, runDiskSearch } from "../../../dist/src/kit/search/file-search.mjs";
 
 interface SearchDetails {
   resultLimitReached?: number;

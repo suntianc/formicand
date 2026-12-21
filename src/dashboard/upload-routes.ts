@@ -25,19 +25,14 @@ export async function handleUploadRequest(
     const page = url.searchParams.get("page");
     const raw = `/api/uploads/${file.uploadId}`;
     const notebook = file.kind === "text" && /\.ipynb$/i.test(file.name);
-    if (notebook || ["archive", "audio", "video", "directory"].includes(file.kind)) {
+    if (notebook || ["audio", "video", "directory"].includes(file.kind)) {
       const result =
         file.kind === "directory"
           ? { previewKind: "text", content: bytes.toString("utf8") }
           : {
               previewKind: notebook ? "notebook" : file.kind,
               ...(await attachmentPreview(input, url.searchParams).catch((error: unknown) => {
-                if (
-                  notebook ||
-                  file.kind === "archive" ||
-                  url.searchParams.has("render") ||
-                  url.searchParams.has("transcribe")
-                )
+                if (notebook || url.searchParams.has("render") || url.searchParams.has("transcribe"))
                   throw error;
                 return { notice: (error as Error).message };
               }))

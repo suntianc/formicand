@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BrowserUse } from "../dist/src/gui/browser-use.js";
+import { BrowserUse } from "../dist/src/kit/browser/browser-use.js";
 import { browserFixture, browserTestOptions } from "./browser-fixture.mjs";
 import { CuaScriptController } from "../dist/src/tools/cua-script.js";
 

@@ -40,6 +40,8 @@ npx playwright test e2e/conversation-menu.spec.js --output=.tmp/playwright-menu
 
 同时跑多个 Playwright 进程时，每个用不同的 `--output`，否则会清掉对方的产物。
 
+验收 Linux Queen 的隔离浏览器时，用 `npm run agent:package:linux` 生成目标架构的包。在没有桌面库和浏览器缓存的精简 Debian 环境解包，使用包内的 `node/bin/node`、临时主目录和普通用户，关闭外网。让 Queen 的 `browser_open` 打开回环地址上的中文页面，检查文字和截图，再用 `browser_act` 点击按钮、核对结果并关闭页面。不要给测试进程预设 `LD_LIBRARY_PATH` 或 `FONTCONFIG_FILE`。
+
 ## 写测试的规矩
 
 - **隔离数据。** 用临时目录和假模型服务，不读个人配置，不碰真实任务，不调用真实模型。
@@ -86,9 +88,9 @@ FORMICAND_DESKTOP_APP=.tmp/release/mac-arm64/Formicand.app node scripts/desktop-
 
 Windows x64 在构建后运行 `node scripts/windows-computer-smoke.mjs` 验证独立 Helper 拒绝列窗、绑定、观察和输入。运行 `node scripts/desktop-smoke.mjs --basic` 验证目录包的桌面宿主已连接后端（`access.connected === true`），公共状态返回空窗口列表，客户端隐藏电脑操作设置、窗口状态栏和浏览器控制栏。
 
-**附件解析。** 需要 Python 3.11 和 [document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向它。缺库要修环境，不能把跳过当通过。运行 `npm run test:unit -- --match input-files` 检查副本、引用、格式识别、压缩包与笔记本。构建后用 `npx playwright test e2e/attachment-cards.spec.js e2e/file-upload.spec.js e2e/composer-clipboard.spec.js e2e/personal-agent.spec.js` 验证卡片、图片组、拖放、粘贴、跨设备草稿与 Queen 文件读取。原生窗口单独运行 [attachments-desktop](../e2e/attachments-desktop.spec.js)，系统选取框由测试返回临时文件，实际经过桌面 IPC、后端和 Main 工具。
+**附件解析。** 生成附件测试样本需要 Python 3.11 和 [document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向它。缺库要修环境，不能把跳过当通过。运行 `npm run test:unit -- --match input-files` 检查副本、引用、格式识别、压缩包与笔记本。构建后用 `npx playwright test e2e/attachment-cards.spec.js e2e/file-upload.spec.js e2e/composer-clipboard.spec.js e2e/personal-agent.spec.js` 验证卡片、图片组、拖放、粘贴、跨设备草稿与 Queen 文件读取。原生窗口单独运行 [attachments-desktop](../e2e/attachments-desktop.spec.js)，系统选取框由测试返回临时文件，实际经过桌面 IPC、后端和 Main 工具。
 
-按[执行端环境](development.md#附件读取)准备转换工具与本地语音模型。用含可辨认语句的录音检查转写时间，拖动录屏播放器后抽取当前帧。用 HEIC、AVIF 和旧版 Office 文件检查转换预览，并对比下载的原始字节。移去相应工具时应有可操作的失败提示。双设备验收需区分两个回环服务与跨机实测，检查远端引用请求在用户选择上传副本前没有发出文件内容或本机路径。
+用空用户目录和不含 `python3`、`rg`、`fd` 的 PATH 分别检查两端目录包。用 `read_attachment` 读取 PDF、Office 和压缩包内文档，检查界面只下载压缩包原件。验证文件名与内容搜索，并确认隔离浏览器从包内启动、能打开本地测试页。按[执行端环境](development.md#附件读取)准备媒体工具与本地语音模型。用含可辨认语句的录音检查转写时间，拖动录屏播放器后抽取当前帧。用 HEIC、AVIF 和旧版 Office 文件检查转换预览，并对比下载的原始字节。缺少媒体工具时应有可操作的失败提示。双设备验收需区分两个回环服务与跨机实测，检查远端引用请求在用户选择上传副本前没有发出文件内容或本机路径。
 
 Windows 后台操作实机回归在解锁桌面先运行 `npm run build:computer-use`，再运行 `cargo test --manifest-path src/gui/windows-helper/Cargo.toml covered_window_can_be_observed -- --ignored --nocapture`。两个临时窗口验证遮挡下的截图、控件写入、按钮投递、前台焦点、显式还原和目标关闭通知。设置 `FORMICAND_REQUIRE_FIXTURE_FOCUS=1` 时可按终端提示在 B 窗口逐字输入 `formicand`，同时验证 A 的操作结果。
 

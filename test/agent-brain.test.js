@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -11,6 +11,8 @@ import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
+import { twoPagePdf } from "./fixtures/two-page-pdf.mjs";
+import JSZip from "jszip";
 
 const cli = resolve("dist/agent/cli.js");
 // A short root: Unix socket paths are capped near 104 bytes, and test temp roots are long.
@@ -123,6 +125,11 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "computer_observe",
           "computer_wait",
           "computer_act",
+          "browser_open",
+          "browser_observe",
+          "browser_act",
+          "browser_wait",
+          "browser_close",
           // The browser extension's native host exists on macOS and Windows.
           ...(process.platform === "darwin" || process.platform === "win32" ? ["browser_handoff"] : [])
         ])
@@ -588,6 +595,61 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
     assert.match(results[3], /pkill stops every process with that name/);
   } finally {
     child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Queen searches its work folder and reads PDF text without fd, rg or Python", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const work = join(home, "brain", "work");
+  const env = {
+    ...process.env,
+    PATH: join(root, "bin"),
+    FORMICAND_PYTHON: join(root, "missing-python"),
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  await mkdir(work, { recursive: true });
+  await writeFile(join(work, "notes.txt"), "marker-queen-file");
+  await writeFile(join(work, "pages.pdf"), twoPagePdf());
+  const zip = await new JSZip()
+    .file("notes.md", "queen-archive-member")
+    .generateAsync({ type: "nodebuffer" });
+  await writeFile(join(work, "archive.zip"), zip);
+  const steps = [
+    { name: "find", arguments: { pattern: "*.txt" } },
+    { name: "grep", arguments: { pattern: "marker-queen-file" } },
+    { name: "read_attachment", arguments: { path: "work/pages.pdf", page: 1 } },
+    { name: "read_attachment", arguments: { path: "work/archive.zip", entry: "notes.md" } },
+    { name: "grep", arguments: { pattern: "hidden", path: "../../secrets" } },
+    { text: "读完了" }
+  ];
+  const model = await modelProtocolFixture("openai-completions", (_, requests) => steps[requests.length - 1]);
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-queen-test"
+    });
+    await assert.rejects(
+      controlRequest(controlAddress(home), "/brain/preview?path=work/archive.zip&entry=notes.md"),
+      /压缩包仅支持下载原文件/
+    );
+    await chat(env, ["查找并读文件"]);
+    const results = toolResults(model.requests.at(-1).body);
+    assert.match(results[0], /notes\.txt/);
+    assert.match(results[1], /notes\.txt.*marker-queen-file/);
+    assert.match(results[2], /中文/);
+    assert.match(results[3], /queen-archive-member/);
+    assert.match(results[4], /own data/);
+  } finally {
+    child.kill("SIGTERM");
     await exited;
     await model.close();
     await rm(root, { recursive: true, force: true });

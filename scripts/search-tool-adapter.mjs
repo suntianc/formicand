@@ -7,7 +7,7 @@ import {
   isOwnedSearchAdapter,
   runFileSearch,
   SEARCH_ADAPTER_MARKER
-} from "./file-search.mjs";
+} from "../dist/src/kit/search/file-search.mjs";
 
 const MARKER = SEARCH_ADAPTER_MARKER;
 const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;

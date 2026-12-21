@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { chromium } from "playwright-core";
-import { BrowserUse } from "../dist/src/gui/browser-use.js";
+import { BrowserUse } from "../dist/src/kit/browser/browser-use.js";
 import { browserFixture, browserOptions } from "./browser-fixture.mjs";
-import { installedChromium } from "../dist/src/platform/chromium-executable.js";
+import { installedChromium } from "../dist/src/kit/browser/chromium-executable.js";
 
 const executable = installedChromium(chromium.executablePath());
 const browserTestOptions = browserOptions(executable);
@@ -345,10 +345,7 @@ test("model arguments cannot supply profiles/scripts/executables and a missing b
     await assert.rejects(controller.execute("browser_open", { url }), error("invalid_argument"));
   await assert.rejects(
     controller.execute("browser_open", { url: "https://example.com" }),
-    (value) =>
-      value.errorCode === "browser_unavailable" &&
-      /playwright-core install chromium/.test(value.message) &&
-      /attached_browser/.test(value.message)
+    (value) => value.errorCode === "browser_unavailable" && /FORMICAND_BROWSER_EXECUTABLE/.test(value.message)
   );
   await controller.dispose();
   await assert.rejects(controller.execute("browser_open", { url: "https://example.com" }), error("closed"));

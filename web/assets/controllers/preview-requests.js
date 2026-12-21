@@ -56,7 +56,7 @@ export function createPreviewRequests({ api, render }) {
     page(file, page) {
       const base = file.urls.previewUrl;
       const url = `${base}${base.includes("?") ? "&" : "?"}page=${page}`;
-      return read(pages, url, url, undefined, ({ image, pages }) => ({ image, pages }));
+      return read(pages, url, url, undefined, ({ image, pages, notice }) => ({ image, pages, notice }));
     },
     cancel,
     clear() {

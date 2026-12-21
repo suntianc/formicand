@@ -14,6 +14,10 @@ License links below point to versioned upstream files or npm source archives con
 
 The application and Queen pairing window load Formicand Fonts 0.1.2 locally. This release updates circled symbols in Sans, Text and Mono and adds ㉑–㊿ and ㊀–㊉ to the Simplified and Traditional Chinese core subsets. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. Both bundles retain the following upstream licenses and copyright notices.
 
+主应用与 Queen 的 PDF 阅读器使用 [Formicand Sans SC Regular](src/kit/attachments/fonts/FormicandSansSC-Regular.ttf) 替代未嵌入的中文字体。桌面字库来自 [Formicand Fonts 0.1.2](https://github.com/suntianc/formicand-fonts/tree/0e1b8361cbe12b0ebfe63c005625ab2dc0c6db6a)，包含基于 Inter 和 Noto Sans SC 调整的字形，按 [SIL Open Font License 1.1](src/kit/attachments/fonts/OFL.txt) 分发。
+
+For PDFs without embedded Chinese fonts, both readers use Formicand Sans SC Regular from Formicand Fonts 0.1.2. The desktop font includes modified Inter and Noto Sans SC glyphs and ships under the SIL Open Font License 1.1. Its SHA-256 digest is `2a531c609d4622b80d5337df471c2583cac9aa4e6036b8895fd1cbcd14f775b6`.
+
 | 字库 / Family                                   | 来源 / Source                                                                                                                                                                                                              | 版权与许可 / Copyright and license                          |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Formicand Sans, Text                            | [Inter](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter)                                                                                                                           | [The Inter Project Authors](web/assets/fonts/Inter-OFL.txt) |
@@ -55,6 +59,23 @@ App math uses pinned [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0)
 
 ## Dependencies and external runtimes
 
+Formicand 和 Queen 使用 [@hyzyla/pdfium 3.0.1](https://registry.npmjs.org/@hyzyla/pdfium/-/pdfium-3.0.1.tgz)（MIT，Copyright (c) 2023 Yevhenii Hyzyla）在本机提取 PDF 正文并渲染页面。安装包保留该模块的 `LICENSE.md` 和 `THIRD_PARTY_NOTICES.md`，后者包含 PDFium WebAssembly 构建及其依赖的许可声明。
+
+Formicand and Queen extract PDF text and render pages locally with [@hyzyla/pdfium 3.0.1](https://registry.npmjs.org/@hyzyla/pdfium/-/pdfium-3.0.1.tgz) (MIT, Copyright (c) 2023 Yevhenii Hyzyla). Both packages include the module’s `LICENSE.md` and `THIRD_PARTY_NOTICES.md`, which covers the bundled PDFium WebAssembly build and its dependencies.
+
+### 文档、图片与压缩包 / Documents, images and archives
+
+两端共用以下运行时组件。安装包保留各模块随附的许可文件。
+
+Both apps use these readers and retain the license files provided in their packages.
+
+- [office-oxide-wasm 0.1.8](https://registry.npmjs.org/office-oxide-wasm/-/office-oxide-wasm-0.1.8.tgz) (MIT OR Apache-2.0), DOC / XLS / PPT.
+- [saxes 6.0.0](https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz) (ISC), Office Open XML / OpenDocument.
+- [rtf-to-text 0.1.1](https://registry.npmjs.org/rtf-to-text/-/rtf-to-text-0.1.1.tgz) (Apache-2.0), RTF.
+- [@imagemagick/magick-wasm 0.0.47](https://registry.npmjs.org/@imagemagick/magick-wasm/-/magick-wasm-0.0.47.tgz) (Apache-2.0), ImageMagick WebAssembly.
+- [yauzl 3.4.0](https://registry.npmjs.org/yauzl/-/yauzl-3.4.0.tgz) (MIT), ZIP.
+- [tar 7.5.22](https://registry.npmjs.org/tar/-/tar-7.5.22.tgz) (BlueOak-1.0.0), TAR.GZ / TGZ.
+
 文件搜索使用 FFF 0.11.0 的 Node 绑定和平台原生库，通过 ffi-rs 1.3.7 加载。两者均采用 MIT 许可证。File search uses the FFF 0.11.0 Node binding and platform library, loaded with ffi-rs 1.3.7. Both use the MIT license. [FFF](https://github.com/dmtrKovalenko/fff) · [ffi-rs](https://github.com/zhangyuang/node-ffi-rs)
 
 HTTP 代理传输使用 `undici` 8.13.1（MIT）。[该版本的许可证](https://github.com/nodejs/undici/blob/v8.13.1/LICENSE)
@@ -81,9 +102,13 @@ The personal Agent's Windows pairing window uses the Microsoft WebView2 SDK `1.0
 
 The project data PostgreSQL adapter uses `pg` (node-postgres) `8.23.1`, distributed as a App production dependency with its [MIT license](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz). Source: [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1). Database connections are runtime configuration; the source and released packages carry no real database credential.
 
-Browser Use 使用 `playwright-core` `1.63.0`，保留 [Apache-2.0 许可证](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)与 [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)。来源为 [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0)。浏览器二进制单独安装，未加入 App 安装包；实际浏览器分发许可与安装验收单独核对。
+Browser Use 使用 `playwright-core` `1.63.0`，保留 [Apache-2.0 许可证](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)与 [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)。来源为 [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0)。Formicand 以及 macOS 和 Windows 版 Queen 随包提供 Chrome Headless Shell（Playwright 修订号 1243），保留发行目录中的 `ABOUT` 和 `LICENSE.headless_shell` 等文件。
 
-Browser Use uses `playwright-core` `1.63.0` with its [Apache-2.0 license](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz) and [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz), from [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0). Browser binaries are installed separately and are absent from the App archive; their distribution licenses and installation checks are independent.
+Browser Use uses `playwright-core` `1.63.0` with its [Apache-2.0 license](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz) and [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz), from [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0). Formicand and the macOS and Windows builds of Queen bundle Chrome Headless Shell (Playwright Chromium revision 1243), including its `ABOUT` and `LICENSE.headless_shell` files.
+
+Linux 版 Queen 使用 [Sparticuz Chromium v153.0.0](https://github.com/Sparticuz/chromium/releases/tag/v153.0.0) 的 x64 或 arm64 服务器包。随包保留 `LICENSE.sparticuz` 及 Chromium 153 共用组件的 `LICENSE.headless_shell`。运行库取自该包的 `al2023.tar.br` 与 `swiftshader.tar.br`，字体使用上文的 Formicand Sans SC。
+
+Linux Queen uses the [Sparticuz Chromium v153.0.0 server build](https://github.com/Sparticuz/chromium/tree/v153.0.0) for x64 or arm64. The app includes the upstream MIT notice as `LICENSE.sparticuz`, the Chromium 153 notices for shared components as `LICENSE.headless_shell`, SwiftShader, and the unmodified Amazon Linux 2023 libraries from the pack. These include [NSS and NSPR](https://firefox-source-docs.mozilla.org/security/nss/) (nss 3.112.0-8.amzn2023.0.2, MPL-2.0) and [Expat](https://github.com/libexpat/libexpat/tree/R_2_6_3) (expat 2.6.3-1.amzn2023.0.6, MIT). Source packages are available from the [Amazon Linux source repositories](https://docs.aws.amazon.com/linux/al2023/ug/managing-repos-os-updates.html).
 
 Pi 的 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-coding-agent`、`pi-tui`、`pi-telemetry`、`pi-schema`、`pi-codemode` 与 `pi-mcp` 随当前 App 以 `1.6.1` 分发（`chord` 自上游 1.2.0 起不再依赖）。安装包携带[该版本上游完整 MIT 许可证及 Mario Zechner 版权声明](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE)，来源为 [Pi v1.6.1 的 LICENSE](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE)。
 

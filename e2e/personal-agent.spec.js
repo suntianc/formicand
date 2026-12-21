@@ -7,8 +7,10 @@ import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import JSZip from "jszip";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+import { twoPagePdf } from "../test/fixtures/two-page-pdf.mjs";
 import { exaMcpFixture } from "../test/exa-mcp-fixture.mjs";
 import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
@@ -1059,6 +1061,7 @@ test("Queen drafts follow the paired device, including local originals and remot
       const env = {
         ...process.env,
         PATH: root + ":/usr/bin:/bin",
+        FORMICAND_PYTHON: join(root, "no-python"),
         FORMICAND_AGENT_HOME: agentHome,
         FORMICAND_AGENT_SECRET_STORE: "file",
         FORMICAND_AGENT_MODEL_CATALOG_URL: "",
@@ -1155,6 +1158,85 @@ test("Queen drafts follow the paired device, including local originals and remot
     await expect(files).not.toContainText("My plans");
     await files.locator("[data-queen-preview]").click();
     await expect(page.locator(".att-modal")).toContainText("office-only");
+    await page.keyboard.press("Escape");
+    await files.locator("[data-pa-file-remove]").click();
+    const archive = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(18)]);
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "example.zip",
+      mimeType: "application/zip",
+      buffer: archive
+    });
+    const downloadArchive = files.getByRole("button", { name: "下载 example.zip" });
+    await expect(downloadArchive).toBeVisible({ timeout: 4000 });
+    await expect(files.locator("[data-queen-preview]")).toHaveCount(0);
+    const [download] = await Promise.all([page.waitForEvent("download"), downloadArchive.click()]);
+    expect(download.suggestedFilename()).toBe("example.zip");
+    expect(await readFile(await download.path())).toEqual(archive);
+    const older = await control(join(root, "office"), "/status");
+    await page.route("**/personal-agent/status", (route) =>
+      route.fulfill({
+        json: {
+          ...older,
+          features: older.features.filter((name) => name !== "archive-download")
+        }
+      })
+    );
+    await openOn(1);
+    await expect(files.getByRole("button", { name: "example.zip", exact: true })).toBeDisabled();
+    await expect(downloadArchive).toHaveCount(0);
+    await page.unroute("**/personal-agent/status");
+    await openOn(1);
+    await expect(downloadArchive).toBeEnabled();
+    await files.locator("[data-pa-file-remove]").click();
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "pages.pdf",
+      mimeType: "application/pdf",
+      buffer: twoPagePdf()
+    });
+    await files.locator("[data-queen-preview]").click();
+    const preview = page.locator(".att-modal");
+    await expect(preview).toContainText("1 / 2");
+    await expect(preview.getByRole("dialog")).toBeInViewport({ ratio: 0.99 });
+    await preview.locator('[data-inspect="next"]').click();
+    await expect(preview).toContainText("2 / 2");
+    await expect.poll(() => preview.locator("img").evaluate((image) => image.naturalWidth)).toBe(2048);
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 420, height: 540 });
+    await expect(preview.getByRole("dialog")).toBeInViewport({ ratio: 0.99 });
+    await expect(preview.locator("img")).toBeInViewport();
+    await page.setViewportSize(viewport);
+    await page.keyboard.press("Escape");
+    await files.locator("[data-pa-file-remove]").click();
+    const slides = new JSZip();
+    slides.file(
+      "ppt/presentation.xml",
+      '<presentation xmlns:r="r"><sldId r:id="a"/><sldId r:id="b"/></presentation>'
+    );
+    slides.file(
+      "ppt/_rels/presentation.xml.rels",
+      '<Relationships><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></Relationships>'
+    );
+    slides.file("ppt/slides/slide1.xml", "<p><t>第一页文字</t></p>");
+    slides.file("ppt/slides/slide2.xml", "<p><t>第二页文字</t></p>");
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "slides.pptx",
+      mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      buffer: await slides.generateAsync({ type: "nodebuffer" })
+    });
+    await files.locator("[data-queen-preview]").click();
+    await expect(preview).toContainText("第一页文字");
+    await expect(preview).not.toContainText("第二页文字");
+    await preview.locator('[data-inspect="next"]').click();
+    await expect(preview).toContainText("第二页文字");
+    await page.keyboard.press("Escape");
+    await files.locator("[data-pa-file-remove]").click();
+    await page.locator("[data-pa-file-input]").setInputFiles("web/assets/brand/formicand-icon.png");
+    const thumbnail = files.locator("[data-queen-thumb]");
+    await expect.poll(() => thumbnail.evaluate((image) => image.naturalWidth)).toBe(256);
+    await files.locator("[data-queen-preview]").click();
+    await expect
+      .poll(() => preview.locator("img").evaluate((image) => image.naturalWidth))
+      .toBeGreaterThan(256);
     expect(registration).toEqual([0]);
   } finally {
     for (const host of hosts) host.close();

@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { setTimeout as delay } from "node:timers/promises";
+import JSZip from "jszip";
 
 test(
   "real HTTP upload, preview, task run and agent reading share the same original",
@@ -87,6 +88,22 @@ test(
     assert.equal(preview.content, original.toString());
     assert.equal(preview.previewKind, "text");
     assert.equal(preview.absolutePath, undefined);
+    const zip = await new JSZip()
+      .file("private.txt", "inside-the-archive")
+      .generateAsync({ type: "nodebuffer" });
+    const created = await fixtureFetch(`${dashboard.base}/api/uploads?name=draft.zip`, {
+      method: "POST",
+      body: zip,
+      headers: { "content-type": "application/octet-stream" }
+    });
+    assert.equal(created.status, 201);
+    const zipUrl = `${dashboard.base}/api/uploads/${(await created.json()).uploadId}`;
+    const metadata = await (await fixtureFetch(zipUrl + "/preview?entry=private.txt")).json();
+    assert.equal(metadata.previewKind, "download");
+    assert.doesNotMatch(JSON.stringify(metadata), /private\.txt|inside-the-archive/);
+    const originalZip = await fixtureFetch(zipUrl);
+    assert.match(originalZip.headers.get("content-disposition"), /^attachment/);
+    assert.deepEqual(Buffer.from(await originalZip.arrayBuffer()), zip);
     const post = (path, body) =>
       fixtureFetch(dashboard.base + path, {
         method: "POST",

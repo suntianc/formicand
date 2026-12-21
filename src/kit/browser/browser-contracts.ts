@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { BrowserUseError } from "../kit/browser/browser-error.js";
-import { desiredChecked, validClick } from "../kit/browser/browser-observation.js";
+import { BrowserUseError } from "./browser-error.js";
+import { desiredChecked, validClick } from "./browser-observation.js";
 
 export { BrowserUseError };
 

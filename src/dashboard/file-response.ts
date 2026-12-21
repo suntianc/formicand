@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { convertToPng, needsImageConversion } from "../kit/attachments/image.js";
 import { readFilePreview } from "../workspace/file-preview.js";
 import { mimeTypeOf } from "../workspace/file-types.js";
 import { HttpError } from "./http.js";
@@ -63,10 +64,21 @@ export async function serveFile(
         path: file.path,
         ...preview,
         version,
-        rawUrl: `${file.endpoint}${separator}raw=1`,
+        rawUrl: `${file.endpoint}${separator}raw=1${needsImageConversion(mimeType) ? "&display=1" : ""}`,
         downloadUrl: `${file.endpoint}${separator}download=1`
       })
     );
+    return;
+  }
+  if (!download && url.searchParams.get("display") === "1" && needsImageConversion(mimeType)) {
+    const png = await convertToPng(absolutePath, mimeType);
+    response.writeHead(200, {
+      "content-type": "image/png",
+      "content-length": png.length,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff"
+    });
+    response.end(png);
     return;
   }
   const disposition = readKind(mimeType);

@@ -303,6 +303,7 @@ export default [
       "src/kit/computer/macos-driver.ts",
       "src/kit/computer/computer-platform.ts",
       "src/kit/browser/handoff-locations.ts",
+      "src/kit/browser/chromium-executable.ts",
       // The personal Agent's local channel: a Unix socket, or a named pipe on Windows.
       "src/kit/link/local.ts",
       "src/kit/replace-open-file.ts",

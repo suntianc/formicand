@@ -4,6 +4,11 @@ import { join, resolve } from "node:path";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { attachmentFormat } from "./formats.js";
+import { convertToPng, needsImageConversion } from "./image.js";
+import type { OfficeRequest } from "./office.js";
+import type { ArchiveRequest, readArchive } from "./archive.js";
+import { readPdfText, renderPdfPage } from "./pdf-page.js";
+import { parseInWorker } from "./parser.js";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -12,6 +17,8 @@ export type AttachmentOptions = {
   limit?: number;
   page?: number;
   render?: boolean;
+  /** Use display resolution for the reader without increasing model image inputs. */
+  pdfPreview?: boolean;
   supportsImages?: boolean;
   harnessRoot?: string;
   entry?: string;
@@ -78,6 +85,16 @@ function notebookCell(text: string, page = 1) {
   };
 }
 
+async function readImage(bytes: Buffer, mimeType: string, options: AttachmentOptions, archive = false) {
+  if (!options.supportsImages)
+    throw new Error("当前模型不支持图片输入；文件已保留，可切换支持图片的模型后读取");
+  // Only directly uploaded originals have already passed image signature checks.
+  if (!archive && !options.thumbnail && !needsImageConversion(mimeType))
+    return { image: bytes.toString("base64"), mimeType };
+  const png = await convertToPng(bytes, mimeType, options.thumbnail);
+  return { image: png.toString("base64"), mimeType: "image/png" };
+}
+
 export async function readAttachment(
   input: { file: { kind: string; mimeType: string }; bytes: Buffer; absolutePath: string },
   options: AttachmentOptions = {}
@@ -87,12 +104,37 @@ export async function readAttachment(
   if (options.entry !== undefined && file.kind !== "archive") throw new Error("仅压缩包支持选择条目");
   if (options.transcribe && !["archive", "audio", "video"].includes(file.kind))
     throw new Error("请选择音频或视频转写");
-  if (file.kind === "image") {
-    if (!options.supportsImages)
-      throw new Error("当前模型不支持图片输入；文件已保留，可切换支持图片的模型后读取");
-    if (!options.thumbnail && !/^image\/(heic|heif|avif)$/.test(file.mimeType))
-      return { image: bytes.toString("base64"), mimeType: file.mimeType };
+  if (file.kind === "archive") {
+    const { entry, entryStart = 0, ...memberOptions } = options;
+    if (entry !== undefined && (typeof entry !== "string" || entry.length > 1024))
+      throw new Error("压缩包文件名不合法");
+    if (!Number.isSafeInteger(entryStart) || entryStart < 0 || entryStart > 2048)
+      throw new Error("压缩包位置不合法");
+    const request: ArchiveRequest = {
+      zip: file.mimeType === "application/zip",
+      bytes,
+      entry,
+      start: entryStart,
+      offset,
+      limit
+    };
+    const result = await parseInWorker<Awaited<ReturnType<typeof readArchive>>>(
+      new URL("./document-worker.js", import.meta.url),
+      request,
+      "无法读取压缩包。"
+    );
+    if (!("bytes" in result)) return result;
+    const format = attachmentFormat(result.entry) ?? { kind: "text", mimeType: "text/plain" };
+    if (format.kind === "archive" || /\.gz$/i.test(result.entry)) throw new Error("不展开嵌套压缩包");
+    const data = Buffer.from(result.bytes);
+    if (format.kind === "text" && data.includes(0)) throw new Error("不支持读取此二进制文件");
+    const content =
+      format.kind === "image"
+        ? await readImage(data, format.mimeType, memberOptions, true)
+        : await readAttachment({ file: format, absolutePath: result.entry, bytes: data }, memberOptions);
+    return { ...content, entry: result.entry };
   }
+  if (file.kind === "image") return readImage(bytes, file.mimeType, options);
   if (file.kind === "text" || file.kind === "directory") {
     const original = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const cell =
@@ -109,6 +151,16 @@ export async function readAttachment(
   }
   if (options.render && !options.supportsImages)
     throw new Error("当前模型不支持图片输入；可先读取PDF文字或媒体信息");
+  if (file.kind === "pdf" && options.render) {
+    const rendered = await renderPdfPage({
+      source: bytes,
+      page: options.page ?? 1,
+      target: options.pdfPreview ? "preview" : "model"
+    });
+    if ("notice" in rendered) throw new Error(rendered.notice);
+    return { ...rendered, mimeType: "image/png" };
+  }
+  if (file.kind === "pdf") return readPdfText({ source: bytes, page: options.page, offset, limit });
   return extractDocument(absolutePath, options, bytes);
 }
 
@@ -117,10 +169,27 @@ export async function extractDocument(
   options: AttachmentOptions = {},
   bytes?: Buffer
 ): Promise<ExtractedDocument> {
-  // External parsers need a filename. Never reopen an attachment by path after checking its bytes.
+  const format = attachmentFormat(absolutePath);
+  if (!format) throw new Error("附件格式无法识别");
+  const { extension, kind } = format;
+  if (kind === "pdf")
+    return readPdfText({ source: bytes ?? absolutePath, page: options.page, ...range(options) });
+  if (kind === "office") {
+    const request: OfficeRequest = {
+      source: bytes ?? absolutePath,
+      extension,
+      page: options.page,
+      ...range(options)
+    };
+    return parseInWorker<ExtractedDocument>(
+      new URL("./document-worker.js", import.meta.url),
+      request,
+      "无法解析文档。"
+    );
+  }
+  if (kind !== "audio" && kind !== "video") throw new Error("不支持此文档格式");
+  // External media tools need a filename. Never reopen an attachment by path after checking its bytes.
   if (bytes) {
-    const extension = attachmentFormat(absolutePath)?.extension;
-    if (!extension) throw new Error("附件格式无法识别");
     const directory = await mkdtemp(join(tmpdir(), "formicand-read-"));
     try {
       const snapshot = join(directory, "input." + extension);
@@ -135,25 +204,16 @@ export async function extractDocument(
 
 async function runExtractor(absolutePath: string, options: AttachmentOptions): Promise<ExtractedDocument> {
   const { offset, limit } = range(options);
-  const page = Math.max(0, Math.floor(options.page ?? (options.render ? 1 : 0)));
-  if (!Number.isSafeInteger(page)) throw new Error("页码不合法");
-  if (options.entry !== undefined && (typeof options.entry !== "string" || options.entry.length > 1024))
-    throw new Error("压缩包文件名不合法");
   if (
     options.time !== undefined &&
     (!Number.isFinite(options.time) || options.time < 0 || options.time > 86400)
   )
     throw new Error("时间点不合法");
-  if (
-    options.entryStart !== undefined &&
-    (!Number.isSafeInteger(options.entryStart) || options.entryStart < 0 || options.entryStart > 2048)
-  )
-    throw new Error("压缩包位置不合法");
   const base =
     options.harnessRoot ||
     process.env.FORMICAND_HARNESS_ROOT ||
     fileURLToPath(new URL("../../../../", import.meta.url));
-  const { entry, time, transcribe, supportsImages } = options;
+  const { time, transcribe, render } = options;
   try {
     const { stdout } = await execute(
       process.env.FORMICAND_PYTHON || "python3",
@@ -163,16 +223,7 @@ async function runExtractor(absolutePath: string, options: AttachmentOptions): P
         absolutePath,
         String(offset),
         String(limit),
-        String(page),
-        options.render ? "1" : "0",
-        JSON.stringify({
-          entry,
-          time,
-          transcribe,
-          supportsImages,
-          thumbnail: options.thumbnail,
-          entryStart: options.entryStart
-        })
+        JSON.stringify({ time, transcribe, render })
       ],
       {
         timeout: options.transcribe ? 120000 : 30000,
@@ -194,6 +245,6 @@ async function runExtractor(absolutePath: string, options: AttachmentOptions): P
       }
       throw new Error(String(parsed.error));
     }
-    throw new Error("文档解析工具不可用或读取超时，原文件已保留。请检查本地Python与附件解析依赖。");
+    throw new Error("音视频解析工具不可用或读取超时，原文件已保留。请检查本地 Python 和 FFmpeg。");
   }
 }

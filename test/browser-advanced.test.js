@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { BrowserUse } from "../dist/src/gui/browser-use.js";
+import { BrowserUse } from "../dist/src/kit/browser/browser-use.js";
 import { browserFixture, browserTestOptions } from "./browser-fixture.mjs";
 
 const role = (name, role = "button") => ({ kind: "role", role, name });

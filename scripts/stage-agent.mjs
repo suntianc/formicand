@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { stageBrowser } from "./stage-browser.mjs";
 import { macDependencySource } from "./mac-package-dependencies.mjs";
 
 /**
@@ -40,9 +41,20 @@ export const NODE = {
 export const AGENT_PACKAGES = [
   "@earendil-works/pi-ai",
   "@earendil-works/pi-coding-agent",
+  "@hyzyla/pdfium",
+  "@imagemagick/magick-wasm",
   "@modelcontextprotocol/sdk",
   "defuddle",
+  "ignore",
+  "minimatch",
+  "office-oxide-wasm",
+  "rtf-to-text",
+  "saxes",
+  "tar",
+  "yauzl",
   "linkedom",
+  "pngjs",
+  "playwright-core",
   "turndown",
   "typebox",
   "undici",
@@ -55,7 +67,6 @@ const APP_FILES = [
   "dist/agent",
   "dist/src/kit",
   "scripts/read-attachment.py",
-  "scripts/attachment_formats.py",
   "agent/brain/system-prompt.md",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md"
@@ -178,6 +189,8 @@ export async function stageAgent({
   root = process.cwd()
 }) {
   const target = `${platform}-${arch}`;
+  if (platform !== process.platform || arch !== process.arch)
+    throw new Error("请在目标平台上打包 Queen 浏览器");
   await rm(output, { recursive: true, force: true });
   const app = join(output, "app");
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -224,11 +237,16 @@ export async function stageAgent({
         return (
           !relative.includes("/node_modules/") &&
           !relative.endsWith("/node_modules") &&
+          // The Node entry reads pdfium.wasm, not the duplicate inline build.
+          !(path === "node_modules/@hyzyla/pdfium" && relative.includes(".base64")) &&
+          !(path === "node_modules/@imagemagick/magick-wasm" && relative.startsWith("/dist/x64")) &&
+          !(path === "node_modules/office-oxide-wasm" && /^\/(node|bundler)($|\/)/.test(relative)) &&
           !SKIPPED.test(relative) &&
           !(platform === "darwin" && macDependencySource(path + relative))
         );
       }
     });
+  await stageBrowser(join(app, "chromium"), root, { server: true });
   const node = await stageNode(target, join(output, "node"));
   return { app, node, packages, version: pkg.version };
 }

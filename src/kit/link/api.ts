@@ -19,6 +19,7 @@ export const AGENT_FEATURES = [
   "chat",
   "files",
   "attachment-reader",
+  "archive-download",
   "local-references",
   "proposals",
   "model",

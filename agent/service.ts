@@ -460,9 +460,10 @@ export async function startAgentService(options: {
       const query = new URL(request.url, "http://agent").searchParams;
       const input = await queenAttachment(options.home, query.get("path") ?? "");
       const { file, bytes } = input;
-      if (query.get("raw") === "1" && ["audio", "video", "image"].includes(file.kind)) {
+      if (query.get("raw") === "1" && ["audio", "video", "image", "archive"].includes(file.kind)) {
         response.writeHead(200, {
           "content-type": file.mimeType,
+          ...(file.kind === "archive" ? { "content-disposition": "attachment" } : {}),
           "cache-control": "private, no-store",
           "x-content-type-options": "nosniff",
           "content-length": bytes.length

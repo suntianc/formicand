@@ -1,6 +1,5 @@
 import { test, expect } from "./renderer-test.js";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
@@ -203,47 +202,26 @@ test("pasting files in the English composer preserves names, with explicit conse
   }
 });
 
-test("returning to a paginated archive restores the selected file and downloading preserves every byte", async ({
-  page
-}) => {
-  const python = process.env.FORMICAND_PYTHON || "python3";
-  const archive = test.info().outputPath("records.zip");
-  await promisify(execFile)(python, [
-    "-c",
-    `import sys, zipfile
-with zipfile.ZipFile(sys.argv[1],"w") as z:
-    for i in range(175):
-        z.writestr("source/file-"+str(i)+".md","Source "+str(i))`,
-    archive
-  ]);
+test("archive cards download the original without exposing an entry browser", async ({ page }) => {
+  const archive = await new JSZip().file("source/file.md", "Sample").generateAsync({ type: "nodebuffer" });
   const provider = await modelProtocolFixture("openai-completions");
   const dashboard = await startDashboard({
     modelEndpoint: provider.baseUrl,
-    env: { FORMICAND_PYTHON: python }
+    env: { FORMICAND_PYTHON: "formicand-test-no-python" }
   });
   try {
     await page.goto(dashboard.base);
-    await page.locator("#file-input").setInputFiles(archive);
-    await page.locator("#attachment-strip [data-upload-preview]").click();
-    const drawer = page.locator("#artifact-drawer");
-    await expect(drawer.locator(".att-entry")).toHaveCount(100);
-    await drawer.locator('[data-inspect="forward"]').click();
-    await expect(drawer.locator(".att-entry")).toHaveCount(75);
-    const file = drawer.locator('[data-att-entry="source/file-167.md"]');
-    await file.scrollIntoViewIfNeeded();
-    await file.click();
-    await expect(drawer.locator(".att-section")).toContainText("Source 167");
-    await drawer.locator('[data-inspect="root"]').click();
-    await expect(file).toBeFocused();
-    await expect(file).toBeInViewport();
-    await drawer.screenshot({ path: test.info().outputPath("archive.png"), animations: "disabled" });
-    await expect(drawer.locator(".att-entry")).toHaveCount(75);
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      drawer.locator("[download]").first().click()
-    ]);
+    await page
+      .locator("#file-input")
+      .setInputFiles({ name: "records.zip", mimeType: "application/zip", buffer: archive });
+    const strip = page.locator("#attachment-strip");
+    const link = strip.getByRole("link", { name: "下载 records.zip" });
+    await expect(link).toBeVisible({ timeout: 4000 });
+    await expect(strip.locator("[data-upload-preview]")).toHaveCount(0);
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
     expect(download.suggestedFilename()).toBe("records.zip");
-    expect(await readFile(await download.path())).toEqual(await readFile(archive));
+    expect(await readFile(await download.path())).toEqual(archive);
   } finally {
     await dashboard.stop();
     await provider.close();

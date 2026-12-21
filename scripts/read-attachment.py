@@ -1,160 +1,88 @@
 #!/usr/bin/env python3
-"""Read a bounded section of a local attachment. Never modify the original."""
+"""Read a bounded section of local media. Never modify the original."""
+import base64
 import json
+import math
 import os
+import shutil
+import subprocess
 import sys
-import zipfile
 from pathlib import Path
-from attachment_formats import (
-    archive_read, check_members, legacy_office, pixels, read_image, read_media,
-)
 
-path, offset, limit, page, render, *extra = sys.argv[1:]
-offset, limit, page = int(offset), min(int(limit), 20000), int(page)
-options = json.loads(extra[0]) if extra else {}
-options["render"] = render == "1"
+MAX_PIXELS = 50_000_000
 
 
-def pdf(filename):
-    if options["render"]:
-        import fitz
-        with fitz.open(filename) as document:
-            if page < 1 or page > len(document):
-                raise ValueError("PDF 页码超出范围")
-            rect = document[page-1].rect
-            scale = min(1.5, 1600/max(rect.width, rect.height, 1))
-            data = document[page-1].get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False).tobytes("png")
-            return {**pixels(data), "page": page, "pages": len(document)}
-    try:
-        from pypdf import PdfReader
-        document = PdfReader(filename)
-        count = len(document.pages)
-        get_text = lambda n: document.pages[n].extract_text()
-    except ImportError:
-        import fitz
-        document = fitz.open(filename)
-        count = len(document)
-        get_text = lambda n: document[n].get_text()
-    if page > count:
-        raise ValueError("PDF 页码超出范围")
-    selected = [page-1] if page else range(count)
-    parts = []
-    for index in selected:
-        parts.append("[第 %d 页]\n%s" % (index+1, get_text(index) or "（此页无可提取文字，可用 render=true 查看页面）"))
-        if sum(map(len, parts)) > offset + limit:
-            break
-    return {"text": "\n\n".join(parts), "pages": count, "page": page or None}
+def pixels(data):
+    return {"image": base64.b64encode(data).decode("ascii"), "mimeType": "image/png"}
 
 
-def open_document(archive):
-    from xml.etree import ElementTree
-    import io
-    data = archive.read("content.xml")
-    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-        raise ValueError("不支持包含实体声明的文档")
-    parts = []
-    length = 0
-    for _, node in ElementTree.iterparse(io.BytesIO(data), events=("end",)):
-        if node.tag.rsplit("}", 1)[-1] in ("p", "h"):
-            part = "".join(node.itertext())
-            parts.append(part)
-            length += len(part)+1
-            node.clear()
-            if length > offset+limit:
-                break
-    return {"text": "\n".join(parts)}
+def media_binary(name):
+    binary = shutil.which(name)
+    if not binary:
+        raise ValueError("读取音视频需要本机安装 FFmpeg（含 ffprobe）")
+    return binary
 
 
-def office(filename, extension):
-    with zipfile.ZipFile(filename) as archive:
-        check_members(archive.infolist())
-        if extension in (".odt", ".ods"):
-            return open_document(archive)
-    parts = []
-    if extension == ".docx":
-        from docx import Document
-        document = Document(filename)
-        parts = [paragraph.text for paragraph in document.paragraphs]
-        for table in document.tables:
-            parts.append("[表格]\n" + "\n".join("\t".join(cell.text for cell in row.cells) for row in table.rows))
-    elif extension == ".pptx":
-        from pptx import Presentation
-        document = Presentation(filename)
-        for index, slide in enumerate(document.slides):
-            if page and index+1 != page:
-                continue
-            text = []
-            for shape in slide.shapes:
-                if shape.has_text_frame:
-                    text.append(shape.text)
-                if shape.has_table:
-                    text.extend("\t".join(cell.text for cell in row.cells) for row in shape.table.rows)
-            parts.append("[幻灯片 %d]\n%s" % (index+1, "\n".join(text)))
-    elif extension == ".xlsx":
-        from openpyxl import load_workbook
-        document = load_workbook(filename, read_only=True, data_only=False)
-        length = 0
-        for sheet in document:
-            parts.append("[工作表 %s]" % sheet.title)
-            for index, row in enumerate(sheet.iter_rows(values_only=True)):
-                line = "[行 %d] %s" % (index+1, "\t".join("" if v is None else str(v) for v in row))
-                parts.append(line)
-                length += len(line)+1
-                if length > offset+limit:
-                    break
-            if length > offset+limit:
-                break
-        document.close()
-    return {"text": "\n\n".join(parts), "page": page or None}
+def read_media(path, opts):
+    start = float(opts.get("time", 0))
+    if not math.isfinite(start) or not 0 <= start <= 86400:
+        raise ValueError("时间点须为 0 到 86400 秒")
+    suffix = Path(path).suffix.lower()
+    # Select container readers explicitly. Never let an uploaded playlist resolve other URLs.
+    fmt = {".mp3": "mp3", ".wav": "wav", ".webm": "matroska"} .get(suffix, "mov")
+    source = ["-v", "error", "-protocol_whitelist", "file", "-f", fmt]
+    inspected = subprocess.run([media_binary("ffprobe"), *source, "-show_entries",
+                                "format=duration:stream=codec_type,codec_name,width,height,duration",
+                                "-of", "json", path], check=True, capture_output=True, timeout=8)
+    media = json.loads(inspected.stdout)
+    streams = media.get("streams", [])
+    duration = float(media.get("format", {}).get("duration", 0))
+    if not math.isfinite(duration) or duration < 0:
+        raise ValueError("音视频时长异常")
+    if duration and start >= duration:
+        raise ValueError("时间点超出文件时长")
+    has_audio = any(item["codec_type"] == "audio" for item in streams)
+    video = next((item for item in streams if item["codec_type"] == "video"), None)
+    result = {"duration": duration, "time": start, "audio": has_audio,
+              "text": f"{duration:.2f} s · " + " / ".join(str(s.get("codec_name", "")) for s in streams)}
+    ffmpeg = [media_binary("ffmpeg"), "-nostdin", *source, "-threads", "2",
+              "-ss", str(start), "-i", path]
+    if opts.get("transcribe"):
+        if not has_audio:
+            raise ValueError("文件没有音轨")
+        model_path = os.environ.get("FORMICAND_WHISPER_MODEL")
+        if not model_path or not os.path.isabs(model_path) or not os.path.isfile(model_path):
+            raise ValueError("转写需要本地 Whisper 模型，请设置 FORMICAND_WHISPER_MODEL")
+        from pywhispercpp.model import Model
+        import numpy as np
+        audio = subprocess.run([*ffmpeg, "-t", "60", "-vn", "-ac", "1", "-ar", "16000",
+                                "-f", "f32le", "pipe:1"], capture_output=True, check=True, timeout=15)
+        model = Model(model_path, n_threads=4, print_progress=False, print_realtime=False,
+                      redirect_whispercpp_logs_to=None)
+        segments = model.transcribe(np.frombuffer(audio.stdout, dtype=np.float32).copy(), language="auto")
+        result["text"] = "\n".join(
+            f"[{start+s.t0/100:.2f}–{start+s.t1/100:.2f} s] {s.text.strip()}" for s in segments)
+        if start + 60 < duration:
+            result["nextTime"] = start + 60
+    elif opts.get("render"):
+        if not video:
+            raise ValueError("文件没有视频画面")
+        if video.get("width", 0) * video.get("height", 0) > MAX_PIXELS:
+            raise ValueError("视频画面尺寸过大")
+        frame = subprocess.run([*ffmpeg, "-frames:v", "1", "-an", "-vf",
+                                "scale=1280:1280:force_original_aspect_ratio=decrease",
+                                "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                               check=True, capture_output=True, timeout=15)
+        if not frame.stdout:
+            raise ValueError("此时间点没有可用画面")
+        result.update(pixels(frame.stdout))
+    return result
 
 
-def read(filename):
-    extension = os.path.splitext(filename)[1].lower()
-    if extension == ".pdf":
-        return pdf(filename)
-    if extension in (".docx", ".pptx", ".xlsx", ".ods", ".odt"):
-        return office(filename, extension)
-    if extension in (".doc", ".xls", ".ppt"):
-        return legacy_office(filename, read)
-    if extension == ".rtf":
-        from striprtf.striprtf import rtf_to_text
-        return {"text": rtf_to_text(Path(filename).read_text(encoding="latin1"))}
-    if extension in (".mp3", ".wav", ".m4a", ".mp4", ".mov", ".webm"):
-        return read_media(filename, options)
-    if extension in (".heic", ".heif", ".avif", ".png", ".gif", ".webp", ".jpg", ".jpeg"):
-        if not options.get("supportsImages"):
-            raise ValueError("当前模型不支持图片输入")
-        return read_image(filename, options.get("thumbnail"))
-    text = Path(filename).read_text(encoding="utf-8-sig")
-    if "\0" in text:
-        raise ValueError("不支持读取此二进制文件")
-    if extension == ".ipynb":
-        notebook = json.loads(text)
-        cells = notebook.get("cells") if isinstance(notebook, dict) else None
-        if not isinstance(cells, list):
-            raise ValueError("IPYNB 缺少单元列表")
-        number = page or 1
-        if not cells:
-            return {"text": "", "page": 1, "pages": 0}
-        if not 1 <= number <= len(cells):
-            raise ValueError("笔记本单元序号超出范围")
-        cell = cells[number - 1]
-        if not isinstance(cell, dict) or not isinstance(cell.get("cell_type"), str):
-            raise ValueError("笔记本单元格式错误")
-        source = cell.get("source")
-        if isinstance(source, list) and all(isinstance(line, str) for line in source):
-            source = "".join(source)
-        if not isinstance(source, str):
-            raise ValueError("笔记本单元格式错误")
-        return {"text": source, "page": number, "pages": len(cells), "cellType": cell["cell_type"]}
-    return {"text": text}
-
-
+path, offset, limit, options = sys.argv[1:]
+offset, limit = int(offset), min(int(limit), 20000)
 try:
-    if path.lower().endswith((".zip", ".tgz", ".tar.gz")):
-        result = archive_read(path, options.get("entry"), read, options.get("entryStart", 0))
-    else:
-        result = read(path)
+    result = read_media(path, json.loads(options))
     if "text" in result:
         text = result["text"]
         result.update(text=text[offset:offset+limit], offset=offset,

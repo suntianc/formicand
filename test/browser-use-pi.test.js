@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { browserFixture, browserOptions } from "./browser-fixture.mjs";
-import { installedChromium } from "../dist/src/platform/chromium-executable.js";
+import { installedChromium } from "../dist/src/kit/browser/chromium-executable.js";
 import { createImageArchive } from "../dist/src/tools/image-archive.js";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 

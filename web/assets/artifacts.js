@@ -128,17 +128,9 @@ export function resolveArtifactLink(detail, absolutePath) {
 }
 
 export function normalizeArtifactPreview(result = {}) {
-  const previewKind = [
-    "text",
-    "office",
-    "pdf",
-    "image",
-    "download",
-    "notebook",
-    "archive",
-    "audio",
-    "video"
-  ].includes(result.previewKind)
+  const previewKind = ["text", "office", "pdf", "image", "download", "notebook", "audio", "video"].includes(
+    result.previewKind
+  )
     ? result.previewKind
     : "download";
   // Only text, or the text extracted from an Office file, reaches the editor

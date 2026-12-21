@@ -98,7 +98,13 @@ test(
 
 test("settings Formicand hands its own processes do not reach the personal Agent", async () => {
   const { dropInheritedSettings } = await import("../dist/agent/environment.js");
+  const tools = {
+    FORMICAND_BROWSER_EXECUTABLE: "/tools/browser",
+    FORMICAND_PYTHON: "/tools/python",
+    FORMICAND_WHISPER_MODEL: "/tools/whisper.bin"
+  };
   const env = {
+    ...tools,
     FORMICAND_CONNECTION_ID: "formicand-connection",
     FORMICAND_HOME: "/formicand",
     PI_CODING_AGENT_DIR: "/formicand/pi",
@@ -106,7 +112,7 @@ test("settings Formicand hands its own processes do not reach the personal Agent
     PATH: "/bin"
   };
   dropInheritedSettings(env);
-  assert.deepEqual(env, { FORMICAND_AGENT_HOME: "/agent", PATH: "/bin" });
+  assert.deepEqual(env, { ...tools, FORMICAND_AGENT_HOME: "/agent", PATH: "/bin" });
 });
 
 test("an unknown command prints the usage", async () => {

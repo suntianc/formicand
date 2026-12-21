@@ -2,7 +2,7 @@ import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { cleanCompiled } from "./clean-compiled.mjs";
 
 // Compile the backend and the shared Agent runtime.
@@ -12,6 +12,9 @@ await rm(resolve("dist/src/tools/science"), { recursive: true, force: true });
 execFileSync(process.execPath, [resolve("node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"], {
   stdio: "inherit"
 });
+// Both the desktop backend and the standalone Queen ship the shared kit.
+await cp("src/kit/attachments/fonts", "dist/src/kit/attachments/fonts", { recursive: true });
+await cp("src/kit/search", "dist/src/kit/search", { recursive: true });
 // Each build is told apart from the last, so an App can tell a backend left running by an older one.
 await writeFile(resolve("dist/src/build.json"), `${JSON.stringify({ build: randomUUID() })}\n`);
 

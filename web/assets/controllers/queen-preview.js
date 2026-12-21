@@ -4,9 +4,9 @@ import { createModal } from "../ui/modal.js";
 import { imageSource, mountInspector } from "./attachment-inspector.js";
 import { attachmentType, fileSymbol } from "../ui/attachment-cards.js";
 
-export function createQueenPreview({ pane, client, canRead, showToast }) {
+export function createQueenPreview({ pane, client, canRead, canDownload, showToast }) {
   const panel = document.createElement("div");
-  panel.className = "modal-overlay att-modal";
+  panel.className = "modal-backdrop att-modal";
   panel.hidden = true;
   panel.innerHTML = ui`<section role="dialog" aria-modal="true" aria-labelledby="queen-preview-title">
     <header><strong id="queen-preview-title"></strong><div class="att-nav" hidden>
@@ -49,7 +49,7 @@ export function createQueenPreview({ pane, client, canRead, showToast }) {
     nav.querySelector("span").textContent = index + 1 + " / " + group.length;
     area.textContent = ui("正在读取文件…");
     modal.open();
-    const query = /\.pdf$/i.test(name) ? { page: 1, render: 1 } : {};
+    const query = /\.pdf$/i.test(name) ? { page: 1, render: 1 } : /\.pptx?$/i.test(name) ? { page: 1 } : {};
     const kind = attachmentType({ name }).kind;
     try {
       let initial;
@@ -70,10 +70,31 @@ export function createQueenPreview({ pane, client, canRead, showToast }) {
         read: (options, signal) => read(path, options, signal)
       });
     } catch (error) {
-      if (!signal.aborted) area.textContent = error.message;
+      if (!signal.aborted) area.textContent = ui(error.message);
     }
   }
+  async function downloadArchive(button, signal) {
+    const blob = await client.media(button.dataset.queenDownload, signal);
+    if (signal.aborted) return;
+    // Older Queen versions send the listing as JSON even for a raw request.
+    if (!["application/zip", "application/gzip"].includes(blob.type))
+      throw new Error(ui("当前 Queen 不支持下载压缩包，请升级后重试"));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = button.title;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  }
   pane.addEventListener("click", (event) => {
+    const download = event.target.closest("[data-queen-download]");
+    if (download) {
+      if (!canDownload()) return;
+      const { signal } = generation;
+      void downloadArchive(download, signal).catch((error) => {
+        if (!signal.aborted) showToast(ui(error.message));
+      });
+      return;
+    }
     const button = event.target.closest("[data-queen-preview]");
     if (!button) return;
     if (!canRead()) {
@@ -131,6 +152,10 @@ export function createQueenPreview({ pane, client, canRead, showToast }) {
   });
   const seen = new WeakSet();
   function hydrate(root) {
+    for (const button of root.querySelectorAll("button[data-queen-download]")) {
+      button.disabled = !canDownload();
+      button.setAttribute("aria-label", button.disabled ? button.title : ui`下载 ${button.title}`);
+    }
     if (!canRead()) return;
     for (const image of root.querySelectorAll("img[data-queen-thumb]")) {
       if (seen.has(image)) continue;

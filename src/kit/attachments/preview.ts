@@ -5,18 +5,19 @@ import { readAttachment, type AttachmentOptions } from "./reader.js";
 export function previewOptions(query: URLSearchParams): AttachmentOptions {
   return {
     supportsImages: true,
+    pdfPreview: true,
     limit: 20000,
     offset: Number(query.get("offset") ?? 0),
     page: query.has("page") ? Number(query.get("page")) : undefined,
-    entryStart: Number(query.get("start") ?? 0),
     render: query.get("render") === "1",
     time: Number(query.get("time") ?? 0),
-    entry: query.get("entry") ?? undefined,
     transcribe: query.get("transcribe") === "1",
     thumbnail: query.get("thumbnail") === "1"
   };
 }
 export async function attachmentPreview(input: Parameters<typeof readAttachment>[0], query: URLSearchParams) {
+  // Archive members are available to read_attachment only, never to either preview transport.
+  if (input.file.kind === "archive") throw new RequestInputError("压缩包仅支持下载原文件");
   try {
     return await readAttachment(input, previewOptions(query));
   } catch (error) {

@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { installedChromium } from "../platform/chromium-executable.js";
+import { chromiumEnvironment, installedChromium } from "./chromium-executable.js";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type Download,
@@ -27,7 +26,7 @@ import {
   type BrowserOperation
 } from "./browser-contracts.js";
 import { maskFieldText, sampleContent } from "./browser-reads.js";
-import { maxDownloadBytes, saveTaskDownload } from "../kit/browser/task-download.js";
+import { maxDownloadBytes, saveTaskDownload } from "./task-download.js";
 
 export interface BrowserUseOptions {
   taskDirectory: string;
@@ -597,10 +596,11 @@ export class BrowserUse {
     if (!this.launching) {
       const generation = this.generation;
       this.launching = (async () => {
+        const { chromium } = await import("playwright-core");
         const executablePath =
           this.options.executablePath ??
           process.env.FORMICAND_BROWSER_EXECUTABLE ??
-          installedChromium(chromium.executablePath());
+          installedChromium(chromium.executablePath(), this.options.headless !== false);
         if (!isAbsolute(executablePath))
           throw new BrowserUseError(
             "browser_unavailable",
@@ -611,13 +611,14 @@ export class BrowserUse {
         } catch {
           throw new BrowserUseError(
             "browser_unavailable",
-            "Chromium is unavailable. Install with: npx --yes --package=playwright-core@1.63.0 playwright-core install chromium; or configure FORMICAND_BROWSER_EXECUTABLE. For an existing signed-in Windows Chrome/Edge page, enable attached_browser."
+            "The isolated browser is unavailable. Check the application installation or configure FORMICAND_BROWSER_EXECUTABLE with an absolute browser path."
           );
         }
         let browser: Browser | undefined;
         try {
           browser = await chromium.launch({
             executablePath,
+            env: chromiumEnvironment(executablePath),
             headless: this.options.headless ?? true,
             timeout
           });

@@ -153,6 +153,25 @@ test(
       assert.equal(source.content, "fun query() = 1\n");
       assert.match(source.rawUrl, /project-file\?path=src%2Fhazard%2FHazardQuery\.kt&raw=1$/);
       assert.equal((await (await fixtureFetch(projectUrl("blob.bin"))).json()).previewKind, "download");
+      // A small, synthetic AVIF. Only the display request may change its bytes.
+      const avif = Buffer.from(
+        "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAIAAAABwAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMm1kYXQSAAoJGBE/togIaDQgMhsUx4eGZQIIIJ5QAAAARdWbCvbmbjl3QZDARmQ=",
+        "base64"
+      );
+      const imagePath = join(root, "photo.avif");
+      await writeFile(imagePath, avif);
+      const photo = await (await fixtureFetch(projectUrl(imagePath))).json();
+      assert.equal(photo.previewKind, "image");
+      const converted = await fixtureFetch(base + photo.rawUrl);
+      assert.equal(converted.headers.get("content-type"), "image/png");
+      assert.equal(
+        Buffer.from(await converted.arrayBuffer())
+          .subarray(1, 4)
+          .toString(),
+        "PNG"
+      );
+      for (const url of [base + photo.downloadUrl, projectUrl(imagePath, "&raw=1")])
+        assert.deepEqual(Buffer.from(await (await fixtureFetch(url)).arrayBuffer()), avif);
       assert.equal((await fixtureFetch(projectUrl("missing.kt"))).status, 404);
       for (const path of [".git/config", "linked.txt", "../secret.txt"])
         assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);

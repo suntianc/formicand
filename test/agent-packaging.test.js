@@ -46,9 +46,19 @@ test("the packages the service imports are real dependencies and resolve in this
   const real = JSON.parse(await readFile("package-lock.json", "utf8"));
   for (const name of AGENT_PACKAGES) assert.ok(pkg.dependencies[name], name);
   const closure = dependencyClosure(real, AGENT_PACKAGES, (path) => !real.packages[path].optional);
+  for (const name of [
+    "playwright-core",
+    "@hyzyla/pdfium",
+    "@imagemagick/magick-wasm",
+    "office-oxide-wasm",
+    "yauzl",
+    "tar",
+    "saxes",
+    "rtf-to-text"
+  ])
+    assert.ok(closure.includes(`node_modules/${name}`), name);
   // The desktop's own packages stay out of the Agent.
-  for (const name of ["electron-updater", "pg", "playwright-core"])
-    assert.ok(!closure.includes(`node_modules/${name}`), name);
+  for (const name of ["electron-updater", "pg"]) assert.ok(!closure.includes(`node_modules/${name}`), name);
 });
 
 test("the Mac App, Formicand Queen, is a menu bar App under Formicand's bundle prefix with a numeric short version", async () => {

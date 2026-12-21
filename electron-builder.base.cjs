@@ -6,6 +6,7 @@ module.exports = {
   // Pi loads TypeScript extensions and spawns scripts by real path.
   asar: false,
   npmRebuild: false,
+  beforePack: "./scripts/stage-browser.mjs",
   electronDist: "node_modules/electron/dist",
   files: [
     "desktop/**/*.cjs",
@@ -33,10 +34,8 @@ module.exports = {
     "scripts/cli-shell-compatibility.mjs",
     "scripts/cli-shell-boot.mjs",
     "scripts/data-home.cjs",
-    "scripts/file-search.mjs",
     "scripts/search-tool-adapter.mjs",
     "scripts/read-attachment.py",
-    "scripts/attachment_formats.py",
     "scripts/main-session.mjs",
     "scripts/main-capacity-gate.mjs",
     "package.json",
@@ -61,9 +60,14 @@ module.exports = {
     "!**/*.tsbuildinfo",
     "!node_modules/**/test{,s}/**",
     "!node_modules/**/example{,s}/**",
+    // PDFium's Node entry reads pdfium.wasm directly. Omit the duplicate inline build.
+    "!node_modules/@hyzyla/pdfium/dist/*.base64*.js",
+    "!node_modules/@imagemagick/magick-wasm/dist/x64/**/*",
+    "!node_modules/office-oxide-wasm/{node,bundler}/**/*",
     "!**/.DS_Store"
   ],
   extraResources: [
+    { from: ".tmp/bundled-browser", to: "app/chromium" },
     { from: "node_modules/electron/dist/LICENSE", to: "licenses/electron/LICENSE" },
     {
       from: "node_modules/electron/dist/LICENSES.chromium.html",

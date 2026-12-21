@@ -22,6 +22,9 @@ const TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
   ".svg": "image/svg+xml",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -33,6 +36,8 @@ const TYPES: Record<string, string> = {
   ".odt": "application/vnd.oasis.opendocument.text",
   ".rtf": "application/rtf",
   ".zip": "application/zip",
+  ".tgz": "application/gzip",
+  ".gz": "application/gzip",
   ".mp4": "video/mp4",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav"
