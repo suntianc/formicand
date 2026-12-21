@@ -186,6 +186,64 @@ test("parallel tool deltas and completion events stay attached to their own call
   assert.equal(turn.calls[1].subagent, true);
 });
 
+test("an interrupted tool draft cannot claim the retried call, even with the same ID", () => {
+  const draft = { type: "toolCall", id: "write", name: "write", arguments: { path: "first.txt" } };
+  const content = [{ type: "text", text: "Before retry." }, draft];
+  const message = { role: "assistant", content, stopReason: "error" };
+  const events = [
+    ...start(),
+    snapshot([{ ...draft, arguments: { path: "earlier.txt" } }]),
+    { type: "tool_execution_end", toolCallId: draft.id, result: "earlier result" },
+    { type: "turn_end" },
+    ...start(),
+    update("toolcall_start", 1, { id: draft.id, toolName: draft.name }),
+    { type: "message_end", message },
+    { type: "turn_end", message },
+    { type: "auto_retry_start", attempt: 1, maxAttempts: 5 },
+    ...start(),
+    snapshot([{ ...draft, arguments: { path: "second.txt" } }]),
+    { type: "auto_retry_end", success: true },
+    { type: "tool_execution_end", toolCallId: draft.id, result: "saved" }
+  ];
+  const [earlier, before, after] = buildLiveActivity(events);
+  assert.equal(earlier.calls[0].result, "earlier result");
+  assert.match(earlier.calls[0].arguments, /earlier\.txt/);
+  assert.equal(before.answer, "Before retry.");
+  assert.equal(before.calls.length, 0);
+  assert.equal(after.calls.length, 1);
+  assert.match(after.calls[0].arguments, /second\.txt/);
+  assert.equal(after.calls[0].result, "saved");
+});
+
+test("a failed or aborted assistant message retires its drafts even without an automatic retry", () => {
+  const draft = { type: "toolCall", id: "draft", name: "write", arguments: { path: "unused.txt" } };
+  for (const stopReason of ["aborted", "error"]) {
+    const message = { role: "assistant", stopReason, content: [draft] };
+    const events = [...start(), update("toolcall_end", 0, { toolCall: draft })];
+    assert.equal(buildLiveActivity(events)[0].calls.length, 1);
+    assert.deepEqual(buildLiveActivity([...events, { type: "message_end", message }]), []);
+    assert.deepEqual(buildLiveActivity([...events, { type: "turn_end", message }]), []);
+  }
+});
+
+test("retry without a final snapshot drops only unexecuted drafts and keeps real progress", () => {
+  const events = [
+    ...start(),
+    update("toolcall_start", 0, { id: "started", toolName: "read" }),
+    update("toolcall_start", 1, { id: "draft", toolName: "write" }),
+    { type: "tool_execution_update", toolCallId: "started", partialResult: "reading" }
+  ];
+  assert.equal(buildLiveActivity(events)[0].calls.length, 2);
+  events.push({ type: "auto_retry_start", attempt: 1 });
+  const [turn] = buildLiveActivity(events.map((payload) => ({ type: "runtime_event", payload })));
+  assert.deepEqual(
+    turn.calls.map((call) => call.id),
+    ["started"]
+  );
+  assert.equal(turn.calls[0].result, "reading");
+  assert.equal(turn.done, true);
+});
+
 test("snapshots restore missing blocks in message order when the event window starts mid-stream", () => {
   const events = [
     update("text_delta", 1, { delta: "suffix" }),

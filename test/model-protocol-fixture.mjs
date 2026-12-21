@@ -82,7 +82,7 @@ export async function modelProtocolFixture(
   };
 }
 
-const completionChunk = (delta, finish_reason = null) =>
+export const completionChunk = (delta, finish_reason = null) =>
   `data: ${JSON.stringify({
     id: "protocol",
     object: "chat.completion.chunk",

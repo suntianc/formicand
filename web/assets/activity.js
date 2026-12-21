@@ -89,7 +89,9 @@ function displayMessageItems(blocks, { turnDone, streaming }) {
       text: part.type === "thinking" ? part.thinking : part.text,
       done: Boolean(part.complete || turnDone)
     }))
-    .filter((item) => item.type === "tool" || item.text || (item.type === "reasoning" && !item.done));
+    .filter((item) =>
+      item.type === "tool" ? !item.interrupted : item.text || (item.type === "reasoning" && !item.done)
+    );
 }
 
 function trailingAnswerSummary(items) {
@@ -197,8 +199,12 @@ export function projectLiveActivity(events, { active = true } = {}) {
     return item;
   };
   const ensureCall = (id, index, name, runId) => {
-    const existing = (id && callsById.get(id)) || message?.blocks.get(blockKey("tool", index, id));
-    const item = existing || ensureBlock("tool", index, id);
+    // A later assistant message may reuse the ID of a finished call.
+    const known = id && callsById.get(id);
+    const item =
+      known && (known.messageKey === message?.key || !known.call.completed)
+        ? known
+        : ensureBlock("tool", index, id);
     item.call ||= { id, name, arguments: "", result: "", subagent: false, statusLabel: ui("调用中") };
     if (id) {
       item.call.id = id;
@@ -208,6 +214,18 @@ export function projectLiveActivity(events, { active = true } = {}) {
     if (runId && !item.call.runId) item.call.runId = runId;
     item.call.subagent = /subagent/i.test(String(item.call.name || ""));
     return item.call;
+  };
+  // Pi can stop before it dispatches a streamed tool call. Keep the block as
+  // a text boundary, but don't show a task that never ran or bind a retry's
+  // result to it if the provider reuses the ID.
+  const interruptMessage = () => {
+    if (!message) return;
+    message.closed = true;
+    for (const item of message.blocks.values()) {
+      if (!item.call || item.call.executionStarted) continue;
+      item.interrupted = true;
+      callsById.delete(item.call.id);
+    }
   };
   const applySnapshot = (snapshot, runId) => {
     if (snapshot?.role !== "assistant") return;
@@ -295,6 +313,8 @@ export function projectLiveActivity(events, { active = true } = {}) {
     }
     if (["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(type)) {
       const call = ensureCall(source.toolCallId, undefined, source.toolName, record?.runId);
+      // A replay can begin with progress or the result, without the start.
+      call.executionStarted = true;
       const at = recordedToolTime(source, record);
       if (source.detailOmitted) call.detailOmitted = true;
       if (source.args !== undefined) call.arguments = prettyValue(source.args);
@@ -318,10 +338,18 @@ export function projectLiveActivity(events, { active = true } = {}) {
         }
       }
     }
-    if (type === "message_end") applySnapshot(source.message, record?.runId);
-    if (type === "turn_end") {
+    if (type === "message_end" || type === "turn_end") {
       applySnapshot(source.message, record?.runId);
+      if (source.message?.role === "assistant" && ["error", "aborted"].includes(source.message.stopReason))
+        interruptMessage();
+      if (type === "turn_end" && turn) turn.done = true;
+    }
+    if (type === "auto_retry_start") {
+      // A disconnected stream may lack both final snapshots.
+      interruptMessage();
       if (turn) turn.done = true;
+      turn = undefined;
+      message = undefined;
     }
   }
 
