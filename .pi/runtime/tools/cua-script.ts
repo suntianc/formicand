@@ -16,11 +16,11 @@ export function registerCuaScriptTools(
     name: "cua_script",
     label: "CUA JavaScript",
     description:
-      "Async QuickJS. Use return. Reuse state. Batch, verify, stop on mismatch. " +
-      "const {pages}=await cua.chrome.list(). Use const p=state.page=cua.chrome.use(tab.pageId) or await cua.chrome.open(url). const {pageId,text,controls}=await p.observe() binds the copy. Read originals without prompts via await p.observe({target:'source'}), drafts via (await p.observe({target:'source',query:{read:'value',name}})).value. Use read:'selection' for selections. Omit target on copies. " +
-      "Await p.waitFor(q,{checked,timeoutMs}), p.click(q,{desiredChecked,expectDownload}), p.fill(q,text), p.select(q,value), press, scroll, paste, show. q={role,name,exact:true}, exact:false for substrings, within or nth to narrow. Optional controls via (await p.find(q)).count. Discard old control IDs. Check valueMatchesInput, selectedOptions or check.status. After buttons await p.observe() in the same script. Return download.path unchanged. Outside JS use browse_workspace (mode 'read', Task-relative) or read (absolute). " +
-      "Isolated (browser) const t=state.tab=await cua.browser.open(url) opens a new tab. Reuse state.tab or cua.browser.use(pageId) from cua.browser.list(). t.getByRole/Label/Text/TestId. Native const win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
-      "Timeouts throw unless allowTimeout:true. vmReset clears state. Rebind and observe. Check dispatchStatus and requiresObservation. Verify sent/unknown input before retrying. No files, shell, Node or network. 64 MiB, 64 calls + 32 Chrome checks, 15 s default, 60 s max.",
+      "Async QuickJS. Use return. Batch, verify, stop on mismatch. " +
+      "const {pages}=await cua.chrome.list(). const p=state.page=cua.chrome.use(tab.pageId) or await cua.chrome.open(url). await p.observe() binds the working copy. For originals use await p.observe({target:'source'}). Add query {read:'selection'} or {read:'value',name} for selected text or drafts. On copies omit target. Read a table row with {read:'region',keyColumn,name}. Find regions with {read:'regionList',role,name} then {read:'region',regionRef}. Pass cursor alone. " +
+      "Await p.waitFor(q,{checked,timeoutMs}), p.click(q,{desiredChecked,expectDownload}), p.fill(q,text), p.select(q,value), press, scroll, paste, show. q={role,name}, exact:false for substrings, within or nth to narrow. Check (await p.find(q)).count, valueMatchesInput, selectedOptions or check.status. After buttons await p.observe() in the same script. Return download.path unchanged. Outside JS use browse_workspace (mode 'read') or read (absolute). " +
+      "Isolated const t=state.tab=await cua.browser.open(url). Reuse state.tab or cua.browser.use(pageId) from cua.browser.list(). t.getByRole/Label/Text/TestId. Native const win=await cua.computer.select({pid,windowId,mode}), win.act/observe/wait. " +
+      "Timeouts throw unless allowTimeout:true. vmReset clears state. Rebind and observe. Check dispatchStatus and targetCheck. On requiresObservation call t.observe(). Verify uncertain input without replay. No files, shell, Node or network. 64 MiB, 64 calls + 32 Chrome checks, 15 s default, 60 s max.",
     parameters: Type.Object(
       {
         code: Type.String({ maxLength: 65536 }),

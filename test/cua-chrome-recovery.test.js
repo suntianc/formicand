@@ -273,6 +273,47 @@ test("Chrome matches the requested row and control ID even when only one other c
   assert.deepEqual(sent, ["two", "two", "one"]);
 });
 
+test("Chrome keeps the current view when a cursor conflicts with an option or has expired", async (t) => {
+  const vm = controller(t);
+  const trace = [];
+  const result = await vm.execute(
+    {
+      code: `const p=cua.chrome.use("page");
+      const initial=await p.observe();
+      const rejected=[];
+      for(const options of [
+        {cursor:"a",cursorKind:"detail"}, {cursor:"b",target:"source"},
+        {cursor:"c",query:{read:"regionList"}}, {cursor:"d",groupName:"named"},
+        {cursor:"e",frameRef:"f"}, {refs:true}, {frameRef:"f"}, {cursor:"expired"}
+      ]) rejected.push(await p.observe(options).catch(e=>[e.errorCode,e.dispatchStatus]));
+      const kept=p.snapshot===initial && !p.requiresObservation;
+      await p.click(initial.controls[0]);
+      return [kept,rejected];`
+    },
+    async (_, params) => {
+      trace.push(params);
+      if (params.cursor)
+        return {
+          content: [],
+          isError: true,
+          details: { errorCode: "stale_cursor", dispatchStatus: "not_sent", requiresObservation: true }
+        };
+      if (params.operation === "observe") return view("page", [{ role: "button", name: "Read", id: "read" }]);
+      return { content: [], details: { dispatchStatus: "sent" } };
+    }
+  );
+  assert.deepEqual(
+    result.details.value,
+    [true, [...Array(7).fill(["invalid_argument", "not_sent"]), ["stale_cursor", "not_sent"]]],
+    result.details.error
+  );
+  assert.deepEqual(trace, [
+    { pageId: "page", operation: "observe" },
+    { pageId: "page", operation: "observe", cursor: "expired" },
+    { pageId: "page", operation: "click", elementId: "read" }
+  ]);
+});
+
 test("Chrome click honors inline options and rejects a lossy or conflicting target before input", async (t) => {
   const vm = controller(t);
   const sent = [];

@@ -89,9 +89,24 @@ async function visibleSample(query, expectedURL, working) {
       h3: "heading"
     }[el.localName] ||
     (el.isContentEditable ? "textbox" : el.localName);
-  const matches = (el, filter) =>
-    (!filter.role || roleOf(el) === filter.role || el.localName === filter.role) &&
-    (!filter.name || label(el) === norm(filter.name));
+  function matches(el, filter) {
+    if (filter.role && roleOf(el) !== filter.role && el.localName !== filter.role) return false;
+    if (!filter.name || label(el) === norm(filter.name)) return true;
+    // A working observation can name a row by its own visible header. Accept
+    // the same exact within name here, in original tabs too. Explicit labels
+    // win, and neither a key column nor a nested table supplies this name.
+    if (
+      filter !== query.within ||
+      roleOf(el) !== "row" ||
+      el.hasAttribute("aria-label") ||
+      el.hasAttribute("aria-labelledby")
+    )
+      return false;
+    const headers = [...el.querySelectorAll("th[scope=row],[role=rowheader]")].filter(
+      (header) => header.closest("tr,[role=row]") === el && visible(header) && textOf(header)
+    );
+    return headers.length === 1 && textOf(headers[0]) === norm(filter.name);
+  }
   function unique(root, selector, filter) {
     const items = root.querySelectorAll(selector);
     if (items.length > 10000) return null;
@@ -219,19 +234,26 @@ async function visibleSample(query, expectedURL, working) {
   try {
     // Collect again after one task, suppressing a value if the document or the
     // user changed the selection, field or visible content during the read.
-    let fieldIdentity, selectionStart, selectionEnd;
+    let fieldIdentity, fieldRoot, selectionStart, selectionEnd;
     const sample = () => {
       let root = document.body;
       if (query.within) {
         root = unique(root, "[role],section,tr,article,form,dialog,li,main", query.within);
-        if (!root) return denied();
+        if (!root)
+          return working
+            ? denied()
+            : fail(
+                "source_unreadable",
+                "原页的可见范围内没有唯一匹配 within 的容器。name 需与行标题或容器名称完全一致，目标需在可见范围内。"
+              );
       }
       if (query.read === "value") {
         if (!norm(query.name) || query.exact === false || query.limit !== undefined) return denied();
         const field = unique(root, form, query);
         if (!ordinary(field)) return denied();
-        if (fieldIdentity && fieldIdentity !== field) return changed();
+        if (fieldIdentity && (fieldIdentity !== field || fieldRoot !== root)) return changed();
         fieldIdentity = field;
+        fieldRoot = root;
         const raw = field.isContentEditable ? field.innerText : field.value;
         if (/^\s*(?:\d[ -]?){13,19}\s*$/.test(raw) || /^\s*\d{4,8}\s*$/.test(raw)) return denied();
         return result("value", raw);

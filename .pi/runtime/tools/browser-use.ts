@@ -1,10 +1,11 @@
+import { handoffCalls } from "../../../dist/src/kit/browser/handoff-calls.js";
+import { handoffSchema } from "../../../dist/src/kit/browser/handoff-schema.js";
+import { handoffText } from "../../../dist/src/kit/browser/observation-format.js";
 import { handoffDescription, handoffFeedback } from "../../../dist/src/kit/browser/browser-observation.js";
 import { resolve } from "node:path";
 import { browserHandoffDirectory } from "../../../dist/src/kit/browser/handoff-locations.js";
 import { BrowserHandoff, handoffInput } from "../../../dist/src/kit/browser/macos-browser-handoff.js";
-import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { z } from "zod";
 import { registerIsolatedBrowser } from "../../../dist/src/kit/browser/browser-tools.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
@@ -25,13 +26,14 @@ export function registerBrowserTools(pi: ExtensionAPI, context: FormicandToolCon
         roots: [context.taskWorkspace, context.projectDirectory]
       })
     : undefined;
+  const call = handoffCalls();
   if (handoff)
     pi.registerTool({
       name: "browser_handoff",
       label: "Browser extension",
-      description: handoffDescription(),
-      parameters: Type.Unsafe<unknown>(z.toJSONSchema(handoffInput)),
-      async execute(_id, params, signal, _update, ctx) {
+      description: handoffDescription({ scripts: true }),
+      parameters: handoffSchema(handoffInput),
+      async execute(id, params, signal, _update, ctx) {
         try {
           const parsed = handoffInput.parse(params);
           const input =
@@ -48,7 +50,13 @@ export function registerBrowserTools(pi: ExtensionAPI, context: FormicandToolCon
               }),
               isError: true
             };
-          const result = handoffFeedback(input, await handoff.run(input, signal));
+          const result = handoffFeedback(
+            input,
+            await call(input, (command) => handoff.run(command, signal), {
+              script: id.startsWith("cua-rpc-"),
+              signal
+            })
+          );
           if ("image" in result && result.image)
             return await visual(
               { transport: "extension", ...result },
@@ -56,7 +64,7 @@ export function registerBrowserTools(pi: ExtensionAPI, context: FormicandToolCon
               { kind: "browser", label: "pageId" in input ? (input.pageId ?? "") : "" },
               signal
             );
-          return { ...text({ transport: "extension", ...result }), isError: !result.ok };
+          return handoffText(input, { transport: "extension", ...result });
         } catch (error) {
           return {
             ...text({

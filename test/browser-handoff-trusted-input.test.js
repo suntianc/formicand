@@ -15,6 +15,8 @@ import {
 import { registerTestBrowserHost } from "./fixtures/windows-browser-host.mjs";
 import installer from "../desktop/browser-handoff.cjs";
 import { verifyFrameActions, verifySourceRead, verifyWorkingPage } from "./fixtures/browser-observation.mjs";
+import { verifyRegions } from "./fixtures/browser-regions.mjs";
+import { verifyDirectCalls } from "./fixtures/browser-direct-calls.mjs";
 
 // Records what reached the page and whether the browser marked it as the user's own input.
 const probe = `<title>Probe</title>
@@ -502,6 +504,8 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
 
         await verifySourceRead({ execute, front, worker, context });
         await verifyWorkingPage({ execute, tab, pageId });
+        await verifyRegions({ execute, tab, pageId });
+        await verifyDirectCalls({ execute, url, context });
         await verifyFrameActions({ execute, tab, pageId, worker, uploadPath: join(folder, "a.txt") });
 
         // A slow image must not hide the usable controls of the committed page.

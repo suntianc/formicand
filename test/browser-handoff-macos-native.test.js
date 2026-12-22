@@ -285,7 +285,17 @@ test(
       });
       assert.ok(pasted.ok, JSON.stringify(pasted));
       assert.equal(await terminalPage.evaluate(() => globalThis.received), "echo one\necho two\r");
-      const notes = JSON.parse(canvas.text).controls.find((control) => control.name === "Notes");
+      const oldNotes = JSON.parse(canvas.text).controls.find((control) => control.name === "Notes");
+      const expired = await task.run({
+        operation: "paste",
+        pageId: terminal.pageId,
+        elementId: oldNotes.id,
+        text: "expired"
+      });
+      assert.equal(expired.dispatchStatus, "not_sent", JSON.stringify(expired));
+      assert.equal(await terminalPage.getByLabel("Notes").inputValue(), "");
+      const fresh = await task.run({ operation: "observe", pageId: terminal.pageId });
+      const notes = JSON.parse(fresh.text).controls.find((control) => control.name === "Notes");
       const filled = await task.run({
         operation: "paste",
         pageId: terminal.pageId,

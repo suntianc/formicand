@@ -1,8 +1,9 @@
+import { handoffCalls } from "../../src/kit/browser/handoff-calls.js";
+import { handoffSchema } from "../../src/kit/browser/handoff-schema.js";
+import { handoffText } from "../../src/kit/browser/observation-format.js";
 import { handoffDescription, handoffFeedback } from "../../src/kit/browser/browser-observation.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join, resolve } from "node:path";
-import { Type } from "typebox";
-import { z } from "zod";
 import {
   browserHandoffDirectory,
   windowsBrowserHandoffHome
@@ -75,12 +76,13 @@ export function registerComputer(pi: ExtensionAPI, home: string, work: string) {
       },
       true
     );
+  const call = handoffCalls();
   if (macHandoff) {
     pi.registerTool({
       name: "browser_handoff",
       label: "Browser extension",
       description: handoffDescription(),
-      parameters: Type.Unsafe<unknown>(z.toJSONSchema(handoffInput)),
+      parameters: handoffSchema(handoffInput),
       async execute(_id, params, signal, _update, ctx) {
         try {
           const parsed = handoffInput.parse(params);
@@ -90,7 +92,10 @@ export function registerComputer(pi: ExtensionAPI, home: string, work: string) {
               : parsed;
           const images = ctx.model?.input.includes("image") ?? false;
           if (!images && shows(input.operation)) return imageRefused();
-          const result = handoffFeedback(input, await macHandoff.run(input, signal));
+          const result = handoffFeedback(
+            input,
+            await call(input, (command) => macHandoff.run(command, signal), { script: false, signal })
+          );
           if ("image" in result && result.image)
             return await visual(
               { transport: "extension", ...result },
@@ -98,7 +103,7 @@ export function registerComputer(pi: ExtensionAPI, home: string, work: string) {
               { kind: "browser", label: "pageId" in input ? (input.pageId ?? "") : "" },
               signal
             );
-          return text({ transport: "extension", ...result }, !result.ok);
+          return handoffText(input, { transport: "extension", ...result });
         } catch (error) {
           return text(
             {
@@ -139,8 +144,8 @@ export function registerComputer(pi: ExtensionAPI, home: string, work: string) {
   pi.registerTool({
     name: "browser_handoff",
     label: "Browser extension",
-    description: handoffDescription(true),
-    parameters: Type.Unsafe<unknown>(z.toJSONSchema(handoffCommand)),
+    description: handoffDescription({ windows: true }),
+    parameters: handoffSchema(handoffCommand),
     async execute(_id, params, signal, _update, ctx) {
       try {
         const parsed = handoffCommand.parse(params);
@@ -150,10 +155,14 @@ export function registerComputer(pi: ExtensionAPI, home: string, work: string) {
           parsed.operation === "upload"
             ? { ...parsed, paths: parsed.paths.map((path) => resolve(ctx.cwd, path)) }
             : parsed;
-        const details = handoffFeedback(command, await (await current()).execute(command, signal));
+        const service = await current();
+        const details = handoffFeedback(
+          command,
+          await call(command, (next) => service.execute(next, signal), { script: false, signal })
+        );
         if ("image" in details && details.image && "pageId" in command)
           return await visual(details, images, { kind: "browser", label: command.pageId }, signal);
-        return text(details, "ok" in details && !details.ok);
+        return handoffText(command, details);
       } catch (error) {
         return text(
           { error: error instanceof Error ? error.message : String(error), dispatchStatus: "not_sent" },
