@@ -41,11 +41,15 @@ export function createMainRunAdmission({
     return Boolean(owner);
   }
 
+  /** Whether the budget may apply here; work from a paired Queen is always held to it. */
+  const budgeted = ({ task }: TaskLocation) =>
+    task.dispatchedBy === "queen" || Boolean(mainCapacity?.enabled());
+
   /**
    * The external budget decision for one demand.
    *
-   * A demand that already owns a slot, or one whose Task has no external
-   * Session, takes no decision here. Every other demand is either reserved,
+   * A demand that already owns a slot, or one whose Task neither has an
+   * external Session nor came from a paired Queen, takes no decision here. Every other demand is either reserved,
    * queued, or reported as the demand that already owns this Task, and the
    * caller applies the decision before any Run or process is recorded.
    */
@@ -59,19 +63,23 @@ export function createMainRunAdmission({
     retryRequestId?: string;
   }): Promise<{ sessionId: string; decision: MainCapacityDecision } | undefined> {
     const { location, submission } = input;
-    if (!mainCapacity?.enabled() || !mainSessions || !location.projectId || submission?.admittedRequestId)
+    if (!mainCapacity || !mainSessions || !location.projectId || submission?.admittedRequestId)
       return undefined;
+    if (!budgeted(location)) return undefined;
+    const { taskId, dispatchedBy } = location.task;
     const owner = await mainSessions.resolve(location, {
       ...(submission?.mainSessionId === undefined || submission.mainSessionId === null
         ? {}
         : { mainSessionId: submission.mainSessionId })
     });
-    if (owner?.entryKind !== "external") return undefined;
+    if (owner?.entryKind !== "external" && dispatchedBy !== "queen") return undefined;
+    // Queen's work gets its session as it starts; until then its Task stands in.
+    const sessionId = owner?.sessionId ?? taskId;
     const decision = await mainCapacity.admit({
       projectId: location.projectId,
-      sessionId: owner.sessionId,
-      taskId: location.task.taskId,
-      kind: owner.kind,
+      sessionId,
+      taskId,
+      kind: owner?.kind ?? "regular",
       ...(typeof submission?.requirementId === "string" ? { requirementId: submission.requirementId } : {}),
       runId: input.runId,
       resume: input.resume,
@@ -97,7 +105,7 @@ export function createMainRunAdmission({
       origin: submission?.origin ?? "internal",
       queueWhenFull: submission?.queueWhenFull === true
     });
-    return { sessionId: owner.sessionId, decision };
+    return { sessionId, decision };
   }
 
   async function reuseResidentMain(
@@ -169,7 +177,8 @@ export function createMainRunAdmission({
       // turns (paused, or released after its last turn) is admitted first,
       // so an idle process never keeps a place it is not using.
       let place = resident.requestId;
-      if (!place && mainCapacity?.enabled()) place = await mainCapacity.requestFor(taskId, resident.runId);
+      if (!place && mainCapacity && budgeted(location))
+        place = await mainCapacity.requestFor(taskId, resident.runId);
       if (!place && (continuationTurn || !task.pause)) {
         const admitted = await admitExternal({
           location,

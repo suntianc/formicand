@@ -13,14 +13,14 @@ export async function openMainCapacityGate({ cwd = process.cwd(), env = process.
   } catch (error) {
     throw new Error(`外部 Maestro 配置无法读取：${error instanceof Error ? error.message : String(error)}`);
   }
-  if (!config.mainCapacity) return undefined;
   const { MainCapacityStore, mainCapacityStatePath } = await dist("storage/main-capacity-store.js");
   const { createMainCapacityLedger } = await dist("runtime/main-capacity.js");
+  const { DEFAULT_MAIN_CAPACITY } = await dist("domain/main-capacity.js");
   const data = formicandDataPaths(env, config, cwd);
   const store = new MainCapacityStore(mainCapacityStatePath(dirname(data.globalIndex)));
   return createMainCapacityLedger({
     store,
     host: hostname(),
-    settings: () => config.mainCapacity
+    settings: () => config.mainCapacity ?? DEFAULT_MAIN_CAPACITY
   });
 }

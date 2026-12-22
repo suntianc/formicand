@@ -41,7 +41,6 @@ export async function startPi() {
     try {
       const { openMainCapacityGate } = await import("./main-capacity-gate.mjs");
       const capacity = await openMainCapacityGate();
-      if (!capacity) throw new Error("外部 Maestro 容量配置缺失，未启动");
       if (!(await capacity.bindProcess(capacityGrant, process.pid)))
         throw new Error("外部 Maestro 名额已释放，未启动");
       // Children of this Main must not inherit the grant and claim the slot.

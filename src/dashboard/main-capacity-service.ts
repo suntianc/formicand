@@ -1,6 +1,7 @@
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  DEFAULT_MAIN_CAPACITY,
   MAIN_CAPACITY_LIMIT,
   mainCapacityCount,
   type MainCapacityDecision,
@@ -57,8 +58,10 @@ export interface MainCapacityProjectUsage extends MainCapacityProject {
 }
 
 export interface MainCapacityView {
+  /** Whether this host chose its numbers, which also opens it to external sessions. */
   configured: boolean;
-  settings: MainCapacitySettings | null;
+  /** The numbers in force. */
+  settings: MainCapacitySettings;
   running: Array<{
     requestId: string;
     projectId: string;
@@ -96,10 +99,13 @@ export interface MainCapacityView {
   projectsError?: string;
 }
 
-// The queue persists a non-empty prompt. An Inbox answer already has its own
-// durable payload, so queue the existing continuation command, never its text.
-function isHumanResume(request: MainCapacityRequest | MainCapacityQueueEntry) {
-  return request.origin === "internal" && request.resume && request.submission?.source === "human";
+/** One Task's demand that has no slot yet, or could not be started. */
+export interface MainCapacityWaiting {
+  requestId: string;
+  state: MainCapacityQueueEntry["state"];
+  /** Its place in line, from 1, while it is `queued`. */
+  position?: number;
+  lastError?: string;
 }
 
 /** A reservation whose launch has not produced a process yet still owns its slot. */
@@ -137,10 +143,11 @@ function pidAlive(pid: number): boolean {
 export function createMainCapacityService(ports: MainCapacityServicePorts) {
   const host = ports.host ?? hostname();
   const now = ports.now ?? (() => new Date().toISOString());
+  const limits = () => ports.settings() ?? DEFAULT_MAIN_CAPACITY;
   const ledger = createMainCapacityLedger({
     store: ports.store,
     host,
-    settings: ports.settings,
+    settings: limits,
     now,
     ...(ports.retryBaseMs ? { retryBaseMs: ports.retryBaseMs } : {})
   });
@@ -154,7 +161,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
 
   function log(error: unknown) {
     console.error(
-      `[formicand] 外部 Main 容量处理失败：${error instanceof Error ? error.message : String(error)}`
+      `[formicand] 外部 Maestro 名额处理失败：${error instanceof Error ? error.message : String(error)}`
     );
   }
 
@@ -355,9 +362,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
           if (!next) break;
           try {
             await starter(
-              isHumanResume(next) && next.prompt === MAIN_CONTINUATION_COMMAND
-                ? { ...next, prompt: "" }
-                : next
+              next.resume && next.prompt === MAIN_CONTINUATION_COMMAND ? { ...next, prompt: "" } : next
             );
             await ledger.completeStart(next.requestId);
           } catch (error) {
@@ -446,7 +451,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     const names = new Map(usage.map((project) => [project.projectId, project.projectName]));
     return {
       configured: Boolean(ports.settings()),
-      settings: ports.settings() ?? null,
+      settings: limits(),
       running: state.slots.map((slot) => ({
         requestId: slot.requestId,
         projectId: slot.projectId,
@@ -553,10 +558,10 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     },
 
     admit(request: MainCapacityRequest): Promise<MainCapacityDecision> {
+      // The queue keeps a non-empty prompt. A wake has none of its own: what it
+      // is for, such as an answer, already waits in the conversation's records.
       return ledger.admit(
-        isHumanResume(request) && request.prompt === ""
-          ? { ...request, prompt: MAIN_CONTINUATION_COMMAND }
-          : request
+        request.resume && request.prompt === "" ? { ...request, prompt: MAIN_CONTINUATION_COMMAND } : request
       );
     },
 
@@ -600,6 +605,21 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     /** A Run that produced a process owns its slot; drop only its queue row. */
     markStarted(requestId: string): Promise<void> {
       return ledger.completeStart(requestId);
+    },
+
+    async waiting(taskId: string): Promise<MainCapacityWaiting | undefined> {
+      const { queue } = await ledger.state();
+      const index = queue.findIndex((entry) => entry.taskId === taskId);
+      if (index < 0) return undefined;
+      const { requestId, state, lastError } = queue[index];
+      return {
+        requestId,
+        state,
+        ...(state === "queued"
+          ? { position: queue.slice(0, index + 1).filter((entry) => entry.state === "queued").length }
+          : {}),
+        ...(lastError ? { lastError } : {})
+      };
     },
 
     /** A cancelled Task gives up its place in line as well as any running slot. */

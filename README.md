@@ -187,7 +187,7 @@ The desktop-managed backend uses `~/.formicand/model-config.json` by default. A 
 
 Web search asks every enabled search service at once and merges the results. [Exa](https://exa.ai), [Tavily](https://tavily.com), [Firecrawl](https://www.firecrawl.dev) and [AnySearch](https://www.anysearch.com) need no key and are on by default; [DeepSeek](https://api-docs.deepseek.com) needs its own key or the key of a DeepSeek model connection. A service whose free allowance for the day is spent rests until midnight UTC; one whose own account runs out of credit is tried again an hour later. Pages are read on this computer first and handed to Firecrawl or another service only when that fails. Supply keys with `FORMICAND_EXA_API_KEY`, `FORMICAND_TAVILY_API_KEY`, `FORMICAND_FIRECRAWL_API_KEY`, `FORMICAND_ANYSEARCH_API_KEY` and `FORMICAND_DEEPSEEK_SEARCH_API_KEY`, choose services with `FORMICAND_WEB_SEARCH_SERVICES=exa,tavily`, and set `webSearch.enabled` to `false` or use `FORMICAND_WEB_TOOLS=0` to disable search. The environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` override `httpProxy`, `httpsProxy` and `noProxy` respectively. Loopback traffic bypasses the proxy.
 
-External Maestro sessions are disabled by default. For example, `"mainCapacity": { "resident": 2, "continuation": 1 }` reserves two resident slots and one continuation slot. Each pool accepts up to 32 slots. Additional requests queue.
+Work sent by Queen takes this computer's resident slots: three at a time by default, and the rest queue. Set the numbers with `"mainCapacity": { "resident": 2, "continuation": 1 }`, up to 32 for each pool. Other external Maestro sessions stay disabled until it is set and share the same slots.
 
 </details>
 
