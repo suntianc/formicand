@@ -271,6 +271,7 @@ export function createArtifactCatalog({
       button.setAttribute("aria-pressed", String(button.dataset.category === view.kind));
     function paint({ html, total, range }) {
       const pages = Math.ceil(total / PAGE_SIZE);
+      const restoreScroll = scroll !== 0 || list.hasChildNodes();
       const focused = list.contains(document.activeElement)
         ? [...list.querySelectorAll("button,a")].indexOf(document.activeElement)
         : -1;
@@ -278,15 +279,16 @@ export function createArtifactCatalog({
         html ||
         `<div class="catalog-empty">${icon("search")}<strong>${searching || view.kind !== "all" ? ui("没有匹配的文件") : view.scope === "changes" ? ui("暂无变更") : ui("暂无文件")}</strong>
         ${searching || view.kind !== "all" ? `<button type="button" data-clear-catalog>${searching ? ui("清除搜索") : ui("清除筛选")}</button>` : view.scope === "session" && state.selected ? `<button type="button" data-scope="project">${ui("浏览项目文件")}</button>` : ""}</div>`;
-      list.scrollTop = scroll;
-      if (focused !== -1)
-        (list.querySelectorAll("button,a")[focused] ?? find("input")).focus({ preventScroll: true });
       find("[data-range]").textContent = range;
       find("[data-page]").textContent = pages > 1 ? `${view.page + 1} / ${pages}` : "";
       for (const button of layer.querySelectorAll("[data-step]")) {
         button.hidden = pages <= 1;
         button.disabled = button.dataset.step === "1" ? view.page >= pages - 1 : !view.page;
       }
+      // Apply scroll and focus once the whole page has its final geometry.
+      if (restoreScroll) list.scrollTop = scroll;
+      if (focused !== -1)
+        (list.querySelectorAll("button,a")[focused] ?? find("input")).focus({ preventScroll: true });
     }
     if (view.scope !== "project") return paint(localPage());
     paint({

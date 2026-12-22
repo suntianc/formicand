@@ -166,7 +166,10 @@ export function createWorkView({
     const opening = document.body.classList.contains("output-collapsed");
     const returnFocus = $("#agent-pane").contains(document.activeElement);
     if (opening) paneOpener = document.activeElement;
-    animateLayout(() => document.body.classList.toggle("output-collapsed"), { part: "pane" });
+    const toggle = () => document.body.classList.toggle("output-collapsed");
+    // When switching from files, the reader eases directly to the progress column.
+    if ($(".app-layout").hasAttribute("data-reader")) toggle();
+    else animateLayout(toggle, { part: "pane" });
     requirementPanel.paintToggle();
     if (!document.body.classList.contains("output-collapsed")) {
       renderRightPanel();
@@ -214,20 +217,23 @@ export function bindWorkShortcuts({
   });
   $("#new-conversation").addEventListener("click", beginNewConversation);
   $("#titlebar-new-session").addEventListener("click", () => beginNewConversation());
-  $("#topbar-requirement").addEventListener("click", () => {
-    if (artifactDrawerOpen()) closeArtifactDrawer();
-    if (document.body.classList.contains("output-collapsed")) void toggleOutputPane();
-    else $("#agent-pane").querySelector("button, [tabindex]")?.focus();
-  });
+  function showProgress() {
+    const opening = document.body.classList.contains("output-collapsed");
+    if (opening) void toggleOutputPane();
+    const focus = () => {
+      if (!opening || floatingPanelOpen())
+        $("#agent-pane").querySelector("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });
+    };
+    if (artifactDrawerOpen()) closeArtifactDrawer({ afterClose: focus });
+    else if (!opening) focus();
+  }
+  $("#topbar-requirement").addEventListener("click", showProgress);
   $("#output-pane-toggle").addEventListener("click", () => {
-    if (artifactDrawerOpen()) {
-      closeArtifactDrawer();
-      if (!document.body.classList.contains("output-collapsed")) return;
-    }
-    void toggleOutputPane();
+    if (artifactDrawerOpen()) showProgress();
+    else void toggleOutputPane();
   });
   $("#files-pane-toggle").addEventListener("click", () => {
-    if (artifactDrawerOpen()) closeArtifactDrawer(true);
+    if (artifactDrawerOpen()) closeArtifactDrawer({ restoreFocus: true });
     else openFiles();
   });
   $("[data-panel-collapse]")?.addEventListener("click", () => void toggleOutputPane());

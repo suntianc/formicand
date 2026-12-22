@@ -45,8 +45,8 @@ test("reduced motion stops every rendered animation while keeping opacity transi
 
     const normal = await motion(page);
     expect(normal.reduced).toBe(false);
-    // Both the progress and file panels occupy columns without an entrance of their own.
-    // other panels (.ui-panel) still use the entrance keyframes checked below.
+    // Layout panels at rest must not replay their entrance. Other panels (.ui-panel)
+    // still use the entrance keyframes checked below.
     expect(normal.panelAnimation).toBe("none");
     expect(normal.readerAnimation).toBe("none");
     expect(normal.drawerAnimation).toBe("formicand-drawer-in");

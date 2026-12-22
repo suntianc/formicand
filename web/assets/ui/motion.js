@@ -153,6 +153,8 @@ const effects = {
   fold: { duration: "base" },
   entry: { duration: "base", easing: "out", fill: "backwards" },
   move: { duration: "layout" },
+  panelIn: { duration: "layout" },
+  panelOut: { duration: "layout", easing: "exit", fill: "forwards" },
   selection: { duration: "glide", easing: "glide", fill: "both" },
   scrollShow: { duration: "fast", easing: "out" },
   scrollHide: { duration: "scroll-hide", easing: "out" },
@@ -580,13 +582,11 @@ export function animateLayout(change, { part, body = document.body } = {}) {
     return;
   }
   clearTimeout(layoutTimer);
+  const duration = motionDuration("--motion-layout", 240);
   body.dataset.layoutAnimating = part;
   change();
-  layoutTimer = setTimeout(
-    () => {
-      delete body.dataset.layoutAnimating;
-      window.dispatchEvent(new Event("resize"));
-    },
-    motionDuration("--motion-layout", 240) + 40
-  );
+  layoutTimer = setTimeout(() => {
+    delete body.dataset.layoutAnimating;
+    window.dispatchEvent(new Event("resize"));
+  }, duration + 40);
 }

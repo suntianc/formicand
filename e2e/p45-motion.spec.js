@@ -191,6 +191,16 @@ for (const source of ["system", "setting"])
       frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 400 });
       expect(frames.filter((frame) => frame.animating)).toEqual([]);
       expect(Math.round((await box(page.locator("#conversation-sidebar"))).width)).toBe(46);
+      const files = page.locator("#files-pane-toggle");
+      await expect(files).toBeEnabled();
+      const instant = await files.evaluate((toggle) => {
+        const drawer = document.querySelector("#artifact-drawer");
+        toggle.click();
+        const opened = drawer.clientWidth > 0 && !drawer.getAnimations().length;
+        toggle.click();
+        return opened && drawer.hidden && !document.body.dataset.layoutAnimating;
+      });
+      expect(instant).toBe(true);
     } finally {
       await dashboard.stop();
     }
@@ -239,6 +249,77 @@ test("the side panel opens in one motion and does not replay its entrance", asyn
     }
     // While opening it only fades: it never moves vertically.
     expect(new Set(frames.slice(opened).map((frame) => frame.y)).size).toBe(1);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("文件面板与对话区一起展开和收起，快速重开保留最新状态", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await createTask(page, dashboard, {
+      taskId: "files-motion",
+      goal: "查看文件",
+      projectId: dashboard.projectId
+    });
+    await page.goto(dashboard.base);
+    await page.locator('.conversation-item[data-task="files-motion"]').click();
+    const toggle = page.locator("#files-pane-toggle");
+    const drawer = page.locator("#artifact-drawer");
+    const chat = page.locator("#work-entry .chat-body");
+    await expect(toggle).toBeEnabled();
+    const closed = (await box(chat)).width;
+    await toggle.focus();
+    const sample = (trigger = toggle) =>
+      trigger.evaluate(async (button) => {
+        const panel = document.querySelector("#artifact-drawer");
+        const conversation = document.querySelector("#work-entry .chat-body");
+        button.click();
+        const frames = [];
+        do {
+          await new Promise(requestAnimationFrame);
+          frames.push({
+            opacity: Number(getComputedStyle(panel).opacity),
+            width: conversation.getBoundingClientRect().width,
+            fileWidth: panel.getBoundingClientRect().width,
+            content: !!panel.querySelector(".catalog-search")
+          });
+        } while (document.body.dataset.layoutAnimating);
+        return frames;
+      });
+    const opening = await sample();
+    const open = (await box(chat)).width;
+    const width = (await box(drawer)).width;
+    await expect(drawer.locator("input")).toBeFocused();
+    const closing = await sample();
+    await expect(drawer).toBeHidden();
+    await expect(toggle).toBeFocused();
+    for (const frames of [opening, closing]) {
+      const moving = frames.filter((frame) => frame.opacity > 0 && frame.opacity < 1);
+      expect(moving.some((frame) => between(frame.width, open, closed))).toBe(true);
+      expect(moving.every((frame) => frame.content && Math.abs(frame.fileWidth - width) < 1)).toBe(true);
+    }
+
+    await toggle.evaluate(async (button) => {
+      button.click();
+      await new Promise(requestAnimationFrame);
+      button.click();
+      await new Promise(requestAnimationFrame);
+      button.click();
+    });
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
+    await expect(drawer.locator("input")).toBeFocused();
+    await expect(drawer).toHaveCSS("opacity", "1");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Hand over the same space directly, without first expanding the chat to full width.
+    const switching = await sample(page.locator("#output-pane-toggle"));
+    await expect(drawer).toBeHidden();
+    await expect(page.locator("#agent-pane")).toBeVisible();
+    const progress = (await box(chat)).width;
+    expect(switching.some((frame) => between(frame.width, open, progress))).toBe(true);
+    expect(switching.every((frame) => frame.width <= progress + 2)).toBe(true);
   } finally {
     await dashboard.stop();
   }
