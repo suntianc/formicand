@@ -17,6 +17,9 @@ export interface MainCapacitySettings {
   continuation: number;
 }
 
+/** What work sent by a paired Queen is held to until this host sets its own numbers. */
+export const DEFAULT_MAIN_CAPACITY: MainCapacitySettings = { resident: 3, continuation: 0 };
+
 /** A practical bound: a single external service never needs more open Mains. */
 export const MAIN_CAPACITY_LIMIT = 32;
 export const MAIN_CAPACITY_QUEUE_LIMIT = 20;
@@ -45,6 +48,7 @@ export function mainCapacitySettings(value: unknown): MainCapacitySettings | und
 export interface MainCapacitySlot {
   requestId: string;
   projectId: string;
+  /** The Task's own id for work a paired Queen sent: its session is made as it starts. */
   sessionId: string;
   taskId: string;
   runId: string;

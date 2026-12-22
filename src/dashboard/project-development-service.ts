@@ -628,7 +628,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
             }
           )
           .then(() => clear?.())
-          .catch((error: unknown) => console.error("通知 Main 合入结果失败", error))
+          .catch((error: unknown) => console.error("通知 Maestro 合入结果失败", error))
           // A notice that failed before it was written will not arrive later either.
           .then(() => delivered?.())
           .catch((error: unknown) => console.error("清除待送达的合入通知记录失败", error));

@@ -511,7 +511,8 @@ export function createDashboardApplication(options: {
       resume: entry.resume,
       ...(entry.model ? { model: entry.model } : {}),
       ...(entry.retryRequestId ? { retryRequestId: entry.retryRequestId } : {}),
-      mainSessionId: entry.sessionId,
+      // A Task standing in for its session has none to name yet.
+      ...(entry.sessionId === entry.taskId ? {} : { mainSessionId: entry.sessionId }),
       ...(entry.requirementId ? { requirementId: entry.requirementId } : {}),
       ...(entry.submission?.body === undefined ? {} : { body: entry.submission.body }),
       ...(entry.submission?.profileId ? { profileId: entry.submission.profileId } : {}),
@@ -736,7 +737,7 @@ export function createDashboardApplication(options: {
     taskListItem,
     appendRunEvent
   };
-  routes.nodeJobs = createNodeJobs({ ...routes, mainProcessRunning: runs.mainProcessRunning });
+  routes.nodeJobs = createNodeJobs({ ...routes, mainCapacity, mainProcessRunning: runs.mainProcessRunning });
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);

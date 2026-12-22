@@ -12,6 +12,7 @@ import { listJobs, stopJobs } from "../tools/jobs.js";
 import { publishTask, unarchiveOnMessage } from "./catalog-publication.js";
 import { HttpError } from "./http.js";
 import { answerHumanRequest, readHumanReply, type HumanAnswerPorts } from "./human-answer.js";
+import type { MainCapacityService, MainCapacityWaiting } from "./main-capacity-service.js";
 import { runCommand } from "./management-commands.js";
 import { hasUnreadTurn } from "./resident-main.js";
 import type { DashboardRoutePorts } from "./routes.js";
@@ -25,8 +26,10 @@ const TURN_END_MS = 3_000;
 
 /**
  * Where a job stands:
- * - `starting`: its conversation exists and Main has not taken it yet; sending
- *   the job again starts one whose start was cut short.
+ * - `queued`: this computer already runs as many as it may; the job, or the
+ *   message that goes on with it, starts by itself when its turn comes.
+ * - `starting`: its conversation exists and Maestro has not taken it yet;
+ *   sending the job again starts one whose start was cut short.
  * - `working`: Main, or work it is waiting for, is under way; also while it
  *   writes the answer after declaring the work finished.
  * - `asking`: a question waits for an answer; Main may go on with other parts.
@@ -35,7 +38,7 @@ const TURN_END_MS = 3_000;
  *   stopped, paused or closed it. A message starts it again, except that a
  *   pause is in the hands of the person at this computer.
  */
-export type NodeJobState = "starting" | "working" | "asking" | "done" | "failed" | "stopped";
+export type NodeJobState = "queued" | "starting" | "working" | "asking" | "done" | "failed" | "stopped";
 
 export interface NodeJobQuestion {
   id: string;
@@ -58,6 +61,8 @@ export interface NodeJob {
   projectId: string;
   title?: string;
   state: NodeJobState;
+  /** Its place in line, from 1, while it is `queued`. */
+  position?: number;
   updatedAt: string;
   error?: string;
   questions?: NodeJobQuestion[];
@@ -94,6 +99,7 @@ export function createNodeJobs(
   ports: HumanAnswerPorts &
     Pick<
       DashboardRoutePorts,
+      | "cancelTask"
       | "commands"
       | "computer"
       | "createProjectTask"
@@ -104,7 +110,10 @@ export function createNodeJobs(
       | "queueInterjection"
       | "stopTask"
       | "subagents"
-    > & { mainProcessRunning(taskId: string): boolean }
+    > & {
+      mainCapacity: Pick<MainCapacityService, "cancelTask" | "retry" | "waiting">;
+      mainProcessRunning(taskId: string): boolean;
+    }
 ) {
   const starting = new Map<string, Promise<void>>();
 
@@ -174,10 +183,15 @@ export function createNodeJobs(
     );
   }
 
-  async function stateOf(location: TaskLocation, asking: boolean): Promise<NodeJobState> {
+  async function stateOf(
+    location: TaskLocation,
+    asking: boolean,
+    waiting: MainCapacityWaiting | undefined
+  ): Promise<NodeJobState> {
     const { status, taskId } = location.task;
-    if (status === "failed") return "failed";
     if (status === "paused" || status === "cancelled") return "stopped";
+    if (waiting) return waiting.state;
+    if (status === "failed") return "failed";
     if (status === "created") return "starting";
     if (asking) return "asking";
     // A finished Task may still be writing its answer.
@@ -195,14 +209,17 @@ export function createNodeJobs(
     const open = ["running", "waiting"].includes(task.status)
       ? await new HumanRequestStore(location.workspaceRoot).list(task.taskId, "pending", task.activeRunId)
       : [];
-    const state = await stateOf(location, open.length > 0);
+    const waiting = await ports.mainCapacity.waiting(task.taskId);
+    const state = await stateOf(location, open.length > 0, waiting);
+    const error = waiting?.lastError ?? task.lastError;
     return {
       id,
       projectId: location.projectId,
       ...(task.title ? { title: task.title } : {}),
       state,
+      ...(state === "queued" ? { position: waiting?.position } : {}),
       updatedAt: task.updatedAt,
-      ...(state === "failed" && task.lastError ? { error: task.lastError } : {}),
+      ...(state === "failed" && error ? { error } : {}),
       ...(open.length ? { questions: open.map(questionView) } : {})
     };
   }
@@ -275,6 +292,11 @@ export function createNodeJobs(
       if (inbox && !(await inbox.list("main")).length) await launch(created);
       return;
     }
+    const waiting = await ports.mainCapacity.waiting(taskId);
+    if (waiting) {
+      if (waiting.state === "failed") await ports.mainCapacity.retry(waiting.requestId);
+      return;
+    }
     try {
       await launch(created, message);
     } catch (error) {
@@ -326,6 +348,16 @@ export function createNodeJobs(
       command: "node-jobs.message",
       content: { id, message: said },
       apply: async () => {
+        const waiting = await ports.mainCapacity.waiting(taskId);
+        if (waiting?.state === "failed")
+          throw new HttpError(
+            409,
+            `上一次没能启动：${waiting.lastError ?? "原因不明"}。先停掉，再重新发`,
+            "job_failed"
+          );
+        if (waiting) throw new HttpError(409, "这件活还在排队，等它开始后才能补充", "job_queued");
+        if (!location.task.activeRunId)
+          throw new HttpError(409, "这件活没有开始过，要重新派一件", "job_not_started");
         // The turn may end while this is on its way to it; then it starts the next one.
         if (!(await interject(taskId, said)))
           try {
@@ -365,7 +397,7 @@ export function createNodeJobs(
   }
 
   /**
-   * Stop what is under way: the turn, what it handed off, its background
+   * Stop what is under way or in line: the turn, what it handed off, its background
    * commands and a wake it set itself. Queen has no other way to end those.
    * A merge check already running in the backend goes to its end; until its
    * result is in, the job is still `working`.
@@ -374,9 +406,18 @@ export function createNodeJobs(
     const location = await settled(id);
     const { taskId } = location.task;
     requireNotPaused(location);
+    const until = Date.now() + TURN_END_MS;
+    // One the queue is just starting is let start, for the stop below to find.
+    while (Date.now() < until && (await ports.mainCapacity.waiting(taskId))?.state === "starting")
+      await delay(50);
+    await ports.mainCapacity.cancelTask(taskId);
+    if (!(await required(id)).task.activeRunId) {
+      await ports.cancelTask(taskId);
+      await publishTask(ports.events, await ports.taskListItem(await required(id)));
+      return view(id, await required(id));
+    }
     await ports.stopTask(taskId);
     // A turn still ending could start one more command or set one more wake.
-    const until = Date.now() + TURN_END_MS;
     while (Date.now() < until && (await ports.mainTurnActive(taskId))) await delay(50);
     await clearSleep(location.workspaceRoot, taskId);
     const main = mainFiles(location);

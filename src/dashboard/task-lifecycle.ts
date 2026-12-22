@@ -14,6 +14,7 @@ interface TaskLifecyclePorts {
   ensureMainProcess(taskId: string): Promise<boolean>;
   taskTurnActive(taskId: string): Promise<boolean>;
   closeIdleMain(taskId: string): Promise<boolean>;
+  mainCapacity?: { cancelTask(taskId: string): Promise<void> };
 }
 
 export function createTaskLifecycle({
@@ -23,7 +24,8 @@ export function createTaskLifecycle({
   coordinator,
   ensureMainProcess,
   taskTurnActive,
-  closeIdleMain
+  closeIdleMain,
+  mainCapacity
 }: TaskLifecyclePorts) {
   function completeTask(taskId: string) {
     return serialize(taskId, async () => {
@@ -98,6 +100,8 @@ export function createTaskLifecycle({
         throw new RequestInputError(refusal);
       if (location.projectId) await closeDirect?.(location.projectId, taskId, options);
       await location.store.deleteTask(taskId);
+      // It may have been in line for a slot.
+      await mainCapacity?.cancelTask(taskId);
     });
   }
 

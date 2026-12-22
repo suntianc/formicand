@@ -390,7 +390,8 @@ export function createDashboardRunService({
     coordinator,
     ensureMainProcess,
     taskTurnActive,
-    closeIdleMain
+    closeIdleMain,
+    ...(mainCapacity ? { mainCapacity } : {})
   });
 
   return {

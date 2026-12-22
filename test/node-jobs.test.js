@@ -94,6 +94,8 @@ async function call(path, body, base = dashboard.base) {
   return { status: response.status, body: await response.json() };
 }
 const node = (path, body) => call(`/api/node/jobs${path}`, body);
+/** Nothing waits for a slot. */
+const mainCapacity = { waiting: () => Promise.resolve(undefined), cancelTask: () => Promise.resolve() };
 
 function job(message, more = {}) {
   return { id: randomUUID(), projectId: dashboard.projectId, title: "派来的活", message, ...more };
@@ -409,7 +411,8 @@ test("a message Main has just picked up counts as work under way", async (t) => 
   const jobs = createNodeJobs({
     locateTask: () => Promise.resolve({ task, workspaceRoot: root, projectId: "p" }),
     mainTurnActive: () => Promise.resolve(false),
-    mainProcessRunning: () => true
+    mainProcessRunning: () => true,
+    mainCapacity
   });
   const state = async (status) => {
     task.status = status;
@@ -463,7 +466,8 @@ test("a stop cleans up only once the turn has ended, and lets go of its windows"
       }
       return checks < 3;
     },
-    mainProcessRunning: () => true
+    mainProcessRunning: () => true,
+    mainCapacity
   });
   assert.equal((await jobs.stop("stop-test")).state, "stopped");
   assert.equal(await readSleep(root, task.taskId), undefined);
@@ -525,4 +529,70 @@ test("a job this computer cannot start leaves no empty conversation", async (t) 
     projects.flatMap((project) => project.tasks),
     []
   );
+});
+
+test("jobs beyond what this computer may run wait in line, and its own conversations do not", async (t) => {
+  const line = await startDashboard({
+    modelEndpoint: new URL(model.baseUrl).origin,
+    model: "protocol-fixture",
+    config: { mainCapacity: { resident: 1, continuation: 0 } }
+  });
+  t.after(() => line.stop());
+  const at = (path, body) => call(`/api/node/jobs${path}`, body, line.base);
+  const seen = async (id) => (await at(`/${id}`)).body;
+  const becomes = (id, state) => until(async () => (await seen(id)).state === state);
+  const send = async (message) => {
+    const sent = job(message, { projectId: line.projectId });
+    return { ...sent, answer: (await at("", sent)).body };
+  };
+
+  const first = await send("慢慢来");
+  await becomes(first.id, "working");
+  const second = await send("排第一");
+  const third = await send("排第二");
+  assert.deepEqual([second.answer.state, second.answer.position], ["queued", 1]);
+  assert.deepEqual([third.answer.state, third.answer.position], ["queued", 2]);
+  const { answer: _, ...again } = second;
+  assert.deepEqual((await at("", again)).body.position, 1);
+  const early = await at(`/${second.id}/message`, { messageId: randomUUID(), message: "再加一条" });
+  assert.equal(early.body.code, "job_queued");
+
+  // The person at this computer is not held up by what Queen sent.
+  const own = await call("/api/tasks", { projectId: line.projectId, goal: "我自己的" }, line.base);
+  const run = await call(`/api/tasks/${own.body.taskId}/run`, { prompt: "我自己的" }, line.base);
+  assert.equal(run.body.status, "running", JSON.stringify(run.body));
+
+  // Stopped in line, it never starts.
+  assert.equal((await at(`/${second.id}/stop`, {})).body.state, "stopped");
+  assert.equal((await seen(third.id)).position, 1);
+  const late = await at(`/${second.id}/message`, { messageId: randomUUID(), message: "接着做" });
+  assert.equal(late.body.code, "job_not_started");
+
+  // So does one whose conversation is deleted here.
+  const fourth = await send("删掉我");
+  const response = await fixtureFetch(`${line.base}/api/tasks/queen-${fourth.id}`, { method: "DELETE" });
+  assert.equal(response.status, 200, await response.text());
+
+  release.resolve();
+  await becomes(first.id, "done");
+  release = Promise.withResolvers();
+  await becomes(third.id, "done");
+  assert.equal((await seen(third.id)).reply, "做完了：排第二");
+
+  // What goes on with a finished job waits its turn as well, once however often it is sent.
+  const busy = await send("慢慢来");
+  await becomes(busy.id, "working");
+  const more = { messageId: randomUUID(), message: "可以合入了" };
+  for (let times = 0; times < 2; times += 1)
+    assert.equal((await at(`/${third.id}/message`, more)).body.state, "queued");
+  release.resolve();
+  await becomes(third.id, "done");
+  release = Promise.withResolvers();
+  assert.equal((await seen(third.id)).reply, "做完了：可以合入了");
+
+  const { running, queued } = (await call("/api/main-capacity", undefined, line.base)).body;
+  assert.deepEqual([running, queued], [[], []]);
+  const asked = model.requests.map(({ body }) => lastSaid(body.messages));
+  assert.equal(asked.filter((text) => /排第一|删掉我/.test(text)).length, 0);
+  assert.equal(asked.filter((text) => text.includes("可以合入了")).length, 1);
 });

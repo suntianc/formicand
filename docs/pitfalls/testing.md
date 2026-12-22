@@ -2,7 +2,7 @@
 
 ## 真实模型验收前产品连接未配置
 
-- **Trigger：** 外部执行 CLI 已可用，准备从 OS UI 开始真实 Main/Executor/Reviewer 验收。
+- **Trigger：** 外部执行 CLI 已可用，准备从 OS UI 开始真实 Maestro/Executor/Reviewer 验收。
 - **What happens：** OS 自身连接仍未配置，真实模型流程无法开始；需要在验收实例中配置产品模型。
 - **Confirm：** 只读核对该实例 `/api/model-settings` 的 `configured` 与 `credentialError`，以及已有 Task/Run 是否活跃。P4 配置前 `configured=false`，配置完成后为 true。
 - **Avoid：** 提前核对正确实例的模型设置入口，凭据保留在产品配置；就绪后续接已有任务，避免重复创建 Run。其余不依赖真实模型的检查可继续。
@@ -90,7 +90,7 @@
 
 ## 替换环境开关后旧用法残留
 
-- **Trigger：** 一张票新增环境开关或接口，另一张票删除旧的那个，例如测试中关闭 Main 守护的开关从 `FORMICAND_DISABLE_WATCH_SUPERVISOR` 换成 `FORMICAND_DISABLE_MAIN_GUARDIAN`。
+- **Trigger：** 一张票新增环境开关或接口，另一张票删除旧的那个，例如测试中关闭 Maestro 守护的开关从 `FORMICAND_DISABLE_WATCH_SUPERVISOR` 换成 `FORMICAND_DISABLE_MAIN_GUARDIAN`。
 - **What happens：** 旧名被删、新名没有补上的地方静默失效。P4.6 第一轮约 80 处测试启动的后端因此运行了守护，时序用例偶发失败，起初被当成负载问题。
 - **Confirm：** `rg -n "<旧名>" src test e2e scripts desktop .pi` 应无结果，`rg -n "<新名>"` 覆盖原来每一处调用方；守护开关由 `test/removed-capabilities.test.js` 的剔除表扫描。
 - **Avoid：** 工单写明「每个旧用法都要有新用法」，用 rg 全量查 `test/`、`e2e/`；改名跨票时由后一张票负责替换，并用扫描测试守住。
@@ -114,16 +114,16 @@
 
 ## 改变进程生命周期的票只跑本票回归
 
-- **Trigger：** 一张票改变进程或运行的生命周期语义，例如让 Main 回合结束不退出、后端停止后保留代理进程待接管、把终态事件从进程退出挪到回合边界。
-- **What happens：** 本票回归集全绿，依赖旧语义的测试、夹具和界面断言在别处静默失效，到终审全量才暴露。P4.6 第三轮 #04 改成常驻 Main 后，终审连开三轮修复：停止与中断的旧断言、终态事件只在进程退出时写（重试成功后不显示最终回答）、每回合重读模型配置时丢失端点上限、测试只停后端留下常驻 Main。
+- **Trigger：** 一张票改变进程或运行的生命周期语义，例如让 Maestro 回合结束不退出、后端停止后保留代理进程待接管、把终态事件从进程退出挪到回合边界。
+- **What happens：** 本票回归集全绿，依赖旧语义的测试、夹具和界面断言在别处静默失效，到终审全量才暴露。P4.6 第三轮 #04 改成常驻 Maestro 后，终审连开三轮修复：停止与中断的旧断言、终态事件只在进程退出时写（重试成功后不显示最终回答）、每回合重读模型配置时丢失端点上限、测试只停后端留下常驻 Maestro。
 - **Confirm：** 用 rg 查依赖旧语义的调用方，例如 `stopBackend`、`run_completed`、`mainRunning`、进程 `exit` 监听，逐个判断它在新语义下是否仍成立。
 - **Avoid：** 派单时列出这些调用方并写进回归集；或该票集成后先跑一次全量，再派依赖它的票。
 - **Sources：** 2026-11-16 P4.6 第三轮记录（原文见 [架构决定历史](../adr-history.md)）。
 
-## 常驻 Main 让只停后端的测试留下进程
+## 常驻 Maestro 让只停后端的测试留下进程
 
-- **Trigger：** 测试发起真实回合（Main 真的跑过一轮），收尾只调用 `stopBackend` / `dashboard.stop()` 而不先关闭会话。
-- **What happens：** 后端停止按设计保留代理进程以便重启后接管，常驻 Main（`start-pi.mjs --mode rpc`，`FORMICAND_MAIN_RESIDENT=1`）继续存活。`scripts/test.mjs` 的泄漏门因此判失败，即使 TAP 全部通过；常驻进程还可能通过 stdio 拖住测试进程直到空闲超时（约 30 分钟）。
+- **Trigger：** 测试发起真实回合（Maestro 真的跑过一轮），收尾只调用 `stopBackend` / `dashboard.stop()` 而不先关闭会话。
+- **What happens：** 后端停止按设计保留代理进程以便重启后接管，常驻 Maestro（`start-pi.mjs --mode rpc`，`FORMICAND_MAIN_RESIDENT=1`）继续存活。`scripts/test.mjs` 的泄漏门因此判失败，即使 TAP 全部通过；常驻进程还可能通过 stdio 拖住测试进程直到空闲超时（约 30 分钟）。
 - **Confirm：** 输出中出现顶层 `Leaked backend <pid> (FORMICAND_HOME=…)`；`ps axeww | grep FORMICAND_MAIN_RESIDENT=1` 可看到残留进程及其 `FORMICAND_HOME`。`leaked-backends.test.js` 自身沙箱里带 `#` 前缀的泄漏行是预期输出，不算。
 - **Avoid：** 收尾先经产品取消路径关会话（`POST /api/tasks/<taskId>/action {action:"cancel"}`），再停后端，最后 `endAgentProcesses`；参考 `test/electron-connect.test.js`、`test/cua-script-pi.test.js`。不要放宽泄漏门。`scripts/desktop-smoke.mjs` 仍是同样形状，不在泄漏门内。
 - **Sources：** 2026-11-16 P4.6 第三轮记录（原文见 [架构决定历史](../adr-history.md)）。
