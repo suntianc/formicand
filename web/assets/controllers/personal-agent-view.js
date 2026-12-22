@@ -266,6 +266,7 @@ export function createPersonalAgentView({
   onOpen = () => {},
   onClose = () => {},
   onVersion = () => {},
+  onDevices = () => {},
   showToast
 }) {
   const sidebar = $("#personal-agent-sidebar");
@@ -753,7 +754,8 @@ export function createPersonalAgentView({
         upgrading = { from: update.current, to: update.latest?.version, lost: false, since: Date.now() };
       if (upgrading && update.state === "failed") settleUpgrade();
       paintVersion();
-    } else if (value.type === "proposal") {
+    } else if (value.type === "devices") onDevices(value.devices);
+    else if (value.type === "proposal") {
       proposals.set(value.proposal.id, value.proposal);
       paintProposals();
     } else if (value.type === "proposal-closed") {

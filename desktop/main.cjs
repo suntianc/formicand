@@ -48,6 +48,7 @@ const { isDashboardUrl, assertTrustedSender, externalNavigationUrl } = require("
 const { desktopPaths, prepareDesktopData } = require("./paths.cjs");
 const { createRetryableStorage } = require("./retryable-storage.cjs");
 const { createSessionCredentialStore } = require("./session-credentials.cjs");
+const { createAgentNode } = require("./agent-node.cjs");
 const { createPersonalAgentHost, personalAgentRoute } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
@@ -794,7 +795,14 @@ if (owner)
         userData,
         appRoot: paths.appRoot,
         storage: credentialStorage,
-        linuxKeyring: process.platform === "linux"
+        linuxKeyring: process.platform === "linux",
+        version: app.getVersion(),
+        node: createAgentNode({
+          getBackend: () => {
+            const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
+            return token ? { url: selectedBackend.url, token } : undefined;
+          }
+        })
       });
       await installBundledWeb({
         session: session.defaultSession,
@@ -848,6 +856,8 @@ if (owner)
       await initializeUpdates(userData);
       createWindow();
       await launchWindowBackend(mainWindow);
+      // The page shows why when the pairing cannot be used; it never holds up the start.
+      personalAgent.start().catch((error) => console.warn("没能连接 Queen", error.message));
     })
     .catch((error) => {
       if (process.emit("formicand-windows-trial-error", error)) return;

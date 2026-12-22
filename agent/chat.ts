@@ -79,8 +79,8 @@ export async function chat(home: string, words: string[]) {
     if (event.type === "proposal") pending.set(event.proposal.id, event.proposal);
     else if (event.type === "proposal-closed") pending.delete(event.id);
     else if (event.type === "state") ready(event);
-    // The terminal has `formicand-agent update` for that.
-    else if (event.type === "update") return;
+    // The terminal has `formicand-agent update` and `formicand-agent devices` for those.
+    else if (event.type === "update" || event.type === "devices") return;
     else if (!turn?.id) early.push(event);
     else if (event.id === turn.id) show(event);
   });

@@ -1,9 +1,15 @@
 import type { KeyObject } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { OutgoingHttpHeaders } from "node:http";
+import type { Duplex } from "node:stream";
+import { NODE_API } from "./api.js";
 import { linkExchange, type LinkResponse } from "./http.js";
-import { dialLink, LinkError, type Control, type Link } from "./link.js";
+import { dialLink, LinkError, type Control, type Hello, type Link } from "./link.js";
 import type { PairingCode } from "./pairing-code.js";
+
+/** How soon a dropped link is dialed again; each failure doubles the wait. */
+const REDIAL_MS = 1000;
+const MAX_REDIAL_MS = 60_000;
 
 /** Where an Agent without a tailnet name is reached: the same machine. */
 export const LOOPBACK = "127.0.0.1";
@@ -15,26 +21,48 @@ export interface AgentAddress {
   agentKey: Buffer;
 }
 
+/** What a device tells its Agent about itself. */
+export interface DeviceSelf {
+  name: string;
+  /** The Formicand version. */
+  version?: string;
+  /** Answers each stream the Agent opens; a device without it takes no requests. */
+  serve?: (stream: Duplex) => void;
+}
+
+function helloOf({ name, version, serve }: DeviceSelf): Omit<Hello, "v"> {
+  return { name, ...(version === undefined ? {} : { version }), ...(serve ? { node: NODE_API } : {}) };
+}
+
+/** Attached right after the handshake, as the Agent may ask as soon as it knows the device. */
+function answerOn(link: Link, { serve }: DeviceSelf) {
+  if (serve) link.on("stream", serve);
+}
+
 export function codeAddress(code: PairingCode): AgentAddress {
   return { host: code.host ?? LOOPBACK, port: code.port, agentKey: code.agentKey };
 }
 
 /**
  * A paired device's way to its Agent. A request dials when there is no link,
- * one dial at a time. "closed" carries the Agent's reason when it ends the link
- * itself, as when this device is removed.
+ * one dial at a time; after `keepConnected` a dropped link is dialed again by
+ * itself, so the Agent can reach this device. "closed" carries the Agent's
+ * reason when it ends the link itself, as when this device is removed.
  */
 export class AgentClient extends EventEmitter<{ closed: [string] }> {
   private link: Link | undefined;
   private dialing: Promise<Link> | undefined;
   private ended = false;
+  private kept = false;
+  private redialing: NodeJS.Timeout | undefined;
+  private wait = REDIAL_MS;
   /** The Agent's version, from the last handshake that said it. */
   version: string | undefined;
 
   constructor(
     readonly address: AgentAddress,
     private readonly deviceKey: KeyObject,
-    private readonly name: string,
+    private readonly self: DeviceSelf,
     link?: Link
   ) {
     super();
@@ -47,19 +75,44 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
 
   private adopt(link: Link) {
     this.link = link;
+    this.wait = REDIAL_MS;
+    clearTimeout(this.redialing);
     link.on("control", (message: Control) => {
       if (message.type === "closed") this.emit("closed", message.reason);
     });
     link.once("close", () => {
-      if (this.link === link) this.link = undefined;
+      if (this.link !== link) return;
+      this.link = undefined;
+      if (this.kept) this.redial();
     });
+  }
+
+  /** Stay connected until `close`: dial now, and again whenever the link drops. */
+  keepConnected() {
+    if (this.kept) return;
+    this.kept = true;
+    if (!this.link) this.dialAgain();
+  }
+
+  private redial() {
+    if (this.ended) return;
+    clearTimeout(this.redialing);
+    this.redialing = setTimeout(() => this.dialAgain(), this.wait);
+    this.redialing.unref();
+    this.wait = Math.min(this.wait * 2, MAX_REDIAL_MS);
+  }
+
+  private dialAgain() {
+    // eslint-disable-next-line no-restricted-syntax -- an Agent that is off or refuses this device may take it later, and a request made meanwhile hears why
+    this.connect().catch(() => this.redial());
   }
 
   connect(): Promise<Link> {
     if (this.ended) return Promise.reject(new LinkError("连接已关闭"));
     if (this.link) return Promise.resolve(this.link);
-    this.dialing ??= dialLink({ ...this.address, deviceKey: this.deviceKey, hello: { name: this.name } })
+    this.dialing ??= dialLink({ ...this.address, deviceKey: this.deviceKey, hello: helloOf(this.self) })
       .then(({ link, welcome }) => {
+        answerOn(link, this.self);
         if (this.ended) {
           link.close();
           throw new LinkError("连接已关闭");
@@ -90,6 +143,7 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
 
   close() {
     this.ended = true;
+    clearTimeout(this.redialing);
     this.link?.close();
     this.link = undefined;
   }
@@ -102,7 +156,7 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
 export async function pairDevice(options: {
   code: PairingCode;
   deviceKey: KeyObject;
-  name: string;
+  self: DeviceSelf;
   onPending?: (expiresAt: string) => void;
   signal?: AbortSignal;
 }): Promise<AgentClient> {
@@ -111,8 +165,9 @@ export async function pairDevice(options: {
   const { link, welcome } = await dialLink({
     ...address,
     deviceKey: options.deviceKey,
-    hello: { name: options.name, token: options.code.token }
+    hello: { ...helloOf(options.self), token: options.code.token }
   });
+  answerOn(link, options.self);
   if (options.signal?.aborted) {
     link.close();
     throw new LinkError("已取消配对");
@@ -142,7 +197,7 @@ export async function pairDevice(options: {
       options.signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
-  const client = new AgentClient(address, options.deviceKey, options.name, link);
+  const client = new AgentClient(address, options.deviceKey, options.self, link);
   if (welcome.state === "ready") client.version = welcome.version;
   return client;
 }

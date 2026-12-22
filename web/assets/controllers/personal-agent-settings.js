@@ -222,6 +222,12 @@ export function installPersonalAgentSettings({
     return `${detailHead("version", note, actions, { live: true })}<div class="settings-group" data-pa-version><div class="settings-rows">${row("Formicand Queen", `${esc(agentStatus.version)}${chip}`)}${auto}</div></div>`;
   }
 
+  /** Whether a device is connected now; an older Queen does not say. */
+  function presence(device) {
+    if (typeof device.online !== "boolean") return "";
+    return `<span class="pa-presence"><i class="pa-dot${device.online ? " is-online" : ""}" aria-hidden="true"></i>${ui(device.online ? "在线" : "离线")}</span>`;
+  }
+
   function devicesMarkup() {
     if (!devices) return `${detailHead("devices")}${muted(ui("连上 Queen 后显示。"))}`;
     const self = status.device?.fingerprint;
@@ -229,7 +235,7 @@ export function installPersonalAgentSettings({
     return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows">${listed
       .map(
         (device) =>
-          `<div class="settings-row pa-device">${icon("laptop")}<span class="settings-row-copy"><span><strong>${esc(device.name)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
+          `<div class="settings-row pa-device">${icon("laptop")}<span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
       )
       .join("")}</div></div>`;
   }
@@ -615,6 +621,15 @@ export function installPersonalAgentSettings({
     if (current().id === "version") paintDetail();
   }
 
+  /** The devices as they come and go; before the page has read them there is nothing to update. */
+  function setDevices(list) {
+    if (!devices) return;
+    devices = { ...devices, devices: list };
+    if (panel.hidden || !status?.agent) return;
+    paintMenu();
+    if (current().id === "devices") paintDetail();
+  }
+
   async function updateAction(path, method, body) {
     try {
       await client.request(path, { method, body });
@@ -850,6 +865,7 @@ export function installPersonalAgentSettings({
     refresh: () => {
       if (!panel.hidden) void render();
     },
-    refreshVersion
+    refreshVersion,
+    setDevices
   };
 }

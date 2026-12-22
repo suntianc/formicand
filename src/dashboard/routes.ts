@@ -58,6 +58,7 @@ import { isMissingTask, type createWorkspaceDirectory } from "./workspace-direct
 type WorkspaceDirectory = ReturnType<typeof createWorkspaceDirectory>;
 type RunService = ReturnType<typeof createDashboardRunService>;
 
+import { handleNodeRequest } from "./node-routes.js";
 import { handleProjectCatalogRequest } from "./project-catalog-routes.js";
 import { handleModelSettingsRequest } from "./model-settings-routes.js";
 import { handleTaskConversationRequest } from "./task-conversation-routes.js";
@@ -109,6 +110,7 @@ export interface DashboardRoutePorts {
   taskListItem: WorkspaceDirectory["taskListItem"];
   projectForRoot: WorkspaceDirectory["projectForRoot"];
   projectForId: WorkspaceDirectory["projectForId"];
+  listProjects: WorkspaceDirectory["listProjects"];
   availableModels(): Promise<Array<{ id: string } & ModelLevels>>;
   resolveWorkspacePath(value: unknown): Promise<string>;
   directDrafts?: ReturnType<typeof import("./direct-drafts.js").createDirectDrafts>;
@@ -374,6 +376,7 @@ export function createDashboardHandler(
         sendJson(response, 200, await ports.nodeResources.read());
         return;
       }
+      if (await handleNodeRequest(request, response, url, ports)) return;
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;
       if (await handleTaskConversationRequest(request, response, url, ports, principal)) return;

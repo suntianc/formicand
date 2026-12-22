@@ -12,7 +12,7 @@ import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
-import { Devices } from "./devices.js";
+import { Devices, type Device } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
 import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
@@ -40,6 +40,7 @@ import {
 } from "./model.js";
 import { agentSearchStatus, saveAgentSearch } from "./search.js";
 import { LinkServer, linkPort } from "./link-server.js";
+import { Nodes } from "./nodes.js";
 import { PairingCodes } from "./pairing.js";
 import { readProfile, saveProfile } from "./profile.js";
 import { Proposals, type Proposal } from "./proposals.js";
@@ -114,15 +115,27 @@ async function modelInput(request: IncomingMessage) {
 export type ServiceEvent =
   | { type: "proposal"; proposal: Proposal }
   | { type: "proposal-closed"; id: string; approved: boolean }
-  | ({ type: "update" } & UpdateStatus);
+  | ({ type: "update" } & UpdateStatus)
+  /** A paired device came online, went offline, was added or removed. */
+  | { type: "devices"; devices: DeviceView[] };
+
+/** A paired device as clients see it. */
+export type DeviceView = Omit<Device, "publicKey"> & { online: boolean };
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
  * its state and where updates stand, then proposals as they are made and
- * answered and updates as they move. The stream stays open until the caller
- * leaves.
+ * answered, updates as they move and devices as they come and go. The stream
+ * stays open until the caller leaves.
  */
-function streamEvents(brain: Brain, proposals: Proposals, updater: Updater, response: ServerResponse) {
+function streamEvents(
+  brain: Brain,
+  proposals: Proposals,
+  updater: Updater,
+  link: LinkServer,
+  deviceViews: () => DeviceView[],
+  response: ServerResponse
+) {
   response.writeHead(200, {
     "content-type": "application/x-ndjson; charset=utf-8",
     "cache-control": "no-store"
@@ -132,17 +145,20 @@ function streamEvents(brain: Brain, proposals: Proposals, updater: Updater, resp
   const closed = ({ id, approved }: { id: string; approved: boolean }) =>
     write({ type: "proposal-closed", id, approved });
   const updated = (update: UpdateStatus) => write({ type: "update", ...update });
+  const present = () => write({ type: "devices", devices: deviceViews() });
   write({ type: "state", ...brain.status() });
   updated(updater.status());
   brain.on("event", write);
   proposals.on("proposal", proposed);
   proposals.on("closed", closed);
   updater.on("change", updated);
+  link.on("presence", present);
   response.once("close", () => {
     brain.off("event", write);
     proposals.off("proposal", proposed);
     proposals.off("closed", closed);
     updater.off("change", updated);
+    link.off("presence", present);
   });
 }
 
@@ -154,7 +170,7 @@ const MEMORY = /^\/memory\/([^/?]+)$/;
  * What a paired device may ask over its link. Issuing pairing codes,
  * answering a device that wants to pair and adding this machine's own
  * desktop stay with this machine, as do the
- * routes the brain's own tools call.
+ * routes the brain's own tools call, other computers' projects among them.
  */
 const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/status$/],
@@ -408,6 +424,7 @@ export async function startAgentService(options: {
       // The key first, so a keychain that refuses leaves no device behind.
       const self = await loadSelf();
       const device = await devices.add(publicKey, name);
+      link.emit("presence");
       await writePrivate(
         localJoinFile(options.home),
         Buffer.from(JSON.stringify({ publicKey: self.publicKey, port }))
@@ -421,15 +438,18 @@ export async function startAgentService(options: {
       });
     } else if (request.method === "GET" && request.url === "/devices")
       json(response, 200, {
-        devices: devices.list().map(({ publicKey: _key, ...shown }) => shown),
+        devices: deviceViews(),
         request: link.request
       });
+    else if (request.method === "GET" && request.url === "/nodes")
+      json(response, 200, { nodes: await nodes.list() });
     else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
       const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";
       if (!(await devices.remove(id))) {
         json(response, 404, { error: "没有这台设备" });
         return;
       }
+      link.emit("presence");
       // A device removing itself hears the answer before its link closes.
       json(response, 200, { removed: id });
       // Its links close once the answer is on its way, even if the asker has already gone.
@@ -447,7 +467,7 @@ export async function startAgentService(options: {
     else if (request.method === "GET" && request.url === "/brain/history")
       json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
-      streamEvents(brain, proposals, updater, response);
+      streamEvents(brain, proposals, updater, link, deviceViews, response);
     else if (!device && request.method === "POST" && request.url === "/brain/local-reference") {
       const body = await readBody(request);
       if (body.publicKey !== (await loadSelf()).publicKey)
@@ -533,6 +553,11 @@ export async function startAgentService(options: {
     http: remote,
     port: linkPort(process.env)
   });
+  const nodes = new Nodes(devices, link);
+  const deviceViews = () =>
+    devices
+      .list()
+      .map(({ publicKey: _key, ...shown }) => ({ ...shown, online: link.linkOf(shown.id) !== undefined }));
   const server = await listenControl(address, serve);
   await link.setAddresses([]);
   const refreshAddresses = () =>

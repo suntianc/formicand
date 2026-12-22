@@ -689,6 +689,7 @@ personalAgentView = createPersonalAgentView({
   openSettings: (section) => personalAgentSettings.open(section),
   openAppUpdates: () => observation.settingsPages.host.open("about"),
   onVersion: () => personalAgentSettings.refreshVersion(),
+  onDevices: (devices) => personalAgentSettings.setDevices(devices),
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });

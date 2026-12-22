@@ -331,6 +331,13 @@ export function createWorkspaceDirectory(
           }
         : null;
     },
+    /** The projects in the sidebar, without their conversations. */
+    async listProjects() {
+      await catalogReady;
+      return (await projectCatalog.list()).filter(
+        (project) => !project.removedAt && !deleting.has(project.projectId)
+      );
+    },
     async projectForId(projectId: string) {
       await catalogReady;
       return (await projectCatalog.list()).find((entry) => entry.projectId === projectId) ?? null;

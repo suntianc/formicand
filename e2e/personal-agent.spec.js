@@ -1029,6 +1029,18 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     expect((await control(home, "/devices")).devices.map((device) => device.name)).toEqual(["Test Mac"]);
     await dialog.getByRole("button", { name: "完成" }).click();
     await expect(settings).not.toContainText("Queen 是你的常驻个人助手，换台设备也能接着聊。");
+
+    // The device page says who is connected, and follows as devices come and go.
+    await menu.getByRole("button", { name: /^设备/ }).click();
+    const devices = settings.locator(".pa-device");
+    await expect(devices).toHaveCount(1);
+    await expect(devices.first()).toContainText("Test Mac在线");
+    await control(home, "/devices", "POST", {
+      publicKey: Buffer.alloc(32, 9).toString("base64url"),
+      name: "Office PC"
+    });
+    await expect(devices.filter({ hasText: "Office PC" })).toContainText("离线");
+    await page.screenshot({ path: test.info().outputPath("devices.png") });
   } finally {
     firstAnswer.resolve();
     host.close();

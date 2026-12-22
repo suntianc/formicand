@@ -967,6 +967,14 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
 .pa-device-self {
   color: var(--color-ok);
 }
+.pa-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  color: var(--color-text-2);
+  font: 400 var(--ui-type-caption)/1.5 var(--ui-font);
+}
 .pa-danger-row strong {
   color: var(--color-danger);
 }
