@@ -374,13 +374,17 @@ export function createDashboardRunService({
     prepareRunTransition
   });
 
-  const { pendingHumanAnswers, resumeHumanAnswers } = createHumanRunRecovery({
+  const { pendingHumanAnswers, resumeHumanAnswers, restOnQuestion } = createHumanRunRecovery({
     humanResumes,
     locateTask,
     humanWakeups,
     adoptResidentMain,
     activeRuns,
-    startMainRun
+    startMainRun,
+    serialize,
+    taskTurnActive,
+    stopResidentMain,
+    subagents
   });
 
   const taskLifecycle = createTaskLifecycle({
@@ -426,6 +430,8 @@ export function createDashboardRunService({
     cancellations,
     pendingHumanAnswers,
     resumeHumanAnswers,
+    restOnQuestion,
+    closeIdleMain,
     runMainGuardianCycle,
     startMainGuardian,
     stopMainGuardian,

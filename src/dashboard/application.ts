@@ -214,6 +214,7 @@ export function createDashboardApplication(options: {
       if (!location) return false;
       return hasUnfinishedSubagentWork({ workspaceRoot: location.workspaceRoot, taskId, runId });
     },
+    restOnQuestion: (taskId, runId) => runs.restOnQuestion(taskId, runId),
     heartbeat: async (taskId) => {
       const location = await locateExistingTask(taskId);
       if (!location) return undefined;
@@ -505,6 +506,8 @@ export function createDashboardApplication(options: {
    * uses — no second scheduler and no second Run identity.
    */
   mainCapacity.attachStarter(async (entry) => {
+    // Work from a paired Queen has yet to be given its conversation.
+    if (await nodeJobs.take(entry)) return;
     const result = await launchMainRun({
       taskId: entry.taskId,
       prompt: entry.prompt,
@@ -703,6 +706,7 @@ export function createDashboardApplication(options: {
           taskIds,
           async () => {
             for (const taskId of taskIds) await leaveLine(mainCapacity, await workspaces.locateTask(taskId));
+            await mainCapacity.cancelProject(projectId);
             return action();
           },
           "归档项目"
@@ -746,7 +750,15 @@ export function createDashboardApplication(options: {
     taskListItem,
     appendRunEvent
   };
-  routes.nodeJobs = createNodeJobs({ ...routes, mainCapacity, mainProcessRunning: runs.mainProcessRunning });
+  const nodeJobs = createNodeJobs({
+    ...routes,
+    path: join(dirname(globalIndexPath), "node-jobs.json"),
+    mainCapacity,
+    closeIdleMain: runs.closeIdleMain,
+    mainProcessRunning: runs.mainProcessRunning,
+    openWork: developments.openWorkForTask
+  });
+  routes.nodeJobs = nodeJobs;
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);

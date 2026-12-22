@@ -25,7 +25,7 @@ export function registerNodeTools(pi: ExtensionAPI, home: string) {
     name: "dispatch_job",
     label: "Dispatch Job",
     description:
-      "Send work to a project on one of the owner's online computers. Maestro there opens a conversation for it and starts at once, or as soon as that computer has room (`queued`, with its `position` in line). `sending` means the computer has not confirmed it yet; the program keeps trying for ten minutes, so do not send it again.",
+      "Send work to a project on one of the owner's online computers. Maestro there starts at once, or as soon as that computer has room for new work (`queued`, with its `position` in line). `sending` means the computer has not confirmed it yet; the program keeps trying for ten minutes, so do not send it again.",
     parameters: Type.Object({
       computer: Type.String({ description: "The computer's id from list_nodes." }),
       project: Type.String({ description: "The project's id from list_nodes." }),
@@ -52,7 +52,7 @@ export function registerNodeTools(pi: ExtensionAPI, home: string) {
     name: "message_job",
     label: "Message Job",
     description:
-      "Say something to a job's conversation: more about what was asked while it runs, or what comes next once it has ended, such as that the owner agrees to merging.",
+      "Say something to a job: more about what was asked while it runs, or what comes next once it has ended, such as that something it delivered is broken or that the owner agrees to merging. It goes on from where it ended, in room that computer keeps apart from new work.",
     parameters: Type.Object({ job, message: Type.String() }),
     execute: (_id, params) => ask(path(params.job, "/message"), { message: params.message })
   });

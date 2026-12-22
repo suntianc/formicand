@@ -20,7 +20,9 @@ import { copyToolResultArchives, sessionDataDirectory } from "../kit/session/too
 export async function copyMainConversation(
   source: { root: string; taskId: string },
   target: { root: string; taskId: string },
-  messageId: string
+  messageId: string,
+  /** Said to the model only, after the history. */
+  note?: string
 ): Promise<boolean> {
   const { session } = await currentMainSession(source.root, source.taskId);
   const reply = session
@@ -34,6 +36,7 @@ export async function copyMainConversation(
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const fork = SessionManager.open(session.getSessionFile()!, directory);
   const sessionFile = fork.createBranchedSession(reply.id)!;
+  if (note) fork.appendCustomMessageEntry("formicand-copied-conversation", note, false);
   await copyToolResultArchives(sessionDataDirectory(session), directory, fork.getEntries());
   // The SDK writes a branch lazily; flush it so the first Run there resumes it.
   const temporary = `${sessionFile}.${randomUUID()}.tmp`;

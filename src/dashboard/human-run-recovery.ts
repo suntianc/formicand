@@ -5,9 +5,11 @@ import { InboxStore } from "../runtime/scheduler.js";
 import {
   type RunServicePorts,
   type LaunchMainRun,
-  type ResumeHumanAnswers
+  type ResumeHumanAnswers,
+  type SerializeTask
 } from "./run-service-contracts.js";
 import type { createResidentMainRegistry } from "./resident-main-registry.js";
+import { awaitsWork } from "./awaited-work.js";
 
 export function createHumanRunRecovery({
   humanResumes,
@@ -15,7 +17,11 @@ export function createHumanRunRecovery({
   humanWakeups,
   adoptResidentMain,
   activeRuns,
-  startMainRun
+  startMainRun,
+  serialize,
+  taskTurnActive,
+  stopResidentMain,
+  subagents
 }: {
   humanResumes: Map<string, ReturnType<ResumeHumanAnswers>>;
   locateTask: RunServicePorts["locateTask"];
@@ -23,6 +29,10 @@ export function createHumanRunRecovery({
   adoptResidentMain: ReturnType<typeof createResidentMainRegistry>["adoptResidentMain"];
   activeRuns: Map<string, ChildProcess>;
   startMainRun: LaunchMainRun;
+  serialize: SerializeTask;
+  taskTurnActive: ReturnType<typeof createResidentMainRegistry>["taskTurnActive"];
+  stopResidentMain: ReturnType<typeof createResidentMainRegistry>["stopResidentMain"];
+  subagents: RunServicePorts["subagents"];
 }) {
   async function answerState(taskWorkspace: string, taskId: string, runId: string, requests: HumanRequest[]) {
     const inbox = new InboxStore(
@@ -124,5 +134,22 @@ export function createHumanRunRecovery({
     return operation;
   }
 
-  return { pendingHumanAnswers, resumeHumanAnswers };
+  /**
+   * Close a Main that has done all it could and only waits for an answer. Its
+   * exit gives its slot to other work, and the answer starts it again in a
+   * slot of its own.
+   */
+  function restOnQuestion(taskId: string, runId: string): Promise<void> {
+    return serialize(taskId, async () => {
+      const location = await locateTask(taskId);
+      const { task, workspaceRoot } = location;
+      if (task.status !== "waiting" || task.pause || task.activeRunId !== runId) return;
+      const open = await new HumanRequestStore(workspaceRoot).list(taskId, "pending", runId);
+      if (!open.length || open.some((request) => request.delivery !== "inbox")) return;
+      if ((await taskTurnActive(taskId)) || (await awaitsWork(location, subagents))) return;
+      await stopResidentMain(taskId);
+    });
+  }
+
+  return { pendingHumanAnswers, resumeHumanAnswers, restOnQuestion };
 }

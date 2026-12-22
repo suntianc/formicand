@@ -304,26 +304,49 @@ export async function firstMainExchange(
   return assistant ? { user: user.join("\n\n"), assistant } : undefined;
 }
 /** What Main last said to the user's latest message, or undefined while it has said nothing yet. */
-export async function latestMainReply(root: string, taskId: string): Promise<string | undefined> {
+export async function latestMainReply(
+  root: string,
+  taskId: string,
+  /** Read as if the conversation ended with this message. */
+  until?: string
+): Promise<string | undefined> {
+  for (const entry of await savedBranch(root, taskId, until)) {
+    if (userText(entry) !== undefined) return undefined;
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    const { content } = entry.message;
+    const reply = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+    if (reply.trim()) return reply.trim();
+  }
+  return undefined;
+}
+
+/** The last reply that ended a turn: a copy that goes up to it breaks off nothing. */
+export async function lastEndingReply(root: string, taskId: string): Promise<string | undefined> {
+  return (await savedBranch(root, taskId)).find(
+    (entry) =>
+      entry.type === "message" && entry.message.role === "assistant" && entry.message.stopReason === "stop"
+  )?.id;
+}
+
+/** The conversation as it is saved, from its last entry back. */
+async function savedBranch(root: string, taskId: string, until?: string): Promise<SessionEntry[]> {
   const { file } = await currentMainSessionFile(root, taskId);
   // Main may be adding to the file right now, and opening it as a session can
   // write to it. A line still being written does not parse and is left out.
   const saved = file && (await readFile(file, "utf8").catch(whenMissing("")));
-  if (!saved) return undefined;
+  if (!saved) return [];
   const { parseSessionEntries } = await import("@earendil-works/pi-coding-agent");
   const entries = parseSessionEntries(saved).filter((entry) => entry.type !== "session");
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  let entry = entries.at(-1);
-  while (entry && userText(entry) === undefined) {
-    if (entry.type === "message" && entry.message.role === "assistant") {
-      const { content } = entry.message;
-      const reply = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-      if (reply.trim()) return reply.trim();
-    }
+  const branch: SessionEntry[] = [];
+  let entry = until === undefined ? entries.at(-1) : byId.get(until);
+  while (entry) {
+    branch.push(entry);
     entry = entry.parentId ? byId.get(entry.parentId) : undefined;
   }
-  return undefined;
+  return branch;
 }
+
 /** The edited branch, or the most recent Pi file when the task has no explicit version. */
 async function currentMainSessionFile(root: string, taskId: string) {
   const versions = await readMessageVersions(root, taskId);

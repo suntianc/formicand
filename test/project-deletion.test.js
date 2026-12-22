@@ -71,8 +71,8 @@ async function fixture(t) {
       withIdleProjectTasks: (_ids, action) => action()
     },
     mainCapacity: {
-      cancelTask: async (taskId) => {
-        withdrawn.push(taskId);
+      cancelProject: async (projectId) => {
+        withdrawn.push(projectId);
         return false;
       }
     },
@@ -195,8 +195,8 @@ test("deleting a project removes its app data, checkouts and branches but not th
 
   // Only the conversation that could still be working was closed first.
   assert.deepEqual(f.cancelled, ["doomed-task"]);
-  // None of its conversations keeps a place in line for a slot.
-  assert.ok(f.withdrawn.includes("doomed-task"));
+  // Nothing for it stays in line for a slot.
+  assert.deepEqual(f.withdrawn, [project.projectId]);
   assert.deepEqual([...result.taskIds].sort(), ["doomed-task", "idle-task"]);
   assert.deepEqual((await f.directory.globalTaskPayload()).projects, []);
   assert.equal(await exists(join(f.storageRoot, "doomed-task")), false);

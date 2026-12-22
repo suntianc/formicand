@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   MAIN_CAPACITY_QUEUE_LIMIT,
+  slotKind,
   type MainCapacityDecision,
   type MainCapacityExternalTask,
   type MainCapacityQueueEntry,
@@ -127,6 +128,7 @@ export function createMainCapacityLedger({
   function queuedEntry(
     request: MainCapacityRequest,
     requestId: string,
+    kind: MainCapacitySlot["kind"],
     timestamp: string
   ): MainCapacityQueueEntry {
     return {
@@ -135,7 +137,7 @@ export function createMainCapacityLedger({
       sessionId: request.sessionId,
       taskId: request.taskId,
       runId: request.runId,
-      kind: request.kind,
+      kind,
       ...(request.requirementId ? { requirementId: identifier(request.requirementId, "需求 ID") } : {}),
       host,
       resume: request.resume === true,
@@ -211,30 +213,70 @@ export function createMainCapacityLedger({
     });
   }
 
-  function positionOf(state: MainCapacityState, requestId: string): number {
-    const index = state.queue.findIndex((entry) => entry.requestId === requestId);
-    return index < 0 ? state.queue.length + 1 : index + 1;
+  /** Its place, from 1, among the demands waiting for the same kind of slot. */
+  function positionOf({ queue }: Pick<MainCapacityState, "queue">, requestId: string): number {
+    const index = queue.findIndex((entry) => entry.requestId === requestId);
+    return queue
+      .slice(0, index + 1)
+      .filter((entry) => entry.kind === queue[index].kind && entry.state === "queued").length;
+  }
+
+  function join(state: MainCapacityState, entry: MainCapacityQueueEntry): number {
+    if (state.queue.length >= MAIN_CAPACITY_QUEUE_LIMIT)
+      throw new ProjectDataConflictError(
+        "外部 Maestro 排队已满，请等待现有需求运行",
+        undefined,
+        "main_capacity_queue_full"
+      );
+    state.queue.push(entry);
+    return positionOf(state, entry.requestId);
   }
 
   return {
     state: () => store.read(),
+    positionOf,
+
+    /** Put a demand in line whatever is free: the dispatch that takes it out gives it its slot. */
+    async enqueue(request: MainCapacityRequest): Promise<void> {
+      const current = required();
+      const requestId = validate(request);
+      await store.update((state) => {
+        if (duplicateOf(state, request, inputHashOf(request))) return;
+        join(state, queuedEntry(request, requestId, slotKind(current, request.kind), now()));
+      });
+    },
+
+    /**
+     * Name the conversation that takes a demand, which was in line without one.
+     * Refused when that conversation has a claim of its own.
+     */
+    assign(requestId: string, owner: { taskId: string; sessionId: string }): Promise<boolean> {
+      return store.update((state) => {
+        const claims = [...state.slots, ...state.queue];
+        if (claims.some((claim) => claim.taskId === owner.taskId && claim.requestId !== requestId))
+          return false;
+        for (const claim of claims) if (claim.requestId === requestId) Object.assign(claim, owner);
+        return true;
+      });
+    },
 
     /** Reserve a slot, queue the demand, or report the demand that already owns one. */
     async admit(request: MainCapacityRequest): Promise<MainCapacityDecision> {
       const current = required();
       const requestId = validate(request);
       const requestHash = inputHashOf(request);
+      const kind = slotKind(current, request.kind);
       return store.update((state) => {
         const duplicate = duplicateOf(state, request, requestHash);
         if (duplicate) return duplicate;
-        if (used(state, request.kind) < limitOf(current, request.kind)) {
+        if (used(state, kind) < limitOf(current, kind)) {
           state.slots.push({
             requestId,
             projectId: request.projectId,
             sessionId: request.sessionId,
             taskId: request.taskId,
             runId: request.runId,
-            kind: request.kind,
+            kind,
             ...(request.requirementId ? { requirementId: identifier(request.requirementId, "需求 ID") } : {}),
             host,
             inputHash: requestHash,
@@ -244,20 +286,14 @@ export function createMainCapacityLedger({
         }
         if (!request.queueWhenFull)
           throw new ProjectDataConflictError(
-            `外部 Maestro ${request.kind === "regular" ? "常规" : "接续"}名额已满（${
-              request.kind === "regular" ? "resident" : "continuation"
-            }=${limitOf(current, request.kind)}），请稍后重试`,
+            `外部 Maestro ${kind === "regular" ? "常规" : "接续"}名额已满（${
+              kind === "regular" ? "resident" : "continuation"
+            }=${limitOf(current, kind)}），请稍后重试`,
             undefined,
             "main_capacity_full"
           );
-        if (state.queue.length >= MAIN_CAPACITY_QUEUE_LIMIT)
-          throw new ProjectDataConflictError(
-            "外部 Maestro 排队已满，请等待现有需求运行",
-            undefined,
-            "main_capacity_queue_full"
-          );
-        state.queue.push(queuedEntry(request, requestId, now()));
-        return { state: "queued" as const, requestId, position: positionOf(state, requestId) };
+        const position = join(state, queuedEntry(request, requestId, kind, now()));
+        return { state: "queued" as const, requestId, position };
       });
     },
 
@@ -280,11 +316,15 @@ export function createMainCapacityLedger({
      */
     release: dropSlot,
 
-    /** Drop every waiting demand for one Task; a cancelled demand never starts. */
-    cancelTask(taskId: string): Promise<number> {
+    /** Drop every waiting demand of one Task or project, or one by its id; it never starts. */
+    cancel(of: Partial<Pick<MainCapacityQueueEntry, "taskId" | "projectId" | "requestId">>): Promise<number> {
       return store.update((state) => {
         const before = state.queue.length;
-        state.queue = state.queue.filter((entry) => entry.taskId !== taskId);
+        state.queue = state.queue.filter((entry) =>
+          (["taskId", "projectId", "requestId"] as const).some(
+            (key) => of[key] !== undefined && of[key] !== entry[key]
+          )
+        );
         return before - state.queue.length;
       });
     },
@@ -302,14 +342,16 @@ export function createMainCapacityLedger({
               left.index - right.index
           );
         const at = Date.parse(now());
+        const free = (kind: MainCapacitySlot["kind"]) => used(state, kind) < limitOf(current, kind);
         const next = ordered.find(
           ({ entry }) =>
             entry.state === "queued" &&
             !(entry.retryAt && Date.parse(entry.retryAt) > at) &&
-            used(state, entry.kind) < limitOf(current, entry.kind)
+            free(slotKind(current, entry.kind))
         );
         if (!next) return undefined;
         const { entry } = next;
+        entry.kind = slotKind(current, entry.kind);
         entry.state = "starting";
         state.slots.push({
           requestId: entry.requestId,

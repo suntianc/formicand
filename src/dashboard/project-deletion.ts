@@ -73,7 +73,7 @@ async function projectCalls(storageRoot: string, taskIds: string[]): Promise<Set
 export function createProjectDeletion(ports: {
   workspaces: WorkspaceDirectory;
   runs: Pick<RunService, "cancelTask" | "withIdleProjectTasks">;
-  mainCapacity: Pick<MainCapacityService, "cancelTask">;
+  mainCapacity: Pick<MainCapacityService, "cancelProject">;
   projectData: ProjectDataRuntime;
   backendId: string;
   /** Where this backend keeps its conversations. */
@@ -142,7 +142,7 @@ export function createProjectDeletion(ports: {
     if (!options || options.mode === "ask")
       for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options, true);
     // Left in line, each would fail to start and keep its place there for good.
-    for (const taskId of taskIds) await ports.mainCapacity.cancelTask(taskId);
+    await ports.mainCapacity.cancelProject(project.projectId);
     await removeDevelopments(project, taskIds, options);
     for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);

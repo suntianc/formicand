@@ -141,7 +141,14 @@ export interface DashboardRoutePorts {
   editMainMessage: RunService["editMainMessage"];
   forkConversation(
     sourceTaskId: string,
-    input: { taskId: string; messageId: string; title?: string }
+    input: {
+      taskId: string;
+      messageId: string;
+      title?: string;
+      goal?: string;
+      dispatchedBy?: "queen";
+      note?: string;
+    }
   ): Promise<{ taskId: string }>;
   messageVersion(taskId: string, versionId: string): Promise<unknown>;
   /** Whether a Main turn is running right now, resident process or not. */
