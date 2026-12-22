@@ -62,9 +62,9 @@ test("the files a reply names are its links and code, not addresses or words", (
       `写好了 [周报](weekly.md)，还有 \`out/图.png\`、[表](<${inOwner}>)、[同一份](${pathToFileURL(inOwner).href})、` +
         "`~/说明.txt`。见 [网页](https://example.com/a.pdf)、`npm run build`、notes.md，再看 `weekly.md`",
       work,
-      "/home/me"
+      "/home/example"
     ),
-    [join(work, "weekly.md"), join(work, "out", "图.png"), inOwner, join("/home/me", "说明.txt")]
+    [join(work, "weekly.md"), join(work, "out", "图.png"), inOwner, join("/home/example", "说明.txt")]
   );
 });
 
