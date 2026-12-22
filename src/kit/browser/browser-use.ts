@@ -26,6 +26,9 @@ import {
   type BrowserOperation
 } from "./browser-contracts.js";
 import { maskFieldText, sampleContent } from "./browser-reads.js";
+import { clickFrame } from "./frame-action.js";
+import { FrameWheels } from "./frame-wheel.js";
+import type { TargetCheck } from "./browser-error.js";
 import { maxDownloadBytes, saveTaskDownload } from "./task-download.js";
 
 export interface BrowserUseOptions {
@@ -34,6 +37,8 @@ export interface BrowserUseOptions {
   executablePath?: string;
   headless?: boolean;
   maxDownloadBytes?: number;
+  /** Host-only rollout switch. Disabling preparation still keeps target receipts. */
+  framePrevention?: boolean;
 }
 type ConditionSample = { met: boolean; count?: number; fieldValue?: string | boolean; texts?: string[] };
 type Dispatch = "not_sent" | "sent" | "unknown";
@@ -119,8 +124,13 @@ export class BrowserUse {
   private readonly openers = new Map<string, string>();
   private readonly frameIds = new WeakMap<Frame, string>();
   private readonly observationEpochs = new WeakMap<Page, number>();
+  private readonly wheels = new FrameWheels();
   private readonly registrations = new Set<Promise<void>>();
-  private readonly needsObservation = new Set<string>();
+  // A queued read can only acknowledge actions completed before the caller
+  // requested it. Feedback and wait conditions never acknowledge an action.
+  private sequence = 0;
+  private finished = 0;
+  private readonly needsObservation = new Map<string, number>();
   private readonly observations = new Map<
     string,
     { id: string; at: number; width: number; height: number; url: string }
@@ -141,11 +151,23 @@ export class BrowserUse {
     input: unknown,
     signal?: AbortSignal
   ): Promise<Record<string, unknown>> {
+    return this.executeWithFeedback(operation, input, signal, (result) => result);
+  }
+
+  // Keep feedback delivery in the same queue as the input. A captured image
+  // can still be cancelled or become stale while the tool prepares its reply.
+  executeWithFeedback<T>(
+    operation: BrowserOperation,
+    input: unknown,
+    signal: AbortSignal | undefined,
+    deliver: (result: Record<string, unknown>) => T | Promise<T>
+  ): Promise<T> {
     const schema = browserInputs[operation];
     const parsed = schema.safeParse(input);
     if (!parsed.success)
       return Promise.reject(new BrowserUseError("invalid_argument", `Invalid ${operation} input`));
     const generation = this.generation;
+    const observedThrough = this.finished;
     const queued = this.tail.then(async () => {
       if (this.disposed) throw new BrowserUseError("closed", "Browser Use controller is closed");
       if (generation !== this.generation)
@@ -155,6 +177,7 @@ export class BrowserUse {
       // a browser, capture a page or clear a pending observation requirement.
       if ("list" in parsed.data && parsed.data.list) return { pages: this.pageList() };
       const local = new AbortController();
+      this.sequence++;
       this.active = local;
       const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
       const value = parsed.data as {
@@ -169,12 +192,33 @@ export class BrowserUse {
       };
       const mode = value.observation ?? "both";
       const timeoutMs = value.timeoutMs ?? (operation === "browser_wait" ? 5000 : 10_000);
+      const startedAt = performance.now();
       const end = Date.now() + timeoutMs;
       const remaining = () => Math.max(1, end - Date.now());
       let requests: ReturnType<typeof watchActionRequests> | undefined;
+      let targetCheck: TargetCheck | undefined;
+      let framePage: Page | undefined;
+      let frameEpoch: number | undefined;
+      let closingFrame: NodeJS.Timeout | undefined;
       let dispatched: Dispatch = "not_sent",
         deadlineExceeded = false;
       const abort = () => {
+        if (framePage) {
+          // Playwright receives the abort signal. Bound a stuck document's
+          // cleanup without discarding the user's other isolated pages.
+          const page = framePage;
+          if (closingFrame) return;
+          closingFrame = setTimeout(() => {
+            void page.close().catch((error: unknown) =>
+              this.event({
+                type: "page",
+                status:
+                  error instanceof Error && error.name === "TimeoutError" ? "close_timeout" : "close_failed"
+              })
+            );
+          }, 1000);
+          return;
+        }
         // eslint-disable-next-line no-restricted-syntax -- 中止触发的关闭是尽力清理；clear() 已先重置浏览器与页面状态，操作本身会以 cancelled 抛出
         void this.clear().catch(() => {});
       };
@@ -226,7 +270,14 @@ export class BrowserUse {
         }
         const page = this.page(value.pageId!);
         if (operation === "browser_observe")
-          return await this.observe(value.pageId!, remaining(), combined, mode, value.frameId);
+          return await this.observe(
+            value.pageId!,
+            remaining(),
+            combined,
+            mode,
+            value.frameId,
+            observedThrough
+          );
         if (operation === "browser_wait") {
           const condition = value.condition!;
           if (condition.type === "url") browserUrl(condition.url);
@@ -286,6 +337,8 @@ export class BrowserUse {
             await page.mouse.click(action.x, action.y, { button: action.button ?? "left" });
           else if (action.type === "scroll") {
             await page.mouse.move(action.x, action.y);
+            if (this.options.framePrevention !== false) await this.wheels.begin(page, this.sequence, action);
+            combined.throwIfAborted();
             await page.mouse.wheel(action.deltaX, action.deltaY);
           } else {
             await page.mouse.move(action.from.x, action.from.y);
@@ -298,6 +351,32 @@ export class BrowserUse {
           }
           dispatched = "sent";
           combined.throwIfAborted();
+        } else if (
+          action.type === "click" &&
+          !action.double &&
+          action.button !== "right" &&
+          action.desiredChecked === undefined &&
+          !action.expectDownload &&
+          this.frame(page, action.target.frameId ?? value.frameId).parentFrame()
+        ) {
+          framePage = page;
+          frameEpoch = this.observationEpochs.get(page);
+          if (value.frameId) action.target.frameId ??= value.frameId;
+          const outcome = await clickFrame({
+            page,
+            startedAt,
+            timeoutMs,
+            signal: combined,
+            wheels: this.options.framePrevention !== false ? this.wheels : undefined,
+            bind: (until, signal) => this.actionTarget(page, action.target, until, signal),
+            onTimeout: abort,
+            dispatch: () => {
+              dispatched = "unknown";
+            }
+          });
+          dispatched = "sent";
+          targetCheck = outcome.targetCheck;
+          if (outcome.requiresObservation) this.requireObservation(value.pageId!);
         } else {
           // A frame-bound action must never default to the main page. An explicit
           // target can still differ from the frame requested for feedback.
@@ -401,11 +480,15 @@ export class BrowserUse {
         // above, before freezing the pending set. No fixed delay on local clicks.
         if (coordinate && requests) await page.title();
         if (dispatched === "sent") await requests?.wait(remaining(), combined);
+        combined.throwIfAborted();
+        if (targetCheck && frameEpoch !== this.observationEpochs.get(page))
+          this.requireObservation(value.pageId!);
         return await this.after(
           value.pageId!,
           {
             dispatchStatus: dispatched,
             dispatched: dispatched === "sent",
+            ...(targetCheck && { targetCheck }),
             currentTarget: { kind: "page", pageId: value.pageId },
             check:
               checked !== undefined
@@ -422,29 +505,31 @@ export class BrowserUse {
           value.frameId
         );
       } catch (error) {
-        const certainty = error instanceof BrowserUseError ? error.dispatchStatus : dispatched;
+        const certainty =
+          error instanceof BrowserUseError && error.dispatchStatus !== "not_sent"
+            ? error.dispatchStatus
+            : dispatched;
+        if (error instanceof BrowserUseError) targetCheck ??= error.targetCheck;
         if (value.pageId && certainty !== "not_sent") {
-          this.needsObservation.add(value.pageId);
-          this.observations.delete(value.pageId);
+          this.requireObservation(value.pageId);
         }
         const requiresObservation =
           certainty !== "not_sent" || Boolean(value.pageId && this.needsObservation.has(value.pageId));
         if (combined.aborted) {
-          await this.clear();
+          if (!framePage) await this.clear();
           throw new BrowserUseError(
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- deadlineExceeded 由下面的 setTimeout 回调写入，TS 在读取处只看到初值 false
             deadlineExceeded ? "timeout" : "cancelled",
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 同一超时标记：中止来自定时器时为 timeout，来自调用方 signal 时为 cancelled
-            deadlineExceeded
-              ? "Browser operation timed out"
-              : "Browser operation cancelled; owned context closed",
-            dispatched,
-            requiresObservation
+            deadlineExceeded ? "Browser operation timed out" : "Browser operation cancelled",
+            certainty,
+            requiresObservation,
+            targetCheck
           );
         }
         if (error instanceof BrowserUseError) {
-          if (requiresObservation && !error.requiresObservation)
-            throw new BrowserUseError(error.errorCode, error.message, error.dispatchStatus, true);
+          if (certainty !== error.dispatchStatus || (requiresObservation && !error.requiresObservation))
+            throw new BrowserUseError(error.errorCode, error.message, certainty, true, targetCheck);
           throw error;
         }
         if (
@@ -461,19 +546,50 @@ export class BrowserUse {
         throw new BrowserUseError(
           "browser_failed",
           "Browser operation failed; inspect the target and explicit wait conditions",
-          dispatched,
-          requiresObservation
+          certainty,
+          requiresObservation,
+          targetCheck
         );
       } finally {
+        clearTimeout(closingFrame);
         requests?.dispose();
         clearTimeout(timer);
         combined.removeEventListener("abort", abort);
         if (this.active === local) this.active = undefined;
       }
     });
-    // eslint-disable-next-line no-restricted-syntax -- 队列尾只用于串行化后续操作，本次操作的失败由返回的 queued 交给调用方；尾部必须变为已兑现，否则后续操作会被前一次失败短路
-    this.tail = queued.catch(() => {});
-    return queued;
+    const completed = queued
+      .then(async (result: Record<string, unknown>) => {
+        const pageId = "pageId" in parsed.data ? parsed.data.pageId : undefined;
+        const page = pageId ? this.pages.get(pageId) : undefined;
+        const epoch = page && this.observationEpochs.get(page);
+        try {
+          const response = await deliver(result);
+          signal?.throwIfAborted();
+          if (
+            page &&
+            result.observationStatus === "captured" &&
+            (page.isClosed() || this.observationEpochs.get(page) !== epoch)
+          )
+            throw new BrowserUseError(
+              "observation_changed",
+              "Page changed before feedback was delivered. Observe again.",
+              result.dispatchStatus === "sent" ? "sent" : "not_sent",
+              true
+            );
+          return response;
+        } catch (error) {
+          if (pageId && (result.dispatchStatus === "sent" || result.observationStatus === "captured"))
+            this.requireObservation(pageId);
+          throw error;
+        }
+      })
+      .finally(() => {
+        this.finished = this.sequence;
+      });
+    // eslint-disable-next-line no-restricted-syntax -- 队列尾只负责串行化，失败由返回的 completed 传给调用方
+    this.tail = completed.catch(() => {});
+    return completed;
   }
 
   private event(item: { type: string; status: string; url?: string }) {
@@ -514,6 +630,7 @@ export class BrowserUse {
     this.pageInfo.set(page, { pageId, openedOrder: this.nextOpenOrder++ });
     this.observationEpochs.set(page, 0);
     const invalidate = () => {
+      this.wheels.clear(page);
       this.observationEpochs.set(page, (this.observationEpochs.get(page) ?? 0) + 1);
       this.observations.delete(pageId);
     };
@@ -749,7 +866,7 @@ export class BrowserUse {
         root = locator;
       }
       await validate();
-      return { target: bound.at(-1)!.handle, validate, dispose };
+      return { target: bound.at(-1)!.handle, frame, validate, dispose };
     } catch (error) {
       await dispose();
       if (epoch !== this.observationEpochs.get(page)) throw changed();
@@ -818,16 +935,39 @@ export class BrowserUse {
     if (condition.state === "enabled") return { met: await target.isEnabled() };
     return { met: await target.isVisible() };
   }
+  private requireObservation(pageId: string) {
+    if (!this.pages.has(pageId)) return;
+    this.needsObservation.set(pageId, this.sequence);
+    this.observations.delete(pageId);
+  }
   private async observe(
     pageId: string,
     timeout: number,
     signal: AbortSignal,
     mode: BrowserObservationMode = "both",
-    frameId?: string
+    frameId?: string,
+    observedThrough?: number
   ): Promise<Record<string, unknown>> {
     const page = this.page(pageId);
     const frame = this.frame(page, frameId);
-    if (mode !== "none") this.needsObservation.add(pageId);
+    try {
+      return await this.capture(pageId, page, frame, timeout, signal, mode, observedThrough);
+    } catch (error) {
+      // Only a failed explicit read needs its own gate. A new tab can
+      // recapture after initial frame navigation before it is ever returned.
+      if (mode !== "none" && observedThrough !== undefined) this.requireObservation(pageId);
+      throw error;
+    }
+  }
+  private async capture(
+    pageId: string,
+    page: Page,
+    frame: Frame,
+    timeout: number,
+    signal: AbortSignal,
+    mode: BrowserObservationMode,
+    observedThrough?: number
+  ): Promise<Record<string, unknown>> {
     this.observations.delete(pageId);
     const epoch = this.observationEpochs.get(page);
     const url = page.url();
@@ -867,7 +1007,6 @@ export class BrowserUse {
         currentViewport?.width !== viewport.width ||
         currentViewport.height !== viewport.height)
     ) {
-      this.needsObservation.add(pageId);
       throw new BrowserUseError(
         "observation_changed",
         "Page or viewport changed during capture; observe again before another action",
@@ -875,9 +1014,17 @@ export class BrowserUse {
         true
       );
     }
-    const observationId = image ? `observation_${randomUUID()}` : undefined;
+    const pending = this.needsObservation.get(pageId);
+    if (
+      observedThrough !== undefined &&
+      pending !== undefined &&
+      pending <= observedThrough &&
+      (image?.length || safe?.trim())
+    )
+      this.needsObservation.delete(pageId);
+    const required = this.needsObservation.has(pageId);
+    const observationId = image && !required ? `observation_${randomUUID()}` : undefined;
     if (observationId) this.observations.set(pageId, { id: observationId, at: Date.now(), ...viewport, url });
-    if (mode !== "none") this.needsObservation.delete(pageId);
     const frames = page.frames();
     return {
       pageId,
@@ -885,7 +1032,8 @@ export class BrowserUse {
       frameId: this.frameId(frame),
       observationMode: mode,
       observationStatus: mode === "none" ? "omitted" : "captured",
-      requiresObservation: this.needsObservation.has(pageId),
+      requiresObservation: required,
+      ...(required && { next: "observe" }),
       ...(observationId ? { observationId } : {}),
       ...(mode === "none" ? {} : { capturedAt: new Date().toISOString() }),
       url: page.url().slice(0, 8192),
@@ -920,14 +1068,22 @@ export class BrowserUse {
     mode: BrowserObservationMode = "both",
     frameId?: string
   ) {
+    if (result.requiresObservation === true) this.requireObservation(pageId);
     try {
+      const page = this.page(pageId);
+      const epoch = this.observationEpochs.get(page);
       const observation = await this.observe(pageId, Math.max(timeout, 1000), signal, mode, frameId);
+      if (result.targetCheck && epoch !== this.observationEpochs.get(page)) {
+        this.requireObservation(pageId);
+        delete observation.observationId;
+        observation.requiresObservation = true;
+        observation.next = "observe";
+      }
+      const required = this.needsObservation.has(pageId);
       return {
         ...result,
-        ...(result.dispatched === true
-          ? { next: mode === "none" && this.needsObservation.has(pageId) ? "observe" : "continue" }
-          : {}),
-        requiresObservation: mode === "none" && this.needsObservation.has(pageId),
+        ...(required ? { next: "observe" } : result.dispatched === true ? { next: "continue" } : {}),
+        requiresObservation: required,
         observationMode: mode,
         observationStatus: mode === "none" ? "omitted" : "captured",
         ...(mode === "none"
@@ -942,8 +1098,7 @@ export class BrowserUse {
       };
     } catch (error) {
       if (signal.aborted) throw error;
-      this.needsObservation.add(pageId);
-      this.observations.delete(pageId);
+      this.requireObservation(pageId);
       return {
         ...result,
         observationMode: mode,

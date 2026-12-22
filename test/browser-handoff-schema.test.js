@@ -3,6 +3,7 @@ import test from "node:test";
 import { z } from "zod";
 import { checkPageCommand, negotiatedPageCapabilities } from "../dist/src/kit/browser/browser-observation.js";
 import { handoffInput } from "../dist/src/kit/browser/macos-browser-handoff.js";
+import { negotiate, observationError } from "../scripts/browser-handoff/extension/page-identity.js";
 
 test("browser group title schemas preserve Unicode validation without regex flags", () => {
   const schema = z.toJSONSchema(handoffInput);
@@ -45,6 +46,102 @@ test("browser group titles retain trimming, length limits and control character 
 });
 
 import { handoffCommand } from "../dist/src/kit/browser/windows-browser-handoff.js";
+
+for (const [platform, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand })) {
+  test(platform + " regions require scoped working-page reads and reject mixed targets", () => {
+    const pageId = crypto.randomUUID(),
+      cmd = { operation: "observe", pageId };
+    const list = { read: "regionList", role: "row", keyColumn: "订单号", name: "00120" };
+    const within = { role: "row", name: "订单 120" };
+    const ref = "r_" + crypto.randomUUID();
+    const region = { read: "region", regionRef: ref };
+    const keyed = { read: "region", keyColumn: "订单号", name: "00120" };
+    const old = ["pageIdentity", "scopedObserve"];
+    const features = [...old, "regionText", "partialName"];
+    const pages = new Map([[pageId, { pageId, pageKind: "working" }]]);
+    for (const q of [
+      list,
+      { ...list, exact: false, limit: 100 },
+      { read: "regionList" },
+      region,
+      { read: "region", within },
+      keyed,
+      { ...keyed, role: "row", scope: "viewport" }
+    ]) {
+      const input = { ...cmd, query: q };
+      assert.deepEqual(schema.parse(input), input);
+      assert.equal(checkPageCommand(input, features, pages), undefined);
+      assert.equal(observationError(input, features, true), undefined);
+      assert.equal(checkPageCommand(input, old, pages).errorCode, "unsupported_capability");
+      assert.equal(observationError(input, old, true).errorCode, "unsupported_capability");
+      assert.equal(checkPageCommand(input, features, new Map()).errorCode, "working_page_required");
+      assert.equal(observationError(input, features, false).errorCode, "working_page_required");
+      assert.equal(schema.safeParse({ ...input, target: "source" }).success, false);
+    }
+    assert.equal(
+      schema.parse({ ...cmd, query: { ...list, keyColumn: "  Order    ID " } }).query.keyColumn,
+      "Order ID"
+    );
+    const incomplete = [...old, "regionText"];
+    const partial = { ...cmd, query: { ...list, exact: false } };
+    assert.equal(checkPageCommand(partial, incomplete, pages).errorCode, "unsupported_capability");
+    assert.equal(observationError(partial, incomplete, true).errorCode, "unsupported_capability");
+    for (const q of [
+      { ...list, role: "form" },
+      { ...list, within },
+      { ...list, regionRef: ref },
+      { ...list, keyColumn: " " },
+      { ...list, keyColumn: 1 },
+      { ...list, keyColumn: "3" },
+      { ...list, keyColumn: "x".repeat(257) },
+      { read: "regionList", exact: true },
+      { read: "region" },
+      { ...region, within },
+      { ...region, limit: 1 },
+      { ...region, name: "X" },
+      { ...region, role: "row" },
+      { ...region, exact: true },
+      { ...region, keyColumn: "X" },
+      { ...keyed, name: undefined },
+      { ...keyed, within },
+      { ...keyed, regionRef: ref },
+      { ...keyed, role: "form" },
+      { ...keyed, exact: false },
+      { ...keyed, limit: 1 },
+      { ...keyed, keyColumn: "3" },
+      { ...region, regionRef: "h_0123456" },
+      { ...region, within: { ...within, exact: false } },
+      { regionRef: ref },
+      { keyColumn: "ID" },
+      { read: "value", name: "foo", keyColumn: "ID" }
+    ]) {
+      const input = { ...cmd, query: q };
+      assert.equal(schema.safeParse(input).success, false, JSON.stringify(q));
+      assert.equal(observationError(input, features, true)?.errorCode, "invalid_argument", JSON.stringify(q));
+    }
+    const continuation = { ...cmd, cursor: crypto.randomUUID() };
+    for (const key of ["groupName", "frameRef", "cursorKind", "query", "target"]) {
+      const mixed = { ...continuation, [key]: key === "query" ? list : "source" };
+      assert.equal(schema.safeParse(mixed).success, false);
+      assert.equal(observationError(mixed, features, true)?.errorCode, "invalid_argument");
+    }
+    // Older macOS receivers attached the task's group name to every message.
+    assert.equal(observationError({ ...continuation, groupName: "Review" }, old, true), undefined);
+    for (const elementId of [ref, "h_abcdef", "2", "@2"])
+      assert.equal(
+        checkPageCommand({ operation: "fill", pageId, elementId }, features, pages).dispatchStatus,
+        "not_sent"
+      );
+  });
+}
+test("both peers negotiate regionText only with page identity and scoped observation", () => {
+  for (const impl of [negotiate, negotiatedPageCapabilities]) {
+    assert.deepEqual(impl(["regionText", "scopedObserve"]), []);
+    assert.deepEqual(impl(["regionText", "pageIdentity"]), ["pageIdentity"]);
+    const base = ["pageIdentity", "scopedObserve", "regionText"];
+    assert.deepEqual(impl([...base, "frameInput", "frameObserve", "reusableRefs", "fillMany"]), base);
+  }
+});
 
 for (const [name, schema] of Object.entries({ mac: handoffInput, windows: handoffCommand })) {
   test(

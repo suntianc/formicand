@@ -1,7 +1,9 @@
+import { handoffCalls } from "../../../dist/src/kit/browser/handoff-calls.js";
+import { handoffSchema } from "../../../dist/src/kit/browser/handoff-schema.js";
+import { handoffText } from "../../../dist/src/kit/browser/observation-format.js";
 import { handoffDescription, handoffFeedback } from "../../../dist/src/kit/browser/browser-observation.js";
 import { basename, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 import { z } from "zod";
 import { windowsBrowserHandoffHome } from "../../../dist/src/kit/browser/handoff-locations.js";
 import { mainSessionTitleFromGoal } from "../../../dist/src/domain/main-session.js";
@@ -83,12 +85,13 @@ export function registerBrowserHandoff(pi: ExtensionAPI, context: FormicandToolC
     if (event.reason !== "startup") await reset();
   });
   pi.on("session_shutdown", reset);
+  const call = handoffCalls();
   pi.registerTool({
     name: "browser_handoff",
     label: "会话浏览器标签页",
-    description: handoffDescription(true),
-    parameters: Type.Unsafe<unknown>(z.toJSONSchema(handoffCommand)),
-    async execute(_id, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
+    description: handoffDescription({ windows: true, scripts: true }),
+    parameters: handoffSchema(handoffCommand),
+    async execute(id, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       try {
         const parsed = handoffCommand.parse(params);
         const supportsImages = ctx.model?.input.includes("image") ?? context.supportsImages;
@@ -101,14 +104,16 @@ export function registerBrowserHandoff(pi: ExtensionAPI, context: FormicandToolC
         const service = await validatedReceiver();
         if (command.operation === "list" || command.operation === "wait_for_handoff")
           await service.rename(await currentLabel());
-        const details = handoffFeedback(command, await service.execute(command, signal));
+        const details = handoffFeedback(
+          command,
+          await call(command, (next) => service.execute(next, signal), {
+            script: id.startsWith("cua-rpc-"),
+            signal
+          })
+        );
         if ("image" in details && details.image && "pageId" in command)
           return await visual(details, supportsImages, { kind: "browser", label: command.pageId }, signal);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(details) }],
-          details,
-          ...("ok" in details && !details.ok ? { isError: true } : {})
-        };
+        return handoffText(command, details);
       } catch (error) {
         const details = { error: errorMessage(error), dispatchStatus: "not_sent" };
         return {

@@ -39,7 +39,8 @@ const targetKeys = "sessionId pageId sourcePageId workingPageId pageKind stateOr
 const resultKeys =
   "requestId dispatchStatus requiresObservation status errorCode next checkStatus checked valueMatchesInput vmReset";
 function summary(value: Record<string, unknown>) {
-  const out = facts(value, targetKeys + " " + resultKeys + " observationId nextCursor truncated");
+  const out = facts(value, targetKeys + " " + resultKeys + " observationId nextCursor cursorKind truncated");
+  if (isRecord(value.targetCheck)) out.targetCheck = facts(value.targetCheck, "status moved");
   for (const key of ["currentTarget", "followedWindow", "session", "check", "parts", "receipt", "coverage"]) {
     const field = value[key];
     if (field === null) out[key] = null;

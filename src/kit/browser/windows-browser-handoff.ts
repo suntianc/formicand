@@ -522,6 +522,8 @@ export class BrowserHandoff {
           id,
           ...(command.operation === "observe" &&
             !command.target &&
+            !command.cursor &&
+            !command.query?.read &&
             watchObservation(page.socket, id, command.pageId, page.capabilities)),
           command: input
         });

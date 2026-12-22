@@ -157,6 +157,8 @@ export function installCuaGuest() {
       {
         errorCode: "observation_required",
         dispatchStatus: value.dispatchStatus || "not_sent",
+        ...(value.targetCheck && { targetCheck: value.targetCheck }),
+        next: "observe",
         requiresObservation: true
       }
     );
@@ -533,7 +535,6 @@ export function installCuaGuest() {
       this.requiresObservation =
         value.requiresObservation === true ||
         (wasRequired && (!value.observation || value.observationStatus === "omitted"));
-      if (value.requiresObservation) throw observationRequired(value);
       return waited(value, options);
     }
     close() {
@@ -683,6 +684,7 @@ export function installCuaGuest() {
   // A page in the user's Chrome through the Formicand extension. Controls are found by name in
   // the latest observation; any input makes that observation stale.
   class ChromePage {
+    #revision = 0;
     // A denied working-field read invalidates IDs but sends no input. Only a
     // fresh named lookup on this copy may recover that specific failure.
     #fieldMiss;
@@ -708,7 +710,9 @@ export function installCuaGuest() {
       this.requiresObservation = false;
     }
     async observe(options = {}, poll = false, pollFloor = 0) {
-      const request = optionsFor(options, ["query", "target", "cursor", "groupName"]);
+      const { settings: request, rest } = splitInput(options, ["query", "target", "cursor", "groupName"]);
+      if (ownKeys(rest).length || (request.cursor !== undefined && ownKeys(request).length !== 1))
+        invalidTarget("Use query, target or groupName for an observation. To continue, pass only cursor.");
       if (request.target === "source") {
         // A read of the linked original cannot refresh the working snapshot or its input permissions.
         if (this.pageKind === "working" && this.sourcePageId)
@@ -727,6 +731,8 @@ export function installCuaGuest() {
           : null
         : (request.query ?? {});
       const field = !request.target && request.query?.read === "value";
+      const revision = ++this.#revision;
+      const previous = this.snapshot;
       const pending = this.requiresObservation;
       const linked =
         field &&
@@ -773,7 +779,12 @@ export function installCuaGuest() {
         return { value, snapshot, lookupId };
       };
       const justClicked = button && poll === false && !request.cursor && button.at + 250 > Date.now();
-      const settling = justClicked && !field && !query?.role && !query?.name && !query?.within;
+      const settling =
+        justClicked &&
+        (!query?.read || query.read === "text") &&
+        !query?.role &&
+        !query?.name &&
+        !query?.within;
       let first = settling ? Math.max(0, button.at + 32 - Date.now()) : poll;
       if (
         justClicked &&
@@ -802,6 +813,16 @@ export function installCuaGuest() {
       try {
         observed = await read(first);
       } catch (error) {
+        if (
+          request.cursor &&
+          revision === this.#revision &&
+          error.errorCode === "stale_cursor" &&
+          error.dispatchStatus === "not_sent" &&
+          this.pageId === pageId
+        ) {
+          this.snapshot = previous;
+          this.requiresObservation = pending;
+        }
         // After a rebind the handle may not yet know it is a copy. Follow
         // exactly one verified link, without consuming a working-page gate.
         if (
@@ -1028,6 +1049,8 @@ export function installCuaGuest() {
         !explicit &&
         !miss &&
         previous &&
+        previous.read !== "region" &&
+        previous.read !== "regionList" &&
         !this.snapshot.coverage?.ambiguousWithin &&
         ((exact && name && clipped) ||
           (!matches.length && (name || role) && (previous.name || previous.role)))

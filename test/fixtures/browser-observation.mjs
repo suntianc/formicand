@@ -112,6 +112,7 @@ export async function verifySourceRead({ execute, front, worker, context }) {
     assert.equal(sample.value, prefix);
   }
   await notes.evaluate((field) => (field.value = "private unsaved text"));
+  await verifySourceRows(front, read);
   assert.equal(context.pages().length, before);
   assert.deepEqual(await worker.evaluate(() => sourceEffects), []);
   assert.deepEqual(await worker.evaluate(() => activations), []);
@@ -133,6 +134,42 @@ export async function verifySourceRead({ execute, front, worker, context }) {
   assert.equal(stale.ok, false, JSON.stringify(stale));
   assert.equal(stale.errorCode, "source_changed");
   assert.doesNotMatch(JSON.stringify(stale), /private unsaved text/);
+}
+
+// A row in the original tab answers to its own header, as it does in a working tab.
+async function verifySourceRows(front, read) {
+  await front.evaluate(() => {
+    const table = document.createElement("table");
+    table.id = "orders";
+    table.innerHTML = [120, 121]
+      .map(
+        (n) =>
+          `<tr><th scope="row">Order ${n}</th><td>00${n}</td><td>${n - 100} days <i data-private>secret</i></td>` +
+          `<td><input aria-label="Remark" value="draft ${n}"></td></tr>`
+      )
+      .join("");
+    document.body.prepend(table);
+  });
+  const within = { role: "row", name: "Order 120" };
+  const row = await read({ within });
+  assert.ok(row.ok, row.text);
+  assert.equal(JSON.parse(row.text).text, "Order 120\n00120\n20 days");
+  const remark = await read({ read: "value", name: "Remark", within });
+  assert.equal(JSON.parse(remark.text).value, "draft 120");
+  const refused = async (name) => {
+    const response = await read({ within: { role: "row", name } });
+    assert.equal(response.errorCode, "source_unreadable", name);
+    assert.equal(response.dispatchStatus, "not_sent");
+    assert.match(response.text, /within/);
+    assert.doesNotMatch(response.text, /days|draft|secret/);
+  };
+  // Neither part of the header nor a value from another column names the row.
+  for (const name of ["Order 12", "00120", "Order 999"]) await refused(name);
+  await front.evaluate(() => {
+    document.querySelector("#orders tr:last-child th").textContent = "Order 120";
+  });
+  await refused("Order 120");
+  await front.evaluate(() => document.querySelector("#orders").remove());
 }
 
 async function verifyWorkingFields(tab, run, inspect) {

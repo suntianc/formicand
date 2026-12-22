@@ -10,13 +10,12 @@
     "[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], " +
     "[role=radio], [role=switch], [role=textbox], [role=combobox], label";
   const blockedTypes = new Set(["password", "hidden", "image"]);
-  let channel;
+  let channel, release;
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
     channel?.disconnect();
+    release?.();
     channel = port;
-    // After show, the Agent drives this tab with native input, which is trusted too.
-    let native = false;
     // The Agent's own debugger input is trusted as well; it must not count as the user's.
     let agentInputUntil = 0;
     let cursorAllowed = true;
@@ -27,6 +26,7 @@
       visible,
       sensitive,
       controlSelector,
+      watchFrame,
       terminalViewport
     });
     let modern = false;
@@ -200,19 +200,32 @@
       scoped?.invalidate();
       pendingCheck = undefined;
       elements.clear();
+      for (const controller of watchedFrames.values()) controller.abort();
+      watchedFrames.clear();
       resetCursor();
     }
-    // The user may work in the same page; their input only outdates the Agent's control ids.
+    // Inputs in an already focused child do not cause another blur in its parent.
+    const interactions = ["pointerdown", "keydown", "beforeinput", "compositionstart", "wheel"];
+    const watchedFrames = new Map();
+    function watchFrame(doc) {
+      const win = doc.defaultView;
+      if (!win || watchedFrames.has(doc)) return;
+      const controller = new AbortController();
+      watchedFrames.set(doc, controller);
+      const { signal } = controller;
+      for (const kind of interactions)
+        win.addEventListener(kind, human, { capture: true, passive: true, signal });
+      win.addEventListener("pagehide", invalidateObservation, { signal });
+    }
     function human(event) {
       if (event.isTrusted) screenshotCurrent = false;
-      if (event.isTrusted && !native && performance.now() > agentInputUntil) invalidateObservation();
+      if (event.isTrusted && performance.now() > agentInputUntil) invalidateObservation();
     }
     function frameFocus() {
       // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
         if (
           channel === port &&
-          !native &&
           performance.now() > agentInputUntil &&
           document.activeElement instanceof HTMLIFrameElement
         )
@@ -238,21 +251,31 @@
       if (document.hidden) resetCursor();
       else if (cursorAllowed && !brief && !marker) restoreCursor();
     }
-    for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
-    const wheel = () => {
-      screenshotCurrent = false;
+    for (const kind of interactions) addEventListener(kind, human, { capture: true, passive: true });
+    const restored = (event) => {
+      if (event.persisted) invalidateObservation();
     };
-    addEventListener("wheel", wheel, { capture: true, passive: true });
+    addEventListener("pagehide", invalidateObservation);
+    addEventListener("pageshow", restored);
+    addEventListener("popstate", invalidateObservation);
+    addEventListener("hashchange", invalidateObservation);
     document.addEventListener("visibilitychange", visibility);
-    port.onDisconnect.addListener(() => {
+    const dispose = () => {
+      if (channel !== port) return;
       stopWatching?.();
       invalidateObservation();
-      if (channel === port) channel = undefined;
-      for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
+      channel = undefined;
+      release = undefined;
+      for (const kind of interactions) removeEventListener(kind, human, true);
       removeEventListener("blur", frameFocus);
+      removeEventListener("pagehide", invalidateObservation);
+      removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibility);
-      removeEventListener("wheel", wheel, true);
-    });
+      removeEventListener("popstate", invalidateObservation);
+      removeEventListener("hashchange", invalidateObservation);
+    };
+    release = dispose;
+    port.onDisconnect.addListener(dispose);
     function visible(el) {
       return (
         el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
@@ -695,9 +718,9 @@
       if (actual.error || actual.x !== point.x || actual.y !== point.y) return staleTarget();
       return input({ kind: "click", ...actual, positioned: true, verify: true });
     }
-    function execute(cmd, trusted) {
+    function execute(cmd, trusted, regionText) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
-      if (!native && focusedFrame() !== observedFrame && elements.size) invalidateObservation();
+      if (focusedFrame() !== observedFrame && (elements.size || scoped?.active)) invalidateObservation();
       if (verificationPage()) {
         invalidateObservation();
         return result(false, "请用户输入验证码");
@@ -705,19 +728,25 @@
       if (cmd.operation === "observe") {
         if (!brief && !marker && !document.hidden) restoreCursor();
         if (modern) {
-          elements.clear();
-          observedFrame = focusedFrame();
           if (cmd.query?.read === "value") {
             // Validate the field in the same isolated reader used on an original tab.
-            scoped.invalidate();
+            elements.clear();
+            scoped.fieldRead();
             return { fieldQuery: cmd.query };
           }
-          return scoped.observe(cmd, elements);
+          const next = new Map();
+          const response = scoped.observe(cmd, next, regionText);
+          if (response.ok) {
+            agentInputUntil = 0;
+            observedFrame = focusedFrame();
+            elements = next;
+          }
+          return response;
         }
         if (cmd.query || cmd.cursor) return result(false, "网页脚本需要刷新，请重新载入工作页。");
         return result(true, observe());
       }
-      scoped?.invalidate();
+      if (cmd.operation !== "screenshot") scoped?.invalidate();
       if (cmd.desiredChecked !== undefined && !modern) return result(false, "当前网页脚本不支持状态检查。");
       if (cmd.operation === "paste") return paste(cmd);
       const trustedOnly =
@@ -818,15 +847,21 @@
       }
       return result(false, "控件不支持此操作");
     }
-    port.postMessage({ type: "ready", origin: location.origin, scoped: Boolean(scoped) });
+    port.postMessage({
+      type: "ready",
+      origin: location.origin,
+      scoped: Boolean(scoped),
+      regionText: Boolean(scoped?.regions)
+    });
     port.onMessage.addListener((message) => {
+      if (channel !== port) return;
       if (message.type === "clear-cursor") {
         cursorAllowed = false;
         resetCursor();
         return;
       }
       if (message.type === "native") {
-        native = message.on;
+        if (message.on) invalidateObservation();
         return;
       }
       if (message.type === "capture-done") {
@@ -873,7 +908,7 @@
       }
       let reply;
       try {
-        reply = execute(message.command, message.trusted === true);
+        reply = execute(message.command, message.trusted === true, message.regionText === true);
         // A change is only a reason to repeat the query. Send no DOM content.
         if (
           message.watchChanges &&
@@ -887,6 +922,8 @@
           watchChanges(message.id);
       } catch {
         reply = result(false, "无法确认页面操作结果", "unknown");
+      } finally {
+        if (!["observe", "screenshot"].includes(message.command.operation)) elements.clear();
       }
       port.postMessage({
         type: "reply",

@@ -1,6 +1,6 @@
 import { grantFiles } from "./grant-files.js";
 import { createPageCursor } from "./macos-grant.js";
-import { negotiate, pageResult } from "./page-identity.js";
+import { negotiate, observationError, pageResult } from "./page-identity.js";
 import { readVisiblePage } from "./source-read.js";
 
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
@@ -342,6 +342,7 @@ export function createBrowserGrant({
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
     cursor?.show(s);
+    if (!cursor) s.page?.postMessage({ type: "native", on: true });
     const { id: pageId, tabId, epoch } = s;
     const current = () => active && ids.get(pageId) === s && s.tabId === tabId && s.epoch === epoch;
     let tab;
@@ -386,6 +387,12 @@ export function createBrowserGrant({
     const cmd = message.command;
     let s = ids.get(cmd.pageId);
     try {
+      const denied = observationError(cmd, features, s?.working);
+      if (denied) {
+        files.discard(message.id);
+        native.postMessage({ type: "reply", id: message.id, result: denied });
+        return;
+      }
       if (macOS && cmd.groupName) groupName = cmd.groupName;
       if (cmd.operation === "open") {
         const pageId = await addDetail(cmd.url, undefined, message.id);

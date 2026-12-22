@@ -395,8 +395,13 @@ export class BrowserHandoff {
           id,
           ...(input.operation === "observe" &&
             !input.target &&
+            !input.cursor &&
+            !input.query?.read &&
             watchObservation(peer.socket, id, input.pageId, peer.capabilities)),
-          command: { ...command, groupName: this.groupTitle }
+          command:
+            input.operation === "observe" && input.cursor
+              ? command
+              : { ...command, groupName: this.groupTitle }
         });
       } catch (error) {
         if (error instanceof Error && error.message === "浏览器消息过长")

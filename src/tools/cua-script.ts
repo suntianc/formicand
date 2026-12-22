@@ -9,6 +9,7 @@ import {
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 import { randomUUID } from "node:crypto";
 import { ObservationChange } from "../kit/browser/observation-change.js";
+import type { TargetCheck } from "../kit/browser/browser-error.js";
 import { scriptInput } from "../kit/computer/computer-after.js";
 import { maySendInput } from "../kit/computer/input-effects.js";
 import { ChromeLookupHistory } from "./cua-chrome-recovery.js";
@@ -48,6 +49,7 @@ type CallSummary = {
   operation?: string;
   requestId?: string;
   checkStatus?: string;
+  targetCheck?: TargetCheck;
   next?: string;
   currentTarget?: { kind: "window"; sessionId: string } | { kind: "page"; pageId: string } | null;
   requiresObservation?: boolean;
@@ -146,6 +148,18 @@ function summarize(summary: CallSummary, value: Record<string, unknown>) {
       ? (value.observation as Record<string, unknown>)
       : value;
   if (typeof value.requiresObservation === "boolean") summary.requiresObservation = value.requiresObservation;
+  const hit = value.targetCheck;
+  if (
+    summary.toolName === "browser_act" &&
+    hit &&
+    typeof hit === "object" &&
+    "status" in hit &&
+    (hit.status === "confirmed" || hit.status === "mismatch" || hit.status === "unconfirmed")
+  )
+    summary.targetCheck = {
+      status: hit.status,
+      ...("moved" in hit && typeof hit.moved === "boolean" && { moved: hit.moved })
+    };
   if (
     value.check &&
     typeof value.check === "object" &&
@@ -350,6 +364,14 @@ export class CuaScriptController {
       status: "pending"
     };
     const mutating = mutates(summary);
+    // A guest can queue observe() with Promise.all before act() has returned.
+    // Keep the request order even though hostTail serializes the RPCs.
+    const overlaps =
+      toolName === "browser_observe" && typeof pageId === "string"
+        ? cell.calls.filter(
+            (call) => call.status === "pending" && call.toolName === "browser_act" && call.pageId === pageId
+          )
+        : [];
     if (mutating) summary.dispatchStatus = "not_sent";
     const deferred = context.newPromise();
     cell.pending.add(deferred);
@@ -362,6 +384,14 @@ export class CuaScriptController {
         cell.signal.throwIfAborted();
         if (!cell.accepting || this.active !== cell)
           throw new ScriptFailure("cancelled", "CUA cell is no longer active");
+        if (overlaps.some((call) => call.requiresObservation)) {
+          summary.requiresObservation = true;
+          summary.next = "observe";
+          throw new ScriptFailure(
+            "observation_required",
+            "Request a fresh observation after the action finishes"
+          );
+        }
         const previous = cell.observation;
         if (poll) {
           const pause = "pauseMs" in params ? params.pauseMs : 125;
@@ -489,7 +519,7 @@ export class CuaScriptController {
                   errorCode: summary.errorCode,
                   dispatchStatus: summary.dispatchStatus || "not_sent",
                   requiresObservation:
-                    failure.requiresObservation ?? (mutating && summary.dispatchStatus !== "not_sent")
+                    summary.requiresObservation ?? (mutating && summary.dispatchStatus !== "not_sent")
                 }
               })
             )
@@ -754,6 +784,8 @@ export class CuaScriptController {
         errorCode,
         dispatchStatus,
         requiresObservation,
+        ...(last?.targetCheck && { targetCheck: last.targetCheck }),
+        ...(last?.next === "observe" && { next: "observe" }),
         vmReset: true,
         error: String(failure.message || "CUA script failed").slice(0, 2048),
         ...(failure.metadata &&

@@ -90,6 +90,7 @@ export class ChromeLookupHistory {
       result.requiresObservation ||
       result.ok === false ||
       params.target ||
+      params.cursor ||
       (record(params.query) && params.query.read) ||
       typeof text !== "string"
     )

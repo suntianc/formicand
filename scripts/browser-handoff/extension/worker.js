@@ -359,7 +359,14 @@ async function bind(s, documentId) {
   if (site(tab.url) !== s.origin || (documentId && tab.pendingUrl)) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({
     target: documentId ? { tabId: s.tabId, documentIds: [documentId] } : { tabId: s.tabId },
-    files: s.features.includes("scopedObserve") ? ["scoped-observation.js", "page.js"] : ["page.js"]
+    files: s.features.includes("scopedObserve")
+      ? [
+          "element-registry.js",
+          ...(s.features.includes("regionText") ? ["observation-regions.js"] : []),
+          "scoped-observation.js",
+          "page.js"
+        ]
+      : ["page.js"]
   });
   if (!current()) return;
   const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
@@ -374,6 +381,7 @@ async function bind(s, documentId) {
       }
       s.ready = true;
       s.scoped = message.scoped === true;
+      s.regionText = message.regionText === true && s.features.includes("regionText");
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
       if (macOS && s.nativeInput) {
@@ -400,7 +408,9 @@ async function bind(s, documentId) {
         s.current === message.id &&
         owners.get(tab.id) === s &&
         tab.groupId === s.groupId;
-      void readVisiblePage(s, field, owned, target.documentId).then((result) => reply(s, message.id, result));
+      void readVisiblePage(s, field, owned, target.documentId).then((result) => {
+        if (current() && s.page === port) reply(s, message.id, result);
+      });
       return;
     }
     if (message.input) {
@@ -463,6 +473,13 @@ async function dispatch(s, message) {
       return;
     }
     const { operation } = message.command;
+    if (!s.regionText && ["regionList", "region"].includes(message.command.query?.read)) {
+      reply(s, message.id, {
+        ...failure("当前网页脚本不支持区域查询，请刷新工作页。"),
+        errorCode: "unsupported_capability"
+      });
+      return;
+    }
     if (
       (message.command.desiredChecked !== undefined || message.command.query || message.command.cursor) &&
       !s.scoped
@@ -498,6 +515,8 @@ async function dispatch(s, message) {
     const watchChanges =
       message.watchChanges === true &&
       operation === "observe" &&
+      !message.command.cursor &&
+      !message.command.query?.read &&
       s.working &&
       s.features.includes("observeChanges");
     s.watchId = watchChanges ? message.id : undefined;
@@ -506,6 +525,7 @@ async function dispatch(s, message) {
       watchChanges,
       trusted,
       scoped: s.features.includes("scopedObserve"),
+      regionText: s.regionText,
       cursor: !macOS ? "brief" : suppressed ? "none" : "hold"
     });
   } catch {
