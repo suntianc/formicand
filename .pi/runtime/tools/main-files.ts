@@ -140,9 +140,9 @@ export function createMainFiles(
   });
 
   // Pi resolves @, ~ and file URLs before it invokes these operations.
-  const refuseWrite = (tool: string, input: unknown) =>
+  const refuseWrite = (tool: string, input: unknown, from?: string) =>
     current
-      ? checkoutWriteRefusal(tool, input, current.directory, !current.developmentId, project)
+      ? checkoutWriteRefusal(tool, input, current.directory, !current.developmentId, project, from)
       : undefined;
   async function writable(path: string) {
     const refusal = await refuseWrite("write", { path });

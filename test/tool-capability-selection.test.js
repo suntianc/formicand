@@ -121,14 +121,14 @@ test("a new run restores this conversation's choices and checks current permissi
   const { details } = await main.enable(["cua"]);
   assert.ok(main.pi.getActiveTools().includes("publish_artifact"));
   assert.equal(details.groups.removed_group, undefined);
-  for (const name of ["browser_open", "cua_script"]) assert.ok(main.pi.getActiveTools().includes(name));
-  for (const name of ["read_image", "start_job"]) assert.ok(!main.pi.getActiveTools().includes(name));
+  for (const name of ["browser_open", "cua_script", "start_job"])
+    assert.ok(main.pi.getActiveTools().includes(name));
+  assert.ok(!main.pi.getActiveTools().includes("read_image"));
   const upgraded = f.start(true);
   await upgraded.controller.refresh();
   for (const name of ["read_image", "manage_agent"]) assert.ok(!upgraded.pi.getActiveTools().includes(name));
-  for (const name of ["publish_artifact", "browser_open", "cua_script"])
+  for (const name of ["publish_artifact", "browser_open", "cua_script", "start_job"])
     assert.ok(upgraded.pi.getActiveTools().includes(name));
-  assert.ok(!upgraded.pi.getActiveTools().includes("start_job"));
 
   await f.store.createRun("other-task", "new");
   const other = f.start(true, "other-task");
@@ -185,7 +185,7 @@ test("unbound turns clear temporary choices, with the old ledger only on replay"
   await assert.rejects(text.controller.restoreSelection(["read_image"]), /read_image/);
 });
 
-test("a draft keeps loaded groups across turns but rechecks grants, windows and same-phase switches", async (t) => {
+test("a draft keeps loaded groups across turns and restores durable groups on a new window", async (t) => {
   const f = await fixture(t);
   let focus = "draft:one";
   const main = f.start(true, "task", {
@@ -207,21 +207,18 @@ test("a draft keeps loaded groups across turns but rechecks grants, windows and 
   const initial = main.pi.getActiveTools();
   assert.ok(active("project_preview") && !active("project_read"));
   await main.enable(["agents", "images", "project_read", "jobs"]);
-  for (const name of ["project_preview", "project_read", "read_image", "manage_agent"])
+  for (const name of ["project_preview", "project_read", "read_image", "manage_agent", "start_job"])
     assert.ok(active(name));
   const expanded = main.pi.getActiveTools();
   await main.enable(["project_create"]);
   assert.ok(active("project_create"));
   await begin("turn");
   assert.deepEqual(main.pi.getActiveTools(), expanded, "an unused registration expires on the next turn");
-  await f.store.updateTask("task", { capabilities: { longRunning: true } });
-  await begin("turn");
-  assert.ok(active("start_job"));
-  await f.store.updateTask("task", { capabilities: { longRunning: false } });
-  await begin("turn");
-  assert.deepEqual(main.pi.getActiveTools(), expanded);
   await begin("window");
-  assert.deepEqual(main.pi.getActiveTools(), initial);
+  assert.deepEqual(
+    new Set(main.pi.getActiveTools()),
+    new Set([...initial, "start_job", "check_job", "kill_job"])
+  );
   await main.enable(["agents", "images", "project_read"]);
   focus = "draft:two";
   await main.controller.finishStep(false, false);
@@ -295,18 +292,21 @@ test("browser and scripting are separately loadable without enabling desktop con
   assert.ok(browserOnly.pi.getActiveTools().includes("cua_script"), "scripts load with browser tools");
 });
 
-test("enabling jobs never grants them; the recorded permission activates and revokes their tools", async (t) => {
+test("jobs load on demand without granting capabilities and stay available on resume", async (t) => {
   const f = await fixture(t),
     main = f.start();
+  const discovery = await main.enable();
+  assert.equal(discovery.details.groups.jobs.enabled, false);
+  assert.equal(discovery.details.groups.jobs.reason, undefined);
   const requested = await main.enable(["jobs"]);
-  assert.equal(requested.details.groups.jobs.enabled, false);
-  assert.equal(main.pi.getActiveTools().includes("start_job"), false);
-  await f.store.updateTask("task", { capabilities: { longRunning: true } });
-  await main.controller.refresh();
-  assert.ok(main.pi.getActiveTools().includes("start_job"));
-  await f.store.updateTask("task", { capabilities: { longRunning: false } });
-  await main.controller.refresh();
-  assert.equal(main.pi.getActiveTools().includes("start_job"), false);
+  assert.equal(requested.details.groups.jobs.enabled, true);
+  const resumed = f.start();
+  await resumed.controller.refresh();
+  for (const name of ["start_job", "check_job", "kill_job"]) {
+    assert.ok(main.pi.getActiveTools().includes(name));
+    assert.ok(resumed.pi.getActiveTools().includes(name));
+  }
+  assert.equal((await f.store.readTask("task")).capabilities, undefined);
 });
 
 test("text models can use semantic tools and scripts while image-only tools stay off", async (t) => {

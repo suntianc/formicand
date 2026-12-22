@@ -19,19 +19,14 @@ test("the default is the sandbox: nothing is granted unless something says so", 
     "an ordinary task must not hold permission over the user's code"
   );
   assert.equal(resolved.shell, false);
-  assert.equal(resolved.longRunning, false);
   assert.equal(resolved.maxAttempts, 3);
   assert.equal(resolved.source, "default");
 });
 
 test("a Task grant is what widens capabilities", () => {
-  const resolved = resolveCapabilities(
-    { projectWrite: true, shell: true, longRunning: true, maxAttempts: 1 },
-    {}
-  );
+  const resolved = resolveCapabilities({ projectWrite: true, shell: true, maxAttempts: 1 }, {});
   assert.equal(resolved.projectWrite, true);
   assert.equal(resolved.shell, true);
-  assert.equal(resolved.longRunning, true);
   assert.equal(resolved.maxAttempts, 1);
   assert.equal(resolved.source, "task");
 });
@@ -43,7 +38,6 @@ test("the environment preset covers a run configured ahead of time", () => {
   });
   assert.equal(preset.projectWrite, true);
   assert.equal(preset.shell, true, "a shell is what makes project edits usable");
-  assert.equal(preset.longRunning, true);
   assert.equal(preset.maxAttempts, 1);
   assert.equal(preset.source, "environment");
 });
@@ -64,7 +58,7 @@ test("a malformed grant on disk narrows to the sandbox rather than being trusted
   assert.equal(task.capabilities.maxAttempts, undefined, "a negative attempt count is not a grant");
 });
 
-test("a grant survives a round trip and records who made it", async (t) => {
+test("legacy grants retain project access, retry limits and provenance without a job permission", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-caps-rt-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new LocalWorkspaceStore(root);
@@ -82,6 +76,9 @@ test("a grant survives a round trip and records who made it", async (t) => {
   });
   const task = await store.readTask("t");
   assert.equal(task.capabilities.projectWrite, true);
+  assert.equal(task.capabilities.shell, true);
+  assert.equal(task.capabilities.maxAttempts, 1);
+  assert.ok(!Object.hasOwn(task.capabilities, "longRunning"));
   assert.equal(task.capabilities.grantedBy, "user");
   assert.equal(task.capabilities.reason, "优化数据合成 pipeline");
 });

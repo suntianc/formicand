@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { reportFinishedJobs } from "../../dist/src/runtime/job-notices.js";
 import { InboxStore } from "../../dist/src/runtime/scheduler.js";
 import { LocalWorkspaceStore } from "../../dist/src/workspace/workspace-store.js";
-import { errorMessage, type RuntimeToolResult } from "./helpers.ts";
+import { errorMessage } from "./helpers.ts";
 
 /** How often a Main looks at jobs it did not start itself while any still runs. */
 const JOB_WATCH_MS = 2_000;
@@ -19,33 +19,14 @@ export function createMainJobs(
   // Main's own jobs, kept beside its Run rather than in the Subagent tree so
   // one Task's long commands stay separable from its delegations'.
   const jobsDirectory = join(taskWorkspace, "runs", mainRunId, "agents", "main", "jobs");
-  const currentCapabilities = async () =>
-    new LocalWorkspaceStore(workspaceRoot)
-      .readTask(taskId)
-      .then((task) => task.capabilities)
-      // eslint-disable-next-line no-restricted-syntax -- 任务记录缺失时按没有能力授予处理，长任务工具因此保持禁用
-      .catch(() => undefined);
-  // Read per call for the same reason as the guard: a grant made mid-session
-  // has to work on the next call, not the next process.
-  const refuseWithoutLongRunning = async (tool: string): Promise<RuntimeToolResult | undefined> => {
-    if ((await currentCapabilities())?.longRunning === true) return undefined;
-    const payload = {
-      ok: false,
-      reason: "capability_required",
-      note: `${tool} needs the longRunning capability. Ask the user with askhuman whether this work runs for minutes or hours, then record it with grant_capabilities. Short commands do not need it — use bash.`
-    };
-    return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload, isError: true };
-  };
   // spawn reports a missing cwd as ENOENT on the shell itself, which reads as
   // "no /bin/sh" and sends the model looking in the wrong place. Main's work
   // directory may not exist yet on the first job of a fresh Task.
   const jobCwd = async () => {
-    const directory =
-      (await currentCapabilities())?.projectWrite === true
-        ? projectDirectory
-        : join(taskWorkspace, "agents", "main", "work");
-    // eslint-disable-next-line no-restricted-syntax -- 创建 work 目录是尽力而为，失败时由 spawn 返回真实错误，不在这里中断工具调用
-    await mkdir(directory, { recursive: true }).catch(() => {});
+    const { capabilities } = await new LocalWorkspaceStore(workspaceRoot).readTask(taskId);
+    if (capabilities?.projectWrite) return projectDirectory;
+    const directory = join(taskWorkspace, "agents", "main", "work");
+    await mkdir(directory, { recursive: true });
     return directory;
   };
   const mainInbox = new InboxStore(
@@ -84,5 +65,5 @@ export function createMainJobs(
     clearInterval(watch);
     watch = undefined;
   };
-  return { jobsDirectory, jobCwd, pollJobs, jobExited, stopWatching, refuseWithoutLongRunning };
+  return { jobsDirectory, jobCwd, pollJobs, jobExited, stopWatching };
 }

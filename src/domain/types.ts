@@ -148,8 +148,6 @@ export interface TaskCapabilities {
   projectWrite?: boolean;
   /** Commands run through a shell, enabling pipes, redirection and backgrounding. */
   shell?: boolean;
-  /** Long jobs are expected, so a command is supervised rather than deadlined. */
-  longRunning?: boolean;
   /** Attempts per delegated call, including the first. One disables the retry. */
   maxAttempts?: number;
   /** How the grant was made, for the audit trail. */

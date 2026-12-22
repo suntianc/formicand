@@ -506,7 +506,6 @@ function normalizeCapabilities(value: unknown): TaskCapabilities | undefined {
   return {
     projectWrite: candidate.projectWrite === true,
     shell: candidate.shell === true,
-    longRunning: candidate.longRunning === true,
     ...(maxAttempts === undefined ? {} : { maxAttempts }),
     grantedBy: candidate.grantedBy === "operator" ? "operator" : "user",
     ...(typeof candidate.grantedAt === "string" ? { grantedAt: candidate.grantedAt } : {}),

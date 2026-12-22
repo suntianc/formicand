@@ -65,6 +65,7 @@ src/kit/computer/computer-platform.ts 按平台装配窗口驱动
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配、进程命名和按领域分的工具
+.pi/runtime/tools/jobs.ts  Maestro 按需加载的后台命令工具，结束通知由 .pi/runtime/main-jobs.ts 处理
 .pi/skills/             随产品附带的技能
 web/                    桌面渲染器页面：原生 ES modules
 desktop/                Electron 主进程、preload、凭据加密、退出保存
@@ -310,6 +311,8 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 **收件箱送达消息。** 发给 Maestro 或子代理的回调、追加消息、提问的回答和同伴消息，都先写进目标进程自己的持久收件箱。进程在每个回合边界重读收件箱；空闲时由写入方发一次通知唤醒。消息进入会话上下文后才记为已读，所以后端重启前后都能送达，而且每条只读一次。
 
 **完成判定由程序做。** 状态和输出落盘后才算完成，不能拿最后一条回复代替。完成判定会检查有没有没结束的派单、后台任务、待回答的提问和未读消息。
+
+**后台命令按需加载。** Maestro 用 `enable_tools` 选择 [`jobs`](../.pi/runtime/tools/jobs.ts)，就能启动、查看和停止后台命令，无需为后台运行单独确认。命令沿用前台的受保护路径和草稿写入检查，按实际工作目录解析相对路径。加载和运行后台命令都不改变项目写入权限或子代理重试次数。旧任务保留已记录的重试次数。
 
 **后台任务结束会叫醒 Maestro。** 用 `start_job` 开的后台任务一结束，就有一条 `job.finished` 消息进 Maestro 的收件箱，带退出码和日志末尾（[结束报告](../src/runtime/job-notices.ts)）。开任务的 Maestro 在任务结束时立刻写；任务比开它的进程活得久时，同一 Run 的新 Maestro 在还有任务运行时每 2 秒看一次；结束时没有 Maestro 在跑的，由守护补写，这条消息再把 Maestro 拉起来。后两种拿不到退出码，消息里会说明。
 

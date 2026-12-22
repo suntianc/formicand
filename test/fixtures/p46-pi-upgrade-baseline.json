@@ -619,14 +619,12 @@
       "name": "grant_capabilities",
       "parameters": {
         "type": "object",
+        "required": ["projectWrite"],
         "properties": {
           "projectWrite": {
             "type": "boolean",
-            "description": "Agents may edit the user's project, not only their own directory."
-          },
-          "longRunning": {
-            "type": "boolean",
-            "description": "Jobs take minutes or hours; supervise them rather than deadline them."
+            "const": true,
+            "description": "The user authorized Agents to edit the project."
           },
           "reason": {
             "type": "string",

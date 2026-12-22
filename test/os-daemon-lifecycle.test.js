@@ -602,10 +602,8 @@ test("jobs close normally and survive an explicit backend stop", { timeout: 150_
       const result = toolText ? JSON.parse(withoutMainState(toolText)) : {};
       switch (step++) {
         case 0:
-          return { name: "grant_capabilities", arguments: { longRunning: true, reason: "夹具长时间任务" } };
-        case 1:
           return { name: "enable_tools", arguments: { groups: ["jobs"] } };
-        case 2:
+        case 1:
           return {
             name: "start_job",
             arguments: {
@@ -613,13 +611,13 @@ test("jobs close normally and survive an explicit backend stop", { timeout: 150_
               cwd: root.project
             }
           };
-        case 3:
+        case 2:
           assert.equal(result.jobId, "job-1", toolText);
           return { name: "check_job", arguments: { jobId: "job-1" } };
-        case 4:
+        case 3:
           assert.equal(result.state, "running", toolText);
           return { name: "kill_job", arguments: { jobId: "job-1" } };
-        case 5:
+        case 4:
           assert.equal(result.state, "exited", toolText);
           return { text: "后台任务已关闭。" };
         default:

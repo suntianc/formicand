@@ -47,7 +47,6 @@ function toolsUsed(messages) {
   };
 }
 const BACKGROUND = [
-  ["grant_capabilities", { longRunning: true, reason: "a long build" }],
   ["enable_tools", { groups: ["jobs"] }],
   ["start_job", { command: `"${process.execPath}" -e "setTimeout(() => {}, 120000)"` }]
 ].map(([name, args], step) => ({ name, arguments: args, callId: `background-${step}` }));

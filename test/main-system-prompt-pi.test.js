@@ -127,6 +127,8 @@ test(
       () => tool("write", { path: join(first.directory, "forbidden.txt"), content: "inactive write" }),
       () =>
         tool("bash", { command: 'echo inactive > "' + join(first.directory, "forbidden-shell.txt") + '"' }),
+      tool("enable_tools", { groups: ["jobs"] }),
+      () => tool("start_job", { cwd: first.directory, command: "echo inactive > forbidden-job.txt" }),
       async () => {
         second = await selected();
         release.resolve();
@@ -154,7 +156,7 @@ test(
     assert.equal((await selected()).draftId, second.draftId);
     await assert.rejects(readFile(join(projectDirectory, "must-not-exist.txt")), { code: "ENOENT" });
     assert.equal(await readFile(join(first.directory, "same.txt"), "utf8"), "agent A");
-    for (const name of ["forbidden.txt", "forbidden-shell.txt"])
+    for (const name of ["forbidden.txt", "forbidden-shell.txt", "forbidden-job.txt"])
       await assert.rejects(readFile(join(first.directory, name)), { code: "ENOENT" });
     assert.ok(requests().some((req) => JSON.stringify(req.messages).includes("请先切换到要修改的草稿")));
     assert.equal(await readFile(join(second.directory, "same.txt"), "utf8"), "B");

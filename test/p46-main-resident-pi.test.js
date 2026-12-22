@@ -366,7 +366,6 @@ test(
 function jobModel(runsForMs) {
   const command = `"${process.execPath}" -e "setTimeout(() => console.log('JOB' + '_DONE'), ${runsForMs})"`;
   const steps = [
-    ["grant_capabilities", { longRunning: true, reason: "a long build" }],
     ["enable_tools", { groups: ["jobs"] }],
     ["start_job", { command }]
   ];
@@ -400,6 +399,14 @@ test(
     const waiting = await f.settleTurn(id);
     assert.equal(waiting.task.status, "waiting", "a running job is outstanding work");
     assert.equal(waiting.jobs[0].state, "running");
+    // Check what Maestro was actually told, including the tool group response.
+    const loaded = f.requests[1];
+    for (const name of ["start_job", "check_job", "kill_job"])
+      assert.ok(
+        loaded.tools.some((tool) => tool.function.name === name),
+        name
+      );
+    assert.doesNotMatch(JSON.stringify(loaded), /longRunning/);
     const record = await f.mainRecord(id);
 
     // Nothing but the job's end happens from here on.
@@ -435,6 +442,7 @@ test(
     assert.equal(next.runId, run.runId);
     const waiting = await f.settleTurn(id);
     assert.equal(waiting.jobs[0].state, "running", "the job is still running");
+    assert.ok(f.requests.at(-1).tools.some((tool) => tool.function.name === "check_job"));
     const second = await f.mainRecord(id);
     assert.notEqual(second.pid, first.pid);
 

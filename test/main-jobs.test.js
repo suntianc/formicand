@@ -59,6 +59,7 @@ const keys = [
   "FORMICAND_CONFIG",
   "FORMICAND_WORKSPACE",
   "FORMICAND_PROJECT_DIR",
+  "FORMICAND_PROTECTED_PATHS",
   "FORMICAND_TASK_ID",
   "FORMICAND_RUN_ID",
   "FORMICAND_API_BASE",
@@ -73,6 +74,7 @@ async function harness(t, capabilities, config = {}) {
     FORMICAND_CONFIG: join(root, "config.json"),
     FORMICAND_WORKSPACE: root,
     FORMICAND_PROJECT_DIR: root,
+    FORMICAND_PROTECTED_PATHS: "protected/",
     FORMICAND_TASK_ID: TASK,
     FORMICAND_RUN_ID: RUN
   });
@@ -164,28 +166,39 @@ test("Main shutdown waits for the pending runtime state write", { timeout: 120_0
   assert.equal((await readMainContextState(paths)).runtimePhase, "completed");
 });
 
-test("job tools are registered for Main and refuse work until long work is granted", async (t) => {
+test("running a job needs no grant and leaves the Task permissions and retries alone", async (t) => {
   const h = await harness(t);
-  for (const name of ["start_job", "check_job", "kill_job"]) {
-    assert.ok(h.pi.tools.has(name), `${name} must be registered for Main`);
-  }
-  const refused = await h.call("start_job", { command: "echo hello" });
-  assert.equal(refused.isError, true);
-  assert.equal(refused.details.reason, "capability_required");
-  assert.match(refused.details.note, /grant_capabilities/);
-
-  // The grant has to work on the next call, not the next process: the tools
-  // read capabilities per call for the same reason the write guard does.
-  await h.store.updateTask(TASK, {
-    capabilities: { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() }
+  const started = await h.details("start_job", {
+    command: `"${process.execPath}" -e "console.log(process.cwd())"`
   });
-  const started = await h.details("start_job", { command: "echo granted" });
-  assert.ok(started.jobId, "a granted Task must be able to start a job");
-  assert.equal((await h.settled(started.jobId)).exitCode, 0);
+  assert.ok(started.jobId, JSON.stringify(started));
+  const done = await h.settled(started.jobId);
+  assert.equal(done.exitCode, 0);
+  assert.match(done.tail, /agents[/\\]main[/\\]work/);
+  assert.equal((await h.store.readTask(TASK)).capabilities, undefined);
+});
+
+test("recording a project grant preserves an existing retry limit independently of jobs", async (t) => {
+  const h = await harness(t, { maxAttempts: 2 });
+  const grant = await h.details("grant_capabilities", { projectWrite: true, reason: "edit this project" });
+  assert.equal(grant.ok, true);
+  const { capabilities } = await h.store.readTask(TASK);
+  assert.equal(capabilities.projectWrite, true);
+  assert.equal(capabilities.shell, true);
+  assert.equal(capabilities.maxAttempts, 2);
+});
+
+test("background shell writes respect protected paths relative to the job directory", async (t) => {
+  const h = await harness(t);
+  await assert.rejects(
+    h.call("start_job", { command: "echo changed > file.txt", cwd: join(h.root, "protected") }),
+    /read-only.*protected\//
+  );
+  assert.deepEqual((await h.details("check_job")).jobs, []);
 });
 
 test("a Main job records its output and reports quiet time while it runs", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   const started = await h.details("start_job", {
     command: `"${process.execPath}" -e "console.log('first'); setTimeout(() => console.log('second'), 600)"`
   });
@@ -205,7 +218,7 @@ test("a Main job records its output and reports quiet time while it runs", async
 });
 
 test("Main can recover from a job startup error without leaving a completion blocker", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   await assert.rejects(
     () => h.call("start_job", { command: "echo unused", cwd: join(h.root, "missing") }),
     /Failed to start job job-1.*ENOENT/
@@ -220,7 +233,7 @@ test("Main can recover from a job startup error without leaving a completion blo
 });
 
 test("an unfinished job blocks completion and its exit wakes Main through the Inbox", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   const started = await h.details("start_job", {
     command: `"${process.execPath}" -e "setTimeout(() => console.log('done'), 500)"`
   });
@@ -254,7 +267,7 @@ test("merge checks still owing their result hold finish_task until the result la
 });
 
 test("killing a Main job stops it and releases the completion gate", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   const started = await h.details("start_job", {
     command: `"${process.execPath}" -e "setTimeout(() => {}, 30000)"`
   });
@@ -266,7 +279,7 @@ test("killing a Main job stops it and releases the completion gate", async (t) =
 });
 
 test("a job the person stopped is reported as it ended, without calling for a turn", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   const { jobId, logPath } = await h.details("start_job", {
     command: `"${process.execPath}" -e "console.log('up'); setTimeout(() => {}, 60000)"`
   });
@@ -282,7 +295,7 @@ test("a job the person stopped is reported as it ended, without calling for a tu
 });
 
 test("Main stays alive while a job runs and settles once it exits", async (t) => {
-  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const h = await harness(t);
   await h.details("start_job", { command: `"${process.execPath}" -e "setTimeout(() => {}, 600)"` });
   let ended = false;
   const ending = h.pi.handlers

@@ -18,18 +18,16 @@ test("the line under the composer names running background jobs in turn and drop
   const provider = await modelProtocolFixture("openai-completions", async () => {
     switch (step++) {
       case 0:
-        return { name: "grant_capabilities", arguments: { longRunning: true, reason: "后台任务验收" } };
-      case 1:
         return { name: "enable_tools", arguments: { groups: ["jobs"] } };
-      case 2:
+      case 1:
         return { name: "start_job", arguments: { command: short } };
-      case 3:
+      case 2:
         return { name: "start_job", arguments: { command: long } };
-      case 4:
+      case 3:
         return { text: "两个命令都在后台运行。" };
-      case 5:
+      case 4:
         return { name: "kill_job", arguments: { jobId: "job-1" } };
-      case 6:
+      case 5:
         return { name: "kill_job", arguments: { jobId: "job-2" } };
       default:
         // The exit of a stopped job can wake Main once more; it needs no work.

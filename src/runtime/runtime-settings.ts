@@ -14,15 +14,11 @@ import { formicandDataPaths } from "../../scripts/data-home.cjs";
 /**
  * Deadline for one tool-invoked command when nothing supervises it.
  *
- * A Task granted `longRunning` gets a supervised command instead: the model
- * watches for output and decides whether a quiet job is working or wedged,
- * which a fixed number cannot tell apart. This value is the fallback for
- * everything else. Thirty minutes covers a test suite, a dependency install or
- * a build without a hung command holding a turn open forever; a genuinely long
- * job belongs in start_job.
+ * Use start_job for long commands. Their output and exit are supervised
+ * separately, so they do not hold the turn open or use this deadline.
  */
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30 * 60_000;
-/** Attempts per delegated call. A Task expecting expensive jobs lowers it to one. */
+/** Attempts per delegated call, independent of background commands. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
 /**
  * How long a Subagent waits for Main to answer a question before continuing

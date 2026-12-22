@@ -56,7 +56,8 @@ export async function checkoutWriteRefusal(
   input: unknown,
   directory: string,
   draft: boolean,
-  originalProject?: string
+  originalProject?: string,
+  cwd = directory
 ): Promise<ProtectedCallRefusal | undefined> {
   const root = draft ? dirname(dirname(directory)) : dirname(directory);
   const rejects = (path: string, base: string, allowed: string, original?: string) =>
@@ -64,7 +65,7 @@ export async function checkoutWriteRefusal(
     (containsFilePath(base, path) || (!!original && containsFilePath(original, path)));
   for (const write of writeTargets(toolName, input)) {
     if (write.unresolved && !isAbsolute(write.path)) continue;
-    const target = resolve(directory, write.directory ?? "", write.path);
+    const target = resolve(cwd, write.directory ?? "", write.path);
     if (
       rejects(target, root, directory, originalProject) ||
       rejects(

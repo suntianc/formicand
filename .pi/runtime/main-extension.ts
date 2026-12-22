@@ -64,6 +64,7 @@ import { registerMemoryTool } from "./tools/memory.ts";
 import { createProjectLedgerClient } from "../../dist/src/runtime/project-ledger-client.js";
 import { CORE_TOOLS, registerCapabilityTools } from "./tools/capabilities.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
+import { protectedCallRefusal } from "../../dist/src/tools/protected-call.js";
 import { shellTools } from "../../dist/src/kit/shell-tools.js";
 import { registerFormicandProvider } from "./provider.ts";
 import { registerSessionContext } from "./session-context.ts";
@@ -572,6 +573,15 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     humanStore,
     inboxDelivery,
     ...jobs,
+    // Only the job launcher knows the final working directory for relative shell writes.
+    async checkJobWrite(command: string, cwd: string) {
+      const refused =
+        protectedCallRefusal("bash", { command }, guard, cwd) ??
+        (await files.refuseWrite("bash", { command }, cwd));
+      if (!refused) return;
+      void appendGuardEvent(refused.path, refused.pattern, "start_job");
+      throw new Error(refused.reason);
+    },
     mainRunId,
     get modelId() {
       return currentModelId;

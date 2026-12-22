@@ -8,8 +8,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { selectTaskToolGroups } from "../../../dist/src/runtime/task-tool-selection.js";
-import { LocalWorkspaceStore, TaskNotFound } from "../../../dist/src/workspace/workspace-store.js";
-import { resolveCapabilities } from "../../../dist/src/runtime/task-capabilities.js";
 import { errorMessage } from "../helpers.ts";
 import { SESSION_HISTORY_TOOLS } from "./session-history.ts";
 import { whenMissing } from "../../../dist/src/platform/missing-file.js";
@@ -49,7 +47,8 @@ const GROUPS = {
     tools: ["publish_artifact"]
   },
   jobs: {
-    description: "Supervised background jobs. Requires a recorded longRunning grant.",
+    description:
+      "Start, inspect and stop background commands. The same approvals apply as in the foreground.",
     tools: ["start_job", "check_job", "kill_job"]
   },
   chrome: {
@@ -168,15 +167,6 @@ export function registerCapabilityTools(
     }
     select(additions);
     if (!input.supportsImages) requested.delete("images");
-    // Only a Task with no record falls back to the default grants; a record
-    // that cannot be read must not widen what this Task was given.
-    const task = await new LocalWorkspaceStore(input.workspaceRoot)
-      .readTask(input.taskId)
-      .catch((error: unknown) => {
-        if (error instanceof TaskNotFound) return undefined;
-        throw error;
-      });
-    const capabilities = resolveCapabilities(task?.capabilities);
     const uploads = await readdir(join(input.workspaceRoot, input.taskId, "inputs"), {
       withFileTypes: true
       // A Task's first run has no inputs folder yet.
@@ -241,12 +231,11 @@ export function registerCapabilityTools(
         requested.has(name) ||
         (name === "attachments" &&
           uploads.some((entry) => entry.isDirectory() && entry.name.startsWith("upload-"))) ||
-        (name === "jobs" && capabilities.longRunning) ||
         (name === "computer" && connected) ||
         (name === "chrome" && chromeWanted) ||
         // Scripts batch the steps of whichever browser or window tools are loaded.
         (name === "cua" && (chromeWanted || requested.has("attached_browser")));
-      const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
+      const permitted = !imageOnly || input.supportsImages;
       const hosted =
         (name !== "computer" || (Boolean(base) && !driverUnavailable)) &&
         (name !== "chrome" || Boolean(browserHandoffDirectory()));
@@ -301,12 +290,7 @@ export function registerCapabilityTools(
                   "。在 Windows 上操作已登录网页请启用 attached_browser；独立浏览使用 browser。"
               }
             : !permitted
-              ? {
-                  reason:
-                    name === "jobs"
-                      ? "Requires a recorded longRunning grant"
-                      : "Requires a model connection that accepts image input"
-                }
+              ? { reason: "Requires a model connection that accepts image input" }
               : !hosted
                 ? { reason: "No desktop host is available" }
                 : name === "computer" && desktopStatusUnavailable
@@ -326,7 +310,7 @@ export function registerCapabilityTools(
     executionMode: "sequential",
     label: "Load Task Tools",
     description:
-      "Omit groups to discover tools. Use images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. For signed-in tabs and favourites (cua.chrome) use chrome on macOS, attached_browser on Windows. For isolated Chromium (cua.browser) use browser. For native windows use computer. Each includes scripts. cua alone loads scripts with the registered browser extension. setup manages skills and MCP. Job and desktop grants still apply.",
+      "Omit groups to discover tools. Use jobs for background commands, images for pictures, agents for reusable definitions. For project work load requirement-delivery with a mode, then switch groups here. project_create registers one new feature only after checking ownership. For signed-in tabs and favourites (cua.chrome) use chrome on macOS, attached_browser on Windows. For isolated Chromium (cua.browser) use browser. For native windows use computer. Each includes scripts. cua alone loads scripts with the registered browser extension. setup manages skills and MCP. Desktop grants still apply.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),

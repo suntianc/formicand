@@ -17,7 +17,6 @@ import { DEFAULT_MAX_ATTEMPTS } from "./runtime-settings.js";
 export interface ResolvedCapabilities {
   projectWrite: boolean;
   shell: boolean;
-  longRunning: boolean;
   maxAttempts: number;
   /** Where the grant came from, for diagnostics and the audit trail. */
   source: "task" | "environment" | "default";
@@ -32,7 +31,6 @@ export function resolveCapabilities(
     return {
       projectWrite: capabilities.projectWrite === true,
       shell: capabilities.shell === true,
-      longRunning: capabilities.longRunning === true,
       maxAttempts: capabilities.maxAttempts ?? preset.maxAttempts,
       source: "task"
     };
@@ -49,7 +47,6 @@ function environmentPreset(env: NodeJS.ProcessEnv): ResolvedCapabilities {
     // A shell is what makes project edits usable — pipes, redirection,
     // backgrounding — so it follows the same grant rather than a separate one.
     shell: projectWrite === true,
-    longRunning: projectWrite === true,
     maxAttempts,
     source: configured ? "environment" : "default"
   };

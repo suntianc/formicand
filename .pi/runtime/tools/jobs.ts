@@ -10,23 +10,16 @@ import type { RuntimeToolResult } from "../helpers.ts";
 export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContext) {
   pi.registerTool({
     name: "grant_capabilities",
-    label: "Record Granted Capabilities",
+    label: "Record Project Write Access",
     description:
-      "Record what the user has authorized for this Task after they answered. Agents write only their own directory by default; this records a wider grant so it takes effect, persists across restarts, and stays auditable. Call it only after the user has actually agreed — this records a decision, it does not make one.",
-    promptSnippet: "Record the capabilities the user authorized for this Task",
+      "Record the user's authorization for Agents to edit the project on this Task. Reading the project or running a command in the background requires no such grant.",
+    promptSnippet: "Record project write access the user granted for this Task",
     promptGuidelines: [
-      "Ask first with askhuman, then record the answer here. Never call this on your own initiative.",
-      "Set projectWrite only when the work is to change the user's code. Reading a project needs no grant.",
-      "Set longRunning when jobs take minutes or hours; it enables start_job/check_job/kill_job so a long command is supervised instead of deadlined, and sets maxAttempts to 1 so an expensive failure is not silently repeated.",
-      "Record the reason in the user's own terms. It is what a later reader sees when asking why an Agent was allowed to do this."
+      "For project write access, ask first with askhuman and record only an affirmative answer.",
+      "Record the reason in the user's own terms."
     ],
     parameters: Type.Object({
-      projectWrite: Type.Optional(
-        Type.Boolean({ description: "Agents may edit the user's project, not only their own directory." })
-      ),
-      longRunning: Type.Optional(
-        Type.Boolean({ description: "Jobs take minutes or hours; supervise them rather than deadline them." })
-      ),
+      projectWrite: Type.Literal(true, { description: "The user authorized Agents to edit the project." }),
       reason: Type.Optional(
         Type.String({ description: "What the user authorized this for, in their terms." })
       )
@@ -34,37 +27,22 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
       const store = new LocalWorkspaceStore(context.workspaceRoot);
       const current = (await store.readTask(context.taskId)).capabilities;
-      const longRunning = params.longRunning === true || current?.longRunning === true;
       const capabilities = {
-        projectWrite: params.projectWrite === true || current?.projectWrite === true,
-        // A shell is what makes project edits usable, so it follows that grant
-        // rather than being a separate question for the user.
-        shell: params.projectWrite === true || current?.projectWrite === true,
-        longRunning,
-        // Expensive work should surface a failure rather than repeat it.
-        ...(longRunning ? { maxAttempts: 1 } : {}),
+        projectWrite: params.projectWrite,
+        shell: params.projectWrite,
+        ...(current?.maxAttempts === undefined ? {} : { maxAttempts: current.maxAttempts }),
         grantedBy: "user" as const,
         grantedAt: new Date().toISOString(),
-        ...(typeof params.reason === "string" && params.reason.trim() ? { reason: params.reason.trim() } : {})
+        ...(params.reason?.trim() ? { reason: params.reason.trim() } : {})
       };
       await store.updateTask(context.taskId, { capabilities });
-      await context.refreshCapabilities();
       void context.updateRuntime({
-        runtimeLastEvent: {
-          type: "capabilities_granted",
-          summary:
-            Object.entries(capabilities)
-              .filter(([, value]) => value === true)
-              .map(([key]) => key)
-              .join(",") || "none"
-        }
+        runtimeLastEvent: { type: "capabilities_granted", summary: "projectWrite,shell" }
       });
       const payload = {
         ok: true,
         capabilities,
-        note: longRunning
-          ? "Recorded. Supervised jobs (start_job/check_job/kill_job) are available to you immediately, and to Subagents dispatched from now on; delegations will not be retried automatically."
-          : "Recorded. This takes effect for Subagents dispatched from now on."
+        note: "Recorded. This takes effect for Subagents dispatched from now on."
       };
       return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], details: payload };
     }
@@ -86,22 +64,19 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
       cwd: Type.Optional(
         Type.String({
           description:
-            "Working directory. Defaults to the project directory when project writes are granted, otherwise your own work directory."
+            "For project commands, pass the active checkout directory. Defaults to your work directory unless project write access is recorded."
         })
       )
     }),
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
-      const refusal = await context.refuseWithoutLongRunning("start_job");
-      if (refusal) return refusal;
-      const command = String((params as { command?: unknown }).command ?? "").trim();
+      const command = params.command.trim();
       if (!command) throw new Error("start_job requires command");
-      const requested = (params as { cwd?: unknown }).cwd;
+      const base = await context.jobCwd();
+      const cwd = params.cwd?.trim() ? resolve(base, params.cwd) : base;
+      await context.checkJobWrite(command, cwd);
       const started = await startJob({
         command,
-        cwd:
-          typeof requested === "string" && requested.trim()
-            ? resolve(await context.jobCwd(), requested)
-            : await context.jobCwd(),
+        cwd,
         directory: context.jobsDirectory,
         shell: true,
         onExit: context.jobExited
@@ -133,17 +108,13 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
       )
     }),
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
-      const refusal = await context.refuseWithoutLongRunning("check_job");
-      if (refusal) return refusal;
-      const value = params as { jobId?: unknown; tailBytes?: unknown };
-      const payload =
-        typeof value.jobId === "string" && value.jobId
-          ? await jobStatus({
-              directory: context.jobsDirectory,
-              jobId: value.jobId,
-              tailBytes: typeof value.tailBytes === "number" ? value.tailBytes : 4_000
-            })
-          : { jobs: await listJobs({ directory: context.jobsDirectory }) };
+      const payload = params.jobId
+        ? await jobStatus({
+            directory: context.jobsDirectory,
+            jobId: params.jobId,
+            tailBytes: params.tailBytes ?? 4_000
+          })
+        : { jobs: await listJobs({ directory: context.jobsDirectory }) };
       return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], details: payload };
     }
   });
@@ -160,11 +131,8 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
     ],
     parameters: Type.Object({ jobId: Type.String({ description: "Job to stop." }) }),
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
-      const refusal = await context.refuseWithoutLongRunning("kill_job");
-      if (refusal) return refusal;
-      const jobId = (params as { jobId?: unknown }).jobId;
-      if (typeof jobId !== "string" || !jobId) throw new Error("kill_job requires jobId");
-      const payload = await killJob({ directory: context.jobsDirectory, jobId });
+      if (!params.jobId) throw new Error("kill_job requires jobId");
+      const payload = await killJob({ directory: context.jobsDirectory, jobId: params.jobId });
       return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], details: payload };
     }
   });
