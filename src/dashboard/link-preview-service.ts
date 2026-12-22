@@ -3,11 +3,12 @@ import { lookup } from "node:dns/promises";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { join } from "node:path";
+import { previewIcon } from "./link-preview-icon.js";
 
 /**
  * The icon and title behind a web link in a message.
  *
- * Each address is fetched once and what was read is kept under the user's data
+ * The page title and the site icon are cached separately under the user's data
  * home, so later renders and restarts read the file instead of the network.
  * Only public http(s) addresses are fetched: an address that names or resolves
  * to this machine or a private network is refused, at every redirect.
@@ -25,14 +26,19 @@ export interface LinkPreviewService {
 
 interface Stored extends LinkPreview {
   fetchedAt: number;
+  /** Absent in earlier files, which kept an empty icon as long as the page title. */
+  iconFetchedAt?: number;
 }
 
 const READ_TTL = 7 * 24 * 60 * 60 * 1000;
 // A site that could not be read is asked again sooner.
-const MISS_TTL = 24 * 60 * 60 * 1000;
+const TITLE_MISS_TTL = 24 * 60 * 60 * 1000;
+const ICON_MISS_TTL = 5 * 60 * 1000;
 const PAGE_BYTES = 512 * 1024;
-const ICON_BYTES = 64 * 1024;
-const TIMEOUT = 6_000;
+const ICON_BYTES = 512 * 1024;
+const DECLARED_ICONS = 4;
+const TIMEOUT = 12_000;
+const ICON_BUDGET = 18_000;
 const REDIRECTS = 3;
 
 export class LinkPreviewRefused extends Error {}
@@ -84,14 +90,16 @@ async function assertPublic(url: URL, localAllowed: boolean): Promise<void> {
 async function fetchPublic(
   url: URL,
   accept: string,
-  localAllowed: boolean
+  localAllowed: boolean,
+  signal = AbortSignal.timeout(TIMEOUT)
 ): Promise<{ response: Response; url: URL }> {
   let current = url;
   for (let hop = 0; hop <= REDIRECTS; hop += 1) {
+    signal.throwIfAborted();
     await assertPublic(current, localAllowed);
     const response = await fetch(current, {
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal,
       headers: { accept, "user-agent": "Mozilla/5.0 (compatible; Formicand link preview)" }
     });
     const location = response.headers.get("location");
@@ -141,13 +149,12 @@ function attribute(tag: string, name: string): string | undefined {
   return match ? decodeEntities(match[2] || match[3] || match[4] || "") : undefined;
 }
 
-/** The page's title and the icon it declares, read from its HTML head. */
-export function readHead(html: string): { title: string; icon?: string } {
+/** The page title and its icon candidates in preference order. */
+export function readHead(html: string): { title: string; icons: string[] } {
   const end = html.search(/<\/head>/i);
   const head = end >= 0 ? html.slice(0, end) : html;
   let title = "";
-  let icon: string | undefined;
-  let iconRank = -1;
+  const icons: { href: string; rank: number }[] = [];
   for (const tag of head.match(/<(meta|link)\b[^>]*>/gi) ?? []) {
     if (/^<meta/i.test(tag)) {
       const key = (attribute(tag, "property") ?? attribute(tag, "name") ?? "").toLowerCase();
@@ -168,60 +175,67 @@ export function readHead(html: string): { title: string; icon?: string } {
           : rel.includes("icon")
             ? 1
             : 0;
-    if (rank > iconRank) {
-      icon = href;
-      iconRank = rank;
-    }
+    icons.push({ href, rank });
   }
   if (!title) title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
-  return { title: title.replace(/\s+/g, " ").trim().slice(0, 200), icon };
+  return {
+    title: title.replace(/\s+/g, " ").trim().slice(0, 200),
+    icons: icons.sort((a, b) => b.rank - a.rank).map(({ href }) => href)
+  };
 }
 
-// Some servers send favicon.ico as a generic download. Require an ICO directory
-// and a complete first entry before passing it to the renderer for image decoding.
-function isIconFile(bytes: Buffer): boolean {
-  if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x00010000) return false;
-  const count = bytes.readUInt16LE(4);
-  const size = bytes.readUInt32LE(14);
-  const offset = bytes.readUInt32LE(18);
-  return count > 0 && offset >= 6 + 16 * count && size > 0 && offset + size <= bytes.length;
+function iconCandidates(base: URL, icons: string[]): URL[] {
+  const candidates = new Map<string, URL>();
+  for (const href of icons) {
+    const url = URL.parse(href, base);
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+    url.hash = "";
+    candidates.set(url.href, url);
+    if (candidates.size === DECLARED_ICONS) break;
+  }
+  const fallback = new URL("/favicon.ico", base);
+  candidates.set(fallback.href, fallback);
+  return [...candidates.values()];
 }
 
-async function readIcon(url: URL, localAllowed: boolean): Promise<string> {
-  const { response } = await fetchPublic(url, "image/*", localAllowed);
+async function readIcon(url: URL, localAllowed: boolean, deadline: AbortSignal): Promise<string> {
+  const signal = AbortSignal.any([deadline, AbortSignal.timeout(TIMEOUT)]);
+  const { response } = await fetchPublic(url, "image/*", localAllowed, signal);
   const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  const binary = type === "application/octet-stream";
-  if (!response.ok || (!type.startsWith("image/") && !binary)) {
+  if (!response.ok || (!type.startsWith("image/") && type !== "application/octet-stream")) {
     await response.body?.cancel();
     return "";
   }
+  // Check the decompressed size, even if the server advertised a smaller Content-Length.
   const bytes = await readLimited(response, ICON_BYTES + 1);
-  if (!bytes.length || bytes.length > ICON_BYTES) return "";
-  if (binary && !isIconFile(bytes)) return "";
-  return `data:${binary ? "image/x-icon" : type};base64,${bytes.toString("base64")}`;
+  return bytes.length > ICON_BYTES ? "" : previewIcon(type, bytes);
 }
 
-async function readPreview(url: URL, localAllowed: boolean): Promise<LinkPreview> {
+async function readPage(url: URL, localAllowed: boolean) {
   const page = await fetchPublic(url, "text/html,application/xhtml+xml", localAllowed);
   const type = page.response.headers.get("content-type") ?? "";
-  let head: { title: string; icon?: string } = { title: "" };
-  if (/html/i.test(type)) {
-    head = readHead((await readLimited(page.response, PAGE_BYTES)).toString("utf8"));
-    // An error page still names the site's icon, but its title is not the page's.
-    if (!page.response.ok) head.title = "";
-  } else await page.response.body?.cancel();
-  let icon = "";
-  for (const candidate of [head.icon, "/favicon.ico"]) {
-    if (!candidate) continue;
-    try {
-      icon = await readIcon(new URL(candidate, page.url), localAllowed);
-      // eslint-disable-next-line no-restricted-syntax -- 站点图标读不到时改试下一个候选，最后显示地球图标
-    } catch {
-      icon = "";
-    }
-    if (icon) break;
+  if (!/html/i.test(type)) {
+    await page.response.body?.cancel();
+    return { url: page.url, title: "", icons: [] };
   }
-  return { url: url.href, title: head.title, icon };
+  const head = readHead((await readLimited(page.response, PAGE_BYTES)).toString("utf8"));
+  // An error page still names the site's icon, but its title is not the page's.
+  return { url: page.url, title: page.response.ok ? head.title : "", icons: head.icons };
+}
+
+async function siteIcon(base: URL, icons: string[], localAllowed: boolean): Promise<string> {
+  const deadline = AbortSignal.timeout(ICON_BUDGET);
+  for (const candidate of iconCandidates(base, icons)) {
+    if (deadline.aborted) break;
+    try {
+      const icon = await readIcon(candidate, localAllowed, deadline);
+      if (icon) return icon;
+      // eslint-disable-next-line no-restricted-syntax -- 单个候选不可访问时仍尝试其他声明和站点默认图标
+    } catch {
+      continue;
+    }
+  }
+  return "";
 }
 
 export function createLinkPreviewService({
@@ -237,9 +251,14 @@ export function createLinkPreviewService({
 
   async function stored(url: string): Promise<Stored | undefined> {
     try {
-      const value = JSON.parse(await readFile(fileFor(url), "utf8")) as Stored;
-      const ttl = value.title || value.icon ? READ_TTL : MISS_TTL;
-      return value.url === url && Date.now() - value.fetchedAt < ttl ? value : undefined;
+      const value = JSON.parse(await readFile(fileFor(url), "utf8")) as Stored | null;
+      return value?.url === url &&
+        typeof value.title === "string" &&
+        typeof value.icon === "string" &&
+        Number.isFinite(value.fetchedAt) &&
+        (value.iconFetchedAt === undefined || Number.isFinite(value.iconFetchedAt))
+        ? value
+        : undefined;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       // A damaged cache file is read again from the site.
@@ -258,16 +277,31 @@ export function createLinkPreviewService({
 
   async function read(url: URL): Promise<LinkPreview> {
     const cached = await stored(url.href);
-    if (cached) return { url: cached.url, title: cached.title, icon: cached.icon };
-    let preview: LinkPreview;
+    const now = Date.now();
+    const titleFresh = cached && now - cached.fetchedAt < (cached.title ? READ_TTL : TITLE_MISS_TTL);
+    // Keep working legacy icons. Old misses have no independent timestamp, so retry immediately.
+    const iconAt = cached?.iconFetchedAt ?? (cached?.icon ? cached.fetchedAt : undefined);
+    const iconFresh =
+      cached && iconAt !== undefined && now - iconAt < (cached.icon ? READ_TTL : ICON_MISS_TTL);
+    if (titleFresh && iconFresh) return { url: url.href, title: cached.title, icon: cached.icon };
+
+    let page;
     try {
-      preview = await readPreview(url, localAllowed);
+      page = await readPage(url, localAllowed);
     } catch (error) {
       if (error instanceof LinkPreviewRefused) throw error;
-      // The site did not answer in time or could not be read: remember the miss for a day.
-      preview = { url: url.href, title: "", icon: "" };
+      // The site root may still serve a default icon if the page failed.
+      page = { url, title: "", icons: [] };
     }
-    await store({ ...preview, fetchedAt: Date.now() });
+    const keepTitle = titleFresh && cached.title;
+    const title = keepTitle || page.title;
+    const icon = iconFresh ? cached.icon : await siteIcon(page.url, page.icons, localAllowed);
+    const preview = { url: url.href, title, icon };
+    await store({
+      ...preview,
+      fetchedAt: keepTitle ? cached.fetchedAt : now,
+      iconFetchedAt: iconFresh ? iconAt : Date.now()
+    });
     return preview;
   }
 

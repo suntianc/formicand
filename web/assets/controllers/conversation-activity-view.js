@@ -1,4 +1,5 @@
 import { mainAuthor } from "../ui/reply-author.js";
+import { prefetchSourceIcons } from "../ui/reply-sources.js";
 import { ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
 import { questionActivity } from "../human-question-view.js";
@@ -160,7 +161,8 @@ export function createConversationActivityView({
     { rawL1 = false } = {}
   ) {
     const { taskId, detail } = activityContext();
-    const { turns, streaming: streamingState } = projectLiveActivity(events, { active });
+    const { turns, streaming: streamingState, visits } = projectLiveActivity(events, { active });
+    if (visits.length) prefetchSourceIcons(visits);
     const execution = exchangeExecutionState(events);
     const retry = active && execution.retry;
     const retryCode = retry && /\b(429|5\d\d)\b/.exec(retry.errorMessage || "")?.[1];

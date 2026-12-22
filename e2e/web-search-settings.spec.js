@@ -106,30 +106,58 @@ test("a failed key save keeps the typed key when the page is reopened", async ({
 test("Web conversation discovers anonymous search, reads the source and displays a cited answer", async ({
   page
 }) => {
+  await citedAnswer(page, true);
+});
+
+test("an inline citation can supply the page's own icon if the site preview was empty", async ({ page }) => {
+  await citedAnswer(page, false);
+});
+
+async function citedAnswer(page, siteHasIcon) {
   const { exaMcpFixture, sourceConversationFixture } = await import("../test/exa-mcp-fixture.mjs");
   const { modelProtocolFixture } = await import("../test/model-protocol-fixture.mjs");
   const exa = await exaMcpFixture();
-  const provider = await modelProtocolFixture("openai-completions", sourceConversationFixture());
+  const answer = sourceConversationFixture();
+  const releaseAnswer = Promise.withResolvers();
+  const releaseSite = Promise.withResolvers();
+  const provider = await modelProtocolFixture("openai-completions", async (body) => {
+    const reply = answer(body);
+    if (reply.text) await releaseAnswer.promise;
+    return reply;
+  });
   let dashboard;
   try {
-    const requests = await mockSourcePreviews(page);
+    const site = "https://example.org/";
+    const requests = await mockSourcePreviews(page, async (url) => {
+      if (siteHasIcon || url !== site) return siteIcon;
+      await releaseSite.promise;
+      return "";
+    });
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();
+    // Hold back the last model response. The visit alone should start the site preview.
+    await expect.poll(() => requests, { timeout: 20_000 }).toEqual([site]);
+    await expect(page.locator("#conversation .reply-sources-chip")).toHaveCount(0);
+    releaseAnswer.resolve();
     await expect(page.locator("#conversation")).toContainText("来源读取成功", { timeout: 30_000 });
     const inline = page.locator('#conversation .markdown-body a[href="https://example.org/paper"]').first();
+    await expect(page.locator("#conversation .reply-sources-chip")).toBeVisible();
+    releaseSite.resolve();
     await expect(inline.locator("img")).toBeVisible();
     await expect(page.locator("#conversation .reply-source-stack img")).toHaveAttribute("src", siteIcon);
     await expect(page.locator("#conversation .reply-sources-menu img")).toHaveAttribute("src", siteIcon);
-    expect(requests).toEqual(["https://example.org/paper"]);
+    expect(requests).toEqual(siteHasIcon ? [site] : [site, site + "paper"]);
     expect(exa.calls.map((call) => call.name)).toEqual(["web_search_exa", "web_fetch_exa"]);
   } finally {
+    releaseAnswer.resolve();
+    releaseSite.resolve();
     await dashboard?.stop();
     await provider.close();
     await exa.close();
   }
-});
+}
 
 test("the reply bar lists pages actually read, even without inline links and after a reload", async ({
   page
@@ -238,6 +266,47 @@ test("five sources fade at the end of the stack and stay clear in the menu", asy
     await expect(menu.locator(".reply-source-mark").last()).toHaveCSS("filter", "none");
     expect(await menu.getByRole("link").evaluateAll((items) => items.map((item) => item.href))).toEqual(urls);
     expect(requests).toHaveLength(5);
+  } finally {
+    await dashboard?.stop();
+    await provider.close();
+    await exa.close();
+  }
+});
+
+test("two visits share a site miss and retry when the source menu reopens after five minutes", async ({
+  page
+}) => {
+  const { exaMcpFixture } = await import("../test/exa-mcp-fixture.mjs");
+  const { modelProtocolFixture } = await import("../test/model-protocol-fixture.mjs");
+  const site = "https://example.org/";
+  const urls = [site + "doc?edition=1", site + "paper?edition=2"];
+  const exa = await exaMcpFixture({ fetchPage: (url) => `# Paper\nURL: ${url}\n\nSource evidence.` });
+  const provider = await modelProtocolFixture("openai-completions", (body) => {
+    const url = urls[body.messages.filter((message) => message.role === "tool").length];
+    return url ? { name: "visit", arguments: { url } } : { text: "已读完。" };
+  });
+  let dashboard;
+  try {
+    let available = false;
+    const requests = await mockSourcePreviews(page, () => (available ? siteIcon : ""));
+    dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("读两篇资料");
+    await page.locator("#send-button").click();
+    const chip = page.getByRole("button", { name: "2 个来源", exact: true });
+    const menu = page.getByRole("group", { name: "2 个来源" });
+    await expect(chip.locator(".letter-mark")).toHaveCount(2, { timeout: 30_000 });
+    await chip.click();
+    await expect(menu.locator(".letter-mark")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    expect(requests).toEqual([site]);
+    available = true;
+    await page.clock.setFixedTime(new Date(Date.now() + 5 * 60 * 1000));
+    await chip.click();
+    await expect(menu.locator("img")).toHaveCount(2);
+    await expect(chip.locator("img")).toHaveCount(2);
+    expect(requests).toEqual([site, site]);
   } finally {
     await dashboard?.stop();
     await provider.close();

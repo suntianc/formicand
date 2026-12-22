@@ -116,7 +116,9 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 Maestro 和 Queen 共用[已发送消息的折叠控件](../web/assets/controllers/conversation-user-text.js)。它按排版后的行数判断正文是否超过五行，窗口宽度和字号变化时重新判断。折叠只改变显示范围，附件卡片和编辑框独立显示。
 
-[Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角紧凑叠放站点图标，前三个清晰，第四、五个向右模糊渐隐。计数和展开列表保留全部来源。点来源数量展开列表，底部空间不足时向上展开。图标进入可视区域时复用正文的[链接预览](../web/assets/link-previews.js)，需要额外取图时只请求站点根地址。加载期间或取图失败时显示域名首字母，标题和原文链接保持不变。
+[Maestro 的会话历史和实时事件](../src/runtime/conversation-history.ts)与 [Queen 的活动记录](../agent/brain/activity.ts)在精简工具结果前，从成功的 `visit` 结果中[提取网页地址和标题](../src/kit/web/visit-source.ts)。共用的[网页来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序排列，同一网址只列一次，跳过只搜索过的网页。回答右下角紧凑叠放站点图标，前三个清晰，第四、五个向右模糊渐隐。计数和展开列表保留全部来源。点来源数量展开列表，底部空间不足时向上展开。加载期间或取图失败时显示域名首字母，标题和原文链接保持不变。
+
+[实时活动](../web/assets/controllers/conversation-activity-view.js)收到成功的 `visit` 后，异步预取来源栏前五项的图标，只请求站点根地址。其余来源和历史消息进入可视区域时再加载。来源栏和正文共用[链接预览队列](../web/assets/link-previews.js)，最多并发四个请求。若首页缺少图标，正文中出现的链接仍可从文章页补取，来源栏复用补取结果。[预览服务](../src/dashboard/link-preview-service.ts)按优先级尝试最多四个不同的声明地址，最后尝试站点的 `/favicon.ico`。单个图标解压后最多 512 KiB，[多尺寸 ICO](../src/dashboard/link-preview-icon.ts) 优先保留 32 像素图层。标题和图标分别缓存七天，图标缺失时五分钟后可重试。旧缓存缺少图标时，下次请求就重新获取。
 
 [文件中心](../web/assets/controllers/artifact-catalog.js) 分本会话、项目和变更。Maestro 草稿和消息中的图片附件直接打开[大图预览](../web/assets/controllers/attachment-preview.js)，按当前草稿或消息内的图片顺序切换。文件中心、其他可预览附件、消息里的文件链接和需求进度共用[只读预览面板](../web/assets/controllers/artifact-controller.js)。项目目录与文件名搜索走[项目文件索引](../src/workspace/project-file-index.ts)，只检查当前一页的路径和元数据，跳过内容读取。会话列表从[已加载的消息、发送中的附件和草稿](../web/assets/controllers/session-files.js)提取上传清单和提到的文件。文件列表和预览共用[面板动效](../web/assets/controllers/reader-tools.js)，开合时与对话区同步调整，切换文件不重复播放。打开文件面板时临时隐藏需求进度，关闭后恢复原布局。启用「减少动态效果」时直接到位。窗口宽度达到 1280 px 时，收起栏浮在对话面板内，放大阅读时浮在预览面板内。640 至 1279 px 临时隐藏侧栏，更窄时仍可打开全屏侧栏。900 px 及以下单栏阅读。[分栏宽度](../web/assets/controllers/artifact-drawer-resize.js)保存在本机，双击分隔线恢复默认。差异视图一次展开一个文件，方向键切换。
 
