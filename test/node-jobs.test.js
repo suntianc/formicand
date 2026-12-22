@@ -177,6 +177,7 @@ test("a message goes on with the same conversation, and once however often it is
 test("a question reaches Queen and her answer goes back, but a change to confirm is the owner's", async () => {
   const { id } = await started("问一下颜色");
   const asking = await reaches(id, "asking");
+  await turnEnds(id);
   assert.equal(asking.questions.length, 1);
   assert.deepEqual(asking.questions[0].parts[0].options, ["红色", "蓝色"]);
   assert.equal(asking.questions[0].ownerOnly, undefined);
@@ -349,6 +350,7 @@ test("a conversation paused at the computer is continued only there", async () =
 test("the first answer to a question stands, and sending it again is no conflict", async () => {
   const { id } = await started("问一下颜色");
   const question = (await reaches(id, "asking")).questions[0].id;
+  await turnEnds(id);
   const { taskId } = await conversation(id);
   assert.equal(
     (await call(`/api/tasks/${taskId}/human/${question}/answer`, { parts: ["蓝色"] })).status,
