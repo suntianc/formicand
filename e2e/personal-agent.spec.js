@@ -760,13 +760,23 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.keyboard.press("Escape");
     await changeProvider(model, "fixture-2");
 
-    // Leaving for a work conversation puts the work column back.
+    // The chart and the reader's choice survive a window resize while Queen is hidden.
+    await expect(chart).toBeVisible();
+    const rate = view.getByLabel("利率");
+    await rate.press("End");
+    await expect(metric).toHaveText("20%");
     await page.locator("#new-conversation").click();
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
     await expect(page.locator("#conversation-pane")).toBeVisible();
-    // So does picking one in the sidebar; observing and coming back keeps the Agent's page.
+    // Change only the height so the chart returns at the same width.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, height: viewport.height - 60 });
     await sidebar.locator(".pa-heading").click();
+    await expect(chart).toBeVisible();
+    await expect(rate).toHaveValue("10");
+    await page.setViewportSize(viewport);
     await expect(page.locator("[data-pa-model-name]")).toHaveText("fixture-2");
+    // Observing and coming back keeps the Agent's page.
     await page.locator('[data-entry-mode="observe"]').click();
     await expect(page.locator(".observe-nav")).toBeVisible();
     await page.locator('[data-entry-mode="work"]').click();

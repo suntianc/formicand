@@ -1027,6 +1027,16 @@ export async function renderUi(
             }
           : config;
       const compiled = compile(spec, { config: chartTheme }).spec;
+      // Vega-Lite also emits a window resize fallback for older Vega versions.
+      // It measures a hidden Queen pane as zero. Vega's container observer skips
+      // hidden panes, so it won't report the old size again when Queen reopens.
+      for (const signal of compiled.signals ?? []) {
+        const resize = signal.on?.find((rule) => rule.events === "container:resize");
+        if (resize)
+          signal.on = signal.on.filter(
+            (rule) => rule.events !== "window:resize" || rule.update !== resize.update
+          );
+      }
       const chartView = new View(parse(compiled, null, { ast: true }), {
         expr: expressionInterpreter,
         renderer: "svg",
