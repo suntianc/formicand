@@ -9,14 +9,13 @@ import { ensureBrowserHost } from "./browser-host.js";
 import { chat } from "./chat.js";
 import { AgentAlreadyRunningError } from "./control.js";
 import { agentHome, AgentNotRunningError, controlAddress, controlRequest } from "../src/kit/link/local.js";
-import type { Device } from "./devices.js";
 import { dropInheritedSettings } from "./environment.js";
 import type { PairingRequest } from "./link-server.js";
 import { PAIRING_MINUTES, type PairingOffer } from "./pairing.js";
 import { terminalQr } from "./qr.js";
 import { changedAgentModel, MODEL_KEY, readAgentModel, saveAgentModel } from "./model.js";
 import { openSecretStore, type SecretStoreKind } from "./secrets.js";
-import { startAgentService, type AgentStatus } from "./service.js";
+import { startAgentService, type AgentStatus, type DeviceView } from "./service.js";
 import { readHiddenLine } from "./terminal.js";
 import { rollbackLinux, setupLinux, uninstallLinux } from "./linux-install.js";
 import type { UpdateStatus } from "./update.js";
@@ -134,7 +133,7 @@ async function showModel(home: string) {
 Key：${saved ? `已保存在${STORE_NAMES[store.kind]}` : "未设置"}`);
 }
 
-type DeviceList = { devices: Omit<Device, "publicKey">[]; request: PairingRequest | null };
+type DeviceList = { devices: DeviceView[]; request: PairingRequest | null };
 
 const POLL_MS = 1000;
 
@@ -192,7 +191,7 @@ async function devices(home: string, args: string[]) {
     }
     for (const device of list)
       console.log(
-        `${device.name}\n  指纹 ${device.id}  配对于 ${shortTime(device.pairedAt)}  最近连接 ${shortTime(device.lastSeenAt)}`
+        `${device.name}\n  指纹 ${device.id}  配对于 ${shortTime(device.pairedAt)}  ${device.online ? "在线" : `最后在线 ${shortTime(device.lastSeenAt)}`}`
       );
     return;
   }

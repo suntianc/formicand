@@ -56,6 +56,10 @@ export interface Hello {
   name: string;
   /** The token from a pairing code, when the device is not paired yet. */
   token?: string;
+  /** The Formicand version on the device. */
+  version?: string;
+  /** The version of the node routes it answers (`NODE_API`); absent when it takes no requests. */
+  node?: number;
 }
 
 /** The Agent's answer in the second handshake message. */
@@ -103,7 +107,20 @@ export function parseHello(data: Buffer): Hello {
   const name = checkDeviceName(value.name);
   if (value.token !== undefined && (typeof value.token !== "string" || value.token.length > MAX_TOKEN))
     throw new LinkError("配对口令格式不对");
-  return { v: value.v, name, ...(value.token === undefined ? {} : { token: value.token }) };
+  if (
+    value.version !== undefined &&
+    (typeof value.version !== "string" || !/^[0-9A-Za-z.+-]{1,64}$/.test(value.version))
+  )
+    throw new LinkError("设备的版本号格式不对");
+  if (value.node !== undefined && !Number.isSafeInteger(value.node))
+    throw new LinkError("设备的节点接口版本格式不对");
+  return {
+    v: value.v,
+    name,
+    ...(value.token === undefined ? {} : { token: value.token }),
+    ...(value.version === undefined ? {} : { version: value.version }),
+    ...(value.node === undefined ? {} : { node: value.node as number })
+  };
 }
 
 /** A name a device can say in its hello: whatever the Agent would refuse is taken out. */
@@ -227,12 +244,18 @@ export class LinkStream extends Duplex {
   }
 
   override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void) {
-    const pieces: Buffer[] = [];
-    for (let at = 0; at < chunk.length; at += MAX_DATA) pieces.push(chunk.subarray(at, at + MAX_DATA));
-    this.link.sendFrames(
-      pieces.map((piece) => [DATA, this.id, piece]),
-      callback
-    );
+    // One piece at a time, each once the socket took the last, so a large answer leaves room for other streams.
+    const next = (at: number) => {
+      if (at >= chunk.length || this.destroyed) {
+        callback();
+        return;
+      }
+      this.link.sendFrames([[DATA, this.id, chunk.subarray(at, at + MAX_DATA)]], (error) => {
+        if (error) callback(error);
+        else next(at + MAX_DATA);
+      });
+    };
+    next(0);
   }
 
   override _final(callback: (error?: Error | null) => void) {
@@ -252,8 +275,9 @@ export class LinkStream extends Duplex {
   receive(type: number, data: Buffer) {
     if (type === DATA) {
       this.push(data);
-      // Only the Agent guards itself; a device reads what it asked for at its own pace.
-      if (!this.link.opener && this.readableLength > MAX_STREAM_BUFFER)
+      // A device reads what it asked for at its own pace; anything else that piles up is cut off.
+      const asked = this.link.opener && this.id % 2 === 1;
+      if (!asked && this.readableLength > MAX_STREAM_BUFFER)
         this.link.close(new LinkError("对方发来的数据积压太多，连接已断开"));
     } else if (type === END) {
       this.gotEnd = true;
@@ -266,9 +290,10 @@ export class LinkStream extends Duplex {
 }
 
 /**
- * A finished handshake's connection. The device side opens streams; the Agent
- * side hears them as "stream" events. "control" carries link messages and
- * "close" fires once, with the reason when there is one.
+ * A finished handshake's connection. Either side opens streams, and the other
+ * hears them as "stream" events; a side that does not listen refuses them.
+ * "control" carries link messages and "close" fires once, with the reason when
+ * there is one.
  */
 export class Link extends EventEmitter<{
   stream: [LinkStream];
@@ -280,6 +305,8 @@ export class Link extends EventEmitter<{
   private readonly send: CipherState;
   private readonly receive: CipherState;
   closed = false;
+  /** When the other side last showed it is there: it sent something, or took what had been waiting to go. */
+  private heardAt = Date.now();
   /** The other side's static public key. */
   readonly remoteStatic: Buffer;
 
@@ -302,13 +329,20 @@ export class Link extends EventEmitter<{
       return;
     }
     socket.setKeepAlive(true, 30_000);
+    // Every stream with data to send waits for the same socket.
+    socket.setMaxListeners(MAX_STREAMS + 10);
     socket.on("data", (chunk: Buffer) => {
+      this.heardAt = Date.now();
       for (const message of reader.push(chunk)) this.onMessage(message);
     });
+    socket.on("drain", () => (this.heardAt = Date.now()));
     socket.on("error", (error) => this.close(error));
     socket.on("close", () => this.close());
-    for (const message of pending) this.onMessage(message);
-    socket.resume();
+    // Whoever gets this link attaches its listeners first, so nothing that came with the handshake is missed.
+    setImmediate(() => {
+      for (const message of pending) this.onMessage(message);
+      socket.resume();
+    });
   }
 
   private onMessage(message: Buffer) {
@@ -339,8 +373,13 @@ export class Link extends EventEmitter<{
       return;
     }
     if (type === OPEN) {
-      // Only the other side's ids, never one in use, and only so many at once.
-      if (id % 2 !== (this.opener ? 0 : 1) || this.streams.has(id) || this.streams.size >= MAX_STREAMS) {
+      // Only the other side's ids, never one in use, only so many at once, and only when someone answers.
+      if (
+        id % 2 !== (this.opener ? 0 : 1) ||
+        this.streams.has(id) ||
+        this.streams.size >= MAX_STREAMS ||
+        this.listenerCount("stream") === 0
+      ) {
         this.sendFrames([[RESET, id, Buffer.alloc(0)]], () => {});
         return;
       }
@@ -371,14 +410,18 @@ export class Link extends EventEmitter<{
     else this.socket.once("drain", () => callback());
   }
 
+  /** How long the other side has shown no sign of being there. A computer that sleeps leaves the link looking open. */
+  get quietMs(): number {
+    return Date.now() - this.heardAt;
+  }
+
   /** @internal */
   forget(id: number) {
     this.streams.delete(id);
   }
 
-  /** A new stream; only the side that dialed opens them. */
+  /** A new stream to the other side. */
   openStream(): LinkStream {
-    if (!this.opener) throw new LinkError("只有设备一侧能发起请求");
     if (this.closed) throw new LinkError("连接已断开");
     if (this.streams.size >= MAX_STREAMS) throw new LinkError("同时进行的请求太多");
     const id = this.nextId;

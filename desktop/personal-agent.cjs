@@ -61,6 +61,10 @@ function createPersonalAgentHost({
   storage,
   linuxKeyring = false,
   hostname = os.hostname,
+  /** The Formicand version, which Queen hears with this device's name. */
+  version,
+  /** Answers what the Agent asks this computer (see agent-node.cjs); without it the device takes no requests. */
+  node,
   /** The data home of the personal Agent on this machine; by default where it keeps it for this user. */
   agentHome
 }) {
@@ -243,6 +247,13 @@ function createPersonalAgentHost({
     }
   }
 
+  /** How this device introduces itself to an Agent. */
+  const self = async () => ({
+    name: (await kit()).deviceName(hostname()),
+    ...(version === undefined ? {} : { version }),
+    ...(node ? { serve: node.serve } : {})
+  });
+
   /** Keep a newly paired Agent, unless forgetting or resetting came in meanwhile. */
   async function keep(next, agent, controller) {
     try {
@@ -268,6 +279,8 @@ function createPersonalAgentHost({
     next.on("closed", (reason) => {
       if (client === next) closedReason = reason;
     });
+    // The Agent can only reach this computer while the link is up.
+    next.keepConnected();
   }
 
   /** The client for the paired Agent, or undefined when there is none. */
@@ -277,18 +290,24 @@ function createPersonalAgentHost({
     if (!record.agent) return undefined;
     const k = await kit();
     const { privateKey } = await serial(ensureDevice);
+    const introduced = await self();
     if (!client) {
       const address = {
         host: record.agent.host ?? k.LOOPBACK,
         port: record.agent.port,
         agentKey: Buffer.from(record.agent.publicKey, "base64url")
       };
-      attach(new k.AgentClient(address, privateKey, k.deviceName(hostname())), record.agent);
+      attach(new k.AgentClient(address, privateKey, introduced), record.agent);
     }
     return client;
   }
 
   return {
+    /** Connect to the paired Agent, if any, and stay connected so it can reach this computer. */
+    async start() {
+      await current();
+    },
+
     async status() {
       let record;
       try {
@@ -361,7 +380,7 @@ function createPersonalAgentHost({
         const next = await k.pairDevice({
           code,
           deviceKey: privateKey,
-          name: k.deviceName(hostname()),
+          self: await self(),
           onPending: (expiresAt) =>
             onPending?.({ expiresAt, fingerprint: k.keyFingerprint(code.agentKey), host: code.host ?? null }),
           signal: controller.signal
@@ -400,12 +419,12 @@ function createPersonalAgentHost({
       try {
         const k = await kit();
         const { privateKey } = await serial(ensureDevice);
-        const name = k.deviceName(hostname());
+        const introduced = await self();
         const answer = await localRequest(
           "/devices",
           AbortSignal.any([controller.signal, AbortSignal.timeout(LOCAL_JOIN_MS)]),
           "POST",
-          { publicKey: k.rawPublicKey(privateKey).toString("base64url"), name }
+          { publicKey: k.rawPublicKey(privateKey).toString("base64url"), name: introduced.name }
         );
         if (!answer) throw new Error("这台电脑上没有在运行的 personal Agent");
         const agentKey = Buffer.from(String(answer.agent?.publicKey), "base64url");
@@ -418,7 +437,11 @@ function createPersonalAgentHost({
           throw new Error("本机的 personal Agent 给出的连接信息无效");
         if (!(await matchesLocalJoin(answer.agent.publicKey, answer.port)))
           throw new Error("本机通道上回应的不是这台电脑上你自己的 personal Agent");
-        const next = new k.AgentClient({ host: k.LOOPBACK, port: answer.port, agentKey }, privateKey, name);
+        const next = new k.AgentClient(
+          { host: k.LOOPBACK, port: answer.port, agentKey },
+          privateKey,
+          introduced
+        );
         const stop = () => next.close();
         controller.signal.addEventListener("abort", stop, { once: true });
         try {
@@ -556,6 +579,7 @@ function createPersonalAgentHost({
       pairing?.abort();
       client?.close();
       client = undefined;
+      node?.close();
     }
   };
 }

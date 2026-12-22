@@ -553,6 +553,10 @@ function lastSeen(iso) {
   return hours < 24 ? `${hours} 小时前在线` : `${Math.floor(hours / 24)} 天前在线`;
 }
 
+function presence(device) {
+  return device.online ? "在线" : lastSeen(device.lastSeenAt);
+}
+
 function deviceRow(device) {
   const row = element("div", "device");
   const text = element("div", "device-text");
@@ -560,7 +564,7 @@ function deviceRow(device) {
   badge.append(icon(deviceIcon(device.name)));
   text.append(
     element("span", "device-name", device.name),
-    element("span", "device-meta", `${day(device.pairedAt)}  ·  ${lastSeen(device.lastSeenAt)}`)
+    element("span", "device-meta", `${day(device.pairedAt)}  ·  ${presence(device)}`)
   );
   const remove = button("remove", "移除", () => {
     removing = device.id;
@@ -595,7 +599,7 @@ $("unpair-confirm").addEventListener("click", async () => {
 function renderDevices(devices) {
   if (removing && !devices.some((device) => device.id === removing)) $("unpair").close();
   const shown = JSON.stringify(
-    devices.map((device) => [device.id, device.name, device.pairedAt, lastSeen(device.lastSeenAt)])
+    devices.map((device) => [device.id, device.name, device.pairedAt, presence(device)])
   );
   if (shown === devicesShown) return;
   devicesShown = shown;

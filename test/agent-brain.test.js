@@ -115,6 +115,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "remove_skill",
           "add_mcp_server",
           "remove_mcp_server",
+          "list_nodes",
           "search_history",
           "read_history",
           "computer_status",

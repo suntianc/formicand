@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Server as HttpServer } from "node:http";
 import { BlockList, createServer, type Server, type Socket } from "node:net";
-import { acceptLink, LINK_VERSION, type Arrival, type Link, type Welcome } from "../src/kit/link/link.js";
+import {
+  acceptLink,
+  LINK_VERSION,
+  type Arrival,
+  type Hello,
+  type Link,
+  type Welcome
+} from "../src/kit/link/link.js";
 import { keyFingerprint } from "../src/kit/link/noise.js";
 import type { Device, Devices } from "./devices.js";
 import type { AgentIdentity } from "./identity.js";
@@ -53,6 +60,12 @@ export interface PairingRequest {
   expiresAt: string;
 }
 
+/** What is known of an open link: the device it belongs to and what that said in its hello. */
+interface DeviceLink {
+  device: string;
+  hello: Hello;
+}
+
 function listenOn(server: Server, host: string, port: number): Promise<void> {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -69,16 +82,18 @@ function listenOn(server: Server, host: string, port: number): Promise<void> {
  * else is turned away. A link's requests go to `http`, which answers them as
  * coming from `deviceOf(request.socket)`.
  */
-export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] }> {
+export class LinkServer extends EventEmitter<{ request: [PairingRequest | null]; presence: [] }> {
   private readonly servers = new Map<string, Server>();
   private boundPort: number | undefined;
   private handshakes = 0;
   private readonly peerHandshakes = new Map<string, number>();
   private addressing: Promise<void> = Promise.resolve();
-  private readonly links = new Map<Link, string>();
+  private readonly links = new Map<Link, DeviceLink>();
   private readonly socketDevices = new WeakMap<object, Device>();
   private waiting:
-    { request: PairingRequest; publicKey: Buffer; link?: Link; timer: NodeJS.Timeout } | undefined;
+    | { request: PairingRequest; publicKey: Buffer; hello: Hello; link?: Link; timer: NodeJS.Timeout }
+    | undefined;
+  private closing = false;
 
   constructor(
     private readonly options: {
@@ -163,7 +178,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
         })
       )
       .then((accepted) => {
-        if (accepted) this.admit(accepted.link, accepted.welcome);
+        if (accepted) this.admit(accepted.link, accepted.welcome, accepted.arrival.hello);
         else if (asked) void this.settle(asked, false);
       })
       .catch((error: unknown) => {
@@ -207,12 +222,12 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
       () => void this.settle(request.id, false, "等待确认超时，请重新配对"),
       APPROVAL_MS
     );
-    this.waiting = { request, publicKey: Buffer.from(remoteStatic), timer };
+    this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, timer };
     this.emit("request", request);
     return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt };
   }
 
-  private admit(link: Link, welcome: Welcome) {
+  private admit(link: Link, welcome: Welcome, hello: Hello) {
     const device = this.options.devices.byKey(link.remoteStatic);
     if (link.closed) {
       if (welcome.state === "pending" && this.waiting?.publicKey.equals(link.remoteStatic))
@@ -220,7 +235,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
       return;
     }
     if (welcome.state === "ready" && device) {
-      this.open(link, device);
+      this.open(link, device, hello);
       return;
     }
     const waiting = this.waiting;
@@ -239,14 +254,30 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
     });
   }
 
-  private open(link: Link, device: Device) {
+  private open(link: Link, device: Device, hello: Hello) {
     if (link.closed) return;
-    this.links.set(link, device.id);
+    this.links.set(link, { device: device.id, hello });
     link.on("stream", (stream) => {
       this.socketDevices.set(stream, device);
       this.options.http.emit("connection", stream);
     });
-    link.once("close", () => this.links.delete(link));
+    link.once("close", () => {
+      this.links.delete(link);
+      if (this.closing) return;
+      // The device was here until now, however long ago it connected.
+      this.options.devices
+        .seen(device.id)
+        .catch((error: unknown) => console.error("[link] 没能记下设备的最后在线时间：", error))
+        .finally(() => this.emit("presence"));
+    });
+    this.emit("presence");
+  }
+
+  /** The newest open link of a device and what it said about itself; undefined while it is offline. */
+  linkOf(id: string): { link: Link; hello: Hello } | undefined {
+    let newest: { link: Link; hello: Hello } | undefined;
+    for (const [link, { device, hello }] of this.links) if (device === id) newest = { link, hello };
+    return newest;
   }
 
   /** The device a request on a link came from; undefined for a local one. */
@@ -279,16 +310,17 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
     }
     const device = await this.options.devices.add(waiting.publicKey, waiting.request.name);
     link.removeAllListeners("stream");
-    this.open(link, device);
+    this.open(link, device, waiting.hello);
     link.control({ type: "paired" });
   }
 
   /** Close every link of a removed device at once. */
   disconnect(id: string) {
-    for (const [link, device] of this.links) if (device === id) link.closeWith("这台设备已被移除");
+    for (const [link, { device }] of this.links) if (device === id) link.closeWith("这台设备已被移除");
   }
 
   close() {
+    this.closing = true;
     if (this.waiting) {
       clearTimeout(this.waiting.timer);
       this.waiting = undefined;

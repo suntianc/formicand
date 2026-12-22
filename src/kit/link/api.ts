@@ -11,6 +11,13 @@
 export const AGENT_API = 1;
 
 /**
+ * The version of the routes a Formicand answers when its Agent asks over the
+ * link (`/node/…`, served by the backend's node routes). A device says it in
+ * its hello; an Agent on another version only shows which side to upgrade.
+ */
+export const NODE_API = 1;
+
+/**
  * What an Agent of this version offers a device, beyond the routes every
  * version has. A device hides what its Agent does not list, so a feature can
  * be added without a new `AGENT_API`.

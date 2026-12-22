@@ -31,6 +31,7 @@ import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import { readProfile } from "../profile.js";
 import { registerAttachmentTool } from "./attachments.js";
+import { registerNodeTools } from "./node-tools.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
 
@@ -52,6 +53,7 @@ const OWN_TOOLS = [
   "remove_skill",
   "add_mcp_server",
   "remove_mcp_server",
+  "list_nodes",
   ...HISTORY_TOOLS,
   ...COMPUTER_TOOLS,
   ...ISOLATED_BROWSER_TOOLS,
@@ -121,6 +123,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
   registerSetupTools(pi, home, work);
+  registerNodeTools(pi, home);
   registerComputer(pi, home, work);
   const browser = registerIsolatedBrowser(pi, work, settings.images);
   pi.on("session_shutdown", () => browser.dispose());
