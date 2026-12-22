@@ -1,9 +1,11 @@
 import { selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
+import { systemMark, usageMarkup } from "../ui/computer-usage.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createModal } from "../ui/modal.js";
+import { createVisiblePoll } from "../ui/visible-poll.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
 import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
@@ -38,6 +40,7 @@ const SECTIONS = [
   { id: "memory", feature: "memory", icon: "brain", name: "记忆" }
 ];
 
+const USAGE_POLL_MS = 5_000;
 const INSTRUCTIONS_LIMIT = 4000;
 /** An uploaded picture is cut to a square this wide before it is sent. */
 const AVATAR_SIZE = 256;
@@ -99,6 +102,15 @@ export function installPersonalAgentSettings({
   /** What the Agent last said; null where it has not answered yet. */
   let status = null;
   let devices = null;
+  /** What each computer last said of its CPU, memory and disk, by device id. */
+  const usage = new Map();
+  const usagePoll = createVisiblePoll({
+    // Leaving the page ends the reads; painting it again starts them.
+    run: () =>
+      panel.querySelector("[data-pa-device]")?.checkVisibility() ? readUsage() : usagePoll.setActive(false),
+    intervalMs: USAGE_POLL_MS,
+    active: false
+  });
   /** Undefined while reading, null if unavailable. */
   let model;
   let profile = null;
@@ -232,12 +244,34 @@ export function installPersonalAgentSettings({
     if (!devices) return `${detailHead("devices")}${muted(ui("连上 Queen 后显示。"))}`;
     const self = status.device?.fingerprint;
     const listed = [...devices.devices].sort((left, right) => (right.id === self) - (left.id === self));
-    return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows">${listed
-      .map(
-        (device) =>
-          `<div class="settings-row pa-device">${icon("laptop")}<span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
-      )
-      .join("")}</div></div>`;
+    const measured = offers("device-resources");
+    const rows = listed.map((device) => {
+      const mine = device.id === self;
+      const meta = `${mine ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}`;
+      const revoke = mine
+        ? ""
+        : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`;
+      return `<div class="settings-row pa-device" data-pa-device="${esc(device.id)}"><span class="pa-device-mark">${deviceMark(device.id)}</span><span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${meta}</small></span></span>${measured && device.online ? `<span class="pa-usage">${usageMarkup(usage.get(device.id))}</span>` : ""}${revoke}</div>`;
+    });
+    return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows pa-devices">${rows.join("")}</div></div>`;
+  }
+
+  const deviceMark = (id) => systemMark(usage.get(id)?.system) || icon("laptop");
+
+  /** Ask each computer online how busy it is, and change only its own figures as it answers. */
+  async function readUsage() {
+    if (!devices || !offers("device-resources")) return;
+    const online = devices.devices.filter((device) => device.online);
+    await Promise.allSettled(
+      online.map(async ({ id }) => {
+        usage.set(id, await client.request(`/devices/${encodeURIComponent(id)}/resources`));
+        const row = panel.querySelector(`[data-pa-device="${CSS.escape(id)}"]`);
+        const meters = row?.querySelector(".pa-usage");
+        if (!meters) return;
+        meters.innerHTML = usageMarkup(usage.get(id));
+        row.querySelector(".pa-device-mark").innerHTML = deviceMark(id);
+      })
+    );
   }
 
   function modelMarkup() {
@@ -373,6 +407,13 @@ export function installPersonalAgentSettings({
     panel.innerHTML = `${head()}<div class="pa-settings-body"><nav aria-label="${esc(ui("Queen 设置"))}"><ul data-pa-menu>${menuMarkup()}</ul></nav>${connection()}<div class="pa-detail" data-pa-detail>${DETAILS[current().id]()}</div></div>`;
     if (current().id === "model") modelForm.shown();
     if (current().id === "search") showSearch();
+    watchUsage();
+  }
+
+  function watchUsage() {
+    if (current().id !== "devices" || !devices) return;
+    usagePoll.setActive(true);
+    void readUsage();
   }
 
   function paintMenu() {
@@ -390,6 +431,7 @@ export function installPersonalAgentSettings({
     panel.querySelector(".pa-identity").outerHTML = connection();
     if (current().id === "model") modelForm.shown();
     if (current().id === "search") showSearch();
+    watchUsage();
   }
 
   function paintMemory({ list = true, editor = true } = {}) {

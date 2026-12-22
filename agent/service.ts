@@ -165,6 +165,7 @@ function streamEvents(
 
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
+const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
 const MEMORY = /^\/memory\/([^/?]+)$/;
 
 /**
@@ -204,6 +205,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/proposals$/],
   ["POST", PROPOSAL_ANSWER],
   ["GET", /^\/devices$/],
+  ["GET", DEVICE_RESOURCES],
   // Every paired device is the owner's, so any of them may remove any other, as on this machine.
   ["DELETE", DEVICE]
 ];
@@ -442,7 +444,15 @@ export async function startAgentService(options: {
         devices: deviceViews(),
         request: link.request
       });
-    else if (request.method === "GET" && request.url === "/nodes")
+    else if (request.method === "GET" && DEVICE_RESOURCES.test(request.url ?? "")) {
+      const id = DEVICE_RESOURCES.exec(request.url ?? "")?.[1] ?? "";
+      try {
+        json(response, 200, await nodes.resources(id));
+      } catch (error) {
+        if (!(error instanceof LinkError)) throw error;
+        json(response, 502, { error: error.message });
+      }
+    } else if (request.method === "GET" && request.url === "/nodes")
       json(response, 200, { nodes: await nodes.list() });
     else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
       const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";

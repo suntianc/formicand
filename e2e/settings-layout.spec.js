@@ -25,17 +25,7 @@ test("settings sections and the Agent directory share one title origin inside th
       await choose("general");
       await page.evaluate(() => document.fonts.ready);
       const general = await origin();
-      for (const id of [
-        "nodes",
-        "members",
-        "models",
-        "tools",
-        "agents",
-        "skills",
-        "mcp",
-        "memory",
-        "archived"
-      ]) {
+      for (const id of ["models", "tools", "agents", "skills", "mcp", "memory", "archived"]) {
         await choose(id);
         expect.soft(await origin(), `${id} at ${width}`).toEqual(general);
         if (id === "agents") {

@@ -79,15 +79,15 @@ test("host authorization recovery preserves drafts through backend switches and 
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] });
     }, directory);
     await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="nodes"]').click();
+    await page.locator('[data-settings-section="general"]').click();
     await page.locator("[data-backend-open]").click();
     await page.locator("[data-backend-choose]").click();
     await page.waitForURL(`${instance.url}/**`, { timeout: 30_000 });
     // A switched backend without a connection shows the first-use dialog; close it
-    // before reading the node row again.
+    // before reading the backend row again.
     await dismissModelSetup(page, { wait: 10_000 });
     await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="nodes"]').click();
+    await page.locator('[data-settings-section="general"]').click();
     await expect(page.locator("[data-backend-status]")).toContainText(
       instance.backendId.replace(/^backend_/, "").slice(0, 8),
       { timeout: 30_000 }

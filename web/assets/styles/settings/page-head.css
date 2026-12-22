@@ -36,9 +36,6 @@
 .settings-panel-body > * {
   margin: 36px 0 0;
 }
-.settings-panel.is-cards .settings-panel-body > .settings-group + .settings-group {
-  margin-top: 32px;
-}
 .settings-intro p {
   margin: 18px 0 0 1px;
   color: var(--color-text-3);

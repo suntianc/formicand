@@ -1,20 +1,16 @@
-import { createSettingsNodes } from "./settings-nodes.js";
 import { icon } from "../ui/icons.js";
-import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 
 /**
  * The settings surface: one page with a left navigation, replacing the old
  * overview dialog.
  *
- * The page owns navigation and the node connection and member sections. Feature controllers render their own rows into a section container
- * and register a refresh hook, so model, tool and update settings keep their
- * existing save semantics and identity checks.
+ * The page owns navigation. Feature controllers render their own rows into a
+ * section container and register a refresh hook, so model, tool and update
+ * settings keep their existing save semantics and identity checks.
  */
 export const SETTINGS_SECTIONS = [
   "general",
-  "nodes",
-  "members",
   "models",
   "tools",
   "agents",
@@ -26,16 +22,7 @@ export const SETTINGS_SECTIONS = [
   "about"
 ];
 
-export function createSettingsPages({
-  root,
-  app,
-  api,
-  nodes = () => [],
-  members = () => [],
-  mcp = () => [],
-  addMcp,
-  onClose
-} = {}) {
+export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose } = {}) {
   let section = "general";
   let opened = false;
   let previousFocus;
@@ -45,37 +32,6 @@ export function createSettingsPages({
   const $ = (selector) => root.querySelector(selector);
   const sectionButtons = () => [...root.querySelectorAll("[data-settings-section]")];
   const panels = () => [...root.querySelectorAll("[data-settings-panel]")];
-
-  const nodeSettings = createSettingsNodes({
-    root,
-    api,
-    nodes,
-    visible: () => opened && section === "nodes"
-  });
-  const { renderNodes, watchResources } = nodeSettings;
-  /* ---------------------------------------------------------------- members */
-
-  function renderMembers() {
-    const list = Array.isArray(members()) ? members() : [];
-    $("#settings-member-rows").innerHTML = list
-      .map(
-        (member) => `<div class="member-card" data-member="${esc(member.id)}">
-        <span class="member-card-mark is-person">${esc(String(member.name || "?").slice(0, 1))}</span>
-        <span class="member-card-text">
-          <span class="member-card-line">
-            <span class="member-card-name">${esc(member.name)}</span>
-            ${member.owner ? `<span class="settings-chip is-accent">${ui("负责人")}</span>` : ""}
-          </span>
-          ${
-            member.channel
-              ? `<span class="member-card-sub">${esc(ui("通知走 {channel}").replace("{channel}", member.channel))}</span>`
-              : `<span class="member-card-sub is-warn">${ui("未设置通道")}</span>`
-          }
-        </span>
-      </div>`
-      )
-      .join("");
-  }
 
   /* ---------------------------------------------------------------- tools */
 
@@ -109,11 +65,6 @@ export function createSettingsPages({
   }
 
   function runSection() {
-    if (section === "nodes") {
-      renderNodes();
-    }
-    watchResources();
-    if (section === "members") renderMembers();
     if (section === "tools") renderMcp();
     for (const handler of handlers.get(section) ?? []) handler();
   }
@@ -138,7 +89,6 @@ export function createSettingsPages({
   function close({ restoreFocus = true } = {}) {
     if (!root || root.hidden) return;
     opened = false;
-    watchResources();
     root.hidden = true;
     if (app) app.hidden = false;
     trigger?.setAttribute("aria-expanded", "false");
@@ -191,23 +141,11 @@ export function createSettingsPages({
 
   $("#settings-mcp-add").addEventListener("click", () => addMcp?.());
 
-  // A timestamp already on screen follows the format preference immediately.
-  window.formicandPreferences?.onChange?.(() => {
-    if (section === "nodes") renderNodes();
-    if (section === "members") renderMembers();
-  });
-
-  renderNodes();
-  renderMembers();
   renderMcp();
 
-  /** Re-render the open section after a live node change. */
+  /** Re-render the open section after its data changed. */
   function refresh() {
-    if (!opened) return;
-    if (section === "nodes") {
-      renderNodes();
-    } else if (section === "members") renderMembers();
-    else if (section === "tools") renderMcp();
+    if (opened && section === "tools") renderMcp();
   }
 
   /** Register work that has to run when its section is shown. */

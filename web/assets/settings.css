@@ -326,19 +326,9 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   gap: 12px;
   min-width: 0;
 }
-.settings-group.is-placeholder {
-  opacity: 0.45;
-}
 .settings-group-spacer,
 .settings-row-spacer {
   flex: 1 1 auto;
-}
-.settings-phase {
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: var(--color-surface-3);
-  color: var(--color-text-2);
-  font: 400 11px/1.5 var(--ui-font);
 }
 .settings-link {
   display: inline-flex;
@@ -403,6 +393,10 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   white-space: nowrap;
 }
 .settings-row > :is(.settings-segmented, .settings-select, .ui-switch, .settings-outline-button) {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+#settings-local-data .app-button {
   flex: 0 0 auto;
   margin-left: auto;
 }
@@ -554,9 +548,6 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   background: var(--color-surface-2);
   color: var(--color-text);
   font: 400 13px/1.4 var(--ui-font);
-}
-.settings-select.is-narrow {
-  min-width: 140px;
 }
 .settings-select:disabled {
   color: var(--color-text-2);

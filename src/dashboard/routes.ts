@@ -94,7 +94,7 @@ export interface DashboardRoutePorts {
   history?: HistoryService;
   /** Icons and titles behind web links in messages; absent in partial handlers. */
   linkPreviews?: LinkPreviewService;
-  /** This machine's CPU, memory and disk use for its node card; absent in partial handlers. */
+  /** This machine's CPU, memory and disk use, which Queen shows for each computer; absent in partial handlers. */
   nodeResources?: { read(): Promise<NodeResources> };
   mainCapacity?: MainCapacityService;
   uploads?: InputStore;
@@ -372,10 +372,6 @@ export function createDashboardHandler(
       if (await handleMemoryRequest(request, response, url, ports.memories)) return;
       if (await handleHistoryRequest(request, response, url, ports.history)) return;
       if (await handleLinkPreviewRequest(request, response, url, ports.linkPreviews)) return;
-      if (request.method === "GET" && url.pathname === "/api/node-resources" && ports.nodeResources) {
-        sendJson(response, 200, await ports.nodeResources.read());
-        return;
-      }
       if (await handleNodeRequest(request, response, url, ports)) return;
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;

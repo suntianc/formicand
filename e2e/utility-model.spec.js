@@ -8,7 +8,7 @@ test("General refreshes the utility model without exposing the legacy trim prefe
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     await page.goto(dashboard.base);
-    await openSettings(page, "nodes");
+    await openSettings(page, "tools");
     let reads = 0;
     await page.route("**/api/model-settings", (route) => {
       reads++;
@@ -22,7 +22,7 @@ test("General refreshes the utility model without exposing the legacy trim prefe
       await expect(page.locator("#context-trim-toggle")).toHaveCount(0);
       expect(reads).toBe(visit);
       await expect(page.locator("#toast")).not.toContainText("后端已切换");
-      await openSettings(page, "nodes");
+      await openSettings(page, "tools");
     }
   } finally {
     await dashboard.stop();

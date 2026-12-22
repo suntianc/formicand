@@ -18,7 +18,7 @@ import {
 const section = (page, name) => page.locator(`[data-settings-panel="${name}"]`);
 const navItem = (page, name) => page.locator(`[data-settings-section="${name}"]`);
 
-test("the ten sections switch from one navigation, return to the entry and no settings dialog remains", async ({
+test("the sections switch from one navigation, return to the entry and no settings dialog remains", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -29,36 +29,34 @@ test("the ten sections switch from one navigation, return to the entry and no se
 
     await expect(page.locator("#app-layout")).toBeHidden();
     // The personal Agent section shows only in the desktop app.
-    await expect(page.locator("#settings-entry .settings-nav-item:visible")).toHaveCount(10);
+    await expect(page.locator("#settings-entry .settings-nav-item:visible")).toHaveCount(8);
     await expect(navItem(page, "personal-agent")).toBeHidden();
     await expect(navItem(page, "general")).toHaveAttribute("aria-current", "page");
     await expect(section(page, "general")).toBeVisible();
     await expect(section(page, "general").getByRole("heading", { level: 1 })).toHaveText("通用");
 
     for (const [name, title] of [
-      ["nodes", "节点与名额"],
       ["models", "模型"],
       ["agents", "Agent"],
       ["skills", "技能"],
       ["mcp", "MCP"],
       ["memory", "记忆"],
       ["archived", "已归档会话"],
-      ["members", "成员与通道"],
       ["tools", "工具"]
     ]) {
       await navItem(page, name).click();
       await expect(navItem(page, name)).toHaveAttribute("aria-current", "page");
       await expect(section(page, name)).toBeVisible();
       await expect(section(page, name).getByRole("heading", { level: 1 })).toHaveText(title);
-      for (const other of ["general", "nodes", "models", "agents", "skills", "mcp", "members", "tools"])
+      for (const other of ["general", "models", "agents", "skills", "mcp", "tools"])
         if (other !== name) await expect(section(page, other)).toBeHidden();
     }
 
     // Arrow keys move the same selection the click does.
     await navItem(page, "models").focus();
     await page.keyboard.press("ArrowUp");
-    await expect(navItem(page, "members")).toHaveAttribute("aria-current", "page");
-    await expect(section(page, "members")).toBeVisible();
+    await expect(navItem(page, "general")).toHaveAttribute("aria-current", "page");
+    await expect(section(page, "general")).toBeVisible();
 
     // Back leaves settings and returns focus to the entry that opened it.
     await page.locator("#settings-back").click();
@@ -220,24 +218,17 @@ test("providers are edited on the model page and the built-in Agents pick from t
   }
 });
 
-test("node connections, tools and members show only the information each section owns", async ({ page }) => {
+test("the backend row and the tools show only the information each section owns", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
     await openSettings(page);
 
-    await navItem(page, "nodes").click();
-    const local = page.locator("#settings-node-cards [data-local-node]");
-    await expect(local).toContainText("本机");
-    await expect(local).toContainText("对内");
-    await expect(local).toContainText("在线");
-    // The card reads this machine's CPU, memory and disk.
-    await expect(local.locator(".node-resource-value").first()).toHaveText(/^\d+%$/);
-    await expect(page.locator("#settings-node-data")).toHaveCount(0);
-    // The host appends its backend-switcher row under the cards.
-    await expect(page.locator("#settings-node-local [data-backend-open]")).toHaveCount(1);
-    await page.locator("#settings-node-local [data-backend-open]").click();
+    await expect(page.locator("#settings-local-data [data-backend-open]")).toHaveCount(1);
+    await page.locator("#settings-local-data").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("local-data.png") });
+    await page.locator("#settings-local-data [data-backend-open]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeVisible();
     // Closing returns to settings, so the page has no back button of its own.
     await expect(
@@ -250,9 +241,7 @@ test("node connections, tools and members show only the information each section
     await page.locator("[data-backend-close]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeHidden();
     await expect(page.locator("#settings-entry")).toBeVisible();
-    await expect(page.locator("#settings-node-local [data-backend-open]")).toBeFocused();
-    await expect(page.locator("#settings-node-add")).toHaveCount(0);
-    await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
+    await expect(page.locator("#settings-local-data [data-backend-open]")).toBeFocused();
 
     await navItem(page, "tools").click();
     const tools = page.locator("#profile-settings-tools");
@@ -262,11 +251,6 @@ test("node connections, tools and members show only the information each section
     await expect(page.getByRole("dialog", { name: "联网搜索" })).toBeVisible();
     await page.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.locator("#settings-entry")).toBeVisible();
-
-    await navItem(page, "members").click();
-    const members = page.locator("#settings-member-rows");
-    await expect(members).toContainText("我");
-    await expect(members.locator(".settings-chip.is-accent")).toHaveText("负责人");
   } finally {
     await dashboard.stop();
   }
