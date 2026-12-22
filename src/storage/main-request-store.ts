@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Context, Model } from "@earendil-works/pi-ai";
+import { isModelApi, type FormicandModelApi } from "../kit/model/model-settings.js";
 import { atomicWriteDurable, durableRemove, syncDirectory } from "./atomic-file.js";
 import { writeJsonSnapshot } from "./snapshot-file.js";
 import { withFileLock } from "./file-lock.js";
@@ -10,7 +11,7 @@ import {
   type MainRequestExecutionScope
 } from "../runtime/main-request-execution-scope.js";
 
-export type MainRequestModel = Model<"openai-completions" | "openai-responses">;
+export type MainRequestModel = Model<FormicandModelApi>;
 export class MainRequestSnapshotError extends Error {
   readonly status = 400;
   readonly code = "main_retry_snapshot_invalid";
@@ -68,16 +69,22 @@ interface MainRequestStateSidecar {
 }
 const sidecarChecksum = (sidecar: Omit<MainRequestStateSidecar, "checksum">) =>
   hash(JSON.stringify(Object.fromEntries(Object.entries(sidecar).filter(([key]) => key !== "checksum"))));
-const validModel = (model: MainRequestModel | null | undefined) =>
-  model &&
-  typeof model.id === "string" &&
-  typeof model.provider === "string" &&
-  ["openai-completions", "openai-responses"].includes(model.api) &&
-  typeof model.baseUrl === "string" &&
-  typeof model.reasoning === "boolean" &&
-  Array.isArray(model.input) &&
-  Number.isFinite(model.maxTokens) &&
-  Number.isFinite(model.contextWindow);
+
+export function isMainRequestModel(value: unknown): value is MainRequestModel {
+  if (!value || typeof value !== "object") return false;
+  const model = value as Partial<MainRequestModel>;
+  return (
+    typeof model.id === "string" &&
+    typeof model.provider === "string" &&
+    isModelApi(model.api) &&
+    typeof model.baseUrl === "string" &&
+    typeof model.reasoning === "boolean" &&
+    Array.isArray(model.input) &&
+    Number.isFinite(model.maxTokens) &&
+    Number.isFinite(model.contextWindow)
+  );
+}
+
 const validReplaySkip = (skip: unknown): skip is MainRequestReplaySkip => {
   if (!skip || typeof skip !== "object") return false;
   const value = skip as { reason?: unknown; archivedPiVersion?: unknown };
@@ -85,8 +92,8 @@ const validReplaySkip = (skip: unknown): skip is MainRequestReplaySkip => {
 };
 
 export function parseMainRequestModel(serialized: string): MainRequestModel {
-  const model = JSON.parse(serialized) as MainRequestModel;
-  if (!validModel(model)) throw new Error("原请求模型记录损坏，已保留记录。请检查后重试。");
+  const model: unknown = JSON.parse(serialized);
+  if (!isMainRequestModel(model)) throw new Error("原请求模型记录损坏，已保留记录。请检查后重试。");
   return model;
 }
 
@@ -257,7 +264,7 @@ export class MainRequestStore {
       typeof snapshot.runId !== "string" ||
       typeof snapshot.requestId !== "string" ||
       !["pending", "failed", "completed"].includes(snapshot.state) ||
-      !validModel(snapshot.model) ||
+      !isMainRequestModel(snapshot.model) ||
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 旧版快照可能没有 context 字段，缺失时须按损坏快照报错而不是抛 TypeError
       !Array.isArray(snapshot.context?.messages) ||
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 旧版快照可能没有 environment 字段，缺失时须按损坏快照报错而不是抛 TypeError

@@ -7,7 +7,11 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { MainRequestStore, mainRequestPath } from "../dist/src/storage/main-request-store.js";
+import {
+  MainRequestStore,
+  mainRequestPath,
+  parseMainRequestModel
+} from "../dist/src/storage/main-request-store.js";
 import { MainRequestRetry, mainRequestEnvironment } from "../dist/src/runtime/main-request-retry.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { installedPiVersion } from "./pi-version-fixture.mjs";
@@ -83,6 +87,34 @@ async function storage(t) {
     store: new MainRequestStore(mainRequestPath(root, "task"), "task")
   };
 }
+
+test("a pending v1 Messages snapshot reopens unchanged and can settle after restart", async (t) => {
+  const f = await storage(t);
+  const model = { ...f.model, api: "anthropic-messages", baseUrl: "http://127.0.0.1:1" };
+  const endpoint = `${model.baseUrl}/v1/messages?beta=true`;
+  await f.store.begin({ ...f.input, model, endpoint });
+  const original = await readFile(f.store.filePath, "utf8");
+  const reopened = new MainRequestStore(f.store.filePath, "task");
+  const snapshot = await reopened.pending();
+  assert.equal(snapshot.version, 1);
+  assert.equal(snapshot.endpoint, endpoint);
+  assert.deepEqual(parseMainRequestModel(JSON.stringify(snapshot.model)), model);
+  assert.equal(await readFile(f.store.filePath, "utf8"), original);
+  await reopened.settle(snapshot.requestId, "completed");
+  await reopened.materialize();
+  assert.equal((await reopened.read()).state, "completed");
+  assert.equal(await reopened.pending(), undefined);
+});
+
+test("retry snapshots and launcher input require an explicit supported protocol", async (t) => {
+  const f = await storage(t);
+  for (const api of [undefined, null, "unknown-api"]) {
+    const model = { ...f.model, api };
+    assert.throws(() => parseMainRequestModel(JSON.stringify(model)), /模型记录损坏/);
+    await f.store.begin({ ...f.input, model });
+    await assert.rejects(f.store.read(), snapshotChanged);
+  }
+});
 
 test("a fresh reader can replay a changed large body and read its materialized v1 state", async (t) => {
   const f = await storage(t);

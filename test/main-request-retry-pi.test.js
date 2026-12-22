@@ -14,6 +14,7 @@ import { startDashboard } from "./dashboard-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { MainRequestStore, mainRequestPath } from "../dist/src/storage/main-request-store.js";
 import { providerConfig } from "./model-provider-fixture.mjs";
+const retryApis = ["openai-completions", "openai-responses", "anthropic-messages"];
 const readSnapshot = (path) => new MainRequestStore(path, "retry-task").read();
 
 async function fixture(t, api, handle, { bindProject = false } = {}) {
@@ -188,7 +189,7 @@ function assertPublicRetryDetail(detail, request) {
   }
 }
 
-for (const api of ["openai-completions", "openai-responses"]) {
+for (const api of retryApis) {
   test(
     `${api}: greeting retries preserve raw body, model, attachments and parameters across repeated failure/restart`,
     // Three real Main launches and two backend restarts run sequentially.
@@ -210,6 +211,8 @@ for (const api of ["openai-completions", "openai-responses"]) {
       assert.ok(failed.retryRequest.requestId);
       await assertPrivateFile(mainRequestPath(f.dashboard.workspaceRoot, "retry-task"));
       assertPublicRetryDetail(failed, f.received[0]);
+      assert.equal(f.received[0].snapshot.model.api, api);
+      if (api === "anthropic-messages") assert.equal(f.received[0].path.split("?")[0], "/v1/messages");
       // Regeneration would change both the protocol and output limit. A selected
       // model and an edited resource must not affect the archived failed request.
       await writeFile(
@@ -285,6 +288,9 @@ for (const api of ["openai-completions", "openai-responses"]) {
       );
       const completed = await f.settle("completed");
       assertPreserved(f.received[1], f.received[2]);
+      const settled = await readSnapshot(mainRequestPath(f.dashboard.workspaceRoot, "retry-task"));
+      assert.equal(settled.requestId, f.received[2].snapshot.requestId);
+      assert.equal(settled.state, "completed");
       assert.equal(completed.messages.filter((message) => message.role === "user").length, 1);
       assert.equal(completed.messages.at(-1).stopReason, "stop");
       assert.equal(completed.retryRequest, undefined);
@@ -323,7 +329,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
             arguments: { command: `printf 'done\\n' >> '${marker}'` }
           });
         if (received.length === 2) {
-          if (api === "openai-responses") return reject(response);
+          if (api !== "openai-completions") return reject(response);
           response.writeHead(200, { "content-type": "text/event-stream" });
           response.write(
             `data: ${JSON.stringify({ id: "partial", object: "chat.completion.chunk", created: 1, model: "original-model", choices: [{ index: 0, delta: { role: "assistant", content: "PARTIAL_DIAGNOSTIC" }, finish_reason: null }] })}\n\n`
@@ -411,7 +417,7 @@ test(
   }
 );
 
-for (const api of ["openai-completions", "openai-responses"])
+for (const api of retryApis)
   test(
     `${api}: preserve serialized attachment pixels without reading the image twice`,
     { timeout: 60_000 },
@@ -511,7 +517,7 @@ test(
   }
 );
 
-for (const api of ["openai-completions", "openai-responses"])
+for (const api of retryApis)
   test(
     `${api}: restored optional tools execute after replay without re-enabling the group`,
     { timeout: 60_000 },

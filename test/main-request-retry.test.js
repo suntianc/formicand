@@ -160,6 +160,36 @@ test("a snapshot persistence failure prevents HTTP transmission", async (t) => {
   assert.equal(result.stopReason, "error");
 });
 
+test("an unsupported Main protocol cannot replace the last snapshot or send HTTP", async (t) => {
+  const f = await storage(t);
+  await f.store.begin(f.input);
+  const original = await readFile(f.store.filePath, "utf8");
+  const streams = recordModelRequests(
+    openAICompletionsApi(),
+    new ModelRequestRecorder(join(f.root, "archive.jsonl"), {
+      taskId: "task",
+      runId: "run",
+      agentId: "main"
+    }),
+    new MainRequestRetry(f.store, "run", async () => f.environment)
+  );
+  let sent = 0;
+  const result = await streams
+    .streamSimple({ ...f.model, api: "unknown-api" }, f.context, {
+      maxRetries: 0,
+      apiKey: "local-fixture",
+      fetch: async () => {
+        sent++;
+        throw new Error("Unexpected send");
+      }
+    })
+    .result();
+  assert.equal(sent, 0);
+  assert.equal(result.stopReason, "error");
+  assert.match(result.errorMessage, /模型记录无法用于原请求重试/);
+  assert.equal(await readFile(f.store.filePath, "utf8"), original);
+});
+
 test("a completed provider response keeps its terminal state when its first settlement reports a disk failure", async (t) => {
   const f = await storage(t);
   const local = await provider(t, () => ({ text: "provider completed" }));

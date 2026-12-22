@@ -7,7 +7,7 @@ import {
   type ProviderStreams
 } from "@earendil-works/pi-ai";
 import { ModelRequestRecorder, recordingHash } from "../storage/model-request-recorder.js";
-import type { MainRequestModel } from "../storage/main-request-store.js";
+import { isMainRequestModel } from "../storage/main-request-store.js";
 import type { MainRequestRetry } from "./main-request-retry.js";
 
 /** Capture at the provider boundary, including provider payload hooks. */
@@ -70,11 +70,12 @@ export function recordModelRequests(
             // Archive the SDK-serialized body for every HTTP attempt, including retries.
             const request = typeof init?.body === "string" ? JSON.parse(init.body) : preparedPayload;
             if (prepared?.main) {
+              if (!isMainRequestModel(model)) throw new Error("模型记录无法用于原请求重试，未发送请求。");
               if (typeof init?.body !== "string")
                 throw new Error("模型请求没有可恢复的序列化正文，未发送请求。");
               await retry!.capture({
                 requestId,
-                model: model as MainRequestModel,
+                model,
                 context: requestContext,
                 sessionId: options?.sessionId,
                 body: init.body,

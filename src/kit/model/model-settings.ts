@@ -17,12 +17,18 @@ const REASONING_LEVELS: readonly PiThinkingLevel[] = [
   "max"
 ];
 
-export type FormicandModelApi = "openai-completions" | "openai-responses" | "anthropic-messages";
+const MODEL_APIS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
+export type FormicandModelApi = (typeof MODEL_APIS)[number];
+
+/** A replay must name its original protocol, even where legacy settings allow a default. */
+export function isModelApi(value: unknown): value is FormicandModelApi {
+  return MODEL_APIS.some((api) => api === value);
+}
+
 /** Missing legacy runtime settings keep their original protocol; new connections use NEW_CONNECTION_PROFILE. */
 export function normalizeModelApi(value: unknown): FormicandModelApi {
   if (value === undefined) return "openai-completions";
-  if (value === "openai-completions" || value === "openai-responses" || value === "anthropic-messages")
-    return value;
+  if (isModelApi(value)) return value;
   throw new RequestInputError("接口格式须为 Chat Completions、Responses 或 Anthropic Messages");
 }
 
