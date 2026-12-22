@@ -1,6 +1,8 @@
 /* P4.5 entry shell: one 44 px title row across the window, then the sidebar
    and one main panel per entry starting right below it. */
 html[data-theme] .app-layout {
+  /* Between two cards that read as one pair, narrower than the window edges. */
+  --panel-gap: 6px;
   grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr) minmax(0, 360px);
   grid-template-rows: 44px minmax(0, 1fr);
   gap: 0 10px;
@@ -28,11 +30,12 @@ html[data-theme] .app-layout[data-entry="observe"] .agent-pane {
   }
 }
 /* Two cards side by side read as one pair: the main and requirement panels,
-   like the observation list and its detail, sit 6 px apart, while the window
-   edges and the sidebar side keep 10 px (#23). */
+   like the observation list and its detail, sit --panel-gap apart, as the
+   conversation and the file panel do, while the window edges and the sidebar
+   side keep 10 px (#23). */
 @media (min-width: 1280px) {
   html[data-theme] .app-layout > :is(.agent-pane, .observe-detail) {
-    margin-left: -4px;
+    margin-left: calc(var(--panel-gap) - 10px);
   }
 }
 html[data-theme] .conversation-sidebar {

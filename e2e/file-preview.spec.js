@@ -76,7 +76,7 @@ test("a file a reply names opens from the project folder or anywhere by its full
     // and a double click restores the default.
     const edge = drawer.locator(".artifact-drawer-resizer");
     const wide = (await drawer.boundingBox()).width;
-    const max = (await page.locator("#work-entry").boundingBox()).width - 408;
+    const max = (await page.locator("#work-entry").boundingBox()).width - 406;
     const grip = await edge.boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + 200);
     await page.mouse.down();

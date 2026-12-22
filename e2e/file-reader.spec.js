@@ -573,10 +573,20 @@ test("不同窗口宽度保持可操作，阅读、进度面板和对话互切�
     await page.keyboard.press("Escape");
     await expect(input).toHaveValue("保留输入");
     await page.setViewportSize({ width: 1440, height: 800 });
+    // The file and progress panels sit the same distance from the conversation and the window edge.
+    const placement = async (main, side) => {
+      const [left, right] = [await page.locator(main).boundingBox(), await side.boundingBox()];
+      return left && right && { gap: right.x - left.x - left.width, edge: right.x + right.width };
+    };
     await page.locator("#files-pane-toggle").click();
+    await expect(drawer).toBeVisible();
+    await expect.poll(() => placement("#work-entry .chat-body", drawer)).toEqual({ gap: 6, edge: 1430 });
     await page.locator("#output-pane-toggle").click();
     await expect(drawer).toBeHidden();
     await expect(page.locator("#agent-pane")).toBeVisible();
+    await expect
+      .poll(() => placement("#work-entry", page.locator("#agent-pane")))
+      .toEqual({ gap: 6, edge: 1430 });
     await expect(input).toHaveValue("保留输入");
   });
 });

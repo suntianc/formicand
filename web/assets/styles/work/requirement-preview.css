@@ -8,7 +8,11 @@ html[data-theme] .artifact-drawer {
   flex: 0 0 auto;
   display: flex;
   --reader-space: calc(100% - var(--rail-inset, 0px));
-  width: clamp(420px, var(--preview-width, var(--reader-space) * 0.6), var(--reader-space) - 408px);
+  width: clamp(
+    420px,
+    var(--preview-width, var(--reader-space) * 0.6),
+    var(--reader-space) - 400px - var(--panel-gap)
+  );
   min-width: 0;
   flex-direction: column;
   overflow: hidden;

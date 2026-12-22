@@ -4,7 +4,7 @@ html[data-theme] .app-layout[data-entry="work"][data-reader] #work-entry {
   grid-column: 2 / -1;
   display: flex;
   flex-direction: row;
-  gap: 8px;
+  gap: var(--panel-gap);
   padding-left: 0;
   overflow: visible;
   border: 0;
