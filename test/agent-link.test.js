@@ -540,7 +540,7 @@ test("a refused device is dropped even if it never closes its side", async () =>
   }
 });
 
-test("a stream that piles up unread data drops the link", async () => {
+test("a side without flow control that piles up unread data drops the link", async () => {
   let serverLink;
   const agent = await agentSide(
     () => ({ v: 1, state: "ready", version: "t" }),
@@ -556,7 +556,7 @@ test("a stream that piles up unread data drops the link", async () => {
       port: agent.port,
       agentKey: agent.key.raw,
       deviceKey: keyPair().privateKey,
-      hello: { name: "x" }
+      hello: { name: "x", flow: false }
     });
     await waitFor(() => serverLink);
     const closed = nextEvent(serverLink, "close");

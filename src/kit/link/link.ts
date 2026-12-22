@@ -30,6 +30,10 @@ const DATA = 2;
 const END = 3;
 const RESET = 4;
 const CONTROL = 5;
+/** Lets the other side send that many bytes more on a stream. */
+const WINDOW = 6;
+const PING = 7;
+const PONG = 8;
 const HEADER = 5;
 const MAX_DATA = MAX_PLAINTEXT - HEADER;
 /** Streams one link may have open at once. */
@@ -38,8 +42,13 @@ export const MAX_STREAMS = 64;
 export const HANDSHAKE_MS = 10_000;
 /** How long the Agent waits for a connection's first message: a stranger holds a slot no longer. */
 export const FIRST_MESSAGE_MS = 5_000;
-/** Data a stream may hold unread before the link is dropped: there is no flow control per stream. */
+/** Data a stream may hold unread before the link is dropped: a side without flow control sends without asking. */
 export const MAX_STREAM_BUFFER = 4 * 1024 * 1024;
+/** With flow control, what a stream may have on its way or unread; its sender waits for more room. */
+export const STREAM_WINDOW = 1024 * 1024;
+/** With flow control, a side that says nothing for this long is asked whether it is there, and dropped after the third time. */
+const PING_MS = 15_000;
+const MAX_PINGS = 2;
 /** How long a closing side lets its last words reach the other before it drops the socket. */
 const CLOSE_GRACE_MS = 1_000;
 /** Socket failures that only mean the other side went away. */
@@ -60,12 +69,14 @@ export interface Hello {
   version?: string;
   /** The version of the node routes it answers (`NODE_API`); absent when it takes no requests. */
   node?: number;
+  /** It keeps to stream windows and answers pings; the link uses them when both sides say so. */
+  flow?: true;
 }
 
 /** The Agent's answer in the second handshake message. */
 export type Welcome =
-  | { v: number; state: "ready"; version: string }
-  | { v: number; state: "pending"; expiresAt: string }
+  | { v: number; state: "ready"; version: string; flow?: true }
+  | { v: number; state: "pending"; expiresAt: string; flow?: true }
   | { v: number; state: "refused"; reason: string };
 
 /** Messages on the link itself rather than in a stream. */
@@ -119,7 +130,8 @@ export function parseHello(data: Buffer): Hello {
     name,
     ...(value.token === undefined ? {} : { token: value.token }),
     ...(value.version === undefined ? {} : { version: value.version }),
-    ...(value.node === undefined ? {} : { node: value.node as number })
+    ...(value.node === undefined ? {} : { node: value.node as number }),
+    ...(value.flow === true ? { flow: true } : {})
   };
 }
 
@@ -132,10 +144,11 @@ export function deviceName(raw: string, fallback = "Formicand"): string {
 export function parseWelcome(data: Buffer): Welcome {
   const value = parseJson(data, "personal Agent 的回复");
   if (typeof value.v !== "number") throw new LinkError("personal Agent 没有说协议版本");
+  const flow = value.flow === true ? { flow: true as const } : {};
   if (value.state === "ready" && typeof value.version === "string")
-    return { v: value.v, state: "ready", version: value.version };
+    return { v: value.v, state: "ready", version: value.version, ...flow };
   if (value.state === "pending" && typeof value.expiresAt === "string")
-    return { v: value.v, state: "pending", expiresAt: value.expiresAt };
+    return { v: value.v, state: "pending", expiresAt: value.expiresAt, ...flow };
   if (value.state === "refused" && typeof value.reason === "string")
     return { v: value.v, state: "refused", reason: value.reason };
   throw new LinkError("personal Agent 的回复格式不对");
@@ -220,6 +233,11 @@ export class LinkStream extends Duplex {
   private sentEnd = false;
   private gotEnd = false;
   private reset = false;
+  /** What this side may still send, and what waits for more room. */
+  private credit = STREAM_WINDOW;
+  private waiting: (() => void) | undefined;
+  /** Bytes that arrived and were not yet given back as room to send. */
+  private owed = 0;
 
   constructor(
     private readonly link: Link,
@@ -240,7 +258,23 @@ export class LinkStream extends Duplex {
   }
 
   override _read() {
-    // Data is pushed as frames arrive; there is no flow control on a stream.
+    // Data is pushed as frames arrive; what reading does is make room for more.
+  }
+
+  override read(size?: number): unknown {
+    const data: unknown = super.read(size);
+    this.giveBack();
+    return data;
+  }
+
+  /** Tell the sender how much was read since it last heard, once that is worth a frame. */
+  private giveBack() {
+    const read = this.owed - this.readableLength;
+    if (!this.link.flow || this.gotEnd || this.destroyed || read < STREAM_WINDOW / 4) return;
+    this.owed -= read;
+    const room = Buffer.alloc(4);
+    room.writeUInt32BE(read);
+    this.link.sendFrames([[WINDOW, this.id, room]], () => {});
   }
 
   override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void) {
@@ -250,9 +284,16 @@ export class LinkStream extends Duplex {
         callback();
         return;
       }
-      this.link.sendFrames([[DATA, this.id, chunk.subarray(at, at + MAX_DATA)]], (error) => {
+      if (this.link.flow && this.credit === 0) {
+        this.waiting = () => next(at);
+        return;
+      }
+      const size = this.link.flow ? Math.min(MAX_DATA, this.credit) : MAX_DATA;
+      const piece = chunk.subarray(at, at + size);
+      this.credit -= piece.length;
+      this.link.sendFrames([[DATA, this.id, piece]], (error) => {
         if (error) callback(error);
-        else next(at + MAX_DATA);
+        else next(at + piece.length);
       });
     };
     next(0);
@@ -268,17 +309,30 @@ export class LinkStream extends Duplex {
     if (!this.reset && !(this.sentEnd && this.gotEnd) && !this.link.closed)
       this.link.sendFrames([[RESET, this.id, Buffer.alloc(0)]], () => {});
     this.link.forget(this.id);
+    this.proceed();
     callback(error);
+  }
+
+  private proceed() {
+    const { waiting } = this;
+    this.waiting = undefined;
+    waiting?.();
   }
 
   /** @internal */
   receive(type: number, data: Buffer) {
     if (type === DATA) {
+      this.owed += data.length;
       this.push(data);
-      // A device reads what it asked for at its own pace; anything else that piles up is cut off.
-      const asked = this.link.opener && this.id % 2 === 1;
+      // Without flow control a device reads what it asked for at its own pace; anything else that piles up is cut off.
+      const asked = !this.link.flow && this.link.opener && this.id % 2 === 1;
       if (!asked && this.readableLength > MAX_STREAM_BUFFER)
         this.link.close(new LinkError("对方发来的数据积压太多，连接已断开"));
+      else this.giveBack();
+    } else if (type === WINDOW) {
+      if (data.length !== 4) return;
+      this.credit += data.readUInt32BE(0);
+      this.proceed();
     } else if (type === END) {
       this.gotEnd = true;
       this.push(null);
@@ -307,6 +361,8 @@ export class Link extends EventEmitter<{
   closed = false;
   /** When the other side last showed it is there: it sent something, or took what had been waiting to go. */
   private heardAt = Date.now();
+  private pings = 0;
+  private pinging: NodeJS.Timeout | undefined;
   /** The other side's static public key. */
   readonly remoteStatic: Buffer;
 
@@ -315,7 +371,9 @@ export class Link extends EventEmitter<{
     transport: Transport,
     readonly opener: boolean,
     reader: MessageReader,
-    pending: Buffer[]
+    pending: Buffer[],
+    /** Both sides keep to stream windows and answer pings. */
+    readonly flow = false
   ) {
     super();
     this.send = transport.send;
@@ -332,17 +390,37 @@ export class Link extends EventEmitter<{
     // Every stream with data to send waits for the same socket.
     socket.setMaxListeners(MAX_STREAMS + 10);
     socket.on("data", (chunk: Buffer) => {
-      this.heardAt = Date.now();
+      this.heard();
       for (const message of reader.push(chunk)) this.onMessage(message);
     });
-    socket.on("drain", () => (this.heardAt = Date.now()));
+    socket.on("drain", () => this.heard());
     socket.on("error", (error) => this.close(error));
     socket.on("close", () => this.close());
+    if (flow) {
+      // Counted rather than timed, so a computer that slept asks first when it wakes.
+      this.pinging = setInterval(() => this.checkThere(), PING_MS);
+      this.pinging.unref();
+    }
     // Whoever gets this link attaches its listeners first, so nothing that came with the handshake is missed.
     setImmediate(() => {
       for (const message of pending) this.onMessage(message);
       socket.resume();
     });
+  }
+
+  private heard() {
+    this.heardAt = Date.now();
+    this.pings = 0;
+  }
+
+  /** A computer that slept or left the network does not say so: ask, and give the link up when nothing comes. */
+  private checkThere() {
+    if (this.quietMs < PING_MS) return;
+    if (this.pings >= MAX_PINGS) this.close(new LinkError("对方没有回应，连接已断开"));
+    else {
+      this.pings += 1;
+      this.sendFrames([[PING, 0, Buffer.alloc(0)]], () => {});
+    }
   }
 
   private onMessage(message: Buffer) {
@@ -370,6 +448,10 @@ export class Link extends EventEmitter<{
         return;
       }
       this.emit("control", control);
+      return;
+    }
+    if (type === PING) {
+      this.sendFrames([[PONG, 0, Buffer.alloc(0)]], () => {});
       return;
     }
     if (type === OPEN) {
@@ -446,6 +528,7 @@ export class Link extends EventEmitter<{
   close(error?: Error, graceful = false) {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.pinging);
     for (const stream of this.streams.values()) stream.destroy(error ?? new LinkError("连接已断开"));
     this.streams.clear();
     if (graceful) endSoon(this.socket);
@@ -495,6 +578,8 @@ export async function acceptLink(
     }
     // The device may have left while the answer was being decided.
     if (socket.destroyed) return undefined;
+    const flow = arrival?.hello.flow === true;
+    if (flow && welcome.state !== "refused") welcome = { ...welcome, flow };
     const { message: reply, transport } = responder.writeSecond(Buffer.from(JSON.stringify(welcome)));
     if (welcome.state === "refused") {
       endSoon(socket, framed(reply));
@@ -502,7 +587,7 @@ export async function acceptLink(
     }
     socket.write(framed(reply));
     if (!arrival) return undefined;
-    return { link: new Link(socket, transport, false, reader, []), arrival, welcome };
+    return { link: new Link(socket, transport, false, reader, [], flow), arrival, welcome };
   } catch (error) {
     socket.destroy();
     if (error instanceof LinkError || error instanceof NoiseError) return undefined;
@@ -548,7 +633,11 @@ export async function dialLink(options: {
       remoteStatic: options.agentKey
     });
     socket.write(
-      framed(initiator.writeFirst(Buffer.from(JSON.stringify({ v: LINK_VERSION, ...options.hello }))))
+      framed(
+        initiator.writeFirst(
+          Buffer.from(JSON.stringify({ v: LINK_VERSION, flow: true, ...options.hello } satisfies Hello))
+        )
+      )
     );
     let answer: { message: Buffer; rest: Buffer[] };
     try {
@@ -562,7 +651,7 @@ export async function dialLink(options: {
     const { payload, transport } = initiator.readSecond(answer.message);
     const welcome = parseWelcome(payload);
     if (welcome.state === "refused") throw new LinkError(welcome.reason);
-    const link = new Link(socket, transport, true, reader, answer.rest);
+    const link = new Link(socket, transport, true, reader, answer.rest, welcome.flow === true);
     if (link.closed) throw new LinkError("连接在握手刚完成时断开了");
     return { link, welcome };
   } catch (error) {

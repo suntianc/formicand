@@ -1,16 +1,34 @@
 const http = require("node:http");
+const { pipeline } = require("node:stream/promises");
 
-/** The backend's routes for a paired Queen; its requests reach nothing outside them. */
+/** The backend's routes for a paired Queen; what she asks herself reaches nothing outside them. */
 const NODE_ROUTES = "/api/node/";
+/** What the owner asks from the window of another of their computers, which Queen passes on. */
+const WINDOW = "/window/";
+/** What a page and a backend say to each other in headers; the session is this window's own. */
+const REQUEST_HEADERS = [
+  "accept",
+  "content-type",
+  "content-length",
+  "range",
+  "if-range",
+  "if-none-match",
+  "x-formicand-history",
+  "x-formicand-detail-revision"
+];
+/** Meant for one connection, not for whoever is behind it. */
+const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding"]);
 /** More than a job's text takes. */
 const MAX_BODY = 256 * 1024;
 /** Shorter than the time Queen waits, so she hears that the backend did not answer. */
 const BACKEND_MS = 10_000;
 
 /**
- * Answers what a paired Queen asks this computer over the link: `/node/…` goes
- * to the selected backend's `/api/node/…` with this window's session, and
- * anything else is refused here.
+ * Answers what comes to this computer over its link to the paired Queen, with
+ * this window's session: `/node/…` is Queen asking, and goes to the selected
+ * backend's `/api/node/…`; `/window/api/…` is the owner at another of their
+ * computers, and goes to the same `/api/…` this window uses. Anything else is
+ * refused here.
  */
 function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS }) {
   const send = (response, status, body) => {
@@ -33,10 +51,45 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
     return Buffer.concat(chunks);
   }
 
+  /** One request of another computer's window, passed both ways as it arrives. */
+  async function answerWindow(request, response, backend) {
+    const path = String(request.url).slice(WINDOW.length - 1);
+    const { origin } = new URL(backend.url);
+    const target = URL.canParse(path, origin) ? new URL(path, origin) : undefined;
+    if (target?.origin !== origin || !target.pathname.startsWith("/api/"))
+      return refuse(response, 404, "没有这个接口");
+    const headers = { "x-formicand-token": backend.token };
+    for (const name of REQUEST_HEADERS)
+      if (request.headers[name] !== undefined) headers[name] = request.headers[name];
+    const outgoing = http.request(target, { method: request.method, headers });
+    // The window that asked has gone, or moved on: the backend need not go on answering.
+    response.once("close", () => outgoing.destroy());
+    const reply = await new Promise((resolve, reject) => {
+      outgoing.once("response", resolve);
+      outgoing.on("error", reject);
+      // A body cut short must not pass for a whole one.
+      request.once("close", () => {
+        if (!request.complete) outgoing.destroy(new Error("请求内容没有传完"));
+      });
+      request.pipe(outgoing);
+      // eslint-disable-next-line no-restricted-syntax -- the page is told that this computer's backend could not be reached; one that left hears nothing
+    }).catch(() => undefined);
+    if (response.destroyed) return;
+    if (!reply) return refuse(response, 502, "没能连上这台电脑的 Formicand 后台");
+    response.writeHead(
+      reply.statusCode,
+      Object.fromEntries(Object.entries(reply.headers).filter(([name]) => !HOP_HEADERS.has(name)))
+    );
+    response.flushHeaders();
+    // eslint-disable-next-line no-restricted-syntax -- either side left part way, and the other sees its stream cut
+    await pipeline(reply, response).catch(() => undefined);
+  }
+
   async function answer(request, response) {
     const path = String(request.url);
     const backend = getBackend();
     if (!backend) return refuse(response, 503, "这台电脑的 Formicand 还没有准备好");
+    if (path.startsWith(WINDOW)) return answerWindow(request, response, backend);
     const target = path.startsWith("/node/") ? new URL(`/api${path}`, backend.url) : undefined;
     // Checked once parsed, as `..` in a path is resolved by then.
     if (!target?.pathname.startsWith(NODE_ROUTES)) return refuse(response, 404, "没有这个接口");

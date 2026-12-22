@@ -39,7 +39,8 @@ export const AGENT_FEATURES = [
   "retry",
   "thinking",
   "search",
-  "device-resources"
+  "device-resources",
+  "computers"
 ] as const;
 
 export type AgentFeature = (typeof AGENT_FEATURES)[number];

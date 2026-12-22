@@ -10,6 +10,7 @@ import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
 import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
+import { controllable, isComputerRequest, passToComputer } from "./computers.js";
 import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
 import { Devices, type Device } from "./devices.js";
@@ -121,7 +122,11 @@ export type ServiceEvent =
   | { type: "devices"; devices: DeviceView[] };
 
 /** A paired device as clients see it. */
-export type DeviceView = Omit<Device, "publicKey"> & { online: boolean };
+export type DeviceView = Omit<Device, "publicKey"> & {
+  online: boolean;
+  /** The owner's other computers can work in it now; an older Formicand has to be upgraded first. */
+  controllable: boolean;
+};
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
@@ -213,6 +218,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
 ];
 
 function deviceMay(request: IncomingMessage): boolean {
+  if (isComputerRequest(request.url)) return true;
   return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
 }
 
@@ -349,7 +355,8 @@ export async function startAgentService(options: {
       ))
     )
       return;
-    if (request.method === "GET" && request.url === "/status") json(response, 200, status);
+    if (device && isComputerRequest(request.url)) await passToComputer(link, request, response);
+    else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "GET" && request.url === "/model") {
       const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
       json(response, 200, { model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
@@ -562,7 +569,10 @@ export async function startAgentService(options: {
           error: error.message,
           ...(error instanceof ModelFieldError ? { field: error.field } : {})
         });
-      else {
+      else if (response.headersSent) {
+        console.error(error);
+        response.destroy();
+      } else {
         console.error(error);
         json(response, 500, { error: error instanceof Error ? error.message : String(error) });
       }
@@ -584,9 +594,11 @@ export async function startAgentService(options: {
   // A computer that comes back is asked at once what it finished meanwhile.
   link.on("presence", () => jobs.look());
   const deviceViews = () =>
-    devices
-      .list()
-      .map(({ publicKey: _key, ...shown }) => ({ ...shown, online: link.linkOf(shown.id) !== undefined }));
+    devices.list().map(({ publicKey: _key, ...shown }) => ({
+      ...shown,
+      online: link.linkOf(shown.id) !== undefined,
+      controllable: controllable(link, shown.id)
+    }));
   const server = await listenControl(address, serve);
   await link.setAddresses([]);
   const refreshAddresses = () =>

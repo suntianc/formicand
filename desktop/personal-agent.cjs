@@ -8,8 +8,15 @@ const { pathToFileURL } = require("node:url");
 /** Requests from the main window under this path go to the paired personal Agent. */
 const PERSONAL_AGENT_PREFIX = "/personal-agent";
 const MAX_BODY = 32 * 1024 * 1024;
-const REQUEST_HEADERS = ["accept", "content-type", "last-event-id"];
-const RESPONSE_HEADERS = ["content-type", "cache-control"];
+const REQUEST_HEADERS = [
+  "accept",
+  "content-type",
+  "last-event-id",
+  "range",
+  "x-formicand-history",
+  "x-formicand-detail-revision"
+];
+const RESPONSE_HEADERS = ["content-type", "cache-control", "content-disposition", "content-range", "etag"];
 const MAX_CODE = 4096;
 /** How long the Agent on this machine has to say it runs, before the pairing dialog opens. */
 const LOCAL_STATUS_MS = 1000;
@@ -551,7 +558,13 @@ function createPersonalAgentHost({
       }
       let response;
       try {
-        response = await reached.exchange({ method: request.method, path: target, headers, body });
+        response = await reached.exchange({
+          method: request.method,
+          path: target,
+          headers,
+          body,
+          signal: request.signal
+        });
       } catch (error) {
         return json(502, `连不上 personal Agent：${error.message}`);
       }
