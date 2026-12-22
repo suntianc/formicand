@@ -9,7 +9,7 @@ import { JsonlEventStore } from "../storage/event-store.js";
 import { id, now } from "../domain/types.js";
 import { mainIsAlive, readHeartbeat } from "./main-heartbeat.js";
 import { clearSleep, readSleep } from "./main-sleep.js";
-import { isCancelledCallback } from "./main-inbox-delivery.js";
+import { isStopRecord } from "./main-inbox-delivery.js";
 import { reportFinishedJobs } from "./job-notices.js";
 
 /**
@@ -187,7 +187,7 @@ export class MainSupervisor {
     // A cancelled Subagent's callback records a stop; it is read with the next
     // turn and never starts one, so it does not bring a Main back either.
     const unread = async () =>
-      (await inbox.list("main")).filter((entry) => entry.state !== "consumed" && !isCancelledCallback(entry));
+      (await inbox.list("main")).filter((entry) => entry.state !== "consumed" && !isStopRecord(entry));
     let pending = await unread();
     // A Main reports the end of the background jobs its Run started. One that
     // ended while no Main was running has nobody else to report it; the report

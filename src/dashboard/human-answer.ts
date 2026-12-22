@@ -22,7 +22,7 @@ export type HumanAnswerPorts = Pick<
 
 // An explicit null skips exactly one preference. Free-form strings remain
 // valid for existing clients. No change proposal accepts the skip protocol.
-function readHumanReply(request: HumanRequest, answer: unknown, parts: unknown) {
+export function readHumanReply(request: HumanRequest, answer: unknown, parts: unknown) {
   if (parts === undefined) {
     if (typeof answer !== "string" || !answer.trim()) throw new RequestInputError("请先选择选项或填写回答");
     return { answer, skipped: [] };

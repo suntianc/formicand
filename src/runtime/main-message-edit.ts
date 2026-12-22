@@ -28,6 +28,7 @@ import {
 import { readQueuedUserTurn } from "./queued-user-turn.js";
 import { HumanRequestStore } from "./human.js";
 import { atomicWrite } from "../storage/atomic-file.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export class MainMessageEditConflict extends Error {
   readonly status = 409;
@@ -304,12 +305,22 @@ export async function firstMainExchange(
 }
 /** What Main last said to the user's latest message, or undefined while it has said nothing yet. */
 export async function latestMainReply(root: string, taskId: string): Promise<string | undefined> {
-  const { session } = await currentMainSession(root, taskId);
-  for (const entry of session?.getBranch().reverse() ?? []) {
-    if (userText(entry) !== undefined) return undefined;
-    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
-    const reply = entry.message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-    if (reply.trim()) return reply.trim();
+  const { file } = await currentMainSessionFile(root, taskId);
+  // Main may be adding to the file right now, and opening it as a session can
+  // write to it. A line still being written does not parse and is left out.
+  const saved = file && (await readFile(file, "utf8").catch(whenMissing("")));
+  if (!saved) return undefined;
+  const { parseSessionEntries } = await import("@earendil-works/pi-coding-agent");
+  const entries = parseSessionEntries(saved).filter((entry) => entry.type !== "session");
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  let entry = entries.at(-1);
+  while (entry && userText(entry) === undefined) {
+    if (entry.type === "message" && entry.message.role === "assistant") {
+      const { content } = entry.message;
+      const reply = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+      if (reply.trim()) return reply.trim();
+    }
+    entry = entry.parentId ? byId.get(entry.parentId) : undefined;
   }
   return undefined;
 }

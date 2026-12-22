@@ -1,18 +1,32 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { createNodeJobs } from "../dist/src/dashboard/node-jobs.js";
 import { handleNodeRequest } from "../dist/src/dashboard/node-routes.js";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
+import { readSleep, writeSleep } from "../dist/src/runtime/main-sleep.js";
+import { InboxStore } from "../dist/src/runtime/scheduler.js";
+import { listJobs } from "../dist/src/tools/jobs.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
+import { killFixtureMain } from "./fixtures/main-processes.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
 // One real backend with a real Main and a local model that follows the last thing it was told.
 let dashboard, model;
-/** Ends the answers held back by a message that says 慢慢来. */
+/** Holds back the answers to 慢慢来 and 先交差. */
 let release = Promise.withResolvers();
+/** Lets them go until the job is in this state. */
+async function letGo(id, state) {
+  release.resolve();
+  const job = await reaches(id, state);
+  release = Promise.withResolvers();
+  return job;
+}
 
 /** A message's own text, without the state the runtime adds for the model. */
 const said = (message) =>
@@ -24,17 +38,38 @@ const said = (message) =>
     .trim();
 const lastSaid = (messages) => messages.map(said).findLast(Boolean) ?? "";
 
+/** What the person last asked, and how many tools have answered since. */
+function toolsUsed(messages) {
+  const at = messages.findLastIndex((message) => message.role === "user" && said(message));
+  return {
+    asked: at < 0 ? "" : said(messages[at]),
+    used: messages.slice(at + 1).filter((message) => message.role === "tool").length
+  };
+}
+const BACKGROUND = [
+  ["grant_capabilities", { longRunning: true, reason: "a long build" }],
+  ["enable_tools", { groups: ["jobs"] }],
+  ["start_job", { command: `"${process.execPath}" -e "setTimeout(() => {}, 120000)"` }]
+].map(([name, args], step) => ({ name, arguments: args, callId: `background-${step}` }));
+
 before(async () => {
   model = await modelProtocolFixture("openai-completions", async (body) => {
     const last = lastSaid(body.messages);
     if (/human\.answer/.test(last)) return { text: `收到答复：${/红色/.test(last) ? "红色" : "没看到"}` };
-    if (/"status":"pending"/.test(last)) return { text: "先做别的，等你答复" };
-    if (/问一下颜色/.test(last))
+    const step = toolsUsed(body.messages);
+    if (/问一下颜色/.test(step.asked) && step.used) return { text: "先做别的，等你答复" };
+    if (/问一下颜色/.test(step.asked))
       return {
         name: "askhuman",
         arguments: { questions: [{ question: "用什么颜色？", required: true, options: ["红色", "蓝色"] }] }
       };
     if (/慢慢来/.test(last)) await release.promise;
+    if (/后台跑着/.test(step.asked) && step.used < BACKGROUND.length) return BACKGROUND[step.used];
+    if (/先交差/.test(step.asked)) {
+      if (step.used === 0) return { name: "finish_task", arguments: { summary: "交差" } };
+      await release.promise;
+      return { text: "总结写完了" };
+    }
     if (/钥匙过期/.test(last)) return { status: 401, error: { message: "Your API key has expired." } };
     return { text: `做完了：${last.split("\n").at(-1)}` };
   });
@@ -78,6 +113,26 @@ async function reaches(id, state) {
     await delay(50);
   }
   throw new Error(`${id} did not become ${state}: ${JSON.stringify(seen)}`);
+}
+async function until(check) {
+  for (let tries = 0; tries < 600; tries += 1) {
+    if (await check()) return;
+    await delay(50);
+  }
+  throw new Error(`timed out: ${check}`);
+}
+const conversation = async (id) => (await conversations()).find((task) => task.taskId.includes(id));
+/** Main has said what it could; what it asked or started may still be open. */
+const turnEnds = async (id) => {
+  const { taskId } = await conversation(id);
+  await until(async () => !(await call(`/api/tasks/${taskId}`)).body.runtime.active);
+};
+const mainDirectory = (task, root = dashboard.workspaceRoot) =>
+  join(root, task.taskId, "runs", task.activeRunId, "agents", "main");
+/** Ends the conversation's Main process, as an idle one ends by itself. */
+async function endMain(task) {
+  await killFixtureMain(JSON.parse(await readFile(join(mainDirectory(task), "process.json"), "utf8")));
+  await until(async () => !(await call(`/api/tasks/${task.taskId}`)).body.runtime.mainRunning);
 }
 const conversations = async () =>
   (await call("/api/tasks")).body.projects.flatMap((project) => project.tasks);
@@ -126,8 +181,8 @@ test("a question reaches Queen and her answer goes back, but a change to confirm
   assert.deepEqual(asking.questions[0].parts[0].options, ["红色", "蓝色"]);
   assert.equal(asking.questions[0].ownerOnly, undefined);
 
-  const task = (await conversations()).find((entry) => entry.taskId.includes(id));
-  const human = new HumanRequestStore(join(dashboard.workspaceRoot));
+  const task = await conversation(id);
+  const human = new HumanRequestStore(dashboard.workspaceRoot);
   const proposal = await human.create({
     taskId: task.taskId,
     runId: task.activeRunId,
@@ -166,30 +221,188 @@ test("stopping ends the turn or drops the open question, and a message starts it
   assert.equal((await node(`/${slow.id}/stop`, {})).status, 200);
   await reaches(slow.id, "stopped");
   assert.equal((await node(`/${slow.id}/stop`, {})).body.state, "stopped");
-  release.resolve();
-  release = Promise.withResolvers();
   await node(`/${slow.id}/message`, { messageId: randomUUID(), message: "接着做" });
   assert.equal((await reaches(slow.id, "done")).reply, "做完了：接着做");
 
   const asking = await started("问一下颜色");
   await reaches(asking.id, "asking");
-  await delay(500);
+  await turnEnds(asking.id);
   await node(`/${asking.id}/stop`, {});
   assert.equal((await reaches(asking.id, "stopped")).questions, undefined);
+});
+
+test("stopping also ends background commands and a set wake, and nothing wakes it again", async () => {
+  const { id } = await started("后台跑着");
+  const task = await conversation(id);
+  const jobs = join(mainDirectory(task), "jobs");
+  await until(async () => (await listJobs({ directory: jobs })).length === 1);
+  await turnEnds(id);
+  assert.equal((await node(`/${id}`)).body.state, "working");
+  const at = new Date();
+  await writeSleep(dashboard.workspaceRoot, task.taskId, {
+    runId: task.activeRunId,
+    reason: "等构建",
+    parkedAt: at.toISOString(),
+    wakeAt: new Date(at.getTime() + 3_600_000).toISOString()
+  });
+  const asked = model.requests.length;
+  assert.equal((await node(`/${id}/stop`, {})).body.state, "stopped");
+  assert.equal((await listJobs({ directory: jobs }))[0].state, "exited");
+  assert.equal(await readSleep(dashboard.workspaceRoot, task.taskId), undefined);
+  await delay(2_000);
+  assert.equal(model.requests.length, asked);
+  assert.equal((await node(`/${id}`)).body.state, "stopped");
+  // What was stopped is told with the next message.
+  await node(`/${id}/message`, { messageId: randomUUID(), message: "接着做" });
+  await reaches(id, "done");
+  assert.match(JSON.stringify(model.requests.at(-1).body.messages), /stopped by the user/);
+});
+
+test("a job is not done before its answer is written", async () => {
+  const { id } = await started("先交差");
+  await until(async () => (await conversation(id)).status === "completed");
+  assert.equal((await node(`/${id}`)).body.state, "working");
+  assert.equal((await letGo(id, "done")).reply, "总结写完了");
+});
+
+test("messages that arrive while Main is starting are all taken", async () => {
+  const { id } = await started("先看看");
+  await reaches(id, "done");
+  await endMain(await conversation(id));
+  const sent = ["第一句", "第二句", "第三句"];
+  const answers = await Promise.all(
+    sent.map((message) => node(`/${id}/message`, { messageId: randomUUID(), message }))
+  );
+  assert.deepEqual(
+    answers.map((answer) => answer.status),
+    [200, 200, 200],
+    JSON.stringify(answers)
+  );
+  await until(() => {
+    const seen = JSON.stringify(model.requests.at(-1).body.messages);
+    return sent.every((message) => seen.includes(message));
+  });
+  await reaches(id, "done");
+});
+
+test("a job whose start was cut short begins when it is sent again", async () => {
+  const sent = await started("慢慢来");
+  await reaches(sent.id, "working");
+  await node(`/${sent.id}/stop`, {});
+  await reaches(sent.id, "stopped");
+  const task = await conversation(sent.id);
+  await endMain(task);
+  // As the backend leaves it when it goes away before handing the message over.
+  await rm(join(mainDirectory(task), "inbox-store.json"));
+  await rm(join(dashboard.workspaceRoot, task.taskId, "sessions"), { recursive: true });
+  assert.equal((await node("", sent)).status, 200);
+  assert.equal((await letGo(sent.id, "done")).reply, "做完了：慢慢来");
+  assert.equal((await conversations()).filter((entry) => entry.taskId.includes(sent.id)).length, 1);
+});
+
+test("a conversation paused at the computer is continued only there", async () => {
+  const { id } = await started("慢慢来");
+  await reaches(id, "working");
+  const { taskId } = await conversation(id);
+  assert.equal((await call(`/api/tasks/${taskId}/action`, { action: "pause" })).status, 200);
+  const refused = await node(`/${id}/message`, { messageId: randomUUID(), message: "继续" });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "job_paused");
+  await letGo(id, "stopped");
+});
+
+test("the first answer to a question stands, and sending it again is no conflict", async () => {
+  const { id } = await started("问一下颜色");
+  const question = (await reaches(id, "asking")).questions[0].id;
+  const { taskId } = await conversation(id);
+  assert.equal(
+    (await call(`/api/tasks/${taskId}/human/${question}/answer`, { parts: ["蓝色"] })).status,
+    200
+  );
+  const late = await node(`/${id}/answer/${question}`, { answers: ["红色"] });
+  assert.equal(late.status, 409);
+  assert.equal(late.body.code, "already_answered");
+  assert.match(late.body.error, /蓝色/);
+  assert.equal((await node(`/${id}/answer/${question}`, { answers: ["蓝色"] })).status, 200);
+  await reaches(id, "done");
+});
+
+test("a project taken off the list gets no work, and damaged records hide no other job", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "fnj-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { project } = (await call("/api/projects", { projectName: "旧项目", projectDirectory: directory }))
+    .body;
+  const old = job("看看", { projectId: project.projectId });
+  await node("", old);
+  await reaches(old.id, "done");
+  const archived = await call(`/api/projects/${project.projectId}/archive`, {});
+  assert.equal(archived.status, 200, JSON.stringify(archived.body));
+  assert.equal(
+    (await node("", job("再看看", { projectId: project.projectId }))).body.code,
+    "project_missing"
+  );
+  const more = await node(`/${old.id}/message`, { messageId: randomUUID(), message: "再看看" });
+  assert.equal(more.body.code, "project_missing");
+
+  const [good, bad] = [await started("好的"), await started("问一下颜色")];
+  await reaches(good.id, "done");
+  await reaches(bad.id, "asking");
+  await turnEnds(bad.id);
+  await node(`/${bad.id}/stop`, {});
+  await reaches(bad.id, "stopped");
+  const task = await conversation(bad.id);
+  await endMain(task);
+  await writeFile(join(mainDirectory(task), "inbox-store.json"), "{");
+  const { jobs } = (await node(`?id=${good.id}&id=${bad.id}`)).body;
+  assert.deepEqual(
+    jobs.map((entry) => entry.state),
+    ["done", "unknown"]
+  );
+});
+
+test("a message Main has just picked up counts as work under way", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "fnj-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const task = { taskId: "queen-lease-test", activeRunId: "run", dispatchedBy: "queen", updatedAt: "" };
+  const jobs = createNodeJobs({
+    locateTask: () => Promise.resolve({ task, workspaceRoot: root, projectId: "p" }),
+    mainTurnActive: () => Promise.resolve(false),
+    mainProcessRunning: () => true
+  });
+  const state = async (status) => {
+    task.status = status;
+    return (await jobs.list(["lease-test"]))[0].state;
+  };
+  assert.equal(await state("waiting"), "stopped");
+  assert.equal(await state("completed"), "done");
+  const inbox = new InboxStore(join(mainDirectory(task, root), "inbox-store.json"));
+  await inbox.enqueue({
+    messageId: "m",
+    recipientAgentId: "main",
+    kind: "human_command",
+    eventId: "e",
+    priority: 1,
+    state: "ready",
+    payload: { type: "human.message", message: "x" },
+    createdAt: new Date().toISOString()
+  });
+  await inbox.leaseMessage("main", "m", 60_000, "reader");
+  assert.equal(await state("waiting"), "working");
+  assert.equal(await state("completed"), "working");
+  await inbox.consume("m");
+  assert.equal(await state("completed"), "done");
 });
 
 test("a message during a turn joins it", async () => {
   const { id } = await started("慢慢来");
   await reaches(id, "working");
-  const run = async () => (await conversations()).find((task) => task.taskId.includes(id)).activeRunId;
+  const run = async () => (await conversation(id)).activeRunId;
   const before = await run();
   assert.equal(
     (await node(`/${id}/message`, { messageId: randomUUID(), message: "顺便改标题" })).status,
     200
   );
-  release.resolve();
-  release = Promise.withResolvers();
-  await reaches(id, "done");
+  await letGo(id, "done");
   assert.match(lastSaid(model.requests.at(-1).body.messages), /顺便改标题/);
   assert.equal(await run(), before);
 });

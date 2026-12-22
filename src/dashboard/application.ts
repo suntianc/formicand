@@ -736,7 +736,7 @@ export function createDashboardApplication(options: {
     taskListItem,
     appendRunEvent
   };
-  routes.nodeJobs = createNodeJobs(routes);
+  routes.nodeJobs = createNodeJobs({ ...routes, mainProcessRunning: runs.mainProcessRunning });
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);

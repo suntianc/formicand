@@ -12,7 +12,7 @@ import { watchFiles, type StopWatching } from "../../dist/src/runtime/file-watch
 import {
   MainInboxDelivery,
   extractInboxReceipts,
-  isCancelledCallback,
+  isStopRecord,
   selectDurableAckEntries,
   type MainControlType
 } from "../../dist/src/runtime/main-inbox-delivery.js";
@@ -138,7 +138,7 @@ export function registerMainLifecycle(
       if (message.kind === "human_command" && payload?.type === "human.message")
         return payload.initial === true;
       // A cancelled Subagent's callback never starts a turn.
-      if (isCancelledCallback(message)) continue;
+      if (isStopRecord(message)) continue;
       return true;
     }
     return false;
