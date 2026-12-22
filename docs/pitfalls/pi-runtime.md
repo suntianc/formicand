@@ -5,7 +5,7 @@
 - **Trigger：** 升级 `@earendil-works/pi-coding-agent`、`pi-ai`、`pi-agent-core`，或调整启动器 `scripts/start-pi-runtime.mjs` 的参数。
 - **What happens：** Pi 的默认设置会影响模型能看到的 MCP 工具，也会影响进程空闲时是否发起缓存预热请求。
 - **Confirm：** 用 `node scripts/test.mjs --skip-build --file test/p46-pi-upgrade-pi.test.js` 对比请求结构、工具表与系统提示段落和冻结基线 `test/fixtures/p46-pi-upgrade-baseline.json`；逐条阅读 `node_modules/@earendil-works/pi-coding-agent/CHANGELOG.md` 两个版本之间的条目，找出「默认」变化。
-- **Avoid：** 核对 Main 从 Formicand 配置加载的 MCP 服务，以及子代理在未配置服务时收到的 `--no-mcp`。Main 和子代理都通过 `cache_warming_decision` 返回 `stop` 关闭缓存预热。
+- **Avoid：** 核对 Maestro 从 Formicand 配置加载的 MCP 服务，以及子代理在未配置服务时收到的 `--no-mcp`。Maestro 和子代理都通过 `cache_warming_decision` 返回 `stop` 关闭缓存预热。
 - **Sources：** 2026-11-13《P4.6 Pi 升级与回滚》。
 
 ## 升级后 shell 策略哈希与深路径导入失效
@@ -27,7 +27,7 @@
 ## 依赖文件事件送达消息或唤醒
 
 - **Trigger：** 让 Pi 进程靠文件监听（FSEvents / `fs.watch`）得知收件箱新消息或被唤醒。
-- **What happens：** 本机 `fseventsd` 长期约 100% CPU 时，文件事件迟到或丢失是常态，空闲的 Main 或子代理收不到消息，测试偶发超时。
+- **What happens：** 本机 `fseventsd` 长期约 100% CPU 时，文件事件迟到或丢失是常态，空闲的 Maestro 或子代理收不到消息，测试偶发超时。
 - **Confirm：** `ps -Ao pcpu,command -r | head` 看 `fseventsd` 占用；关闭文件监听（`FORMICAND_DISABLE_FILE_WATCH=1`）后相关真实进程测试仍应通过。
 - **Avoid：** 送达以回合边界重读收件箱（`turn_end`）和写入方直接唤醒（`src/runtime/agent-wake.ts`，`FORMICAND_WAKE_ENDPOINT`）为准，文件监听只作补充；不要新增只靠文件事件的路径。
 - **Sources：** 2026-11-16《P4.6 子代理独立进程》。
@@ -43,7 +43,7 @@
 ## 在 `agent_end` 里结束常驻进程
 
 - **Trigger：** 在 Pi 扩展的 `agent_end` 处理里按「这次回复出错」调用 `ctx.shutdown()`，或做别的只该在回合最终结束时做的收尾。
-- **What happens：** Pi 每次自动重试前也会发 `agent_end`，扩展收到的事件里没有 `willRetry`。`ctx.shutdown()` 要等会话空闲才执行，所以重试成功、回合结束后进程随即退出：常驻 Main 在回合结束约 0.1 秒后退出，之后到达的合入通知没人读。
+- **What happens：** Pi 每次自动重试前也会发 `agent_end`，扩展收到的事件里没有 `willRetry`。`ctx.shutdown()` 要等会话空闲才执行，所以重试成功、回合结束后进程随即退出：常驻 Maestro 在回合结束约 0.1 秒后退出，之后到达的合入通知没人读。
 - **Confirm：** 同一回合有过模型重试，且 `run_events.jsonl` 里 `main.run_completed` 与 `reason: idle` 的 `main.run_stopped` 只差零点几秒。`test/p46-main-resident-pi.test.js` 的「Pi retries after a transient failure」用例复现这种情况。
 - **Avoid：** 依赖最终结果的收尾放在 `agent_settled`，它在全部重试结束后只发一次；`agent_end` 只做每次尝试都成立的事。
 - **Sources：** 2026-12-18 合入通知丢失排查。
