@@ -170,6 +170,8 @@ export function createNodeJobs(
   const starting = new Map<string, Promise<void>>();
   /** Why a job that is being sent could not start, for the answer to that. */
   const refusals = new Map<string, unknown>();
+  /** Conversations being stopped: no new job goes there meanwhile. */
+  const stopping = new Set<string>();
 
   function jobId(id: unknown): string {
     if (typeof id !== "string" || !JOB_ID.test(id)) throw new RequestInputError("活的编号不合法");
@@ -253,6 +255,7 @@ export function createNodeJobs(
     const { projectId, title, ended } = record;
     const job = { id, projectId, title };
     if (ended) return { ...job, state: "done", updatedAt: ended.at };
+    if (record.dropped) return { ...job, state: "stopped", updatedAt: record.at };
     const task: TaskRecord | undefined = location?.task;
     const open =
       location && task && ["running", "waiting"].includes(task.status)
@@ -261,7 +264,7 @@ export function createNodeJobs(
     const waiting = inLine ?? (task && (await saidInLine(task.taskId)));
     const state = location
       ? await stateOf(location, open.length > 0, waiting)
-      : (waiting?.state ?? (record.dropped ? "stopped" : "starting"));
+      : (waiting?.state ?? "starting");
     const error = waiting?.lastError ?? task?.lastError;
     return {
       ...job,
@@ -365,12 +368,14 @@ export function createNodeJobs(
       if (
         !over ||
         !reply ||
+        stopping.has(taskId) ||
         !(await ports.mainCapacity.assign(requestId, { taskId, sessionId: taskId })) ||
         !(await ports.closeIdleMain(taskId))
       )
         continue;
       const before = jobs.get(resident.jobId);
-      if (before) before.ended = { messageId: reply, at: task.updatedAt, goal: task.goal };
+      // It is not what ended here if it was called off before it began.
+      if (before?.taskId === taskId) before.ended = { messageId: reply, at: task.updatedAt, goal: task.goal };
       resident.jobId = id;
       record.taskId = taskId;
       return { taskId, opened: false };
@@ -424,9 +429,7 @@ export function createNodeJobs(
         await save();
         const { task, store } = await ports.locateTask(taskId);
         // A name the person gave the conversation stays; that of a job goes with it.
-        const named = [...kept.jobs.values()].some(
-          (job) => job.taskId === taskId && job.title === task.title
-        );
+        const named = [...kept.jobs.values()].some((job) => job.title === task.title);
         const title = task.title && !named ? task.title : record.title;
         try {
           await store.updateTask(taskId, { goal: goalOf(prompt), title, slotKind: "regular" });
@@ -659,32 +662,56 @@ export function createNodeJobs(
     return seen(id);
   }
 
+  /** Call a job off if it has not begun; whether it had not. */
+  async function callOff(id: string, record: JobRecord): Promise<boolean> {
+    if (record.taskId) {
+      const inLine = await ports.mainCapacity.waitingFor(requestOf(id));
+      if (!inLine || (await conversation(record.taskId))?.task.activeRunId === runOf(id)) return false;
+      delete record.taskId;
+    }
+    record.dropped = true;
+    return true;
+  }
+
+  /**
+   * Take a job that was called off, or whose start came to nothing, out of
+   * line. One that is just being started leaves by itself, or comes back as
+   * failed or to be tried again and is taken out then.
+   */
+  async function leaveLine(id: string): Promise<void> {
+    const requestId = requestOf(id);
+    while (!(await ports.mainCapacity.cancelRequest(requestId)))
+      if (await ports.mainCapacity.waitingFor(requestId)) await delay(20);
+      else return;
+  }
+
   /**
    * Stop what is under way or in line: the turn, what it handed off, its background
    * commands and a wake it set itself. Queen has no other way to end those.
    * A merge check already running in the backend goes to its end; until its
    * result is in, the job is still `working`.
-   *
-   * No job starts meanwhile, so what is stopped in the conversation is this
-   * job's, and one whose start was under way has begun.
    */
   async function stop(id: string): Promise<NodeJob> {
     await settled(id);
-    await board.change(async ({ jobs }) => {
-      await required(id);
+    // Decided between starts, so a job is stopped either before it begins or once it has. Stopping
+    // itself takes a while and holds up no other job.
+    const location = await board.change(async ({ jobs }) => {
+      const found = await required(id);
       const record = jobs.get(id)!;
-      const inLine = await ports.mainCapacity.waitingFor(requestOf(id));
-      await ports.mainCapacity.cancelRequest(requestOf(id));
-      const location = record.taskId ? await conversation(record.taskId) : undefined;
-      if (!location || (inLine && location.task.activeRunId !== runOf(id))) {
-        record.dropped = true;
-        delete record.taskId;
-        return;
-      }
       // One that is over, in a conversation that has gone on with another, has nothing to stop.
-      if (record.ended) return;
-      const { taskId } = location.task;
-      requireNotPaused(location);
+      if (record.ended || (await callOff(id, record))) return undefined;
+      const current = found.location ?? (await ports.locateTask(record.taskId!));
+      requireNotPaused(current);
+      stopping.add(current.task.taskId);
+      return current;
+    });
+    if (!location) {
+      if ((await board.job(id))?.dropped) await leaveLine(id);
+      return seen(id);
+    }
+    const { taskId } = location.task;
+    try {
+      await leaveLine(id);
       const until = Date.now() + TURN_END_MS;
       // What was said since may be in line, or just starting.
       while (Date.now() < until && (await saidInLine(taskId))?.state === "starting") await delay(50);
@@ -697,7 +724,9 @@ export function createNodeJobs(
       const main = mainFiles(await ports.locateTask(taskId));
       if (main) await stopJobs({ directory: main.jobsDirectory });
       ports.computer.finishTask(taskId);
-    });
+    } finally {
+      stopping.delete(taskId);
+    }
     return seen(id);
   }
 
@@ -706,17 +735,20 @@ export function createNodeJobs(
    * its conversations are let go, since a job that is starting may hold one.
    */
   async function leaveProject(projectId: string, { deleted }: { deleted: boolean }): Promise<void> {
-    await board.change(async ({ jobs, residents }) => {
-      await ports.mainCapacity.cancelProject(projectId);
+    const calledOff = await board.change(async ({ jobs, residents }) => {
+      const off: string[] = [];
       for (const [id, record] of jobs) {
         if (record.projectId !== projectId) continue;
+        if (!record.ended && (await callOff(id, record))) off.push(id);
         if (deleted) jobs.delete(id);
-        else if (!record.taskId) record.dropped = true;
       }
       if (deleted)
         for (const resident of residents.filter((each) => each.projectId === projectId))
           residents.splice(residents.indexOf(resident), 1);
+      return off;
     });
+    await ports.mainCapacity.cancelProject(projectId);
+    for (const id of calledOff) await leaveLine(id);
   }
 
   return { list, read, start, message, answer, stop, take, leaveProject };

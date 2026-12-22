@@ -7,6 +7,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createMainCapacityService } from "../dist/src/dashboard/main-capacity-service.js";
 import { createNodeJobs } from "../dist/src/dashboard/node-jobs.js";
 import { UnknownTaskError } from "../dist/src/dashboard/workspace-directory.js";
+import { lastEndingReply } from "../dist/src/runtime/main-message-edit.js";
 import { ProjectDataUnavailableError } from "../dist/src/domain/project-ledger.js";
 import { MainCapacityStore } from "../dist/src/storage/main-capacity-store.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
@@ -19,7 +20,7 @@ async function desk(t, settings = { resident: 1, continuation: 1 }) {
   const root = await mkdtemp(join(tmpdir(), "fnjs-"));
   const store = new LocalWorkspaceStore(root);
   const path = join(root, "node-jobs.json");
-  const at = { launching: () => {}, openWork: () => false, listed: true };
+  const at = { launching: () => {}, stopping: () => {}, openWork: () => false, listed: true };
   const stopped = [];
   const locateTask = async (taskId) => {
     const task = (await store.listTasks()).find((each) => each.taskId === taskId);
@@ -68,6 +69,7 @@ async function desk(t, settings = { resident: 1, continuation: 1 }) {
       },
       stopTask: async (taskId) => {
         stopped.push(taskId);
+        await at.stopping(taskId);
         await store.transitionTask(taskId, "waiting", { reason: "stopped" });
         await release(taskId);
       }
@@ -120,6 +122,40 @@ async function desk(t, settings = { resident: 1, continuation: 1 }) {
       await said(taskId, text);
       await store.transitionTask(taskId, "completed", { completion: { signal: "completed" } });
       await release(taskId);
+    },
+    /** The backend goes away in the middle of starting a job in this conversation; `written` when the board has it. */
+    async interrupted(id, taskId, written = false) {
+      await backend.mainCapacity.stop();
+      await new MainCapacityStore(join(root, "main-capacity", "state.json")).update((saved) => {
+        saved.queue.push({
+          requestId: `queen-${id}`,
+          projectId: "p",
+          taskId,
+          sessionId: taskId,
+          runId: `main-${id}`,
+          kind: "regular",
+          host: "elsewhere",
+          resume: false,
+          prompt: `做 ${id}`,
+          submission: { body: `做 ${id}` },
+          origin: "http",
+          enqueuedAt: new Date().toISOString(),
+          state: "starting"
+        });
+      });
+      const board = JSON.parse(await readFile(path, "utf8"));
+      board.jobs[id] = { projectId: "p", title: `活 ${id}`, at: new Date().toISOString() };
+      if (written) {
+        const resident = board.residents.find((each) => each.taskId === taskId);
+        board.jobs[resident.jobId].ended = {
+          messageId: await lastEndingReply(root, taskId),
+          at: "",
+          goal: ""
+        };
+        board.jobs[id].taskId = taskId;
+        resident.jobId = id;
+      }
+      await writeFile(path, JSON.stringify(board));
     },
     async restart() {
       await backend.mainCapacity.stop();
@@ -227,32 +263,8 @@ test("a start cut short after its conversation was chosen goes there again", asy
   await f.finish("queen-number-a", "甲做完了");
   await f.store.updateTask("queen-number-a", { title: "活 number-a" });
   // The backend went away between naming the conversation and writing the job down there.
-  const { state, mainCapacity } = f;
-  await mainCapacity.stop();
-  const path = join(f.root, "main-capacity", "state.json");
-  await new MainCapacityStore(path).update((saved) => {
-    const named = {
-      requestId: "queen-number-b",
-      projectId: "p",
-      taskId: "queen-number-a",
-      sessionId: "queen-number-a"
-    };
-    saved.queue.push({
-      ...named,
-      runId: "main-number-b",
-      kind: "regular",
-      host: "elsewhere",
-      resume: false,
-      prompt: "做 b",
-      submission: { body: "做 b" },
-      origin: "http",
-      enqueuedAt: new Date().toISOString(),
-      state: "starting"
-    });
-  });
-  const board = await f.board();
-  board.jobs["number-b"] = { projectId: "p", title: "活 number-b", at: new Date().toISOString() };
-  await writeFile(join(f.root, "node-jobs.json"), JSON.stringify(board));
+  const { state } = f;
+  await f.interrupted("number-b", "queen-number-a");
   await f.restart();
   // Until it is there, the one before is still what it was.
   assert.equal((await f.jobs.read("number-a")).state, "done");
@@ -279,6 +291,62 @@ test("a job in line for a project that goes away is stopped, or gone with it", a
   await f.jobs.leaveProject("p", { deleted: true });
   assert.deepEqual(await f.jobs.list(["number-a", "number-b"]), []);
   assert.deepEqual(await f.board(), { version: 1, jobs: {}, residents: [] });
+});
+
+test("several jobs are stopped at the same time", async (t) => {
+  const f = await desk(t, { resident: 3, continuation: 1 });
+  const ids = ["number-a", "number-b", "number-c"];
+  for (const id of ids) await f.send(id);
+  assert.equal((await f.send("number-d")).state, "queued");
+  const all = Promise.withResolvers();
+  f.at.stopping = () => {
+    if (f.stopped.length === ids.length) all.resolve();
+    return all.promise;
+  };
+  const stopped = await Promise.all([...ids, "number-d"].map((id) => f.jobs.stop(id)));
+  assert.deepEqual(
+    stopped.map((job) => job.state),
+    ["stopped", "stopped", "stopped", "stopped"]
+  );
+  const { slots, queue } = await f.state();
+  assert.deepEqual([slots, queue], [[], []]);
+});
+
+test("a job called off while it waits to go on after a restart never counts as done", async (t) => {
+  const f = await desk(t);
+  await f.send("number-a");
+  await f.finish("queen-number-a", "甲做完了");
+  await f.interrupted("number-b", "queen-number-a", true);
+  // Nothing starts it again yet: the project data is away.
+  f.at.listed = false;
+  await f.restart();
+  assert.equal((await f.jobs.stop("number-b")).state, "stopped");
+  assert.deepEqual((await f.state()).queue, []);
+  f.at.listed = true;
+  await f.send("number-c");
+  assert.equal((await f.board()).jobs["number-c"].taskId, "queen-number-a");
+  assert.equal((await f.jobs.read("number-b")).state, "stopped");
+  assert.equal((await f.jobs.read("number-a")).reply, "甲做完了");
+});
+
+test("a project put away as a job for it starts leaves nothing in line", async (t) => {
+  const f = await desk(t);
+  await f.send("number-a");
+  await f.finish("queen-number-a");
+  await f.interrupted("number-b", "queen-number-a", true);
+  f.at.listed = false;
+  const { jobs } = f;
+  await f.restart();
+  assert.ok(jobs !== f.jobs);
+  await f.jobs.leaveProject("p", { deleted: false });
+  assert.equal((await f.jobs.read("number-b")).state, "stopped");
+  assert.equal((await f.jobs.read("number-a")).state, "done");
+  // One whose start is refused at that very moment.
+  const refused = f.send("number-c").catch((error) => error);
+  await f.jobs.leaveProject("p", { deleted: true });
+  assert.match((await refused).message, /没有这个项目|没有这件活/);
+  await until(async () => (await f.state()).queue.length === 0);
+  assert.deepEqual((await f.state()).slots, []);
 });
 
 test("a long line of new jobs leaves room for what goes on, and failed ones take none", async (t) => {

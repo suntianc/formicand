@@ -390,7 +390,8 @@ test(
       modelEndpoint: local.base,
       model: "fixture-model",
       defaultProject: false,
-      env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "60000" },
+      // The regular check would take the slot from a Maestro that only waits for an answer before the stop does.
+      env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "60000", FORMICAND_MAIN_CAPACITY_TICK_MS: "60000" },
       config: { mainCapacity: { resident: 1, continuation: 0 } }
     });
     t.after(() => dashboard.stop());
