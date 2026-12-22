@@ -70,7 +70,7 @@ export async function pairComputers(
     }
     if (path === "/brain/history") return json(outgoing, { events: history });
     const job = /^\/jobs\/([^/]+)\/reply$/.exec(path)?.[1];
-    if (job) return json(outgoing, { reply: replies[job] });
+    if (job) return json(outgoing, { reply: await replies[job] });
     if (path === "/brain/preview")
       return json(outgoing, { type: "text", text: `读到 ${url.searchParams.get("path")}`, lines: 1 });
     if (path === "/profile") return json(outgoing, { avatar: "queen", instructions: "" });

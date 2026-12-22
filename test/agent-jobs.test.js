@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -105,6 +105,7 @@ async function jobsSide(t) {
     client,
     connect,
     devices: queen.devices,
+    home: queen.home,
     answerWith: (handler) => (respond = handler),
     pass: (ms) => (clock += ms),
     send: (message, more = {}) =>
@@ -774,6 +775,7 @@ test("the owner's page follows a job from its sending on, and reads its reply wi
   );
   assert.equal(Date.parse(card.steps[3].at) - Date.parse(card.steps[2].at), MINUTE);
   assert.equal(card.taskId, "task-1");
+  assert.equal(card.since, card.steps[1].at, "the question in the middle does not start it anew");
   assert.deepEqual(seen.at(-1), card);
   for (const field of ["message", "open", "told", "toldQuestions"]) assert.ok(!(field in card));
   // Queen still hears the end, though the owner read it first.
@@ -789,4 +791,71 @@ test("the owner's page follows a job from its sending on, and reads its reply wi
   await assert.rejects(side.send("送不到的"), /没有这个项目/);
   assert.equal(seen.at(-1).state, "gone from the list");
   assert.equal(side.jobs.cards().length, 1);
+});
+
+test("a job first seen asking still says when its work began, and counts anew after an end", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  const card = () => side.jobs.cards()[0];
+  Object.assign(entry, { state: "done", reply: "好了" });
+  await side.until(() => card().state === "done", "the first end");
+  side.answerWith(({ path }, reply) => {
+    if (!path.endsWith("/message")) return false;
+    entry.state = "queued";
+    entry.position = 1;
+    reply(200, entry);
+    return true;
+  });
+  side.pass(MINUTE);
+  await side.jobs.message(job.id, { message: "还有一处" });
+  assert.equal(card().since, undefined, "in line, it is not being worked on");
+  side.pass(MINUTE);
+  delete entry.position;
+  Object.assign(entry, { state: "asking", questions: [{ id: "q", parts: [{ question: "哪一处？" }] }] });
+  await side.until(() => card().state === "asking", "the question");
+  const { since } = card();
+  assert.equal(since, card().updatedAt);
+  side.answerWith(({ path }, reply) => {
+    if (!path.includes("/answer/")) return false;
+    delete entry.questions;
+    entry.state = "working";
+    reply(200, entry);
+    return true;
+  });
+  side.pass(MINUTE);
+  await side.jobs.answer(job.id, { question: "q", answers: ["这一处"] });
+  assert.equal(card().since, since);
+});
+
+test("a computer the owner removes takes its jobs out of what waits", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  Object.assign(side.has.get(job.id), {
+    state: "asking",
+    questions: [{ id: "q", parts: [{ question: "颜色？" }] }]
+  });
+  await side.until(() => side.told.length === 1, "the question");
+  await side.devices.remove(side.computer);
+  await side.until(() => side.jobs.cards()[0].state === "unpaired", "removed");
+  const [card] = side.jobs.cards();
+  assert.equal(card.questions, undefined);
+  assert.equal(card.steps.at(-1).what, "unpaired");
+  side.jobs.look();
+  await side.jobs.close();
+  assert.equal(side.told.length, 1, "the owner did it, so Queen has nothing to report");
+});
+
+test("jobs kept before their course was are read with what is known of them", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  await side.jobs.close();
+  const file = join(side.home, "jobs.json");
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  for (const kept of saved.jobs) delete kept.steps;
+  await writeFile(file, JSON.stringify(saved));
+  const reopened = await side.open();
+  assert.deepEqual(reopened.cards()[0].steps, [{ at: job.createdAt, what: "sent" }]);
+  await writeFile(file, JSON.stringify({ jobs: [{ id: "x" }] }));
+  await assert.rejects(side.open(), /记录损坏/);
 });

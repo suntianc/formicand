@@ -115,8 +115,9 @@ export function createQueenSide({
           name,
           entries
             .map((file) => {
-              const { attrs } = cardAction(file, true);
-              return `<button class="queen-side-row queen-output" title="${esc(file.name)}" data-view-key="file:${esc(file.path)}" ${attrs}>${fileSymbol(file)}<span class="queen-job-copy"><strong>${esc(file.name)}</strong><small>${esc(formatArtifactSize(file.size))}</small></span><span class="queen-side-meta">${esc(clock(file.at, name))}</span></button>`;
+              const { tag, attrs } = cardAction(file, true);
+              const hint = file.path ? file.name : ui("超过 20 MB，请到 Queen 所在的电脑上打开");
+              return `<${tag} class="queen-side-row queen-output" title="${esc(hint)}" data-view-key="file:${esc(file.path ?? file.name)}" ${attrs}>${fileSymbol(file)}<span class="queen-job-copy"><strong>${esc(file.name)}</strong><small>${esc(formatArtifactSize(file.size))}</small></span><span class="queen-side-meta">${esc(clock(file.at, name))}</span></${tag}>`;
             })
             .join("")
         )
@@ -260,13 +261,17 @@ export function createQueenSide({
     const job = mine && jobs.get(mine.id);
     // What an offline computer said last cannot be asked for; what was read stays.
     if (!job || away(job)) return;
+    // How the job stood when it was asked; a later question's answer is the one that counts.
+    mine.readAt = job.updatedAt;
+    const reading = (mine.reading = {});
+    const current = () => mine === detail && mine.reading === reading;
     try {
       const { reply } = await request(`/jobs/${encodeURIComponent(job.id)}/reply`);
-      if (mine !== detail) return;
+      if (!current()) return;
       detail.reply = reply ?? "";
       detail.error = "";
     } catch (error) {
-      if (mine !== detail) return;
+      if (!current()) return;
       // One that has been read stays; it is read again soon.
       if (!detail.reply) detail.error = error.message;
     }
@@ -279,6 +284,11 @@ export function createQueenSide({
     const open = isOpen();
     const job = open && detail && jobs.get(detail.id);
     replies.setActive(Boolean(job) && jobStage(job) !== "ended");
+    if (job) {
+      // Read anew once it stands otherwise than when it was read, or its computer is back.
+      if (away(job)) detail.readAt = undefined;
+      else if (detail.readAt !== job.updatedAt) void readReply();
+    }
     ticks.setActive(open && [...jobs.values()].some((entry) => jobStage(entry) === "running"));
   }
 
@@ -290,8 +300,6 @@ export function createQueenSide({
     else setOpen(true);
     body.scrollTop = 0;
     head.querySelector("[data-queen-back]")?.focus({ preventScroll: true });
-    // One under way is read by the poll, which has just started.
-    if (jobStage(jobs.get(id)) === "ended") void readReply();
   }
   function back() {
     const { id, back: top } = detail;
@@ -342,11 +350,8 @@ export function createQueenSide({
     /** Take one of her events; answers whether the jobs changed. */
     event(value) {
       if (value.type === "jobs") jobs = new Map(value.jobs.map((job) => [job.id, job]));
-      else if (value.type === "job") {
-        const before = jobs.get(value.job.id);
-        jobs.set(value.job.id, value.job);
-        if (detail?.id === value.job.id && before?.updatedAt !== value.job.updatedAt) void readReply();
-      } else if (value.type === "job-gone") jobs.delete(value.job);
+      else if (value.type === "job") jobs.set(value.job.id, value.job);
+      else if (value.type === "job-gone") jobs.delete(value.job);
       else if (value.type === "outputs") outputs = value.outputs;
       else return false;
       paint();

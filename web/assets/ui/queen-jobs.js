@@ -22,24 +22,14 @@ const ENDED = {
   failed: "没做完",
   stopped: "已停止",
   undelivered: "没送到",
-  gone: "会话已删除"
+  gone: "会话已删除",
+  unpaired: "电脑已移除"
 };
 
-/**
- * How long a job has been worked on, or took the last time: from when it was
- * taken up after its sending, its wait in line or its last end. A question in
- * the middle does not start it anew.
- */
+/** How long a job has been worked on, or took the last time; "" for one never taken up. */
 export function jobDuration(job, now = Date.now()) {
-  if (!job.steps.some((step) => step.what === "working")) return "";
-  let at = job.createdAt;
-  let anew = false;
-  for (const step of job.steps) {
-    const breaks = ["sent", "queued"].includes(step.what) || Object.hasOwn(ENDED, step.what);
-    if (anew && !breaks) ({ at } = step);
-    anew = breaks;
-  }
-  return minutes((jobStage(job) === "ended" ? Date.parse(job.updatedAt) : now) - Date.parse(at));
+  if (!job.since) return "";
+  return minutes((jobStage(job) === "ended" ? Date.parse(job.updatedAt) : now) - Date.parse(job.since));
 }
 
 const time = (at) => replyTime(Date.parse(at)).short;
@@ -52,8 +42,9 @@ export function jobStatus(job, { away = false, now = Date.now() } = {}) {
   if (job.state === "sending") return ui("正在送达");
   if (job.state === "queued") return job.position ? ui`排队第 ${job.position}` : ui("排队中");
   if (job.state === "unknown") return ui("读不到状态");
+  if (job.state === "starting") return ui("正在开始");
   const took = jobDuration(job, now);
-  return took ? ui`进行中 · ${took}` : ui("正在开始");
+  return took ? ui`进行中 · ${took}` : ui("进行中");
 }
 
 /** The same at the end of a narrow row, where the mark before it already says which kind it is. */
@@ -78,7 +69,7 @@ export function jobMark(job, { away = false } = {}) {
         ? icon("circle-check")
         : ["failed", "undelivered"].includes(job.state)
           ? icon("circle-alert")
-          : ["stopped", "gone"].includes(job.state)
+          : ["stopped", "gone", "unpaired"].includes(job.state)
             ? icon("ban")
             : job.state === "queued" || job.state === "unknown" || away
               ? icon("clock")
@@ -125,7 +116,7 @@ export function jobCourse(job, { away = false } = {}) {
       const failed = ["failed", "undelivered"].includes(step.what);
       const mark = now
         ? jobMark(job, { away })
-        : `<span class="queen-job-mark ${failed ? "is-failed" : "is-past"}" aria-hidden="true">${icon(failed ? "circle-alert" : ["stopped", "gone"].includes(step.what) ? "ban" : "check")}</span>`;
+        : `<span class="queen-job-mark ${failed ? "is-failed" : "is-past"}" aria-hidden="true">${icon(failed ? "circle-alert" : ["stopped", "gone", "unpaired"].includes(step.what) ? "ban" : "check")}</span>`;
       return `<li data-view-key="step:${esc(step.at)}:${index}"${now ? ' aria-current="step"' : ""}>${mark}<span><strong>${esc(stepLine(step, job, index === first))}</strong><time datetime="${esc(step.at)}">${esc(time(step.at))}</time></span></li>`;
     })
     .join("")}</ol>`;

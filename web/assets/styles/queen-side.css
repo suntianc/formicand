@@ -397,7 +397,10 @@
   text-align: left;
   cursor: pointer;
 }
-.queen-side-row:hover {
+span.queen-side-row {
+  cursor: default;
+}
+button.queen-side-row:hover {
   background: var(--color-surface-3);
 }
 .queen-side-meta,

@@ -190,6 +190,8 @@ export default {
   没做完: "Not finished",
   没送到: "Not delivered",
   会话已删除: "Session deleted",
+  电脑已移除: "Computer removed",
+  "超过 20 MB，请到 Queen 所在的电脑上打开": "Over 20 MB. Open it on the computer Queen runs on.",
   电脑不在线: "Computer offline",
   正在送达: "Sending",
   排队第: "In line, no.",

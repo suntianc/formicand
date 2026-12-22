@@ -311,6 +311,7 @@ export async function startAgentService(options: {
   brain.on("event", (event) => {
     if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
       computer.finishTask(BRAIN_TASK);
+    if (event.type === "message" || event.type === "retry") outputs.began(event.id, event.at);
     if (event.type === "settled")
       outputs
         .settled(brain.history(), event.id, event.at)

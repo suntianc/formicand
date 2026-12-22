@@ -35,6 +35,8 @@ export function createComputerQuotas({ panel, client, showToast }) {
   /** By device id: `{ settings, used, queued }` as it last said, and the numbers being changed. */
   const known = new Map();
   const drafts = new Map();
+  /** Goes up with each change by device id, so an answer from before one is dropped. */
+  const changes = new Map();
   let expanded = null;
   let listed = [];
 
@@ -56,10 +58,14 @@ export function createComputerQuotas({ panel, client, showToast }) {
       listed.map(async (id) => {
         // What is being changed stands until it is saved.
         if (drafts.has(id)) return;
+        const before = changes.get(id);
+        const overtaken = () => changes.get(id) !== before;
         try {
           const answer = await client.request(path(id));
-          if (!drafts.has(id)) take(id, answer);
+          if (overtaken()) return;
+          take(id, answer);
         } catch (error) {
+          if (overtaken()) return;
           console.warn("没能读到这台电脑的名额", error);
           known.delete(id);
         }
@@ -107,6 +113,7 @@ export function createComputerQuotas({ panel, client, showToast }) {
     clearTimeout(draft.timer);
     draft.timer = setTimeout(() => void save(id, draft), SAVE_MS);
     drafts.set(id, draft);
+    changes.set(id, (changes.get(id) ?? 0) + 1);
     paint(id);
   }
 

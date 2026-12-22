@@ -16,24 +16,17 @@ const job = (state, steps, more = {}) => ({
 });
 const at = (minutes, what, text) => ({ at: ago(minutes), what, text });
 
-test("a job's time runs from when it was taken up, not from its sending, its wait or an earlier end", () => {
-  const sent = [at(90, "sent"), at(80, "queued"), at(62, "working")];
-  assert.equal(jobDuration(job("working", sent), NOW), "1 小时 2 分钟");
-  // Its question and the answer are part of the same stretch.
-  const asked = [...sent, at(40, "asking", "颜色？"), at(30, "answered", "红")];
-  assert.equal(jobDuration(job("working", asked), NOW), "1 小时 2 分钟");
-  assert.equal(jobDuration(job("done", [...asked, at(2, "done")]), NOW), "1 小时");
-  // Gone on with after an end, it counts anew.
-  const again = [...asked, at(20, "done"), at(9, "message", "还有一处")];
-  assert.equal(jobDuration(job("working", again), NOW), "9 分钟");
-  assert.equal(jobDuration(job("done", [...again, at(5, "done")]), NOW), "4 分钟");
-  // One that never began has none.
+test("a job's time runs from when it was last taken up, and one never taken up has none", () => {
+  const since = ago(62);
+  assert.equal(jobDuration(job("working", [], { since }), NOW), "1 小时 2 分钟");
+  assert.equal(jobDuration(job("asking", [], { since }), NOW), "1 小时 2 分钟");
+  assert.equal(jobDuration(job("done", [at(2, "done")], { since }), NOW), "1 小时");
   assert.equal(jobDuration(job("undelivered", [at(90, "sent"), at(80, "undelivered")]), NOW), "");
 });
 
 test("a job says where it stands, and an offline computer's says no more than that", () => {
   const sent = [at(90, "sent")];
-  const working = job("working", [...sent, at(18, "working")]);
+  const working = job("working", [...sent, at(18, "working")], { since: ago(18) });
   assert.equal(jobStatus(working, { now: NOW }), "进行中 · 18 分钟");
   assert.equal(jobMeta(working, { now: NOW }), "18 分钟");
   assert.equal(jobStatus(working, { away: true, now: NOW }), "电脑不在线");
@@ -43,8 +36,8 @@ test("a job says where it stands, and an offline computer's says no more than th
   assert.equal(jobStatus(job("failed", sent), { away: true }), "没做完");
   assert.equal(jobStatus(job("asking", sent), { away: true }), "等你处理");
   assert.deepEqual(
-    ["asking", "sending", "unknown", "stopped", "gone"].map((state) => jobStage({ state })),
-    ["asking", "running", "running", "ended", "ended"]
+    ["asking", "sending", "unknown", "stopped", "gone", "unpaired"].map((state) => jobStage({ state })),
+    ["asking", "running", "running", "ended", "ended", "ended"]
   );
 });
 

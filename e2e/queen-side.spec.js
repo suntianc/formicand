@@ -19,6 +19,7 @@ const job = (id, more) => ({
   createdAt: ago(30),
   updatedAt: ago(5),
   state: "working",
+  since: ago(18),
   steps: [
     { at: ago(30), what: "sent" },
     { at: ago(18), what: "working" }
@@ -30,6 +31,7 @@ const asking = (id, taskId, more) =>
     title: "修复重复扣款",
     taskId,
     state: "asking",
+    since: ago(28),
     questions: [
       {
         id: "q",
@@ -186,6 +188,45 @@ test("work Queen sent out is told under her reply and beside it, and leads to th
   }
 });
 
+test("what Maestro said last is read at once for each job, and again when it ended meanwhile", async ({
+  page
+}) => {
+  const jobs = [job("job-a", { title: "甲" }), job("job-b", { title: "乙", taskId: "b" })];
+  const replies = { "job-a": "甲在跑测试", "job-b": "乙在查日志" };
+  const side = await withQueen(page, { jobs, replies, history: turn(["job-a", "job-b"], "派了。") });
+  try {
+    await page.goto(side.here.base);
+    await openQueen(page);
+    const said = pane(page).locator(".queen-reply");
+    const card = page.locator(".queen-job-row");
+    await card.first().click();
+    await expect(said).toContainText("甲在跑测试");
+    // The next one is under way too; its words do not wait for the poll.
+    await card.nth(1).click();
+    await expect(said).toContainText("乙在查日志", { timeout: 3000 });
+    // It ends while Queen is away; coming back brings its last words.
+    replies["job-b"] = "乙查完了";
+    const ended = {
+      state: "done",
+      updatedAt: ago(0),
+      steps: [...jobs[1].steps, { at: ago(0), what: "done" }]
+    };
+    side.queen.say({ type: "jobs", jobs: [jobs[0], { ...jobs[1], ...ended }] });
+    await expect(said).toContainText("乙查完了", { timeout: 3000 });
+
+    // An ended job opened while its computer is away is read once that is back.
+    side.queen.set(OFFICE, { online: false });
+    await pane(page).getByRole("button", { name: "返回" }).click();
+    await group(page, "今天结束").getByRole("button", { name: /^乙/ }).click();
+    await expect(pane(page).getByRole("button", { name: "公司电脑 不在线" })).toBeVisible();
+    await expect(said).toHaveCount(0);
+    side.queen.set(OFFICE, { online: true });
+    await expect(said).toContainText("乙查完了", { timeout: 3000 });
+  } finally {
+    await side.stop();
+  }
+});
+
 test("a job on this computer opens here, and one on a computer that is away says so", async ({ page }) => {
   const side = await withQueen(page, {
     others: [{ id: HOME, name: "家里电脑", online: false }],
@@ -212,7 +253,11 @@ test("a job on this computer opens here, and one on a computer that is away says
 test("the files Queen made are listed by day and open where she keeps them", async ({ page }) => {
   const file = (name, at, path = `work/${name}`) => ({ name, path, size: 6144, at, turn: "t" });
   const side = await withQueen(page, {
-    outputs: [file("本周发布说明.md", ago(0)), file("十月复盘.pptx", ago(60 * 24 * 60))]
+    outputs: [
+      file("本周发布说明.md", ago(0)),
+      { ...file("演示.mp4", ago(0)), path: undefined, size: 60 * 1024 ** 2 },
+      file("十月复盘.pptx", ago(60 * 24 * 60))
+    ]
   });
   try {
     await page.goto(side.here.base);
@@ -221,6 +266,9 @@ test("the files Queen made are listed by day and open where she keeps them", asy
     await pane(page).getByRole("tab", { name: "动态" }).press("ArrowRight");
     await expect(pane(page).getByRole("tab", { name: "产出" })).toBeFocused();
     await expect(group(page, "今天")).toContainText("本周发布说明.md");
+    // One too large for the link says where to open it, and offers nothing that would fail.
+    await expect(group(page, "今天").getByTitle(/超过 20 MB/)).toContainText("演示.mp4");
+    await expect(group(page, "今天").getByRole("button")).toHaveCount(1);
     await expect(group(page, "更早")).toContainText("十月复盘.pptx");
     side.queen.say({ type: "outputs", outputs: [file("报价对比.csv", ago(0), "references/r")] });
     await expect(pane(page).locator(".queen-output")).toHaveCount(1);
@@ -306,6 +354,33 @@ test("each computer's limits are read and changed on the devices page", async ({
     await expect.poll(() => limits(side.office)).toEqual({ resident: 5, continuation: 2 });
     expect(await limits(side.here)).toEqual(before);
 
+    // What was read before a change does not undo it, however late it comes.
+    let answerLate;
+    const held = new Promise((resolve) => (answerLate = resolve));
+    const address = `**/personal-agent/computers/${OFFICE}/api/main-capacity`;
+    const read = page.waitForRequest(
+      (request) => request.url().includes(OFFICE) && request.url().endsWith("main-capacity"),
+      {
+        timeout: 15_000
+      }
+    );
+    await page.route(address, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const stale = await limits(side.office);
+      await held;
+      await route.fulfill({ json: { settings: stale, running: [], queued: [] } });
+    });
+    await read;
+    await resident.getByRole("button", { name: "增加" }).click();
+    await expect.poll(() => limits(side.office)).toEqual({ resident: 6, continuation: 2 });
+    const late = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().includes(OFFICE)
+    );
+    answerLate();
+    await late;
+    await expect(resident.locator("output")).toHaveText("6");
+    await page.unroute(address);
+
     // A refused change goes back to what stands, with the reason.
     await page.route(`**/personal-agent/computers/${OFFICE}/api/main-capacity`, (route) =>
       route.request().method() === "POST"
@@ -313,9 +388,9 @@ test("each computer's limits are read and changed on the devices page", async ({
         : route.fallback()
     );
     await resident.getByRole("button", { name: "减少" }).click();
-    await expect(resident.locator("output")).toHaveText("4");
-    await expect(page.locator(".toast-card")).toContainText("正在进行的比新名额多");
     await expect(resident.locator("output")).toHaveText("5");
+    await expect(page.locator(".toast-card")).toContainText("正在进行的比新名额多");
+    await expect(resident.locator("output")).toHaveText("6");
   } finally {
     await side.stop();
   }

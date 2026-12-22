@@ -21,8 +21,9 @@ import {
  * - `starting`: it is there but has not begun, and is sent again in case its start was cut short.
  * - `undelivered`: it could not be confirmed in time, and that computer does not have it.
  * - `gone`: its conversation was deleted there.
+ * - `unpaired`: the owner removed that computer; what it was doing is theirs to look after there.
  */
-export type JobState = NodeJobAnswer["state"] | "sending" | "undelivered" | "gone";
+export type JobState = NodeJobAnswer["state"] | "sending" | "undelivered" | "gone" | "unpaired";
 
 /** A moment in a job the owner can follow it by: where it stood from then on, or what Queen said to it. */
 export interface JobStep {
@@ -58,6 +59,8 @@ export interface Job {
   toldQuestions: string[];
   /** The conversation it is in on that computer. */
   taskId?: string;
+  /** When it was last taken up: after its sending, its wait in line or an earlier end. */
+  since?: string;
   steps: JobStep[];
 }
 
@@ -65,7 +68,7 @@ export interface Job {
 export type JobCard = Omit<Job, "message" | "open" | "told" | "toldQuestions">;
 
 /** A job as the brain's tools show it. */
-export type JobView = Omit<JobCard, "taskId" | "steps"> & { online: boolean };
+export type JobView = Omit<JobCard, "taskId" | "since" | "steps"> & { online: boolean };
 
 const CHECK_MS = 5_000;
 const RESEND_MS = 30_000;
@@ -83,9 +86,15 @@ const MAX_HOLD_MS = 60 * 60_000;
 const UNSEEN_START =
   "Its last message was in line and was never seen to run. It may have been taken out of line; then this end, and the reply, are from before that message.";
 
-const ENDS = new Set<JobState>(["done", "failed", "stopped", "gone", "undelivered", "unknown"]);
+const ENDS = new Set<JobState>(["done", "failed", "stopped", "gone", "undelivered", "unpaired", "unknown"]);
 /** Ends nothing more is expected after, unless the brain takes the job up again. */
-const FINAL = new Set<JobState>(["done", "failed", "gone", "undelivered"]);
+const FINAL = new Set<JobState>(["done", "failed", "gone", "undelivered", "unpaired"]);
+
+/** A job kept before its course was, with the one step that is known of it. */
+function withSteps(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || "steps" in value) return value;
+  return { ...value, steps: [{ at: (value as Partial<Job>).createdAt, what: "sent" }] };
+}
 
 function isJob(value: unknown): value is Job {
   if (typeof value !== "object" || value === null) return false;
@@ -177,8 +186,9 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error;
     }
-    const { jobs } = JSON.parse(saved) as { jobs?: unknown };
-    if (!Array.isArray(jobs) || !jobs.every(isJob)) throw new Error(`派出去的活的记录损坏：${this.file}`);
+    const { jobs: kept } = JSON.parse(saved) as { jobs?: unknown };
+    const jobs = Array.isArray(kept) && kept.map(withSteps);
+    if (!jobs || !jobs.every(isJob)) throw new Error(`派出去的活的记录损坏：${this.file}`);
     this.jobs = jobs;
     this.announce();
   }
@@ -258,7 +268,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
   }
 
   private view(job: Job): JobView {
-    const { taskId: _taskId, steps: _steps, ...shown } = this.card(job);
+    const { taskId: _taskId, since: _since, steps: _steps, ...shown } = this.card(job);
     return { ...shown, online: this.nodes.online(job.computer) };
   }
 
@@ -285,8 +295,15 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       this.changed(job);
       job.note = before === "queued" && state === "done" ? UNSEEN_START : undefined;
       job.updatedAt = new Date(this.now()).toISOString();
+      if (state === "working" || state === "asking") {
+        // A question in the middle, or records unreadable for a while, do not start it anew.
+        if (!["working", "asking", "unknown"].includes(before)) job.since = job.updatedAt;
+        job.since ??= job.updatedAt;
+      } else if (!ENDS.has(state)) delete job.since;
       // Going on is what an answer or a message is for; saying so again adds nothing.
-      const spoken = ["message", "answered"].includes(job.steps.at(-1)?.what ?? "");
+      const spoken =
+        ["message", "answered"].includes(job.steps.at(-1)?.what ?? "") &&
+        job.steps.some((step) => step.what === "working");
       if (state !== "starting" && state !== "asking" && !(state === "working" && spoken))
         this.step(job, state, error);
     }
@@ -299,7 +316,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
     }
   }
 
-  private end(job: Job, state: "gone" | "undelivered", error?: string): void {
+  private end(job: Job, state: "gone" | "undelivered" | "unpaired", error?: string): void {
     this.changed(job);
     job.state = state;
     job.updatedAt = new Date(this.now()).toISOString();
@@ -508,8 +525,11 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
 
   private async ask(computer: string, jobs: Job[]): Promise<void> {
     if (!this.nodes.known(computer)) {
-      // The owner removed the computer; what it was doing is theirs to look after there.
-      for (const job of jobs) job.open = false;
+      for (const job of jobs) {
+        this.end(job, "unpaired");
+        // The owner did this, so it is no news to them.
+        this.heard(job, "unpaired", []);
+      }
       await this.save();
       return;
     }
@@ -596,7 +616,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
   }
 
   private async lastReply(job: Job): Promise<string | undefined> {
-    if (job.state === "gone" || job.state === "undelivered" || job.state === "unknown") return undefined;
+    if (["gone", "undelivered", "unpaired", "unknown"].includes(job.state)) return undefined;
     const turn = this.turn(job);
     const answer = await this.nodes.jobRequest(job.computer, `/${job.id}`);
     if (this.turn(job) === turn) this.apply(job, answer);
