@@ -116,6 +116,8 @@ Maestro 和 Queen 共用[已发送消息的折叠控件](../web/assets/controlle
 
 [文件中心](../web/assets/controllers/artifact-catalog.js) 分本会话、项目和变更。Maestro 草稿和消息中的图片附件直接打开[大图预览](../web/assets/controllers/attachment-preview.js)，按当前草稿或消息内的图片顺序切换。文件中心、其他可预览附件、消息里的文件链接和需求进度共用[只读预览面板](../web/assets/controllers/artifact-controller.js)。项目目录与文件名搜索走[项目文件索引](../src/workspace/project-file-index.ts)，只检查当前一页的路径和元数据，跳过内容读取。会话列表从[已加载的消息、发送中的附件和草稿](../web/assets/controllers/session-files.js)提取上传清单和提到的文件。预览让出进度栏。窗口宽度达到 1280 px 时，收起栏浮在对话面板内，放大阅读时浮在预览面板内。640 至 1279 px 临时隐藏侧栏，更窄时仍可打开全屏侧栏。900 px 及以下单栏阅读。[分栏宽度](../web/assets/controllers/artifact-drawer-resize.js)保存在本机，双击分隔线恢复默认。差异视图一次展开一个文件，方向键切换。
 
+Maestro [交付文件](../.pi/runtime/tools/workspace.ts)时，用 `publish_artifact` 返回的文件名和绝对路径生成一个 Markdown 链接。[回复渲染器](../web/assets/markdown.js)在连续的独立引用和只含引用的无序列表中，按[当前会话的产物路径](../web/assets/artifacts.js)和行号合并重复项，优先保留带标题的产物链接。短文件名能匹配多份产物时保留原引用。行内引用、被正文隔开的引用和复制的原文保持不变。
+
 [阅读工具](../web/assets/controllers/reader-tools.js)管理缩放、源码切换和[文内查找](../web/assets/controllers/reader-search.js)。打开的文件标签、视图切换和缩放在标题下同一行；只开一个文件时，标签的位置显示行数、表格大小或「静态预览」。[阅读位置](../web/assets/controllers/reading-position.js)按后端、会话、来源和文件标识保存，刷新页面可以恢复，文件版本发生变化时重置。窗口的 `sessionStorage` 最多保留 60 份阅读状态，不保存文件内容。[预览请求](../web/assets/controllers/preview-requests.js)切换文件时取消未完成的读取，文件预览按来源最多各缓存 6 份，PDF 页面另缓存最近 6 页。
 
 [文件预览](../src/workspace/file-preview.ts)只在请求页码时渲染 PDF。交付物、项目文件、上传附件和 Queen 的 PDF 附件共用[按页渲染器](../src/kit/attachments/pdf-page.ts)。[工作线程](../src/kit/attachments/pdf-page-worker.ts)用随包分发的 PDFium 和 pngjs 生成单页 PNG，30 秒超时。阅读界面长边最多 2048 像素，模型输入长边最多 1600 像素。PDF 未嵌入中文字体时，PDFium 使用[内置的 Formicand Sans SC](../src/kit/attachments/fonts/)。附件沿用已校验的字节。工作区文件从同一个文件句柄检查大小和读取，超过 128 MiB 时提示用其他应用打开。

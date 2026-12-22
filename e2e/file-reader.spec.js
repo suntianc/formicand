@@ -654,6 +654,30 @@ test("PDF 按需读页，重新打开回到原页，下载保持原文件", asyn
   });
 });
 
+test("同一交付物的文件名和绝对路径只显示一张卡片，刷新后仍能打开", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer, dashboard, taskId }) => {
+    const name = "report_tables.sql";
+    const path = join(dashboard.workspaceRoot, taskId, "artifacts", name);
+    await seed(name, "SELECT 42;");
+    await seedAssistantMessage(
+      page,
+      dashboard,
+      taskId,
+      `已发布到任务产物：\n\n\`${name}\`\n\`${path}\`\n\n包含全部表。`
+    );
+    await start();
+    const answer = page.locator("#conversation");
+    const file = answer.locator(".file-chip");
+    await expect(file).toHaveCount(1);
+    await expect(file).toHaveText(name);
+    await expect(answer.locator("[data-all-files]")).toHaveCount(0);
+    await page.reload();
+    await file.click();
+    await expect(drawer.locator(".code-line code")).toHaveText("SELECT 42;");
+    await expect(answer.locator("[data-all-files]")).toHaveCount(0);
+  });
+});
+
 test("项目文件与同名交付物分别定位，文件改写后读取当前内容", async ({ page }) => {
   await withReader(page, async ({ directory, seed, start, drawer, dashboard, taskId }) => {
     const path = join(directory, "方案.md");

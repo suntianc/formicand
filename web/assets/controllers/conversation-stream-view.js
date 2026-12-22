@@ -3,13 +3,18 @@ import { atConversationEnd } from "./conversation-layout.js";
 import { reconcileMarkup, reconcileParts } from "../ui/reconcile.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
 
+// Standalone code, Markdown links (also split over two lines), paths and URLs.
+const REFERENCE_START = /^[ \t]*(?:[`(/]|!?\[|[a-z]:[\\/]|(?:https?|file):\/\/)/im;
+
 function stableParagraphs(text) {
   const last = text.lastIndexOf("\n\n");
   if (last < 0) return 0;
-  if (!/[`~$\\\r]/.test(text.slice(0, last))) return last + 2;
+  const complete = text.slice(0, last);
+  if (!/[`~$\\\r]/.test(complete) && !REFERENCE_START.test(complete)) return last + 2;
   // Fenced code can span blank lines. Only advance past a complete fence or
   // inline code whose opening and closing runs are on the same line.
   let fence = "",
+    possibleReference = false,
     end = 0,
     offset = 0;
   for (const line of text.split("\n")) {
@@ -20,7 +25,10 @@ function stableParagraphs(text) {
         fence = "";
     } else if (marker) fence = marker[1];
     else if (/(?:~~|\$\$|\\[[(]|\r|`)/.test(line.replace(/(^|[^`])`[^`\n]+`(?!`)/g, "$1"))) break;
-    else if (!line && offset <= text.length) end = offset;
+    // A blank line does not end a group of file/link cards. Keep the last
+    // group editable until prose arrives, including a link split after its label.
+    else if (!line && !possibleReference && offset <= text.length) end = offset;
+    if (line.trim()) possibleReference = !marker && REFERENCE_START.test(line);
   }
   return end;
 }

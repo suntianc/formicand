@@ -333,7 +333,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
     writeChunk(response, { role: "assistant" });
-    writeChunk(response, { content: "查看生成结果：" });
+    writeChunk(response, { content: "查看生成结果：\n\n`report.md`\n\n" });
     await linkGate;
     writeChunk(response, { content: `[汇总报告](<${artifactAbsolutePath}>)` });
     await finishGate;
@@ -366,6 +366,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
 
       const streamingAnswer = page.locator("[data-streaming-answer]");
       await expect(streamingAnswer).toContainText("查看生成结果：", { timeout: 30_000 });
+      await expect(streamingAnswer.locator(".file-chip")).toHaveText("report.md");
       await streamingAnswer.evaluate((node) => {
         window.__savedStreamingAnswer = node;
       });
@@ -374,6 +375,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
       releaseLinkChunk();
       const link = streamingAnswer.locator('[data-message-artifact="report.md"]');
       await expect(link).toBeVisible({ timeout: 30_000 });
+      await expect(streamingAnswer.locator(".file-chip")).toHaveCount(1);
       expect(await streamingAnswer.evaluate((node) => node === window.__savedStreamingAnswer)).toBe(true);
       await expect(page.locator('[data-answer-kind="final"]')).toHaveCount(0);
 
@@ -386,6 +388,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
 
       releaseFinish();
       await expect(page.locator('[data-answer-kind="final"]')).toContainText("汇总报告", { timeout: 30_000 });
+      await expect(page.locator('[data-answer-kind="final"] .file-chip')).toHaveCount(1);
       expect(errors).toEqual([]);
     } finally {
       releaseLinkChunk();

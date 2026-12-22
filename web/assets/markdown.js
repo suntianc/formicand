@@ -6,7 +6,7 @@ import {
   callout,
   decodeFilePath,
   fencedBlock,
-  fileChip,
+  fileChip as renderFileChip,
   fileReference,
   linkChip,
   linkedFileReference,
@@ -46,7 +46,8 @@ const BARE_DRIVE_PATH =
 
 /**
  * Options: `resolveLocalLink(path)` maps an absolute link to a registered
- * artifact; `resolveFile(path)` says whether a file reference can open a
+ * artifact. `resolveArtifactPath(path)` identifies unambiguous references to
+ * that Task's artifacts. `resolveFile(path)` says whether a file reference can open a
  * preview, which makes its chip a button. With `linkify: "sites"`, file
  * previews recognize bare web URLs and only look up each site's icon.
  * `linkify: true` also recognizes local paths and looks up page titles.
@@ -75,18 +76,49 @@ const BOOKMARK = /<a\s+(?:id|name)\s*=\s*(["'])([^\s"'<>\p{Cc}]+)\1\s*>\s*<\/a\s
 const BOOKMARK_LINE = new RegExp(`^\\s*${BOOKMARK.source}\\s*$`, "iu");
 const bookmark = (name) => `<span data-markdown-anchor="${esc(name)}"></span>`;
 
+function renderLine(value, options) {
+  let reference;
+  const html = inlineMarkdown(value, options, (ref) => {
+    reference = ref;
+  });
+  return { html, reference };
+}
+
+function referenceMarkup(rows, options) {
+  if (rows.length > 1 && options.resolveArtifactPath) {
+    // Keep the first position, preferring a labelled, registered link over a bare mention.
+    const unique = new Map();
+    for (const row of rows) {
+      const { path, line, link, label } = row.reference;
+      const artifact = link?.artifactPath ?? (path && options.resolveArtifactPath(path));
+      const key = artifact ? `${artifact}\0${line ?? ""}` : row;
+      const previous = unique.get(key)?.reference;
+      if (!previous || (link && (!previous.link || (label && !previous.label)))) unique.set(key, row);
+    }
+    rows = [...unique.values()];
+  }
+  return rows.length === 1
+    ? `<p class="standalone-reference">${rows[0].html}</p>`
+    : `<ul class="reference-list">${rows.map((row) => `<li>${row.html}</li>`).join("")}</ul>`;
+}
+
 function listMarkup(type, items, options) {
   const tasks = items.map((item) => TASK_ITEM.exec(item));
   const isTaskList = tasks.every(Boolean);
-  let referenceCount = 0;
+  const references = [];
   const entries = items.map((item, index) => {
     const task = tasks[index];
-    if (!task) return `<li>${inlineMarkdown(item, options, () => referenceCount++)}</li>`;
+    if (!task) {
+      const row = renderLine(item, options);
+      if (row.reference) references.push(row);
+      return `<li>${row.html}</li>`;
+    }
     const done = task[1] !== " ";
     return `<li class="task-item${done ? " is-done" : ""}"><input type="checkbox" disabled${done ? " checked" : ""} aria-label="${done ? ui("已完成") : ui("未完成")}" /><span>${inlineMarkdown(task[2], options)}</span></li>`;
   });
-  const refs = type === "ul" && referenceCount > 1 && referenceCount === items.length;
-  const cls = isTaskList ? ' class="task-list"' : refs ? ' class="reference-list"' : "";
+  if (type === "ul" && references.length > 1 && references.length === items.length)
+    return referenceMarkup(references, options);
+  const cls = isTaskList ? ' class="task-list"' : "";
   return `<${type}${cls}>${entries.join("")}</${type}>`;
 }
 
@@ -101,13 +133,10 @@ function renderBlocks(source, options) {
   let codeFence = "";
   const flushParagraph = () => {
     if (paragraph.length) {
-      let referenceCount = 0;
-      const parts = joinSplitLinks(paragraph).map((line) =>
-        inlineMarkdown(line, options, () => referenceCount++)
-      );
-      if (referenceCount === parts.length) {
-        for (const part of parts) output.push({ reference: part });
-      } else output.push(`<p>${parts.join("<br />")}</p>`);
+      const parts = joinSplitLinks(paragraph).map((line) => renderLine(line, options));
+      if (parts.every((part) => part.reference)) {
+        for (const part of parts) output.push(part);
+      } else output.push(`<p>${parts.map((part) => part.html).join("<br />")}</p>`);
       paragraph = [];
     }
   };
@@ -240,13 +269,9 @@ function renderBlocks(source, options) {
       blocks.push(block);
       continue;
     }
-    const rows = [block.reference];
-    while (output[index + 1]?.reference) rows.push(output[++index].reference);
-    blocks.push(
-      rows.length === 1
-        ? `<p class="standalone-reference">${rows[0]}</p>`
-        : `<ul class="reference-list">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`
-    );
+    const rows = [block];
+    while (output[index + 1]?.reference) rows.push(output[++index]);
+    blocks.push(referenceMarkup(rows, options));
   }
   return blocks.join("");
 }
@@ -280,6 +305,11 @@ const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(?:link|fi
 
 function inlineMarkdown(value, options, onReference) {
   const fragments = [];
+  let file;
+  const fileChip = (reference, display) => {
+    if (onReference) file = { ...reference, link: display.link, label: display.label };
+    return renderFileChip(reference, display);
+  };
   const webLink = (url, label) => linkChip(url, label, { siteOnly: options.linkify === "sites" });
   const protect = (html) => {
     const token = `\u0000${fragments.length}\u0000`;
@@ -430,7 +460,7 @@ function inlineMarkdown(value, options, onReference) {
     text.trim() === "\u00000\u0000" &&
     REFERENCE_CHIP.test(fragments[0])
   )
-    onReference();
+    onReference(file ?? {});
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
   // Inline-flex references allow a break on either side. Keep parentheses,

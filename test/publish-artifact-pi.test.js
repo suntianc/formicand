@@ -61,7 +61,8 @@ test(
           assert.ok(!request.tools.some((tool) => tool.function.name === "publish_artifact"));
           call("enable_tools", { groups: ["delivery"] });
         } else if (step === 2) {
-          assert.ok(request.tools.some((tool) => tool.function.name === "publish_artifact"));
+          const publish = request.tools.find((tool) => tool.function.name === "publish_artifact");
+          assert.match(publish.function.description, /one Markdown link.*\[displayName\]\(<absolutePath>\)/i);
           call("publish_artifact", { sourcePath: "missing.pptx" });
         } else if (step === 3) {
           const result = request.messages.findLast((message) => message.role === "tool");
@@ -91,7 +92,8 @@ test(
             relativePath: name
           });
           assert.deepEqual(await readFile(download.absolutePath), bytes);
-          send({ content: `成品已发布：[演示文稿](${published.absolutePath})` });
+          assert.equal(published.displayName, name);
+          send({ content: `成品已发布：[${published.displayName}](<${published.absolutePath}>)` });
           send({}, "stop");
         }
       } catch (error) {

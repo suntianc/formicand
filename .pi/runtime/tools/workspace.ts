@@ -127,7 +127,8 @@ export function registerWorkspaceTools(pi: ExtensionAPI, context: FormicandToolC
       "Publish a finished local file to this Task's artifacts panel. Copies and verifies the file, returning its actual absolute path and indexed metadata. Works even when an export was generated outside the Task directory.",
     promptSnippet: "Publish a verified finished file to the user's deliverables panel",
     promptGuidelines: [
-      "After validating a finished downloadable output such as a PPT, PDF or spreadsheet, use publish_artifact with its existing sourcePath. Use the returned absolutePath in your final response; never invent or reconstruct an output path.",
+      "After validating a finished downloadable output such as a PPT, PDF or spreadsheet, use publish_artifact with its existing sourcePath.",
+      "In the final reply, give each published file one Markdown link [displayName](<absolutePath>) using the returned values. Do not repeat the filename or path on a separate line. Never invent or reconstruct an output path.",
       "Publish only finished deliverables requested by the user. Review Subagent candidates before publishing; do not publish logs, scripts or intermediate previews."
     ],
     parameters: Type.Object({
