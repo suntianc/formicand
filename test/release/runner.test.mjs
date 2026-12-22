@@ -5,7 +5,7 @@ import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from "node:fs/promis
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import {
   parseOptions,
   loadPlan,
@@ -65,7 +65,10 @@ test("release discovery includes ESM, nested and compiled tests exactly once in 
     );
     await put("docs/testing.md");
     await put("e2e/browser.spec.js");
-    await put("test/root.test.js", "import { test } from 'node:test'; test('JS fixture', () => {});");
+    // Each fixture fails when its step would run in the person's own home.
+    const isolated =
+      "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { homedir } from 'node:os'; const isolated = () => { assert.notEqual(homedir(), process.env.RELEASE_REAL_HOME); assert.ok(process.env.FORMICAND_HOME); }; ";
+    await put("test/root.test.js", isolated + "test('JS fixture', isolated);");
     await put(
       "test/nested/esm.test.mjs",
       "import { test } from 'node:test'; import assert from 'node:assert/strict'; test('ESM fixture', () => assert.equal(process.env.RELEASE_ESM_EXPECTATION, 'pass'));"
@@ -74,7 +77,7 @@ test("release discovery includes ESM, nested and compiled tests exactly once in 
       await put(`test/${name}.test.ts`);
       await put(
         `dist/test/${name}.test.js`,
-        "import { test } from 'node:test'; test('compiled fixture', () => {});"
+        isolated + "test('compiled fixture', isolated);"
       );
     }
     await put("test/computer-native.test.js");
@@ -91,7 +94,7 @@ test("release discovery includes ESM, nested and compiled tests exactly once in 
     ]);
     assert.deepEqual(plan.deferred.map((item) => item.file), ["test/computer-native.test.js"]);
     const steps = plan.steps.filter((step) => step.kind === "node" && step.id !== "release-runner");
-    const env = { ...process.env, RELEASE_ESM_EXPECTATION: "pass" };
+    const env = { ...process.env, RELEASE_ESM_EXPECTATION: "pass", RELEASE_REAL_HOME: homedir() };
     // Run fixture suites as independent processes rather than recursive node:test children.
     delete env.NODE_TEST_CONTEXT;
     for (const file of files) {

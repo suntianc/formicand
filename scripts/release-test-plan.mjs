@@ -4,6 +4,14 @@ import { discoverNodeTests } from "./test.mjs";
 
 export const stageIds = ["basic", "app", "cases"];
 
+/** Every Node test starts with a temporary home, so no step can read or write the person's own data. */
+const nodeTest = [
+  "--import",
+  new URL("../test/isolate-user-data.mjs", import.meta.url).href,
+  "--test",
+  "--test-reporter=tap"
+];
+
 export function parseOptions(args) {
   const options = {
     stages: [...stageIds],
@@ -166,7 +174,7 @@ export async function loadPlan(root, options, platform = process.platform) {
       stage: "basic",
       kind: "node",
       command: process.execPath,
-      args: ["--test", "--test-reporter=tap", "test/release/runner.test.mjs"]
+      args: [...nodeTest, "test/release/runner.test.mjs"]
     });
   }
   for (const group of groups.filter((stage) => options.stages.includes(stage.id))) {
@@ -185,7 +193,7 @@ export async function loadPlan(root, options, platform = process.platform) {
         kind: "node",
         command: process.execPath,
         env,
-        args: ["--test", "--test-reporter=tap", file.replace(/^test\//, "dist/test/").replace(/\.ts$/, ".js")]
+        args: [...nodeTest, file.replace(/^test\//, "dist/test/").replace(/\.ts$/, ".js")]
       });
     const sourceTests = group.node.filter((file) => !file.endsWith(".ts"));
     if (sourceTests.length)
@@ -195,7 +203,7 @@ export async function loadPlan(root, options, platform = process.platform) {
         kind: "node",
         command: process.execPath,
         env,
-        args: ["--test", "--test-reporter=tap", "--test-concurrency=4", ...sourceTests]
+        args: [...nodeTest, "--test-concurrency=4", ...sourceTests]
       });
     if (group.browser.length)
       steps.push({
