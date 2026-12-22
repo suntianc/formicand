@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { deviceName, LinkError } from "../dist/src/kit/link/link.js";
 import { keyFingerprint } from "../dist/src/kit/link/noise.js";
 import { formatPairingCode, parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
+import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
@@ -239,6 +240,97 @@ test(
       desktop.close();
       service.child.kill("SIGTERM");
       await service.exited;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+/** An Agent on this machine that can be stopped and started again at the same address. */
+async function localAgent(root, name) {
+  const home = join(root, name);
+  const env = {
+    ...process.env,
+    PATH: "/usr/bin:/bin",
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+    FORMICAND_AGENT_LINK_PORT: String(await availableLocalHttpPort())
+  };
+  let service;
+  return {
+    home,
+    start: async () => (service = await startService(env)),
+    async stop() {
+      service?.child.kill("SIGTERM");
+      await service?.exited;
+      service = undefined;
+    },
+    devices: async () => (await control(home, "/devices")).devices.map(({ id }) => id)
+  };
+}
+
+test(
+  "an Agent that was off when this device unpaired removes it once it is back, also after a restart",
+  { skip: !unix },
+  async () => {
+    const root = await shortRoot();
+    const userData = join(root, "desktop");
+    const first = await localAgent(root, "one");
+    const second = await localAgent(root, "two");
+    const storage = fakeStorage();
+    const host = (agent) =>
+      createPersonalAgentHost({
+        userData,
+        appRoot: process.cwd(),
+        storage,
+        hostname: () => "Test Mac",
+        agentHome: agent.home
+      });
+    const leaving = async () =>
+      JSON.parse(await readFile(join(userData, "personal-agent.json"), "utf8")).leaving?.length ?? 0;
+    let desktop = host(first);
+    try {
+      await first.start();
+      const { fingerprint } = await desktop.identity();
+      await desktop.pairLocal();
+      await first.stop();
+      assert.deepEqual(await desktop.forget(), { removed: false });
+      assert.equal((await desktop.status()).agent, null);
+      assert.equal(await leaving(), 1);
+      desktop.close();
+      await first.start();
+      assert.deepEqual(await first.devices(), [fingerprint]);
+      desktop = host(first);
+      await desktop.start();
+      await waitFor(async () => !(await first.devices()).length && !(await leaving()));
+      assert.equal((await desktop.status()).agent, null);
+
+      // Paired again before the Agent heard of the leaving, the device stays.
+      await desktop.pairLocal();
+      await first.stop();
+      assert.deepEqual(await desktop.forget(), { removed: false });
+      await first.start();
+      await desktop.pairLocal();
+      assert.equal(await leaving(), 0);
+      await new Promise((done) => setTimeout(done, 1500));
+      assert.deepEqual(await first.devices(), [fingerprint]);
+      assert.equal((await desktop.forward(...page("/status"))).status, 200);
+
+      // Pairing with another Agent leaves the one before it.
+      desktop.close();
+      await second.start();
+      desktop = host(second);
+      await desktop.pairLocal();
+      await waitFor(async () => !(await first.devices()).length && !(await leaving()));
+      assert.deepEqual(await second.devices(), [fingerprint]);
+
+      // One that removed the device by itself has nothing left to do.
+      await control(second.home, `/devices/${fingerprint}`, "DELETE");
+      assert.deepEqual(await desktop.forget(), { removed: true });
+      assert.equal(await leaving(), 0);
+    } finally {
+      desktop.close();
+      await Promise.all([first.stop(), second.stop()]);
       await rm(root, { recursive: true, force: true });
     }
   }

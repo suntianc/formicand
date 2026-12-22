@@ -58,6 +58,16 @@ const MAX_TOKEN = 64;
 
 export class LinkError extends Error {}
 
+/** The Agent turned this device away; `version` is the link version it speaks. */
+export class LinkRefusedError extends LinkError {
+  constructor(
+    message: string,
+    readonly version: number
+  ) {
+    super(message);
+  }
+}
+
 /** What a device says in the first handshake message. */
 export interface Hello {
   v: number;
@@ -650,7 +660,7 @@ export async function dialLink(options: {
     }
     const { payload, transport } = initiator.readSecond(answer.message);
     const welcome = parseWelcome(payload);
-    if (welcome.state === "refused") throw new LinkError(welcome.reason);
+    if (welcome.state === "refused") throw new LinkRefusedError(welcome.reason, welcome.v);
     const link = new Link(socket, transport, true, reader, answer.rest, welcome.flow === true);
     if (link.closed) throw new LinkError("连接在握手刚完成时断开了");
     return { link, welcome };

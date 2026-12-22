@@ -876,11 +876,7 @@ export function installPersonalAgentSettings({
         async () => {
           try {
             const { removed } = await client.forget();
-            if (!removed)
-              showToast(ui("已删除本机的配对，但没连上 Queen"), {
-                tone: "warn",
-                detail: ui("请在 Queen 上移除这台设备")
-              });
+            if (!removed) showToast(ui("已取消配对"), { detail: ui("Queen 上线后会自动移除这台设备") });
             model = null;
             onChanged();
             await render();

@@ -85,8 +85,8 @@ export default {
   "取消和 Queen 的配对？": "Unpair from Queen?",
   "Queen 会移除这台设备，本机保存的配对也会删除。之后要用新的配对码重新配对。":
     "Queen removes this device and the pairing saved here is deleted. Pairing again needs a new code.",
-  "已删除本机的配对，但没连上 Queen": "Unpaired here, but Queen could not be reached",
-  "请在 Queen 上移除这台设备": "Remove this device on Queen",
+  已取消配对: "Unpaired",
+  "Queen 上线后会自动移除这台设备": "Queen removes this device once she is back online",
   "重置这台设备的配对？": "Reset this device's pairing?",
   "旧的配对记录改名留作备份，这台设备会生成新的密钥。":
     "The old pairing is kept as a renamed backup and this device makes a new key.",

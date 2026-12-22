@@ -46,7 +46,7 @@ scripts/windows-nsis/installer.nsh  Windows 桌面安装器，构建时由 split
 scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查，其余情况停止本安装的进程
 scripts/windows-setup/  Windows 组合安装包与 Agent 独立更新包共用的 NSIS 脚本，install-agent.ps1 校验归档、按组件更新并在替换失败时还原旧版
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
-desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、看本机有没有在运行的 Agent（经它的本机通道）、直接接入本机 Agent（Agent 列出 local-join 才提供；POST /devices 的答复要和 Agent 数据目录里的 local-join.json 一致，防止 Windows 上别的用户抢先建同名管道冒充，再经 127.0.0.1 连上才记下）、取消、解除，记录或密钥不能用时重置；等对方主人允许时经 formicand:personal-agent-pairing 把截止时间、对方指纹和机器名发给页面核对）。配对后应用开着就保持连接，断开从 1 秒起翻倍、最长 60 秒重连，Queen 因此能随时找到这台电脑
+desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、看本机有没有在运行的 Agent（经它的本机通道）、直接接入本机 Agent（Agent 列出 local-join 才提供；POST /devices 的答复要和 Agent 数据目录里的 local-join.json 一致，防止 Windows 上别的用户抢先建同名管道冒充，再经 127.0.0.1 连上才记下）、取消、解除，记录或密钥不能用时重置；等对方主人允许时经 formicand:personal-agent-pairing 把截止时间、对方指纹和机器名发给页面核对）。配对后应用开着就保持连接，断开从 1 秒起翻倍、最长 60 秒重连，Queen 因此能随时找到这台电脑。解除配对时 Queen 同时移除这台设备；当时连不上就把她记在 personal-agent.json 的 leaving 里，后台按同样的间隔重试，重启后接着试，直到她移除为止
 desktop/agent-node.cjs             回应 Queen 经加密连接发来的请求：/node/… 带本窗口会话转给所选后端的 /api/node/…（src/dashboard/node-routes.ts：项目、资源占用和接活）；/window/api/… 是主人在自己另一台电脑上操作这台，用本窗口自己的会话转给同一个后端的 /api/…；其他路径一律拒绝；不监听端口
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
