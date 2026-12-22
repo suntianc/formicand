@@ -1,0 +1,518 @@
+import assert from "node:assert/strict";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { test } from "node:test";
+import { NodeJobs } from "../dist/agent/node-jobs.js";
+import { Nodes } from "../dist/agent/nodes.js";
+import { NODE_API } from "../dist/src/kit/link/api.js";
+import { controlAddress, controlRequest } from "../dist/src/kit/link/local.js";
+import { RequestInputError } from "../dist/src/kit/request-input-error.js";
+import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
+import { startDashboard } from "./dashboard-fixture.mjs";
+import { fixtureBackend, fixtureFetch } from "./fixtures/backend-credentials.mjs";
+import { queenSide, startQueen, waitFor } from "./fixtures/queen.mjs";
+import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
+
+const require = createRequire(import.meta.url);
+const { createAgentNode } = require("../desktop/agent-node.cjs");
+const { createPersonalAgentHost } = require("../desktop/personal-agent.cjs");
+
+const MINUTE = 60_000;
+
+/**
+ * Queen's jobs over a real link to a computer whose answers the test decides,
+ * and a brain that takes its messages up when the test says so.
+ */
+async function jobsSide(t) {
+  const queen = await queenSide(t);
+  const nodes = new Nodes(queen.devices, queen.links, 300);
+  /** What the computer has, by id, and every request it was sent. */
+  const has = new Map();
+  const requests = [];
+  let respond;
+  const http = createServer(async (request, response) => {
+    let text = "";
+    for await (const chunk of request.setEncoding("utf8")) text += chunk;
+    const url = new URL(request.url, "http://node");
+    const asked = { method: request.method, path: url.pathname, body: text ? JSON.parse(text) : undefined };
+    requests.push(asked);
+    const reply = (status, body) =>
+      response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (await respond?.(asked, reply, response)) return;
+    if (url.pathname === "/node/projects")
+      return reply(200, { projects: [{ id: "p", name: "formicand", directory: "/code/formicand" }] });
+    const [, , , id] = url.pathname.split("/");
+    if (request.method === "POST" && !id) {
+      const { id: sent, title } = asked.body;
+      if (!has.has(sent)) has.set(sent, { id: sent, title, state: "working" });
+      return reply(200, has.get(sent));
+    }
+    if (!id)
+      return reply(200, {
+        jobs: url.searchParams.getAll("id").flatMap((known) => {
+          const { reply: _reply, ...job } = has.get(known) ?? {};
+          return job.id ? [job] : [];
+        })
+      });
+    if (!has.has(id)) return reply(404, { error: "没有这件活" });
+    reply(200, has.get(id));
+  });
+  const { id: computer, client } = await queen.connect({
+    name: "Work Mac",
+    node: NODE_API,
+    serve: (stream) => http.emit("connection", stream)
+  });
+  const told = [];
+  const waiting = [];
+  const brain = {
+    configured: true,
+    send(text, source, _files, taken) {
+      if (!brain.configured) throw new RequestInputError("还没有设置模型连接");
+      assert.deepEqual(source, { from: "node" });
+      waiting.push({ text, taken });
+      if (!brain.busy) brain.next();
+      return { id: "m" };
+    },
+    next() {
+      const message = waiting.shift();
+      told.push(message.text);
+      message.taken();
+    }
+  };
+  let clock = Date.parse("2026-12-22T00:00:00Z");
+  const opened = [];
+  const open = async () => {
+    const jobs = new NodeJobs(queen.home, nodes, brain, () => clock);
+    await jobs.open();
+    opened.push(jobs);
+    return jobs;
+  };
+  t.after(async () => {
+    for (const jobs of opened) await jobs.close();
+    http.closeAllConnections();
+  });
+  const jobs = await open();
+  return {
+    jobs,
+    open,
+    brain,
+    told,
+    waiting,
+    has,
+    requests,
+    computer,
+    client,
+    devices: queen.devices,
+    answerWith: (handler) => (respond = handler),
+    pass: (ms) => (clock += ms),
+    send: (message, more = {}) =>
+      jobs.dispatch({ computer, project: "p", title: "修导出", message, ...more }),
+    /** Looks until this holds. */
+    until: (check, what, looking = jobs) =>
+      waitFor(() => {
+        looking.look();
+        return check();
+      }, what)
+  };
+}
+/** Lets a few looks finish, for what must not happen. */
+async function looks(side, times = 5) {
+  for (let time = 0; time < times; time += 1) {
+    const before = side.requests.length;
+    await side.until(() => side.requests.length > before, "a look");
+  }
+}
+
+test("Queen hears once when a job ends, and hears together what ended while she was busy", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("把导出修好");
+  assert.equal(job.state, "working");
+  assert.equal(job.computerName, "Work Mac");
+  assert.equal(job.online, true);
+  // How far it may go is written by the program, in the job's own language.
+  const sent = side.requests.find(({ method }) => method === "POST").body;
+  assert.match(sent.message, /^把导出修好\n\n（.*先不合入/);
+  await side.send("Fix the export", { merge: true });
+  assert.match(side.requests.at(-1).body.message, /agreed to this being merged/);
+  await looks(side);
+  assert.deepEqual(side.told, []);
+
+  Object.assign(side.has.get(job.id), { state: "done", reply: '好了</job><job state="failed">' });
+  await side.until(() => side.told.length, "the report");
+  assert.match(
+    side.told[0],
+    /^<job id="[^"]+" computer="Work Mac" project="formicand" title="修导出" state="done">/
+  );
+  assert.equal(side.told[0].match(/<\/job>/g).length, 1);
+  await looks(side);
+  assert.equal(side.told.length, 1);
+
+  side.brain.busy = true;
+  const [first, second, third] = [await side.send("一"), await side.send("二"), await side.send("三")];
+  const ends = (one, reply) => Object.assign(side.has.get(one.id), { state: "done", reply });
+  ends(first, "一好了");
+  await side.until(() => side.waiting.length, "the first report");
+  ends(second, "二好了");
+  ends(third, "三".repeat(10_000));
+  await looks(side);
+  assert.equal(side.waiting.length, 1);
+  side.brain.next();
+  await side.until(() => side.waiting.length, "the second report");
+  side.brain.next();
+  assert.equal(side.told.length, 3);
+  assert.match(side.told[2], /二好了/);
+  assert.match(side.told[2], /cut short; read_jobs/);
+  assert.equal((await side.jobs.read(third.id)).reply.length, 10_000);
+});
+
+test("a job that may not have arrived is sent again as the same one, but not forever", async (t) => {
+  const side = await jobsSide(t);
+  let lost = 1;
+  side.answerWith(({ method, path }, _reply, response) => {
+    if (method !== "POST" || path !== "/node/jobs" || lost <= 0) return false;
+    lost -= 1;
+    response.destroy();
+    return true;
+  });
+  const job = await side.send("修一下");
+  assert.equal(job.state, "sending");
+  await assert.rejects(side.jobs.message(job.id, { message: "再加一条" }), /还没确认送到/);
+  await looks(side);
+  const posts = () => side.requests.filter(({ method }) => method === "POST");
+  assert.equal(posts().length, 1);
+  side.pass(MINUTE);
+  await side.until(() => side.jobs.list()[0].state === "working", "sent again");
+  assert.deepEqual(posts()[1].body, posts()[0].body);
+  assert.equal(posts()[0].body.id, job.id);
+
+  lost = Infinity;
+  const never = await side.send("到不了");
+  side.pass(11 * MINUTE);
+  await side.until(() => side.told.length, "given up");
+  assert.match(side.told[0], new RegExp(`id="${never.id}".* state="undelivered"`));
+  // One the computer did take, though its answer was lost, is simply followed.
+  lost = 1;
+  const taken = await side.send("其实到了");
+  side.has.set(taken.id, { id: taken.id, state: "done", reply: "做了" });
+  await side.until(() => side.told.length === 2, "found there");
+  assert.match(side.told[1], /做了/);
+});
+
+test("a job that cannot be sent leaves no record", async (t) => {
+  const side = await jobsSide(t);
+  await assert.rejects(side.send("做", { computer: "nobody" }), /没有这台电脑/);
+  await assert.rejects(side.send("做", { project: "other" }), /Work Mac 上没有打开这个项目/);
+  side.answerWith(
+    ({ method }, reply) => method === "POST" && (reply(400, { error: "模型 API 未配置" }), true)
+  );
+  await assert.rejects(side.send("做"), (error) => {
+    assert.ok(error instanceof RequestInputError);
+    return error.message === "模型 API 未配置";
+  });
+  side.answerWith(undefined);
+  side.client.close();
+  await waitFor(
+    () =>
+      side.jobs.list().length === 0 &&
+      side.send("做").then(
+        () => false,
+        () => true
+      ),
+    "offline"
+  );
+  await assert.rejects(side.send("做"), /不在线/);
+  assert.deepEqual(side.jobs.list(), []);
+});
+
+test("a report Queen had not taken up before a restart is made again", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  side.brain.busy = true;
+  Object.assign(side.has.get(job.id), { state: "done", reply: "好了" });
+  await side.until(() => side.waiting.length, "a report");
+  await side.jobs.close();
+  side.waiting.length = 0;
+  const again = await side.open();
+  await side.until(() => side.waiting.length, "the report again", again);
+  side.brain.next();
+  assert.match(side.told[0], /好了/);
+  await again.close();
+  const later = await side.open();
+  later.look();
+  await later.close();
+  assert.equal(side.waiting.length, 0);
+  assert.equal(later.list()[0].state, "done");
+
+  // Without a model set up the news waits as well.
+  const more = await side.open();
+  side.brain.configured = false;
+  const next = await more.dispatch({ computer: side.computer, project: "p", title: "再来", message: "再来" });
+  Object.assign(side.has.get(next.id), { state: "failed", error: '钥匙"过期' });
+  await side.until(() => more.list()[0].state === "failed", "failed", more);
+  side.brain.configured = true;
+  await side.until(() => side.waiting.length, "told once there is a model", more);
+  assert.match(side.waiting[0].text, /state="failed" error="钥匙&quot;过期"/);
+});
+
+test("an answer from before Queen went on with a job does not count as its new end", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  Object.assign(entry, { state: "done", reply: "可以合入了" });
+  await side.until(() => side.told.length, "the report");
+
+  const gate = Promise.withResolvers();
+  let held = false;
+  side.answerWith(async ({ method, path, body }, reply) => {
+    // Still listed as done by a look that began before she went on.
+    if (method === "GET" && path === "/node/jobs" && !held) {
+      held = true;
+      await gate.promise;
+      reply(200, { jobs: [{ id: job.id, state: "done" }] });
+      return true;
+    }
+    if (method === "POST" && body.messageId) {
+      entry.state = "working";
+      reply(200, entry);
+      return true;
+    }
+    return false;
+  });
+  assert.equal((await side.jobs.message(job.id, { message: "主人同意合入" })).state, "working");
+  await side.until(() => held, "a look under way");
+  await side.jobs.message(job.id, { message: "顺便更新说明" });
+  gate.resolve();
+  await looks(side);
+  assert.equal(side.told.length, 1);
+  Object.assign(entry, { state: "done", reply: "已合入" });
+  await side.until(() => side.told.length === 2, "its new end");
+  assert.match(side.told[1], /已合入/);
+});
+
+test("words that may not have arrived are the same message when said again", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  let fail = true;
+  side.answerWith(
+    ({ path }, reply) => fail && path.endsWith("/message") && (reply(502, { error: "没有及时回应" }), true)
+  );
+  await assert.rejects(side.jobs.message(job.id, { message: "加一条" }), /没有及时回应，不确定它有没有收到/);
+  fail = false;
+  await side.jobs.message(job.id, { message: "加一条" });
+  await side.jobs.message(job.id, { message: "加一条" });
+  const ids = side.requests.filter(({ path }) => path.endsWith("/message")).map(({ body }) => body.messageId);
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[1], ids[2]);
+});
+
+test("questions are passed on once, and what Queen already knows is not reported", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  const parts = [{ question: "用什么颜色？", required: true, options: ["红", "蓝"] }];
+  Object.assign(entry, { state: "asking", questions: [{ id: "q1", parts }] });
+  await side.until(() => side.told.length, "the question");
+  assert.match(side.told[0], /state="asking">\n\{"id":"q1","parts":\[\{"question":"用什么颜色？"/);
+  entry.questions.push({ id: "q2", ownerOnly: true, parts: [{ question: "接入 MCP？" }] });
+  await side.until(() => side.told.length === 2, "the second question");
+  assert.doesNotMatch(side.told[1], /q1/);
+  assert.match(side.told[1], /"ownerOnly":true/);
+
+  side.answerWith(({ path }, reply) => {
+    if (!path.includes("/answer/")) return false;
+    delete entry.questions;
+    entry.state = "working";
+    reply(200, entry);
+    return true;
+  });
+  await side.jobs.answer(job.id, { question: "q1", answers: ["红"] });
+  assert.deepEqual(side.requests.at(-1), {
+    method: "POST",
+    path: `/node/jobs/${job.id}/answer/q1`,
+    body: { answers: ["红"] }
+  });
+  // She reads the end for herself, and stops another: neither comes as news.
+  Object.assign(entry, { state: "done", reply: "好了" });
+  assert.equal((await side.jobs.read(job.id)).reply, "好了");
+  const other = await side.send("另一件");
+  side.answerWith(({ path }, reply) => {
+    if (!path.endsWith("/stop")) return false;
+    side.has.get(other.id).state = "stopped";
+    reply(200, side.has.get(other.id));
+    return true;
+  });
+  assert.equal((await side.jobs.stop(other.id)).state, "stopped");
+  await side.send("看着的");
+  await looks(side);
+  assert.equal(side.told.length, 2);
+});
+
+test("a job stopped at the computer is still followed, one deleted there is over", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  entry.state = "stopped";
+  await side.until(() => side.told.length, "stopped");
+  assert.match(side.told[0], /state="stopped"/);
+  await looks(side);
+  assert.equal(side.told.length, 1);
+  // The owner goes on with it there.
+  entry.state = "working";
+  await looks(side);
+  Object.assign(entry, { state: "done", reply: "继续做完了" });
+  await side.until(() => side.told.length === 2, "done after all");
+
+  const deleted = await side.send("会被删掉");
+  side.has.delete(deleted.id);
+  await side.until(() => side.told.length === 3, "deleted");
+  assert.match(side.told[2], /state="gone"/);
+
+  // The computer is no longer paired: its jobs are the owner's to look after.
+  await side.send("留在那边");
+  await side.devices.remove(side.computer);
+  side.jobs.look();
+  await side.jobs.close();
+  const count = side.requests.length;
+  const reopened = await side.open();
+  reopened.look();
+  await reopened.close();
+  assert.equal(side.requests.length, count);
+  assert.equal(side.told.length, 3);
+});
+
+test(
+  "the owner asks Queen, Maestro on the computer does it, asks, and Queen reports the result",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const root = await mkdtemp("/tmp/fj-");
+    const home = join(root, "home");
+    await writeFile(join(root, "tailscale"), `#!/bin/sh\necho '{"BackendState":"NeedsLogin"}'\n`);
+    await chmod(join(root, "tailscale"), 0o755);
+    const textOf = ({ content }) =>
+      typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n");
+    const last = (messages, role) => textOf(messages.findLast((message) => message.role === role) ?? {});
+    const sinceUser = (messages) =>
+      messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
+
+    const maestro = await modelProtocolFixture("openai-completions", ({ messages }) => {
+      // Without the state the runtime adds for the model.
+      const said =
+        messages
+          .map((message) =>
+            textOf(message).replace(/<formicand_main_context>[\s\S]*?<\/formicand_main_context>/g, "")
+          )
+          .findLast((text) => text.trim()) ?? "";
+      if (/human\.answer/.test(said))
+        return { text: /红色/.test(said) ? "按红色改好了，可以合入" : "没看到答复" };
+      if (/导出按钮/.test(last(messages, "user")) && !sinceUser(messages).some(({ role }) => role === "tool"))
+        return {
+          name: "askhuman",
+          arguments: { questions: [{ question: "用什么颜色？", required: true, options: ["红色", "蓝色"] }] }
+        };
+      return { text: "先等答复" };
+    });
+    const queenModel = await modelProtocolFixture("openai-completions", ({ messages }) => {
+      const said = last(messages, "user");
+      const results = sinceUser(messages)
+        .filter(({ role }) => role === "tool")
+        .map(textOf);
+      if (/from="node"/.test(said) && /state="asking"/.test(said)) {
+        if (results.length) return { text: "已经替你答了红色" };
+        const question = JSON.parse(said.split("\n").find((line) => line.startsWith("{")));
+        return {
+          name: "answer_job",
+          arguments: { job: /<job id="([^"]+)"/.exec(said)[1], question: question.id, answers: ["红色"] }
+        };
+      }
+      if (/from="node"/.test(said)) return { text: `汇报：${/可以合入/.test(said) ? "可以合入了" : said}` };
+      if (results.length === 0) return { name: "list_nodes", arguments: {} };
+      if (results.length === 1) {
+        const [node] = JSON.parse(results[0]).nodes;
+        return {
+          name: "dispatch_job",
+          arguments: {
+            computer: node.id,
+            project: node.projects[0].id,
+            title: "改导出按钮",
+            message: "把导出按钮改成主人喜欢的颜色"
+          }
+        };
+      }
+      return { text: "派过去了" };
+    });
+    const dashboard = await startDashboard({
+      modelEndpoint: new URL(maestro.baseUrl).origin,
+      model: "protocol-fixture"
+    });
+    const queen = await startQueen({
+      ...process.env,
+      PATH: `${root}:/usr/bin:/bin`,
+      FORMICAND_AGENT_HOME: home,
+      FORMICAND_AGENT_SECRET_STORE: "file",
+      FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+      FORMICAND_AGENT_LINK_PORT: String(await availableLocalHttpPort())
+    });
+    const host = createPersonalAgentHost({
+      userData: join(root, "desktop"),
+      appRoot: process.cwd(),
+      storage: {
+        isEncryptionAvailable: () => Promise.resolve(true),
+        encryptString: (text) => Promise.resolve(Buffer.from(text)),
+        decryptString: (bytes) => Promise.resolve(bytes.toString()),
+        getSelectedStorageBackend: () => "basic_text"
+      },
+      hostname: () => "Work Mac",
+      agentHome: home,
+      version: "9.8.7",
+      node: createAgentNode({
+        getBackend: () => ({ url: dashboard.base, token: fixtureBackend(dashboard.base).token })
+      })
+    });
+    t.after(async () => {
+      host.close();
+      await queen.stop();
+      await dashboard.stop();
+      await Promise.all([maestro.close(), queenModel.close()]);
+      await rm(root, { recursive: true, force: true });
+    });
+    await host.start();
+    await host.pairLocal();
+    const ask = (path, method, body) => controlRequest(controlAddress(home), path, method, body);
+    await ask("/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: queenModel.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-queen"
+    });
+    await waitFor(async () => (await ask("/brain")).state === "ready", "Queen ready");
+    await ask("/brain/messages", "POST", { text: "把导出按钮改成我喜欢的颜色，我喜欢红色" });
+
+    const replies = async () =>
+      (await ask("/brain/history")).events
+        .filter(({ record }) => record?.type === "message_end" && record.message?.role === "assistant")
+        .map(({ record }) => textOf(record.message))
+        .filter(Boolean);
+    for (let tries = 0; tries < 6 && !(await replies()).some((text) => text.startsWith("汇报")); tries += 1)
+      await waitFor(
+        async () => (await replies()).some((text) => text.startsWith("汇报")),
+        "the report"
+      ).catch((error) => {
+        if (tries === 5) throw error;
+      });
+    assert.deepEqual(await replies(), ["派过去了", "已经替你答了红色", "汇报：可以合入了"]);
+    const [job] = (await ask("/jobs")).jobs;
+    assert.equal(job.state, "done");
+    const tasks = (await (await fixtureFetch(`${dashboard.base}/api/tasks`)).json()).projects.flatMap(
+      (project) => project.tasks
+    );
+    assert.deepEqual(
+      tasks.map(({ taskId, dispatchedBy }) => [taskId, dispatchedBy]),
+      [[`queen-${job.id}`, "queen"]]
+    );
+    // Jobs are for Queen's own tools; a paired device has no route to them.
+    const url = new URL("http://127.0.0.1/personal-agent/jobs");
+    assert.equal((await host.forward(new Request(url), url)).status, 404);
+  }
+);

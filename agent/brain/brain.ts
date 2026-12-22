@@ -46,6 +46,8 @@ interface Waiting {
   at: Date;
   /** The failed turn taken up again, under its own id. */
   retry?: true;
+  /** Called as its turn starts, once the transcript has it. */
+  taken?: () => void;
 }
 
 /** What the brain is told when the owner retries a turn that broke off. */
@@ -238,10 +240,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   }
 
   /** Take a message into the session's queue; it runs when the turns before it end. */
-  send(text: string, source: MessageSource, files: MessageFile[] = []): { id: string } {
+  send(text: string, source: MessageSource, files: MessageFile[] = [], taken?: () => void): { id: string } {
     if (this.closing) throw new Error("personal Agent 正在退出");
     if (this.state === "unconfigured") throw new RequestInputError("还没有设置模型连接");
-    const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date() };
+    const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date(), taken };
     this.queue.push(waiting);
     this.publish({ type: "state", ...this.status() });
     this.pump();
@@ -289,6 +291,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
         ...(next.files.length ? { files: next.files } : {}),
         at: next.at.toISOString()
       });
+    next.taken?.();
     // Clients show the turn running (the sidebar's spinner, the stop key) from this state.
     this.publish({ type: "state", ...this.status() });
     rpc.command("prompt", { message: envelope(next.text, next.source, next.at, next.files) }).then(

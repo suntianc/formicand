@@ -31,7 +31,7 @@ import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import { readProfile } from "../profile.js";
 import { registerAttachmentTool } from "./attachments.js";
-import { registerNodeTools } from "./node-tools.js";
+import { JOB_TOOLS, registerNodeTools } from "./node-tools.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
 
@@ -54,6 +54,7 @@ const OWN_TOOLS = [
   "add_mcp_server",
   "remove_mcp_server",
   "list_nodes",
+  ...JOB_TOOLS,
   ...HISTORY_TOOLS,
   ...COMPUTER_TOOLS,
   ...ISOLATED_BROWSER_TOOLS,
