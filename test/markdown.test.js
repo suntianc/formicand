@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { renderMarkdown } from "../web/assets/markdown.js";
 import { mountMarkdownAnchors, renderMarkdownDocument } from "../web/assets/controllers/preview-markdown.js";
-import { resolveArtifactLink } from "../web/assets/artifacts.js";
+import { artifactReferencePath, resolveArtifactLink } from "../web/assets/artifacts.js";
 import { createConversationView } from "../web/assets/controllers/conversation-view.js";
 import { assistantDisplayContent, normalizeReasoningDisplay } from "../web/assets/activity.js";
 
@@ -29,6 +29,75 @@ test("consecutive standalone references keep file permissions, labels and web ho
   assert.equal(list.querySelector("a.link-chip .link-chip-host").textContent, "nodejs.org");
   assert.equal(list.querySelector("button"), null);
   assert.equal(doc.querySelector("p button.file-chip").dataset.fileRef, "web/app.js");
+});
+
+function artifactReply(source, paths) {
+  const taskId = "example";
+  const detail = {
+    task: { taskId },
+    storageRoot: "/workspace",
+    artifacts: paths.map((relativePath) => ({ taskId, relativePath }))
+  };
+  return documentFor(source, {
+    linkify: true,
+    resolveLocalLink: (path) => resolveArtifactLink(detail, path),
+    resolveArtifactPath: (path) => artifactReferencePath(detail, path),
+    resolveFile: () => true
+  });
+}
+
+test("standalone references keep one card per published file and line, preferring a named link", () => {
+  const path = "/workspace/example/artifacts/export/tables.sql";
+  const body = artifactReply(
+    [
+      "`tables.sql`",
+      "",
+      `\`${path}\``,
+      `[建表脚本](<${path}>)`,
+      "`export/tables.sql:7`",
+      `${path}#L7`,
+      `${path}:8`
+    ].join("\n"),
+    ["export/tables.sql"]
+  );
+  assert.deepEqual(
+    [...body.querySelectorAll(".reference-list li")].map((item) => item.textContent),
+    ["建表脚本", "tables.sql:7", "tables.sql:8"]
+  );
+  assert.equal(body.querySelector("a").dataset.messageArtifact, "export/tables.sql");
+});
+
+test("an invalid artifact entry does not hide valid files or turn a missing path into a link", () => {
+  assert.equal(resolveArtifactLink(artifactDetail(), undefined), undefined);
+  const body = artifactReply("`report.md`\n`/workspace/example/artifacts/report.md`", [42, "report.md"]);
+  assert.equal(body.querySelectorAll(".file-chip").length, 1);
+});
+
+test("duplicate bullet references collapse locally without removing inline or later mentions", () => {
+  const path = "/workspace/example/artifacts/report.md";
+  const body = artifactReply(
+    `- [项目报告](${path})\n- \`report.md\`\n\n比较 \`report.md\` 和 \`${path}\`。\n\n\`report.md\``,
+    ["report.md"]
+  );
+  assert.equal(body.querySelectorAll(".reference-list").length, 0);
+  assert.equal(body.querySelector(".standalone-reference a").textContent, "项目报告");
+  assert.equal(body.querySelectorAll(".file-chip").length, 4);
+});
+
+test("same basenames from different directories, other tasks and ambiguous names stay separate", () => {
+  const references = [
+    "`tables.sql`",
+    "`a/tables.sql`",
+    "`/workspace/example/artifacts/a/tables.sql`",
+    "`/workspace/example/artifacts/b/tables.sql`",
+    "`/workspace/other/artifacts/a/tables.sql`",
+    "`/project/a/tables.sql`",
+    "[来源](https://example.org)",
+    "[来源](https://example.org)"
+  ];
+  const body = artifactReply(references.join("\n"), ["a/tables.sql", "b/tables.sql"]);
+  assert.equal(body.querySelectorAll(".file-chip").length, 5);
+  assert.equal(body.querySelectorAll(".link-chip").length, 2);
 });
 
 test("parenthesized file mentions keep punctuation outside the link and preserve copied text", () => {

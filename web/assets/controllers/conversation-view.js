@@ -14,7 +14,7 @@ import { createConversationProjection } from "./conversation-projection.js";
 import { assistantDisplayContent } from "../activity.js";
 import { isMachineTurn, groupConversationRounds } from "../conversation.js";
 import { renderMarkdown } from "../markdown.js";
-import { resolveArtifactLink } from "../artifacts.js";
+import { artifactReferencePath, resolveArtifactLink } from "../artifacts.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
 import { reconcileParts, reconcileRange } from "../ui/reconcile.js";
@@ -121,6 +121,7 @@ export function createConversationView({
   const markdown = (source, options = {}) =>
     renderMarkdown(source, {
       resolveLocalLink: (path) => resolveArtifactLink(state.detail, path),
+      resolveArtifactPath: (path) => artifactReferencePath(state.detail, path),
       resolveFile,
       // Bare web addresses and long paths in a reply read as chips, like written links.
       linkify: true,

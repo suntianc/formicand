@@ -83,13 +83,20 @@ function fileRequestUrls(endpoint, path, version, result) {
   };
 }
 
-/** Resolve only files already indexed for this Task, never arbitrary local paths. */
-export function resolveArtifactLink(detail, absolutePath) {
+function validArtifactPath(path) {
+  return (
+    // eslint-disable-next-line no-control-regex -- 产出物路径须拒绝 ASCII 控制字符。
+    !/[\\\x00-\x1f\x7f]/.test(path) && path.split("/").every((part) => part && part !== "." && part !== "..")
+  );
+}
+
+function indexedArtifact(detail, absolutePath) {
   const taskId = detail?.task?.taskId;
   // Project files and Task storage can live in different directories. Older
   // detail responses exposed only workspaceRoot; current ones name storageRoot.
   const storageRoot = detail?.storageRoot ?? detail?.workspaceRoot;
   if (
+    typeof absolutePath !== "string" ||
     typeof storageRoot !== "string" ||
     !(storageRoot.startsWith("/") || isDrivePath(storageRoot)) ||
     !taskId
@@ -103,22 +110,44 @@ export function resolveArtifactLink(detail, absolutePath) {
   } catch {
     /* A malformed URL can still name a literal, registered filename. */
   }
-  const indexed = (detail.artifacts || []).filter((entry) => {
-    const path = entry.relativePath;
-    return (
-      entry.taskId === taskId &&
-      typeof path === "string" &&
-      // eslint-disable-next-line no-control-regex -- 产出物路径须拒绝 ASCII 控制字符。
-      !/[\\\x00-\x1f\x7f]/.test(path) &&
-      path.split("/").every((part) => part && part !== "." && part !== "..")
-    );
-  });
   // A literal '%' can be part of a real filename. Prefer the original exact
   // path before trying one URL decode, regardless of index ordering.
-  const artifact = candidates
-    .map((candidate) => indexed.find((entry) => root + entry.relativePath === candidate))
-    .find(Boolean);
+  for (const candidate of candidates) {
+    if (!candidate.startsWith(root)) continue;
+    const path = candidate.slice(root.length);
+    if (!validArtifactPath(path)) continue;
+    const artifact = detail.artifacts?.find(
+      (entry) => entry?.taskId === taskId && entry.relativePath === path
+    );
+    if (artifact) return artifact;
+  }
+}
+
+/** Compare reply references without turning a short name into a download link. */
+export function artifactReferencePath(detail, path) {
+  if (typeof path !== "string") return;
+  if (path.startsWith("/") || isDrivePath(path)) return indexedArtifact(detail, path)?.relativePath;
+  const taskId = detail?.task?.taskId;
+  if (!taskId || path.startsWith(".../")) return;
+  const name = path.replace(/^\.\//, "");
+  const suffix = name.includes("/") ? undefined : `/${name}`;
+  let match;
+  for (const entry of detail.artifacts || []) {
+    const candidate = entry?.relativePath;
+    if (typeof candidate !== "string" || entry.taskId !== taskId) continue;
+    if (candidate !== name && !(suffix && candidate.endsWith(suffix))) continue;
+    if (!validArtifactPath(candidate)) continue;
+    if (match) return; // A short name shared by several artifacts is ambiguous.
+    match = candidate;
+  }
+  return match;
+}
+
+/** Resolve only files already indexed for this Task, never arbitrary local paths. */
+export function resolveArtifactLink(detail, absolutePath) {
+  const artifact = indexedArtifact(detail, absolutePath);
   if (!artifact) return;
+  const { taskId } = artifact;
   return {
     taskId,
     artifactPath: artifact.relativePath,
