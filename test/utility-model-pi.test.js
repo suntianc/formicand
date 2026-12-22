@@ -4,6 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import pkg from "../package.json" with { type: "json" };
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { profileId, providerConfig } from "./model-provider-fixture.mjs";
@@ -101,6 +102,8 @@ test(
     assert.match(JSON.stringify(titles[0].body.messages), /已经看过登录跳转/);
     assert.equal(titles[0].body.model, "utility-model");
     assert.equal(f.main.requests.length, 1, "Main's model only ran the turn");
+    assert.equal(f.main.requests[0].userAgent, `Formicand/${pkg.version}`);
+    assert.equal(titles[0].userAgent, `Formicand/${pkg.version}`);
 
     // A resident Main reads the setting when its window changes.
     await waitFor(f.details, ({ runtime }) => !runtime.active, "the turn to settle");

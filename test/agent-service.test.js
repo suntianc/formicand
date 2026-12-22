@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import pkg from "../package.json" with { type: "json" };
 import { AGENT_API, AGENT_FEATURES } from "../dist/src/kit/link/api.js";
 
 const cli = resolve("dist/agent/cli.js");
@@ -160,7 +161,7 @@ test("the window reads, saves and tests the model through the service", async ()
   // A model service that lists two models and refuses every request, and remembers which key it saw.
   const seen = [];
   const models = createServer((request, response) => {
-    seen.push(request.headers.authorization);
+    seen.push([request.headers.authorization, request.headers["user-agent"]]);
     if (request.method === "GET" && request.url === "/v1/models") {
       response
         .writeHead(200, { "content-type": "application/json" })
@@ -199,7 +200,8 @@ test("the window reads, saves and tests the model through the service", async ()
     const tested = await control(home, "POST", "/model/test", { ...settings, model: "m-3" });
     assert.equal(tested.status, 400);
     assert.match(tested.body.error, /认证失败/);
-    assert.deepEqual(seen, ["Bearer sk-window"]);
+    const expected = ["Bearer sk-window", `Formicand-Queen/${pkg.version}`];
+    assert.deepEqual(seen, [expected]);
     // The listing reads the provider's models with the saved key too.
     const listed = await control(home, "POST", "/model/list", { baseUrl, api: "openai-completions" });
     assert.equal(listed.status, 200);
@@ -210,7 +212,7 @@ test("the window reads, saves and tests the model through the service", async ()
         ["m-2", "Model Two"]
       ]
     );
-    assert.deepEqual(seen, ["Bearer sk-window", "Bearer sk-window"]);
+    assert.deepEqual(seen, [expected, expected]);
     assert.equal((await control(home, "GET", "/model")).body.model.model, "m-2");
     assert.equal((await control(home, "PUT", "/model", "[]")).status, 400);
   } finally {

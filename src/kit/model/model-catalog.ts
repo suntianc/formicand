@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createHttpTransport, proxyEnvironment, type HttpProxyConfig } from "./http-transport.js";
 import { endpointLevels } from "./model-levels.js";
+import { modelUserAgent, type ModelClient } from "./model-client.js";
 import { applyEndpointLimits, endpointLimits, type EndpointLimits } from "./model-limits.js";
 import { requestBaseUrl, type ConnectionProfile } from "./connection-profile.js";
 import type { FormicandModelApi, PiThinkingLevel } from "./model-settings.js";
@@ -26,7 +27,7 @@ export async function availableModelIds(input: CatalogInput): Promise<string[]> 
   return (await availableModels(input)).map((model) => model.id);
 }
 
-export async function availableModels(input: CatalogInput): Promise<CatalogModel[]> {
+export async function availableModels(input: CatalogInput, client?: ModelClient): Promise<CatalogModel[]> {
   const fallback: CatalogModel[] = [{ id: input.model }];
   if (!input.baseUrl || !input.apiKey) return fallback;
   const transport = createHttpTransport(proxyEnvironment(input));
@@ -34,9 +35,12 @@ export async function availableModels(input: CatalogInput): Promise<CatalogModel
     const anthropic = input.api === "anthropic-messages";
     const root = requestBaseUrl(input.baseUrl, input.api);
     const response = await transport.fetch(`${anthropic ? `${root}/v1` : root}/models`, {
-      headers: anthropic
-        ? { "x-api-key": input.apiKey, "anthropic-version": "2023-06-01" }
-        : { authorization: `Bearer ${input.apiKey}` },
+      headers: {
+        "user-agent": modelUserAgent(client),
+        ...(anthropic
+          ? { "x-api-key": input.apiKey, "anthropic-version": "2023-06-01" }
+          : { authorization: `Bearer ${input.apiKey}` })
+      },
       signal: AbortSignal.timeout(5000),
       redirect: "error"
     });

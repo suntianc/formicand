@@ -1,5 +1,6 @@
 import { RequestInputError } from "../request-input-error.js";
 import { createModelStreams, modelThinkingLevel } from "./model-provider.js";
+import type { ModelClient } from "./model-client.js";
 import { createHttpTransport } from "./http-transport.js";
 import { randomInt } from "node:crypto";
 import { createModels, createProvider, type ImageContent, type TextContent } from "@earendil-works/pi-ai";
@@ -24,6 +25,7 @@ interface ImageFixture {
   code: string;
 }
 interface ConnectionTestOptions {
+  client?: ModelClient;
   imageFixture?: () => ImageFixture;
 }
 
@@ -145,6 +147,7 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
         },
         models: [model],
         api: createModelStreams(model.api, {
+          client: options.client,
           supportsPromptCacheKey: profile.supportsPromptCacheKey,
           sessionId: "formicand-connection-check"
         })

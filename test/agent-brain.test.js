@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import pkg from "../package.json" with { type: "json" };
 import { controlAddress, controlEvents, controlRequest } from "../dist/src/kit/link/local.js";
 import { Transcript } from "../dist/agent/brain/transcript.js";
 import { createServer } from "node:http";
@@ -89,6 +90,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
     const settings = { api: "openai-completions", baseUrl: model.baseUrl, model: "protocol-fixture" };
     await controlRequest(controlAddress(home), "/model", "PUT", { ...settings, apiKey: "sk-brain" });
     assert.equal((await chat(env, ["你好"])).stdout, "回答 1\n");
+    assert.equal(model.requests[0].userAgent, `Formicand-Queen/${pkg.version}`);
     const first = model.requests[0].body;
     assert.match(first.messages[0].content, /owner's personal Agent/);
     assert.deepEqual(
@@ -161,7 +163,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
     await controlRequest(controlAddress(home), "/model", "PUT", { model: "fixture-2" });
     const { pid: after } = await brainWhen(
       home,
-      (status) => status.state === "ready" && status.pid !== before
+      (status) => status.state === "ready" && status.pid !== undefined && status.pid !== before
     );
     await chat(env, ["换了模型"]);
     assert.equal(model.requests[4].body.model, "fixture-2");

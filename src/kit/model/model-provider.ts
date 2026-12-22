@@ -3,6 +3,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { withModelCache } from "./model-cache.js";
+import { modelUserAgent, type ModelClient } from "./model-client.js";
 import type { FormicandModelApi, PiThinkingLevel } from "./model-settings.js";
 
 /** Use the same capability clamping as the Pi coding-agent Main session. */
@@ -10,11 +11,14 @@ export function modelThinkingLevel(model: Model<Api>, level: PiThinkingLevel): P
   return clampThinkingLevel(model, level);
 }
 
-/** Shared serialization policy for probes, Main and delegated sessions. */
+/** Shared serialization policy for both apps' sessions, background requests and probes. */
 export function createModelStreams(
   api: FormicandModelApi,
-  cache: { supportsPromptCacheKey: boolean; sessionId?: string } = { supportsPromptCacheKey: false }
+  { client, ...cache }: { client?: ModelClient; supportsPromptCacheKey: boolean; sessionId?: string } = {
+    supportsPromptCacheKey: false
+  }
 ): ProviderStreams {
+  const userAgent = { custom: modelUserAgent(client) };
   // Cache keys and usage counters are OpenAI wire fields; Anthropic requests go to Pi unchanged.
   const streams =
     api === "anthropic-messages"
@@ -31,7 +35,7 @@ export function createModelStreams(
           thinkingLevelMap: { ...model.thinkingLevelMap, off: null }
         },
         context,
-        options
+        { ...options, identity: { ...options?.identity, userAgent } }
       );
   return { ...streams, stream: wrap("stream"), streamSimple: wrap("streamSimple") };
 }

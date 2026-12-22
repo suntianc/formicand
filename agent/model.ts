@@ -153,11 +153,10 @@ export async function saveAgentThinking(home: string, thinking: PiThinkingLevel 
 /** One real request with these settings; the key typed in, else the saved one. */
 export async function testAgentModel(store: SecretStore, model: AgentModel, key: string | undefined) {
   const { testModelConnection } = await import("../src/kit/model/connection-test.js");
-  return testModelConnection({
-    ...NEW_CONNECTION_PROFILE,
-    ...model,
-    apiKey: await modelKey(store, key)
-  });
+  return testModelConnection(
+    { ...NEW_CONNECTION_PROFILE, ...model, apiKey: await modelKey(store, key) },
+    { client: "Formicand-Queen" }
+  );
 }
 
 /** A model a connection offers, with what the provider or models.dev says it can do. */
@@ -185,7 +184,10 @@ export async function listAgentModels(
     import("../src/kit/model/model-catalog.js"),
     import("../src/kit/model/models-dev.js")
   ]);
-  const listed = await availableModels({ ...endpoint, apiKey: await modelKey(store, key), model: "" });
+  const listed = await availableModels(
+    { ...endpoint, apiKey: await modelKey(store, key), model: "" },
+    "Formicand-Queen"
+  );
   return {
     models: listed
       .filter((entry) => entry.id)

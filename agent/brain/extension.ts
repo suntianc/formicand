@@ -104,7 +104,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
     supportsImages: settings.images,
     supportsReasoningEffort: settings.supportsReasoningEffort
   });
-  const streams = createModelStreams(model.api, { supportsPromptCacheKey: false });
+  const streams = createModelStreams(model.api, { client: "Formicand-Queen", supportsPromptCacheKey: false });
   pi.registerProvider(model.provider, {
     baseUrl: model.baseUrl,
     apiKey,

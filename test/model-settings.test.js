@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import pkg from "../package.json" with { type: "json" };
 import { createModelSettings } from "../dist/src/dashboard/model-settings.js";
 import { readFormicandConfig } from "../dist/src/runtime/config.js";
 import { resolveModelRole } from "../dist/src/runtime/role-models.js";
@@ -270,6 +271,7 @@ test("a probe uses the provider's wire format and the saved model's image settin
   assert.equal(new URL(requests[2].url).pathname, "/v1/messages");
   assert.equal(new URL(requests[2].url).host, "api.anthropic.test");
   assert.equal(requests[2].headers.get("x-api-key"), "probe-key");
+  for (const { headers } of requests) assert.equal(headers.get("user-agent"), `Formicand/${pkg.version}`);
 });
 
 test("listing models asks each format's endpoint and marks what is already added", async (t) => {
@@ -309,6 +311,7 @@ test("listing models asks each format's endpoint and marks what is already added
   });
   assert.equal(requests[1].url, "https://api.anthropic.test/v1/models");
   assert.equal(requests[1].headers.get("x-api-key"), "draft-key");
+  for (const { headers } of requests) assert.equal(headers.get("user-agent"), `Formicand/${pkg.version}`);
   assert.deepEqual(anthropic.models, [{ id: "claude-x", name: "Claude X", added: false }]);
   await assert.rejects(f.settings.listModels({ baseUrl: "https://no-key.example.test/v1" }), /API Key/);
 });
