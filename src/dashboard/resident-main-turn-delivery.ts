@@ -111,6 +111,10 @@ export function createResidentMainTurnDelivery({
         (item) =>
           item.state === "ready" && (item.payload as { type?: string } | undefined)?.type === "human.answer"
       );
+    // Maestro watches its Inbox too. An answer that is no longer waiting has
+    // already opened its turn, or even ended it; another one would be empty.
+    if (submission?.source === "human" && continuation && !queuedDecision)
+      return { taskId: resident.taskId, runId: resident.runId, status: "running", model };
     await location.store.updateTask(resident.taskId, {
       ...(!continuation ? { goal: task.goal || stripReferencesBlock(prompt).slice(0, 4_000) } : {}),
       model,

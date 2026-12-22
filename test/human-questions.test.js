@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
+import { createResidentMainTurnDelivery } from "../dist/src/dashboard/resident-main-turn-delivery.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
 import { mainContextPaths } from "../dist/src/runtime/main-context.js";
 import { takeMainPromptRefresh } from "../dist/src/runtime/main-prompt-snapshot.js";
@@ -457,4 +458,47 @@ test("blank choices do not change the question's recommended decision", async (t
     recommended: [0]
   });
   assert.equal(blank.recommended, undefined, "an empty recommendation must not become a different choice");
+});
+
+test("an answer Maestro has already taken is not followed by an empty turn", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "answer-taken-"));
+  t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
+  const task = { taskId: "answered", activeRunId: "run", status: "completed", model: "m" };
+  const resident = { taskId: "answered", runId: "run", observed: true, record: Promise.resolve({ pid: 1 }) };
+  const inbox = new InboxStore(
+    join(workspaceRoot, "answered", "runs", "run", "agents", "main", "inbox-store.json")
+  );
+  await inbox.enqueue({
+    messageId: "answer",
+    recipientAgentId: "main",
+    kind: "human_command",
+    eventId: "answer-event",
+    priority: 120,
+    state: "ready",
+    payload: { type: "human.answer", delivery: "inbox", answer: "红" },
+    createdAt: new Date().toISOString()
+  });
+  const pendingTurns = new Map();
+  const { deliverResidentTurn } = createResidentMainTurnDelivery({
+    residentMain: () => resident,
+    pendingTurns,
+    interjectionTargets: new Map()
+  });
+  const deliver = () =>
+    deliverResidentTurn({
+      resident,
+      task,
+      // Touching the Task would reopen one Maestro has finished with.
+      location: { workspaceRoot, store: {} },
+      prompt: "",
+      continuation: true,
+      submission: { source: "human" },
+      messageId: "wake"
+    });
+  await inbox.leaseMessage("main", "answer", 60_000, "maestro");
+  assert.equal((await deliver()).status, "running");
+  await inbox.consume("answer");
+  assert.equal((await deliver()).status, "running");
+  assert.equal((await inbox.list("main")).length, 1);
+  assert.equal(pendingTurns.size, 0);
 });
