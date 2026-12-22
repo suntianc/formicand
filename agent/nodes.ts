@@ -73,6 +73,9 @@ export interface NodeJobAnswer {
 /** The request went out and nothing clear came back, so it may have been carried out. */
 export class NodeUnsureError extends LinkError {}
 
+/** The node was not there to be asked: nothing reached it, and the same request may later. */
+export class NodeAwayError extends LinkError {}
+
 function isJobAnswer(value: unknown): value is NodeJobAnswer {
   if (typeof value !== "object" || value === null) return false;
   const job = value as Record<string, unknown>;
@@ -194,7 +197,7 @@ export class Nodes {
    */
   private async ask(id: string, path: string, body?: object): Promise<object> {
     const reached = this.links.linkOf(id);
-    if (!reached) throw new LinkError("这台电脑不在线");
+    if (!reached) throw new NodeAwayError("这台电脑不在线");
     const { node } = reached.hello;
     if (node === undefined || node < NODE_API)
       throw new LinkError("这台电脑上的 Formicand 版本太旧，还不能接活，需要升级");
@@ -233,7 +236,8 @@ export class Nodes {
       const { error } = value as { error?: unknown };
       const said = typeof error === "string" ? error : `这台电脑返回 ${String(answer.status)}`;
       // 503 comes before anything is passed on; other failures of its own may come after.
-      throw answer.status >= 500 && answer.status !== 503 ? new NodeUnsureError(said) : new LinkError(said);
+      if (answer.status === 503) throw new NodeAwayError(said);
+      throw answer.status >= 500 ? new NodeUnsureError(said) : new LinkError(said);
     }
     return value;
   }

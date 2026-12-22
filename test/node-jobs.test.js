@@ -573,6 +573,16 @@ test("jobs beyond what this computer may run wait in line, and its own conversat
   const response = await fixtureFetch(`${line.base}/api/tasks/queen-${fourth.id}`, { method: "DELETE" });
   assert.equal(response.status, 200, await response.text());
 
+  // Put away while in line, it does not start out of sight.
+  const fifth = await send("归档我");
+  const archived = await fixtureFetch(`${line.base}/api/tasks/queen-${fifth.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ archived: true })
+  });
+  assert.equal(archived.status, 200, await archived.text());
+  assert.equal((await seen(fifth.id)).state, "stopped");
+
   release.resolve();
   await becomes(first.id, "done");
   release = Promise.withResolvers();
@@ -593,6 +603,6 @@ test("jobs beyond what this computer may run wait in line, and its own conversat
   const { running, queued } = (await call("/api/main-capacity", undefined, line.base)).body;
   assert.deepEqual([running, queued], [[], []]);
   const asked = model.requests.map(({ body }) => lastSaid(body.messages));
-  assert.equal(asked.filter((text) => /排第一|删掉我/.test(text)).length, 0);
+  assert.equal(asked.filter((text) => /排第一|删掉我|归档我/.test(text)).length, 0);
   assert.equal(asked.filter((text) => text.includes("可以合入了")).length, 1);
 });

@@ -6,11 +6,18 @@ import { replaceFile } from "../src/kit/replace-file.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import type { Brain } from "./brain/brain.js";
 import { xmlAttribute } from "./brain/incoming.js";
-import { NodeUnsureError, type NodeJobAnswer, type NodeJobQuestion, type Nodes } from "./nodes.js";
+import {
+  NodeAwayError,
+  NodeUnsureError,
+  type NodeJobAnswer,
+  type NodeJobQuestion,
+  type Nodes
+} from "./nodes.js";
 
 /**
  * Where a job stands, as its computer last said, or as far as is known here:
  * - `sending`: that computer has not confirmed it; it is sent again until it does.
+ * - `starting`: it is there but has not begun, and is sent again in case its start was cut short.
  * - `undelivered`: it could not be confirmed in time, and that computer does not have it.
  * - `gone`: its conversation was deleted there.
  */
@@ -25,13 +32,15 @@ export interface Job {
   project: string;
   projectName: string;
   title: string;
-  /** What was sent, kept until it has arrived. */
+  /** What was sent, kept until it has begun there. */
   message?: string;
   createdAt: string;
   updatedAt: string;
   state: JobState;
   position?: number;
   error?: string;
+  /** What the state alone would hide. */
+  note?: string;
   questions?: NodeJobQuestion[];
   /** The brain still expects to hear of it, so its computer is asked about it. */
   open: boolean;
@@ -52,6 +61,10 @@ const KEPT_JOBS = 100;
 const ASKED_AT_ONCE = 100;
 /** What a report quotes of a reply; the whole of it is one tool call away. */
 const REPORTED_CHARS = 6_000;
+/** The longest wait before a report the brain could not take is offered again. */
+const MAX_HOLD_MS = 60 * 60_000;
+const UNSEEN_START =
+  "Its last message was in line and was never seen to run. It may have been taken out of line; then this end, and the reply, are from before that message.";
 
 const ENDS = new Set<JobState>(["done", "failed", "stopped", "gone", "undelivered", "unknown"]);
 /** Ends nothing more is expected after, unless the brain takes the job up again. */
@@ -107,13 +120,19 @@ export class NodeJobs {
   private readonly file: string;
   private writing: Promise<void> = Promise.resolve();
   private readonly asking = new Set<string>();
-  /** Counts what the brain did to a job, so an older answer about it is not taken for a newer one. */
+  /**
+   * Counts every change to a job, here or there, so an answer asked for before
+   * one is not taken for news, nor a report made before one for the last word.
+   */
   private readonly turns = new Map<string, number>();
   private readonly sentAt = new Map<string, number>();
   /** A message that may not have arrived; the same words again are the same message. */
   private readonly unsure = new Map<string, { message: string; messageId: string }>();
   /** A report the brain has not taken up yet; what comes meanwhile joins the next. */
   private reporting = false;
+  /** The brain failed to take the last report: when to offer it again, and how long to wait after the next failure. */
+  private heldUntil = 0;
+  private holdMs = RESEND_MS;
   private timer: NodeJS.Timeout | undefined;
   private readonly checks = new Set<Promise<void>>();
   private closed = false;
@@ -189,14 +208,19 @@ export class NodeJobs {
   /** Take what the computer says of a job. */
   private apply(job: Job, answer: NodeJobAnswer): void {
     const { state, position, error, questions, title } = answer;
-    const changed = job.state !== state;
-    delete job.message;
+    const before = job.state;
+    // One whose start was cut short begins only once it is sent again.
+    if (state !== "starting") delete job.message;
     job.state = state;
     if (title) job.title = title;
     job.position = position;
     job.error = error;
     job.questions = questions;
-    if (changed) job.updatedAt = new Date(this.now()).toISOString();
+    if (before !== state) {
+      this.changed(job);
+      job.note = before === "queued" && state === "done" ? UNSEEN_START : undefined;
+      job.updatedAt = new Date(this.now()).toISOString();
+    }
     if (!ENDS.has(state)) {
       // Under way, here or because someone went on with it there: its next end is news again.
       job.open = true;
@@ -205,11 +229,13 @@ export class NodeJobs {
   }
 
   private end(job: Job, state: "gone" | "undelivered", error?: string): void {
+    this.changed(job);
     job.state = state;
     job.updatedAt = new Date(this.now()).toISOString();
     delete job.message;
     job.position = undefined;
     job.questions = undefined;
+    job.note = undefined;
     job.error = error;
   }
 
@@ -225,9 +251,13 @@ export class NodeJobs {
     return this.turns.get(job.id) ?? 0;
   }
 
+  private changed(job: Job): void {
+    this.turns.set(job.id, this.turn(job) + 1);
+  }
+
   /** Ask for one job on the brain's behalf; answers already on their way about it no longer count. */
   private async request(job: Job, path: string, body?: object): Promise<NodeJobAnswer> {
-    this.turns.set(job.id, this.turn(job) + 1);
+    this.changed(job);
     try {
       return await this.nodes.jobRequest(job.computer, `/${job.id}${path}`, body);
     } catch (error) {
@@ -237,7 +267,7 @@ export class NodeJobs {
         cause: error
       });
     } finally {
-      this.turns.set(job.id, this.turn(job) + 1);
+      this.changed(job);
     }
   }
 
@@ -292,8 +322,9 @@ export class NodeJobs {
     const turn = this.turn(job);
     const { id, project, title, message } = job;
     const answer = await this.nodes.jobRequest(job.computer, "", { id, projectId: project, title, message });
-    this.sentAt.delete(id);
     if (this.turn(job) === turn) this.apply(job, answer);
+    // A list asked for before it arrived may still come without it.
+    this.changed(job);
   }
 
   /** How one job stands now, with what Maestro last said there. */
@@ -360,8 +391,9 @@ export class NodeJobs {
   async stop(id: string): Promise<JobView> {
     const job = this.arrived(id);
     this.apply(job, await this.request(job, "/stop", {}));
-    if (job.state === "stopped") {
-      job.told = "stopped";
+    // Whatever it ended as is her own doing; a follow-up taken out of line leaves the end before it.
+    if (ENDS.has(job.state)) {
+      job.told = job.state;
       job.open = false;
     }
     await this.save();
@@ -408,21 +440,22 @@ export class NodeJobs {
       if (answer) this.apply(job, answer);
       else if (job.state !== "sending") this.end(job, "gone");
       else if (this.now() - Date.parse(job.createdAt) > DELIVER_MS) this.end(job, "undelivered", job.error);
-      else if (this.now() - (this.sentAt.get(job.id) ?? 0) > RESEND_MS)
-        try {
-          await this.deliver(job);
-        } catch (error) {
-          if (!(error instanceof LinkError)) throw error;
-          if (error instanceof NodeUnsureError) job.error = error.message;
-          else this.end(job, "undelivered", error.message);
-        }
+      if (job.message === undefined || this.now() - (this.sentAt.get(job.id) ?? 0) <= RESEND_MS) continue;
+      try {
+        await this.deliver(job);
+      } catch (error) {
+        if (!(error instanceof LinkError)) throw error;
+        // Not there for the moment, or no telling: the next time may do.
+        if (error instanceof NodeUnsureError || error instanceof NodeAwayError) job.error = error.message;
+        else this.end(job, "undelivered", error.message);
+      }
     }
     if (JSON.stringify(jobs) !== before) await this.save();
   }
 
   /** One message with everything the brain has not heard yet. */
   private async report(): Promise<void> {
-    if (this.reporting || this.closed) return;
+    if (this.reporting || this.closed || this.now() < this.heldUntil) return;
     this.reporting = true;
     let sent = false;
     try {
@@ -431,10 +464,19 @@ export class NodeJobs {
         if (!job.open) continue;
         const ended = ENDS.has(job.state) && job.told !== job.state;
         const turn = this.turn(job);
-        const reply = ended ? await this.lastReply(job) : undefined;
+        let reply: string | undefined;
+        if (ended)
+          try {
+            reply = await this.lastReply(job);
+          } catch (error) {
+            if (!(error instanceof LinkError)) throw error;
+            // Its computer went away, so this one waits; one that is there and cannot say is reported without.
+            if (error instanceof NodeAwayError || !this.nodes.online(job.computer)) continue;
+            reply = `(its reply could not be read: ${error.message}; read_jobs may give it later)`;
+          }
         const questions = (job.questions ?? []).filter(({ id }) => !job.toldQuestions.includes(id));
         // It moved on while it was asked; the next check has the rest.
-        if (this.turn(job) !== turn || (ended && !ENDS.has(job.state))) continue;
+        if (this.turn(job) !== turn) continue;
         if (ended || questions.length)
           news.push({
             job,
@@ -445,17 +487,23 @@ export class NodeJobs {
           });
       }
       if (!news.length) return;
-      this.brain.send(news.map((item) => item.text).join("\n"), { from: "node" }, [], () => {
+      this.brain.send(news.map((item) => item.text).join("\n"), { from: "node" }, [], (taken) => {
         this.reporting = false;
+        if (!taken) {
+          this.heldUntil = this.now() + this.holdMs;
+          this.holdMs = Math.min(this.holdMs * 2, MAX_HOLD_MS);
+          return;
+        }
+        this.holdMs = RESEND_MS;
         for (const { job, turn, state, questions } of news)
-          // Taken up again since, its state is no longer what was reported.
+          // Changed since, it no longer stands as was reported.
           this.heard(job, this.turn(job) === turn ? state : "working", questions);
         this.save().catch((error: unknown) => console.error("[jobs] 没能记下已汇报的活：", error));
       });
       sent = true;
     } catch (error) {
-      // Its computer went away, or no model is set up: the news waits.
-      if (!(error instanceof LinkError || error instanceof RequestInputError)) throw error;
+      // No model is set up: the news waits.
+      if (!(error instanceof RequestInputError)) throw error;
     } finally {
       if (!sent) this.reporting = false;
     }
@@ -472,7 +520,7 @@ export class NodeJobs {
 
 /** One job in a report: what its computer said is quoted, and cannot end the quote early. */
 function reported(job: Job, questions: NodeJobQuestion[], reply: string | undefined): string {
-  const { id, computerName, projectName, title, state, error } = job;
+  const { id, computerName, projectName, title, state, error, note } = job;
   const attributes = Object.entries({ id, computer: computerName, project: projectName, title, state, error })
     .filter(([, value]) => value !== undefined)
     .map(([name, value]) => `${name}="${xmlAttribute(String(value))}"`)
@@ -481,7 +529,11 @@ function reported(job: Job, questions: NodeJobQuestion[], reply: string | undefi
     reply !== undefined && reply.length > REPORTED_CHARS
       ? `${reply.slice(0, REPORTED_CHARS)}\n(cut short; read_jobs gives the rest)`
       : reply;
-  const body = [...questions.map((question) => JSON.stringify(question)), ...(said ? [said] : [])]
+  const body = [
+    ...(note ? [`(${note})`] : []),
+    ...questions.map((question) => JSON.stringify(question)),
+    ...(said ? [said] : [])
+  ]
     .join("\n")
     .replace(/<\/job/gi, "<\\/job");
   return `<job ${attributes}>${body ? `\n${body}\n` : ""}</job>`;

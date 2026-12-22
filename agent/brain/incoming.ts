@@ -44,6 +44,11 @@ export function xmlAttribute(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
+/** Whether a message in the session is the program's report rather than something said to the brain. */
+export function isNodeMessage(text: string): boolean {
+  return text.startsWith('<message from="node"');
+}
+
 /**
  * The text the brain sees: the message in an envelope naming its source and
  * time, and the files sent with it by their place in the working folder. A

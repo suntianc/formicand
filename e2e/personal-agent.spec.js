@@ -398,6 +398,27 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       conversation.locator('.chat-message.main[data-answer-kind="final"] .markdown-body strong')
     ).toHaveText("你好", { timeout: 30_000 });
     await expect(thinking).toHaveCount(0);
+    // A report on a job Queen sent out shows only what she says of it.
+    const { events: kept } = await control(home, "/brain/history");
+    const reported = kept.at(-1).seq;
+    const at = new Date().toISOString();
+    const said = { role: "assistant", content: [{ type: "text", text: "导出修好了" }], stopReason: "stop" };
+    const report = [
+      { type: "message", source: { from: "node" }, text: '<job state="done">汇报原文</job>', at },
+      { type: "activity", record: { type: "message_end", occurredAt: at, message: said } },
+      { type: "settled", at }
+    ].map((event, index) => ({ ...event, id: "report", seq: reported + index + 1 }));
+    await page.route(
+      "**/personal-agent/brain/history",
+      (route) => route.fulfill({ json: { events: [...kept, ...report] } }),
+      { times: 1 }
+    );
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.locator(".pa-heading").click();
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("导出修好了");
+    await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
+    await expect(conversation).not.toContainText("汇报原文");
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.locator(".pa-heading").click();

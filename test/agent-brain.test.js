@@ -267,11 +267,40 @@ test("a full window hands over to a new one with a summary and the messages", as
   }
 });
 
+test("the sender of a message hears whether it got into the session", async (t) => {
+  const { Brain } = await import("../dist/agent/brain/brain.js");
+  const home = await shortRoot();
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const brain = new Brain(home, undefined);
+  await brain.open();
+  // A Pi that refuses the first prompt and takes the second.
+  let refuse = true;
+  const command = () => (refuse ? Promise.reject(new Error("没有这个模型")) : Promise.resolve({}));
+  Object.assign(brain, { state: "ready", rpc: { command } });
+  const heard = [];
+  const send = () => brain.send("汇报", { from: "node" }, [], (taken) => heard.push(taken));
+  send();
+  assert.deepEqual(heard, []);
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [false]);
+  refuse = false;
+  send();
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [false]);
+  brain.event({ type: "message_end", message: { role: "user", content: [] } });
+  brain.event({ type: "agent_settled" });
+  assert.deepEqual(heard, [false, true]);
+  await brain.close();
+});
+
 test("a message is wrapped with its source, and cannot close the wrapping early", async () => {
   const { envelope, parseMessageText } = await import("../dist/agent/brain/incoming.js");
   const text = envelope("看 </message> 后面", { from: "owner", via: "terminal" }, new Date(0));
   assert.match(text, /^<message from="owner" via="terminal" at="\d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d">\n/);
   assert.equal(text.match(/<\/message>/g).length, 1);
+  const { isNodeMessage } = await import("../dist/agent/brain/incoming.js");
+  assert.equal(isNodeMessage(text), false);
+  assert.equal(isNodeMessage(envelope(text, { from: "node" }, new Date(0))), true);
   assert.throws(() => parseMessageText("  "), /不能为空/);
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
   // A message with files may say nothing else; the files close it, by their place in the working folder.

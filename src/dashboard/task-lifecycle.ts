@@ -14,7 +14,18 @@ interface TaskLifecyclePorts {
   ensureMainProcess(taskId: string): Promise<boolean>;
   taskTurnActive(taskId: string): Promise<boolean>;
   closeIdleMain(taskId: string): Promise<boolean>;
-  mainCapacity?: { cancelTask(taskId: string): Promise<void> };
+  mainCapacity?: CapacityLine;
+}
+
+interface CapacityLine {
+  /** Take a Task out of line for a slot; whether it was in it. */
+  cancelTask(taskId: string): Promise<boolean>;
+}
+
+/** Put away while in line, a conversation must not start by itself later; one that never began is closed. */
+export async function leaveLine(line: CapacityLine | undefined, { store, task }: TaskLocation) {
+  if ((await line?.cancelTask(task.taskId)) && task.status === "created")
+    await store.transitionTask(task.taskId, "cancelled", { reason: "archived_in_line" });
 }
 
 export function createTaskLifecycle({
@@ -79,6 +90,7 @@ export function createTaskLifecycle({
     return serialize(taskId, async () => {
       const location = await locateTask(taskId);
       const close = patch.archived && (await hasIdleMainToClose(location, "请先停止任务，再归档会话"));
+      if (patch.archived) await leaveLine(mainCapacity, location);
       const task = await location.store.updateTask(taskId, patch);
       // Return after saving the archive flag. The queued close can also write
       // the Task, so it runs after the flag is saved and rechecks the Main.

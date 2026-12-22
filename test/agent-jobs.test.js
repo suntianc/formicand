@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -59,11 +60,9 @@ async function jobsSide(t) {
     if (!has.has(id)) return reply(404, { error: "没有这件活" });
     reply(200, has.get(id));
   });
-  const { id: computer, client } = await queen.connect({
-    name: "Work Mac",
-    node: NODE_API,
-    serve: (stream) => http.emit("connection", stream)
-  });
+  const connect = (name) =>
+    queen.connect({ name, node: NODE_API, serve: (stream) => http.emit("connection", stream) });
+  const { id: computer, client } = await connect("Work Mac");
   const told = [];
   const waiting = [];
   const brain = {
@@ -77,8 +76,8 @@ async function jobsSide(t) {
     },
     next() {
       const message = waiting.shift();
-      told.push(message.text);
-      message.taken();
+      if (!brain.failing) told.push(message.text);
+      message.taken(!brain.failing);
     }
   };
   let clock = Date.parse("2026-12-22T00:00:00Z");
@@ -104,6 +103,7 @@ async function jobsSide(t) {
     requests,
     computer,
     client,
+    connect,
     devices: queen.devices,
     answerWith: (handler) => (respond = handler),
     pass: (ms) => (clock += ms),
@@ -116,6 +116,18 @@ async function jobsSide(t) {
         return check();
       }, what)
   };
+}
+/** `formicand-agent chat` that takes its piped input for a terminal, and what it has shown. */
+function chatTerminal(t, env) {
+  const child = spawn(
+    process.execPath,
+    ["--import", "data:text/javascript,process.stdin.isTTY=true", "dist/agent/cli.js", "chat"],
+    { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "inherit"] }
+  );
+  t.after(() => child.kill());
+  let shown = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk) => (shown += chunk));
+  return { shown: () => shown.replace(/\u001b\[[\d;?]*[A-Za-z]/g, "") };
 }
 /** Lets a few looks finish, for what must not happen. */
 async function looks(side, times = 5) {
@@ -198,6 +210,165 @@ test("a job that may not have arrived is sent again as the same one, but not for
   side.has.set(taken.id, { id: taken.id, state: "done", reply: "做了" });
   await side.until(() => side.told.length === 2, "found there");
   assert.match(side.told[1], /做了/);
+});
+
+test("a job whose start was cut short there is sent again until it begins", async (t) => {
+  const side = await jobsSide(t);
+  let cut = true;
+  side.answerWith(({ method, path, body }, reply) => {
+    if (method !== "POST" || path !== "/node/jobs") return false;
+    side.has.set(body.id, { id: body.id, state: cut ? "starting" : "working" });
+    reply(200, side.has.get(body.id));
+    return true;
+  });
+  const job = await side.send("修一下");
+  assert.equal(job.state, "starting");
+  const posts = () => side.requests.filter(({ method }) => method === "POST");
+  await looks(side);
+  assert.equal(posts().length, 1);
+  cut = false;
+  side.pass(MINUTE);
+  await side.until(() => side.jobs.list()[0].state === "working", "begun");
+  side.pass(MINUTE);
+  await looks(side);
+  assert.equal(posts().length, 2);
+  assert.deepEqual(posts()[1].body, posts()[0].body);
+});
+
+test("a list from before a job arrived does not say it was deleted, and one that dropped off stays to be sent", async (t) => {
+  const side = await jobsSide(t);
+  const gates = { 一: Promise.withResolvers(), 二: Promise.withResolvers() };
+  const arrived = [];
+  let lost = true;
+  side.answerWith(async ({ method, path, body }, _reply, response) => {
+    if (method !== "POST" || path !== "/node/jobs") return false;
+    if (lost) return response.destroy();
+    arrived.push(body.title);
+    await gates[body.title].promise;
+    return false;
+  });
+  const first = await side.send("一", { title: "一" });
+  lost = false;
+  side.pass(MINUTE);
+  const second = side.send("二", { title: "二" });
+  await waitFor(() => arrived.includes("二"), "the second on its way");
+  // This look has a list without either, and sends the first again before it comes to the second.
+  await side.until(() => arrived.includes("一"), "the first on its way again");
+  gates.二.resolve();
+  assert.equal((await second).state, "working");
+  gates.一.resolve();
+  await side.until(() => side.jobs.list().every(({ state }) => state === "working"), "both under way");
+  assert.deepEqual(side.told, []);
+
+  // The computer drops off while two are sent again: neither was refused.
+  side.has.clear();
+  lost = true;
+  const [third, fourth] = [await side.send("三"), await side.send("四")];
+  side.pass(MINUTE);
+  side.answerWith(({ method, path }) => {
+    if (method !== "POST" || path !== "/node/jobs") return false;
+    side.client.close();
+    return true;
+  });
+  await side.until(() => !side.jobs.list()[0].online, "dropped off");
+  const state = (id) => side.jobs.list().find((job) => job.id === id).state;
+  assert.deepEqual([state(third.id), state(fourth.id)], ["sending", "sending"]);
+  assert.equal(state(first.id), "gone");
+});
+
+test("one job whose reply cannot be had does not hold up news of the others", async (t) => {
+  const side = await jobsSide(t);
+  const away = await side.connect("Laptop");
+  const ends = (job, reply) => Object.assign(side.has.get(job.id), { state: "done", reply });
+  const gone = await side.send("一", { computer: away.id });
+  const broken = await side.send("二");
+  const fine = await side.send("三");
+  side.brain.busy = true;
+  // Something waits already, so nothing of these is told until the first computer has gone.
+  ends(await side.send("零"), "零好了");
+  await side.until(() => side.waiting.length, "a report under way");
+  ends(gone, "一好了");
+  ends(broken, "二好了");
+  ends(fine, "三好了");
+  await side.until(() => side.jobs.list().every(({ state }) => state === "done"), "all done");
+  away.client.close();
+  await waitFor(() => !side.jobs.list().find(({ id }) => id === gone.id).online, "away");
+  side.answerWith(
+    ({ path }, reply) => path === `/node/jobs/${broken.id}` && (reply(500, { error: "读不出来" }), true)
+  );
+  side.brain.busy = false;
+  side.brain.next();
+  await side.until(() => side.told.length === 2, "the others");
+  assert.match(side.told[1], /三好了/);
+  assert.match(side.told[1], /its reply could not be read: 读不出来/);
+  assert.doesNotMatch(side.told[1], /Laptop/);
+  side.jobs.look();
+  await side.jobs.close();
+  assert.equal(side.told.length, 2);
+});
+
+test("a report Queen could not take is offered again, later each time", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  let offered = 0;
+  const { send } = side.brain;
+  side.brain.send = (...args) => ((offered += 1), send(...args));
+  side.brain.failing = true;
+  Object.assign(side.has.get(job.id), { state: "done", reply: "好了" });
+  await side.until(() => offered === 1, "offered");
+  await looks(side);
+  assert.equal(offered, 1);
+  side.pass(MINUTE / 2);
+  await side.until(() => offered === 2, "offered again");
+  side.pass(MINUTE / 2);
+  await looks(side);
+  assert.equal(offered, 2);
+  side.brain.failing = false;
+  side.pass(MINUTE / 2);
+  await side.until(() => side.told.length, "told");
+  assert.match(side.told[0], /好了/);
+});
+
+test("a report still in line when the job ends anew does not stand for the new end", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  side.brain.busy = true;
+  Object.assign(entry, { state: "done", reply: "第一次" });
+  await side.until(() => side.waiting.length, "the first report");
+  // The owner says something more at that computer.
+  entry.state = "working";
+  await side.until(() => side.jobs.list()[0].state === "working", "under way again");
+  Object.assign(entry, { state: "done", reply: "第二次" });
+  await side.until(() => side.jobs.list()[0].state === "done", "done again");
+  side.brain.busy = false;
+  side.brain.next();
+  await side.until(() => side.told.length === 2, "the new end");
+  assert.match(side.told[1], /第二次/);
+});
+
+test("a follow-up taken out of line does not pass for done", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  Object.assign(entry, { state: "done", reply: "可以合入了" });
+  await side.until(() => side.told.length, "the report");
+  side.answerWith(({ method, path }, reply) => {
+    if (method !== "POST") return false;
+    Object.assign(entry, path.endsWith("/stop") ? { state: "done" } : { state: "queued", position: 1 });
+    reply(200, entry);
+    return true;
+  });
+  assert.equal((await side.jobs.message(job.id, { message: "合入吧" })).state, "queued");
+  const stopped = await side.jobs.stop(job.id);
+  assert.equal(stopped.state, "done");
+  assert.match(stopped.note, /from before that message/);
+
+  // Taken out at that computer, it is reported as what it may be.
+  await side.jobs.message(job.id, { message: "还是合入吧" });
+  entry.state = "done";
+  await side.until(() => side.told.length === 2, "the report");
+  assert.match(side.told[1], /never seen to run/);
 });
 
 test("a job that cannot be sent leaves no record", async (t) => {
@@ -487,6 +658,8 @@ test(
       apiKey: "sk-queen"
     });
     await waitFor(async () => (await ask("/brain")).state === "ready", "Queen ready");
+    const terminal = chatTerminal(t, { FORMICAND_AGENT_HOME: home });
+    await waitFor(() => terminal.shown().endsWith("你："), "the prompt");
     await ask("/brain/messages", "POST", { text: "把导出按钮改成我喜欢的颜色，我喜欢红色" });
 
     const replies = async () =>
@@ -502,6 +675,12 @@ test(
         if (tries === 5) throw error;
       });
     assert.deepEqual(await replies(), ["派过去了", "已经替你答了红色", "汇报：可以合入了"]);
+    // An open terminal chat hears it too, and has its prompt back; one opened later catches up.
+    await waitFor(() => /汇报：可以合入了\s+你：/.test(terminal.shown()), "the terminal");
+    assert.match(terminal.shown(), /已经替你答了红色/);
+    const later = chatTerminal(t, { FORMICAND_AGENT_HOME: home });
+    await waitFor(() => later.shown().endsWith("你："), "the later prompt");
+    assert.match(later.shown(), /^\s+已经替你答了红色\s+汇报：可以合入了\s/);
     const [job] = (await ask("/jobs")).jobs;
     assert.equal(job.state, "done");
     const tasks = (await (await fixtureFetch(`${dashboard.base}/api/tasks`)).json()).projects.flatMap(
