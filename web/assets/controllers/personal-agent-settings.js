@@ -264,7 +264,13 @@ export function installPersonalAgentSettings({
     const online = devices.devices.filter((device) => device.online);
     await Promise.allSettled(
       online.map(async ({ id }) => {
-        usage.set(id, await client.request(`/devices/${encodeURIComponent(id)}/resources`));
+        try {
+          usage.set(id, await client.request(`/devices/${encodeURIComponent(id)}/resources`));
+          // eslint-disable-next-line no-restricted-syntax -- 读不到时这一行显示「—」，下一轮轮询再问
+        } catch {
+          // Old figures would pass for current ones; its system does not change.
+          usage.set(id, { system: usage.get(id)?.system });
+        }
         const row = panel.querySelector(`[data-pa-device="${CSS.escape(id)}"]`);
         const meters = row?.querySelector(".pa-usage");
         if (!meters) return;
@@ -412,8 +418,9 @@ export function installPersonalAgentSettings({
 
   function watchUsage() {
     if (current().id !== "devices" || !devices) return;
+    // Starting it again asks at once, so a computer that just came online has its figures.
+    usagePoll.setActive(false);
     usagePoll.setActive(true);
-    void readUsage();
   }
 
   function paintMenu() {

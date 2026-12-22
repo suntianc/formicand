@@ -273,6 +273,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       apiKey: "sk-agent"
     });
   let service = await startService(env);
+  let backendUp = true;
   const host = createPersonalAgentHost({
     userData: join(root, "desktop"),
     appRoot: process.cwd(),
@@ -280,7 +281,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     hostname: () => "Test Mac",
     agentHome: home,
     node: createAgentNode({
-      getBackend: () => ({ url: dashboard.base, token: fixtureBackend(dashboard.base).token })
+      getBackend: () =>
+        backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
     })
   });
   // The window's nonce, as the test renderer's preload made it.
@@ -1048,6 +1050,13 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     });
     await expect(devices.filter({ hasText: "Office PC" })).toContainText("离线");
     await expect(devices.filter({ hasText: "Office PC" }).locator(".usage-meter")).toHaveCount(0);
+    // A computer that stops answering shows no figures, not its last ones.
+    backendUp = false;
+    await expect(devices.first().locator(".usage-meter b")).toHaveText(["—", "—", "—"], { timeout: 12_000 });
+    backendUp = true;
+    await expect(devices.first().locator(".usage-meter b").first()).toHaveText(/^\d+%$/, {
+      timeout: 12_000
+    });
     await page.screenshot({ path: test.info().outputPath("devices.png") });
     // On a narrow window the figures go under the name, and nothing is pushed out of sight.
     const wide = page.viewportSize();

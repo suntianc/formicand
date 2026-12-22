@@ -613,6 +613,7 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
   width: 20px;
   height: 20px;
   fill: currentColor;
+  stroke: none;
 }
 /* The meters keep one line down the page; the space after them holds the row's button when it has one. */
 .pa-detail .pa-device {
