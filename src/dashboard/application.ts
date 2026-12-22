@@ -12,6 +12,7 @@ import { createProjectDeletion } from "./project-deletion.js";
 import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
+import { createNodeJobs } from "./node-jobs.js";
 import { agentLocations, resolveAgent } from "../runtime/agent-definitions.js";
 import { homedir } from "node:os";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -735,6 +736,7 @@ export function createDashboardApplication(options: {
     taskListItem,
     appendRunEvent
   };
+  routes.nodeJobs = createNodeJobs(routes);
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);

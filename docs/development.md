@@ -47,7 +47,7 @@ scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查
 scripts/windows-setup/  Windows 组合安装包与 Agent 独立更新包共用的 NSIS 脚本，install-agent.ps1 校验归档、按组件更新并在替换失败时还原旧版
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
 desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、看本机有没有在运行的 Agent（经它的本机通道）、直接接入本机 Agent（Agent 列出 local-join 才提供；POST /devices 的答复要和 Agent 数据目录里的 local-join.json 一致，防止 Windows 上别的用户抢先建同名管道冒充，再经 127.0.0.1 连上才记下）、取消、解除，记录或密钥不能用时重置；等对方主人允许时经 formicand:personal-agent-pairing 把截止时间、对方指纹和机器名发给页面核对）。配对后应用开着就保持连接，断开从 1 秒起翻倍、最长 60 秒重连，Queen 因此能随时找到这台电脑
-desktop/agent-node.cjs             回应 Queen 经加密连接发来的请求：/node/… 带本窗口会话转给所选后端的 /api/node/…（src/dashboard/node-routes.ts，目前有列项目和资源占用），其他路径一律拒绝；不监听端口
+desktop/agent-node.cjs             回应 Queen 经加密连接发来的请求：/node/… 带本窗口会话转给所选后端的 /api/node/…（src/dashboard/node-routes.ts：项目、资源占用和接活），其他路径一律拒绝；不监听端口
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
 scripts/package-dependencies.mjs   Mac、Windows 主应用共用的按包 ASAR 归档与模块入口
@@ -325,6 +325,8 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 **异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题恢复时仍按旧版回答文本展示。等候运行名额时只排队唤醒请求，新旧回答都保留在收件箱，待会话持久化后按消息 ID 确认送达。
 
+**Queen 派来的活。** [接活服务](../src/dashboard/node-jobs.ts)把一件活开成所选项目里的一个会话。会话编号由活的编号得出，重复送达只会找到同一个会话；启动被拒绝时删掉空会话，把原因交回 Queen。会话记录里的 `dispatchedBy: "queen"` 是 Queen 能查看、补充、回答和停止它的唯一依据，其他会话一律当作不存在。添加 MCP、安装技能和修改 Agent 的确认标为 `ownerOnly`，后端拒绝代答。状态分为启动中、进行中、等答复、已完成、失败和已停止；一轮结束后仍有后台命令、子 Agent 或待送达消息时算进行中。[回答提问](../src/dashboard/human-answer.ts)与客户端共用。
+
 ## 需求交付流程
 
 Maestro 根据用户想拿到的结果选流程。问答、排查和只读审查直接处理。Git 项目中的改动默认在隔离的工作树里完成。用户对提交、合入和发布的限制在后续调整和流程切换时继续生效。
@@ -442,7 +444,7 @@ Maestro 用 `project_preview` 的 `direct` 接续当前草稿，省略 `draftId`
 | `/api/tasks/:id/project-files`                   | GET，`folder` 浏览项目相对目录，`q` 在整个索引中搜索文件名或路径，`offset` 从 0 起每页最多 30 项，超出范围时返回空页。已删除的文件、符号链接等返回 `unavailable` 标记。读取单个文件通过 `project-file`：相对路径和指向项目内的完整路径按项目规则读取，其他完整路径可预览本机任意可读的普通文件（不读目录、设备和网络共享）。 |
 | `/api/events`                                    | SSE 事件流，断线后按序号补齐                                                                                                                                                                                                                                                                                                 |
 | `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Maestro 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST                                                                                                                                                             |
-| `/api/node`                                      | 已配对的 Queen 经桌面宿主能用的接口：`GET /projects` 列出本机项目，`GET /resources` 读系统和资源占用                                                                                                                                                                                                                         |
+| `/api/node`                                      | 已配对的 Queen 经桌面宿主能用的接口：`GET /projects` 列出本机项目，`GET /resources` 读系统和资源占用；`POST /jobs` 接一件活，`GET /jobs?id=` 查状态，`GET /jobs/:id` 另带最近回复，`POST /jobs/:id/message`、`/answer/:questionId`、`/stop` 补充、回答、停止。Run 凭据不能用                                                 |
 | `/api/project-clones`                            | Git 克隆：开始、列表、进度、取消、重试（`POST /:id/retry`）和移除（`DELETE /:id`）                                                                                                                                                                                                                                           |
 | `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定（`DELETE` 解除本后端的绑定，最后一个后端解除时删除该项目的共享记录）                                                                                                                                                                                                                  |
 | `/api/composer`、`/api/uploads`                  | 草稿、附件上传、预览与下载                                                                                                                                                                                                                                                                                                   |

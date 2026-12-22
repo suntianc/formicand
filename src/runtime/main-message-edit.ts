@@ -302,6 +302,17 @@ export async function firstMainExchange(
   }
   return assistant ? { user: user.join("\n\n"), assistant } : undefined;
 }
+/** What Main last said to the user's latest message, or undefined while it has said nothing yet. */
+export async function latestMainReply(root: string, taskId: string): Promise<string | undefined> {
+  const { session } = await currentMainSession(root, taskId);
+  for (const entry of session?.getBranch().reverse() ?? []) {
+    if (userText(entry) !== undefined) return undefined;
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    const reply = entry.message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+    if (reply.trim()) return reply.trim();
+  }
+  return undefined;
+}
 /** The edited branch, or the most recent Pi file when the task has no explicit version. */
 async function currentMainSessionFile(root: string, taskId: string) {
   const versions = await readMessageVersions(root, taskId);

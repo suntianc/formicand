@@ -195,9 +195,14 @@ test(
 
 test("the desktop passes Queen's requests to the node routes and nowhere else", async (t) => {
   const asked = [];
-  const backend = createHttpServer((incoming, response) => {
+  const backend = createHttpServer(async (incoming, response) => {
     asked.push([incoming.method, incoming.url, incoming.headers["x-formicand-token"]]);
     if (incoming.url === "/api/node/slow") return;
+    if (incoming.method === "POST") {
+      let text = "";
+      for await (const chunk of incoming.setEncoding("utf8")) text += chunk;
+      return response.writeHead(200, { "content-type": "application/json" }).end(text);
+    }
     response.writeHead(200, { "content-type": "application/json" }).end("{}");
   });
   await new Promise((done) => backend.listen(0, "127.0.0.1", done));
@@ -214,10 +219,17 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
     backend.closeAllConnections();
     backend.close();
   });
-  const ask = (path, method = "GET") =>
+  const ask = (path, method = "GET", body = undefined) =>
     new Promise((done, fail) => {
       const outgoing = request(
-        { host: "127.0.0.1", port: door.address().port, path, method, agent: false },
+        {
+          host: "127.0.0.1",
+          port: door.address().port,
+          path,
+          method,
+          agent: false,
+          headers: body ? { "content-length": Buffer.byteLength(body) } : {}
+        },
         (response) => {
           let text = "";
           response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
@@ -225,7 +237,7 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
         }
       );
       outgoing.once("error", fail);
-      outgoing.end();
+      outgoing.end(body);
     });
 
   assert.equal((await ask("/node/projects?x=1")).status, 200);
@@ -242,8 +254,11 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
     "http://evil.example/node/projects"
   ])
     assert.equal((await ask(path)).status, 404, path);
-  assert.equal((await ask("/node/projects", "POST")).status, 405);
+  assert.equal((await ask("/node/projects", "DELETE")).status, 405);
+  assert.equal((await ask("/node/jobs", "POST", JSON.stringify({ a: "长".repeat(100_000) }))).status, 413);
   assert.equal(asked.length, 1);
+  assert.deepEqual((await ask("/node/jobs", "POST", '{"title":"一件活"}')).body, { title: "一件活" });
+  assert.deepEqual(asked.at(-1), ["POST", "/api/node/jobs", "t"]);
   assert.match((await ask("/node/slow")).body.error, /没有及时回应/);
   ready = false;
   assert.equal((await ask("/node/projects")).status, 503);

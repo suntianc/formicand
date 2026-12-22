@@ -8,6 +8,8 @@ export interface TaskListItem {
   taskId: string;
   status: string;
   goal?: string;
+  /** Queen sent this work to this computer. */
+  dispatchedBy?: "queen";
   model?: string;
   constraints?: string[];
   successCriteria?: string[];

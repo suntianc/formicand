@@ -21,6 +21,8 @@ export type { Artifact } from "./artifact-store.js";
 export type TaskMetadata = Pick<
   TaskRecord,
   | "goal"
+  | "title"
+  | "dispatchedBy"
   | "model"
   | "constraints"
   | "successCriteria"
@@ -423,6 +425,7 @@ async function taskRecord(row: TaskRow): Promise<TaskRecord> {
     status: value.status ?? "created",
     goal: value.goal,
     title: typeof value.title === "string" ? value.title : undefined,
+    ...(value.dispatchedBy === "queen" ? { dispatchedBy: value.dispatchedBy } : {}),
     catalogOnlyVersion: value.catalogOnlyVersion === value.version ? value.catalogOnlyVersion : undefined,
     pinned: value.pinned === true,
     archived: value.archived === true,
