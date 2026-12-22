@@ -50,9 +50,6 @@ export function createObservationSettings({
   const settingsPages = createSettingsPages({
     root: $("#settings-entry"),
     app: $("#app-layout"),
-    api,
-    nodes: () => observeData.nodes(),
-    members: () => [{ id: "self", name: ui("我"), owner: true }],
     onClose: onSettingsClose
   });
   const agentSettings = createAgentSettings({

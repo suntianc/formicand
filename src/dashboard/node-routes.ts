@@ -11,7 +11,7 @@ export async function handleNodeRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  ports: Pick<DashboardRoutePorts, "listProjects">
+  ports: Pick<DashboardRoutePorts, "listProjects" | "nodeResources">
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/node/")) return false;
   response.setHeader("cache-control", "no-store");
@@ -23,6 +23,8 @@ export async function handleNodeRequest(
         directory: projectDirectory
       }))
     });
+  else if (request.method === "GET" && url.pathname === "/api/node/resources" && ports.nodeResources)
+    sendJson(response, 200, await ports.nodeResources.read());
   else sendJson(response, 404, { error: "没有这个接口" });
   return true;
 }

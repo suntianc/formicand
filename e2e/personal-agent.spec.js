@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import JSZip from "jszip";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureBackend } from "../test/fixtures/backend-credentials.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { twoPagePdf } from "../test/fixtures/two-page-pdf.mjs";
 import { exaMcpFixture } from "../test/exa-mcp-fixture.mjs";
@@ -16,6 +17,7 @@ import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
+const { createAgentNode } = require("../desktop/agent-node.cjs");
 const cli = resolve("dist/agent/cli.js");
 
 /** Electron's safeStorage, sealed by prefix: the test only needs the round trip. */
@@ -271,12 +273,17 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       apiKey: "sk-agent"
     });
   let service = await startService(env);
+  let backendUp = true;
   const host = createPersonalAgentHost({
     userData: join(root, "desktop"),
     appRoot: process.cwd(),
     storage,
     hostname: () => "Test Mac",
-    agentHome: home
+    agentHome: home,
+    node: createAgentNode({
+      getBackend: () =>
+        backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
+    })
   });
   // The window's nonce, as the test renderer's preload made it.
   let nonce;
@@ -1035,12 +1042,33 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const devices = settings.locator(".pa-device");
     await expect(devices).toHaveCount(1);
     await expect(devices.first()).toContainText("Test Mac在线");
+    // Each computer online says how busy it is.
+    await expect(devices.first().locator(".usage-meter b")).toHaveText([/^\d+%$/, /^\d+%$/, /^\d+%$/]);
     await control(home, "/devices", "POST", {
       publicKey: Buffer.alloc(32, 9).toString("base64url"),
       name: "Office PC"
     });
     await expect(devices.filter({ hasText: "Office PC" })).toContainText("离线");
+    await expect(devices.filter({ hasText: "Office PC" }).locator(".usage-meter")).toHaveCount(0);
+    // A computer that stops answering shows no figures, not its last ones.
+    backendUp = false;
+    await expect(devices.first().locator(".usage-meter b")).toHaveText(["—", "—", "—"], { timeout: 12_000 });
+    backendUp = true;
+    await expect(devices.first().locator(".usage-meter b").first()).toHaveText(/^\d+%$/, {
+      timeout: 12_000
+    });
     await page.screenshot({ path: test.info().outputPath("devices.png") });
+    // On a narrow window the figures go under the name, and nothing is pushed out of sight.
+    const wide = page.viewportSize();
+    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+    await page.setViewportSize({ width: 640, height: 800 });
+    await page.evaluate(() =>
+      Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+    );
+    const list = settings.locator(".pa-devices");
+    expect(await list.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("devices-narrow.png") });
+    await page.setViewportSize(wide);
   } finally {
     firstAnswer.resolve();
     host.close();

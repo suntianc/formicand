@@ -61,7 +61,7 @@ test("desktop navigation drops unsaved settings without sending them to another 
       // The model and search dialogs leave the settings page open behind them.
       if (!(await page.locator("#settings-entry").isVisible()))
         await page.locator("#user-menu-button").click();
-      await page.locator('[data-settings-section="nodes"]').click();
+      await page.locator('[data-settings-section="general"]').click();
       await page.locator("[data-backend-open]").click();
       const dialog = page.getByRole("dialog", { name: "后端", exact: true });
       await page.evaluate((target) => {
@@ -69,10 +69,10 @@ test("desktop navigation drops unsaved settings without sending them to another 
       }, base);
       await dialog.getByRole("button", { name: "选择本地后端" }).click();
       await expect(dialog).toBeHidden();
-      // The switch reloads the page; the node row is read again from settings.
+      // The switch reloads the page; the backend row is read again from settings.
       if (!(await page.locator("#settings-entry").isVisible()))
         await page.locator("#user-menu-button").click();
-      await page.locator('[data-settings-section="nodes"]').click();
+      await page.locator('[data-settings-section="general"]').click();
       await expect(page.locator("[data-backend-status]")).toContainText(new URL(base).port);
       await page.locator("#settings-back").click();
     };

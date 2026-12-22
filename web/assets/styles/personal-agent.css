@@ -599,11 +599,85 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
   border-bottom: 1px solid var(--color-line);
   padding-inline: 2px;
 }
-.pa-detail .pa-device > .ui-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--color-text-2);
+.pa-devices {
+  container-type: inline-size;
+}
+.pa-detail .pa-device-mark {
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 20px;
+  color: var(--color-text-2);
+}
+.pa-detail .pa-device-mark .ui-icon {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  stroke: none;
+}
+/* The meters keep one line down the page; the space after them holds the row's button when it has one. */
+.pa-detail .pa-device {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto 60px;
+  gap: 6px 16px;
+}
+.pa-detail .pa-device > .pa-revoke {
+  grid-column: 4;
+  grid-row: 1;
+  justify-self: end;
+}
+.pa-usage {
+  display: flex;
+  grid-column: 3;
+  gap: 20px;
+}
+.usage-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 76px;
+}
+.usage-meter-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-3);
+  font: 400 var(--ui-type-caption)/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.usage-meter-head b {
+  color: var(--color-text-2);
+  font-weight: 500;
+}
+.usage-meter-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-line-strong);
+}
+.usage-meter-track i {
+  display: block;
+  height: 100%;
+  background: var(--color-ok);
+  transform-origin: left;
+}
+.usage-meter.is-warn i {
+  background: var(--color-warn);
+}
+.usage-meter.is-danger i {
+  background: var(--color-danger);
+}
+@container (max-width: 640px) {
+  .pa-detail .pa-device {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    padding-block: 12px;
+  }
+  .pa-detail .pa-device > .pa-revoke {
+    grid-column: 3;
+  }
+  .pa-usage {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
 }
 .pa-detail .pa-danger-row {
   margin-top: 48px;

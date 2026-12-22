@@ -12,9 +12,9 @@ import { createSettingsModal } from "./settings-modal.js";
  */
 export function createBackendConnection({ management, settingsHost, showToast, onReady }) {
   const row = document.createElement("div");
-  row.className = "profile-setting";
-  row.innerHTML = ui`<span class="settings-row-copy"><span class="settings-row-icon">${icon("grid")}</span><span><strong>后端</strong><small data-backend-status>正在连接…</small></span></span><button type="button" class="app-button is-secondary" data-backend-open aria-label="切换后端">切换${icon("chevron-right")}</button>`;
-  document.querySelector("#settings-node-local").append(row);
+  row.className = "settings-row";
+  row.innerHTML = ui`<span class="settings-row-label">后端</span><span class="settings-row-state" data-backend-status>正在连接…</span><button type="button" class="app-button is-secondary" data-backend-open aria-label="切换后端">切换${icon("chevron-right")}</button>`;
+  document.querySelector("#settings-local-data").prepend(row);
 
   const banner = document.querySelector("#connection-state");
   banner.classList.add("backend-banner");

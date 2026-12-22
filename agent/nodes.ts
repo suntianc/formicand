@@ -14,6 +14,16 @@ export interface NodeProject {
   directory: string;
 }
 
+/** How busy a computer is, in used percentages, and its system for the mark beside its name. */
+export interface NodeResources {
+  system: string;
+  cpu: number;
+  memory: number;
+  disk: number;
+  memoryBytes: number;
+  diskBytes: number;
+}
+
 /** A paired computer as the brain sees it. */
 export interface NodeView {
   id: string;
@@ -32,6 +42,14 @@ function isProject(value: unknown): value is NodeProject {
   if (typeof value !== "object" || value === null) return false;
   const project = value as Record<string, unknown>;
   return ["id", "name", "directory"].every((field) => typeof project[field] === "string");
+}
+
+function isResources(value: object): value is NodeResources {
+  const resources = value as Record<string, unknown>;
+  return (
+    typeof resources.system === "string" &&
+    ["cpu", "memory", "disk", "memoryBytes", "diskBytes"].every((field) => Number.isFinite(resources[field]))
+  );
 }
 
 /** The paired Formicands as nodes: which are online, and what the Agent asks them over their links. */
@@ -72,6 +90,13 @@ export class Nodes {
     if (!Array.isArray(projects) || !projects.every(isProject))
       throw new LinkError("这台电脑给出的项目列表格式不对");
     return projects.map(({ id: project, name, directory }) => ({ id: project, name, directory }));
+  }
+
+  async resources(id: string): Promise<NodeResources> {
+    const answer = await this.ask(id, "/node/resources");
+    if (!isResources(answer)) throw new LinkError("这台电脑给出的资源占用格式不对");
+    const { system, cpu, memory, disk, memoryBytes, diskBytes } = answer;
+    return { system, cpu, memory, disk, memoryBytes, diskBytes };
   }
 
   /** One request to a node. Every failure is a `LinkError` that says what is wrong. */

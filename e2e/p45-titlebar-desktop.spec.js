@@ -114,9 +114,7 @@ test("Windows shows spaced Ctrl shortcuts and the current node in settings", asy
     await expect(page.locator("#task-search-input")).toBeFocused();
     await page.keyboard.press("Escape");
     await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="nodes"]').click();
-    await expect(page.locator("#settings-node-cards [data-local-node]")).toBeVisible();
-    await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
+    await expect(page.locator('[data-settings-panel="general"]')).toBeVisible();
   } finally {
     await quitDesktop(native);
     await stopNativeBackend(root);
@@ -132,7 +130,7 @@ test("settings group headings share the panel background in light and dark theme
       await page.locator('[data-settings-section="general"]').click();
       await page.locator(`[data-appearance-value="${theme}"]`).click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      for (const section of ["general", "members", "tools", "nodes"]) {
+      for (const section of ["general", "tools", "models"]) {
         await page.locator(`[data-settings-section="${section}"]`).click();
         const headings = page.locator(
           `[data-settings-panel="${section}"] :is(.settings-group-head, .settings-page-title):visible`

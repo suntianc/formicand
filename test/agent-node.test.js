@@ -151,6 +151,11 @@ test(
       JSON.parse(current).devices.map(({ name, online }) => [name, online]),
       [["Work Mac", true]]
     );
+    // A paired device may see how busy each computer is.
+    const usageUrl = new URL(`http://127.0.0.1/personal-agent/devices/${node.id}/resources`);
+    const usage = await (await host.forward(new Request(usageUrl), usageUrl)).json();
+    assert.deepEqual(Object.keys(usage), ["system", "cpu", "memory", "disk", "memoryBytes", "diskBytes"]);
+    assert.ok(usage.memory > 0 && usage.memory <= 100);
     // Other computers' projects are for Queen's own tools, not for a paired device.
     const url = new URL("http://127.0.0.1/personal-agent/nodes");
     assert.equal((await host.forward(new Request(url), url)).status, 404);

@@ -145,7 +145,7 @@ test("the work entry, sidebar, new session and add-project dialog read English",
   }
 });
 
-test("all six settings sections and their dialogs read English", async ({ page }) => {
+test("the settings sections and their dialogs read English", async ({ page }) => {
   const dashboard = await startConfiguredDashboard({ config: MODEL_CONFIG });
   // The host's real computer-use state (a locked screen, granted permissions)
   // carries its own native wording; this catalogue check pins a neutral one.
@@ -159,9 +159,7 @@ test("all six settings sections and their dialogs read English", async ({ page }
     await openSettings(page);
     const sections = [
       ["general", "General"],
-      ["nodes", "Nodes and capacity"],
       ["models", "Models"],
-      ["members", "Members and channels"],
       ["tools", "Tools"]
     ];
     for (const [name, title] of sections) {
@@ -191,10 +189,6 @@ test("all six settings sections and their dialogs read English", async ({ page }
     await expectEnglish(page, "the web search settings dialog");
     await search.getByRole("button", { name: "Close settings", exact: true }).click();
     await expect(search).toBeHidden();
-
-    await page.locator('[data-settings-section="nodes"]').click();
-    await expect(page.locator("[data-local-node]")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add node", exact: true })).toHaveCount(0);
 
     await page.locator('[data-settings-section="models"]').click();
     const models = page.locator('[data-settings-panel="models"]');
