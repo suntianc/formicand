@@ -255,7 +255,39 @@ test("stopping also ends background commands and a set wake, and nothing wakes i
   // What was stopped is told with the next message.
   await node(`/${id}/message`, { messageId: randomUUID(), message: "接着做" });
   await reaches(id, "done");
-  assert.match(JSON.stringify(model.requests.at(-1).body.messages), /stopped by the user/);
+  assert.match(JSON.stringify(model.requests.at(-1).body.messages), /stoppedBy/);
+});
+
+test("what was added just before a stop waits for the next message", async () => {
+  const { id } = await started("慢慢来");
+  await reaches(id, "working");
+  await node(`/${id}/message`, { messageId: randomUUID(), message: "顺便改标题" });
+  const inbox = new InboxStore(join(mainDirectory(await conversation(id)), "inbox-store.json"));
+  await until(async () => (await inbox.list("main")).at(-1).state === "leased");
+  await node(`/${id}/stop`, {});
+  await letGo(id, "stopped");
+  await node(`/${id}/message`, { messageId: randomUUID(), message: "接着做" });
+  await reaches(id, "done");
+  assert.match(JSON.stringify(model.requests.at(-1).body.messages), /顺便改标题/);
+});
+
+test("a stopped job's Main still leaves when it has nothing to do", async (t) => {
+  const brief = await startDashboard({
+    modelEndpoint: new URL(model.baseUrl).origin,
+    model: "protocol-fixture",
+    env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "1500" }
+  });
+  t.after(() => brief.stop());
+  const sent = job("后台跑着", { projectId: brief.projectId });
+  await call("/api/node/jobs", sent, brief.base);
+  const detail = async () => (await call(`/api/tasks/queen-${sent.id}`, undefined, brief.base)).body;
+  await until(async () => {
+    const { jobs, runtime } = await detail();
+    return jobs.length === 1 && !runtime.active;
+  });
+  assert.equal((await call(`/api/node/jobs/${sent.id}/stop`, {}, brief.base)).body.state, "stopped");
+  await until(async () => !(await detail()).runtime.mainRunning);
+  assert.equal((await call(`/api/node/jobs/${sent.id}`, undefined, brief.base)).body.state, "stopped");
 });
 
 test("a job is not done before its answer is written", async () => {
@@ -308,7 +340,10 @@ test("a conversation paused at the computer is continued only there", async () =
   const refused = await node(`/${id}/message`, { messageId: randomUUID(), message: "继续" });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.code, "job_paused");
+  // Nor may a stop drop the pause that has not taken effect yet.
+  assert.equal((await node(`/${id}/stop`, {})).body.code, "job_paused");
   await letGo(id, "stopped");
+  assert.equal((await conversation(id)).status, "paused");
 });
 
 test("the first answer to a question stands, and sending it again is no conflict", async () => {
@@ -333,8 +368,11 @@ test("a project taken off the list gets no work, and damaged records hide no oth
   const { project } = (await call("/api/projects", { projectName: "旧项目", projectDirectory: directory }))
     .body;
   const old = job("看看", { projectId: project.projectId });
-  await node("", old);
+  const asking = job("问一下颜色", { projectId: project.projectId });
+  await Promise.all([node("", old), node("", asking)]);
   await reaches(old.id, "done");
+  const question = (await reaches(asking.id, "asking")).questions[0].id;
+  await turnEnds(asking.id);
   const archived = await call(`/api/projects/${project.projectId}/archive`, {});
   assert.equal(archived.status, 200, JSON.stringify(archived.body));
   assert.equal(
@@ -343,6 +381,8 @@ test("a project taken off the list gets no work, and damaged records hide no oth
   );
   const more = await node(`/${old.id}/message`, { messageId: randomUUID(), message: "再看看" });
   assert.equal(more.body.code, "project_missing");
+  const late = await node(`/${asking.id}/answer/${question}`, { answers: ["红色"] });
+  assert.equal(late.body.code, "project_missing");
 
   const [good, bad] = [await started("好的"), await started("问一下颜色")];
   await reaches(good.id, "done");
@@ -389,8 +429,43 @@ test("a message Main has just picked up counts as work under way", async (t) => 
   await inbox.leaseMessage("main", "m", 60_000, "reader");
   assert.equal(await state("waiting"), "working");
   assert.equal(await state("completed"), "working");
+  // Left over from a turn that was stopped: nothing will take it up by itself.
+  task.completion = { signal: "interrupted" };
+  assert.equal(await state("waiting"), "stopped");
   await inbox.consume("m");
   assert.equal(await state("completed"), "done");
+});
+
+test("a stop cleans up only once the turn has ended, and lets go of its windows", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "fnj-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const task = {
+    taskId: "queen-stop-test",
+    activeRunId: "run",
+    dispatchedBy: "queen",
+    status: "waiting",
+    updatedAt: ""
+  };
+  const released = [];
+  let checks = 0;
+  const jobs = createNodeJobs({
+    locateTask: () => Promise.resolve({ task, workspaceRoot: root, projectId: "p" }),
+    stopTask: () => Promise.resolve({ stopped: true }),
+    computer: { finishTask: (taskId) => released.push(taskId) },
+    // The turn sets itself a wake as its last act.
+    async mainTurnActive() {
+      checks += 1;
+      if (checks === 2) {
+        const at = new Date().toISOString();
+        await writeSleep(root, task.taskId, { runId: "run", reason: "等", parkedAt: at, wakeAt: at });
+      }
+      return checks < 3;
+    },
+    mainProcessRunning: () => true
+  });
+  assert.equal((await jobs.stop("stop-test")).state, "stopped");
+  assert.equal(await readSleep(root, task.taskId), undefined);
+  assert.deepEqual(released, [task.taskId]);
 });
 
 test("a message during a turn joins it", async () => {

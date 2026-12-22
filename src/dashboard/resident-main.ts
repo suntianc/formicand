@@ -87,11 +87,14 @@ export async function residentProcessAlive(record: AgentProcessRecord | undefine
 }
 
 /**
- * Whether an Inbox holds a message that has started no saved turn yet, one a
- * Main has already picked up included.
+ * Whether an Inbox holds a message that has started no saved turn yet, by
+ * default one Main has already picked up included: it is about to open a turn.
  */
-export async function hasUnreadTurn(inbox: InboxStore): Promise<boolean> {
-  return (await inbox.list("main")).some((message) => message.state !== "consumed" && startsTurn(message));
+export async function hasUnreadTurn(inbox: InboxStore, pickedUp = true): Promise<boolean> {
+  return (await inbox.list("main")).some(
+    (message) =>
+      (message.state === "ready" || (pickedUp && message.state === "leased")) && startsTurn(message)
+  );
 }
 
 function startsTurn(message: InboxMessage): boolean {

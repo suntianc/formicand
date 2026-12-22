@@ -343,6 +343,11 @@ export function registerMainLifecycle(
     idleTimer = timer.unref();
   };
   const canExitWhenIdle = async () => {
+    // What a stop left joined the session without a turn, so nothing has confirmed it yet.
+    if (sessionContext && inboxDelivery.queuedCount) {
+      await persistSession(sessionContext);
+      await inboxDelivery.acknowledge(await durableAckEntries(sessionContext));
+    }
     if (inboxDelivery.queuedCount || sessionContext?.hasPendingMessages()) return false;
     const pending = await coordinator
       .waitForSubagents({ taskId, runId: mainRunId, workspaceRoot, timeoutMs: 0 })

@@ -1,14 +1,14 @@
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { TaskRecord } from "../domain/types.js";
 import { RequestInputError } from "../kit/request-input-error.js";
-import { stopJobs } from "../runtime/job-notices.js";
 import { HumanRequestStore, type HumanQuestion, type HumanRequest } from "../runtime/human.js";
 import { latestMainReply } from "../runtime/main-message-edit.js";
 import { clearSleep, readSleep } from "../runtime/main-sleep.js";
 import { countOwedNotices } from "../runtime/owed-notices.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { SubagentQuestionStore } from "../runtime/subagent-questions.js";
-import { listJobs } from "../tools/jobs.js";
+import { listJobs, stopJobs } from "../tools/jobs.js";
 import { publishTask, unarchiveOnMessage } from "./catalog-publication.js";
 import { HttpError } from "./http.js";
 import { answerHumanRequest, readHumanReply, type HumanAnswerPorts } from "./human-answer.js";
@@ -20,6 +20,8 @@ import { isMissingTask, type TaskLocation } from "./workspace-directory.js";
 const JOB_ID = /^[a-z0-9-]{8,64}$/;
 const MESSAGE_BYTES = 128 * 1024;
 const REPLY_CHARS = 20_000;
+/** How long a stop waits for the turn to end before it ends what the turn left running. */
+const TURN_END_MS = 3_000;
 
 /**
  * Where a job stands:
@@ -30,8 +32,8 @@ const REPLY_CHARS = 20_000;
  * - `asking`: a question waits for an answer; Main may go on with other parts.
  * - `done` / `failed`: the last turn ended with an answer, or could not go on.
  * - `stopped`: nothing is under way and nothing was concluded, because someone
- *   stopped, paused or closed it. A message starts it again, except that
- *   only the person at this computer lifts a pause.
+ *   stopped, paused or closed it. A message starts it again, except that a
+ *   pause is in the hands of the person at this computer.
  */
 export type NodeJobState = "starting" | "working" | "asking" | "done" | "failed" | "stopped";
 
@@ -93,6 +95,7 @@ export function createNodeJobs(
     Pick<
       DashboardRoutePorts,
       | "commands"
+      | "computer"
       | "createProjectTask"
       | "interjectionTarget"
       | "launchMainRun"
@@ -139,6 +142,11 @@ export function createNodeJobs(
       throw new HttpError(404, "这台电脑的列表里没有这个项目，可能已被移除", "project_missing");
   }
 
+  function requireNotPaused({ task }: TaskLocation): void {
+    if (task.pause || task.status === "paused")
+      throw new HttpError(409, "主人在那台电脑上暂停了这个会话，要先在那里继续", "job_paused");
+  }
+
   function mainFiles({ workspaceRoot, task }: TaskLocation) {
     if (!task.activeRunId) return undefined;
     const directory = join(workspaceRoot, task.taskId, "runs", task.activeRunId, "agents", "main");
@@ -160,7 +168,8 @@ export function createNodeJobs(
       (await countOwedNotices(workspaceRoot, taskId)) > 0 ||
       Boolean(await readSleep(workspaceRoot, taskId)) ||
       (await new SubagentQuestionStore(workspaceRoot).list(taskId, "pending")).length > 0 ||
-      (await hasUnreadTurn(main.inbox)) ||
+      // A stopped turn leaves what it had picked up to the next one.
+      (await hasUnreadTurn(main.inbox, task.completion?.signal !== "interrupted")) ||
       ((await ports.subagents?.unfinishedWork({ taskId, runId: main.runId })) ?? false)
     );
   }
@@ -235,7 +244,8 @@ export function createNodeJobs(
   }
 
   /** Without a message, Main takes up the one this conversation was started with. */
-  async function launch(taskId: string, message?: string): Promise<void> {
+  async function launch({ projectId, task: { taskId } }: TaskLocation, message?: string): Promise<void> {
+    await requireListed(projectId);
     await ports.launchMainRun({
       taskId,
       ...(message === undefined ? { prompt: "", resume: true } : { prompt: message, body: message }),
@@ -262,11 +272,11 @@ export function createNodeJobs(
     if (created.task.status !== "created") {
       // The backend went away between accepting the message and handing it to Main.
       const inbox = ["running", "waiting"].includes(created.task.status) && mainFiles(created)?.inbox;
-      if (inbox && !(await inbox.list("main")).length) await launch(taskId);
+      if (inbox && !(await inbox.list("main")).length) await launch(created);
       return;
     }
     try {
-      await launch(taskId, message);
+      await launch(created, message);
     } catch (error) {
       // It never began: leave no empty conversation, so the refusal is the whole story.
       const { store, task } = await ports.locateTask(taskId);
@@ -305,12 +315,10 @@ export function createNodeJobs(
 
   /** Add to what was asked: into the turn under way, or as the next one. */
   async function message(id: string, input: Record<string, unknown>): Promise<NodeJob> {
-    const { task, projectId } = await settled(id);
-    const { taskId } = task;
+    const location = await settled(id);
+    const { taskId } = location.task;
     const said = text(input.message, "消息");
-    await requireListed(projectId);
-    if (task.pause || task.status === "paused")
-      throw new HttpError(409, "主人在那台电脑上暂停了这个会话，要先在那里继续", "job_paused");
+    requireNotPaused(location);
     await runCommand(ports.commands, {
       principalId: "queen",
       // The same message sent again, after its answer was lost, is not said twice.
@@ -321,7 +329,7 @@ export function createNodeJobs(
         // The turn may end while this is on its way to it; then it starts the next one.
         if (!(await interject(taskId, said)))
           try {
-            await launch(taskId, said);
+            await launch(location, said);
           } catch (error) {
             // Main was on its way up, too early to be reached; by now it is.
             if (!(await interject(taskId, said))) throw error;
@@ -334,11 +342,12 @@ export function createNodeJobs(
   }
 
   async function answer(id: string, questionId: string, input: Record<string, unknown>): Promise<NodeJob> {
-    const { workspaceRoot, task } = await settled(id);
+    const { workspaceRoot, task, projectId } = await settled(id);
     const asked = await new HumanRequestStore(workspaceRoot).list(task.taskId);
     const question = asked.find((request) => request.requestId === questionId);
     if (!question) throw new HttpError(404, "没有这个问题", "question_missing");
     if (question.proposal) throw new HttpError(403, "这一项要在那台电脑上由主人确认，不能代答", "owner_only");
+    await requireListed(projectId);
     const sent = readHumanReply(question, undefined, input.answers).answer;
     const { request, resume } = await answerHumanRequest(ports, task.taskId, questionId, () =>
       Promise.resolve({ parts: input.answers })
@@ -358,13 +367,21 @@ export function createNodeJobs(
   /**
    * Stop what is under way: the turn, what it handed off, its background
    * commands and a wake it set itself. Queen has no other way to end those.
+   * A merge check already running in the backend goes to its end; until its
+   * result is in, the job is still `working`.
    */
   async function stop(id: string): Promise<NodeJob> {
     const location = await settled(id);
-    await ports.stopTask(location.task.taskId);
-    await clearSleep(location.workspaceRoot, location.task.taskId);
+    const { taskId } = location.task;
+    requireNotPaused(location);
+    await ports.stopTask(taskId);
+    // A turn still ending could start one more command or set one more wake.
+    const until = Date.now() + TURN_END_MS;
+    while (Date.now() < until && (await ports.mainTurnActive(taskId))) await delay(50);
+    await clearSleep(location.workspaceRoot, taskId);
     const main = mainFiles(location);
-    if (main) await stopJobs(main);
+    if (main) await stopJobs({ directory: main.jobsDirectory });
+    ports.computer.finishTask(taskId);
     return view(id, await required(id));
   }
 

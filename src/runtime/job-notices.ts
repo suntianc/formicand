@@ -1,4 +1,4 @@
-import { killJob, listJobs, type JobStatus } from "../tools/jobs.js";
+import { listJobs, type JobStatus } from "../tools/jobs.js";
 import type { InboxStore } from "./scheduler.js";
 
 /**
@@ -52,7 +52,9 @@ export async function reportFinishedJobs(input: {
           logPath: job.logPath,
           tail: job.tail,
           // A job whose parent was gone when it ended has no exit status.
-          ...(job.note ? { note: job.note } : {})
+          ...(job.note ? { note: job.note } : {}),
+          // Read with the next turn; it starts none (see `isStopRecord`).
+          ...(job.stopped ? { stopped: true, stoppedBy: "user" } : {})
         },
         createdAt: new Date().toISOString()
       });
@@ -61,38 +63,4 @@ export async function reportFinishedJobs(input: {
     input.reported?.add(job.jobId);
   }
   return { running, queued };
-}
-
-/**
- * End every background job of a Run because the person stopped its work.
- *
- * The report goes first, under the id its own end would be reported by, so
- * the end of the job does not wake Main again.
- */
-export async function stopJobs(input: { jobsDirectory: string; inbox: InboxStore }): Promise<void> {
-  const jobs = await listJobs({ directory: input.jobsDirectory });
-  await Promise.all(
-    jobs
-      .filter((job) => job.state === "running")
-      .map(async ({ jobId, command, logPath }) => {
-        await input.inbox.enqueue({
-          messageId: `job-finished-${jobId}`,
-          recipientAgentId: "main",
-          kind: "external_event",
-          eventId: `event-job-${jobId}`,
-          priority: 10,
-          state: "ready",
-          payload: {
-            type: "job.finished",
-            jobId,
-            command,
-            logPath,
-            stopped: true,
-            note: "stopped by the user"
-          },
-          createdAt: new Date().toISOString()
-        });
-        await killJob({ directory: input.jobsDirectory, jobId });
-      })
-  );
 }
