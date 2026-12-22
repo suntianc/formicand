@@ -75,6 +75,8 @@ test("a file a reply names opens from the project folder or anywhere by its full
     // The drawer's left edge drags wider; the width is kept for the next file
     // and a double click restores the default.
     const edge = drawer.locator(".artifact-drawer-resizer");
+    // The mouse needs the divider's settled screen coordinates.
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating", "reader");
     const wide = (await drawer.boundingBox()).width;
     const max = (await page.locator("#work-entry").boundingBox()).width - 406;
     const grip = await edge.boundingBox();

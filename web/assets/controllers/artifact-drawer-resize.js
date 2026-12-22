@@ -28,7 +28,7 @@ export function createDrawerResize(anchorConversation) {
     const panel = drawer.parentElement;
     const style = getComputedStyle(panel);
     const rail = Number.parseFloat(style.getPropertyValue("--rail-inset")) || 0;
-    const gap = Number.parseFloat(style.columnGap) || 0;
+    const gap = Number.parseFloat(style.getPropertyValue("--panel-gap")) || 0;
     const max = panel.clientWidth - rail - gap - CONVERSATION_WIDTH;
     return { min: MIN_WIDTH, max: Math.max(MIN_WIDTH, max) };
   };
@@ -71,13 +71,13 @@ export function createDrawerResize(anchorConversation) {
     if (event.button !== 0) return;
     dragging = true;
     restore = anchorConversation();
+    document.body.classList.add("workspace-resizing");
     const box = drawer.getBoundingClientRect();
     right = box.right;
     // Keep the grabbed point of the edge under the pointer.
     grab = event.clientX - box.left;
     handle.classList.add("is-dragging");
     handle.setPointerCapture(event.pointerId);
-    document.body.classList.add("workspace-resizing");
     event.preventDefault();
   });
   handle.addEventListener("pointermove", (event) => {
@@ -123,6 +123,5 @@ export function createDrawerResize(anchorConversation) {
     drawer = target;
     label();
     if (handle.parentNode !== target) target.append(handle);
-    measure();
   };
 }

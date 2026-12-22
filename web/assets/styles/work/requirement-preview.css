@@ -1,5 +1,14 @@
 /* ---- side preview --------------------------------------------------------- */
 
+html[data-theme] #work-entry,
+html[data-theme] .artifact-drawer {
+  --reader-space: calc(100% - var(--rail-inset, 0px));
+  --reader-width: clamp(
+    420px,
+    var(--preview-width, var(--reader-space) * 0.6),
+    var(--reader-space) - 400px - var(--panel-gap)
+  );
+}
 html[data-theme] .artifact-drawer {
   position: relative;
   z-index: 0;
@@ -7,12 +16,7 @@ html[data-theme] .artifact-drawer {
   container: reader / inline-size;
   flex: 0 0 auto;
   display: flex;
-  --reader-space: calc(100% - var(--rail-inset, 0px));
-  width: clamp(
-    420px,
-    var(--preview-width, var(--reader-space) * 0.6),
-    var(--reader-space) - 400px - var(--panel-gap)
-  );
+  width: var(--reader-width);
   min-width: 0;
   flex-direction: column;
   overflow: hidden;

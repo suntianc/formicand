@@ -766,6 +766,7 @@ test("打开、放大和关闭阅读面板时，长对话保持在原来那一�
     await expect.poll(bottomGap).toBeLessThanOrEqual(1);
     await links.last().click();
     await expect(drawer.locator("h1")).toHaveText("项目周报");
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating", "reader");
     await expect.poll(bottomGap, { timeout: 1800 }).toBeLessThanOrEqual(1);
     const message = conversation.getByText("第 2 段记录。", { exact: true });
     await message.evaluate((node) => node.scrollIntoView({ block: "start" }));
@@ -776,9 +777,16 @@ test("打开、放大和关闭阅读面板时，长对话保持在原来那一�
       .poll(async () => Math.abs((await message.boundingBox()).y - before), { timeout: 1800 })
       .toBeLessThan(4);
     await drawer.locator("[data-close-drawer]").click();
+    await expect(drawer).toBeHidden();
     await expect
       .poll(async () => Math.abs((await message.boundingBox()).y - before), { timeout: 1800 })
       .toBeLessThan(4);
+    // A scroll during the next entrance must take over from following the bottom.
+    await conversation.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await page.locator("#files-pane-toggle").click();
+    await message.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating", "reader");
+    await expect(message).toBeInViewport();
   });
 });
 

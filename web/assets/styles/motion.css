@@ -50,7 +50,7 @@
    while the panel's content keeps its width and is uncovered or covered,
    instead of reflowing at every step. */
 @media (min-width: 640px) {
-  html[data-theme] body[data-layout-animating] .app-layout {
+  html[data-theme] body:is([data-layout-animating="sidebar"], [data-layout-animating="pane"]) .app-layout {
     transition:
       grid-template-columns var(--motion-layout) var(--ease-standard),
       padding var(--motion-layout) var(--ease-standard);
@@ -58,7 +58,7 @@
   /* The title row takes over the 10 px window edge the layout gives up when
      the panel closes (and hands it back when it opens). Easing both on the
      same curve keeps their sum, and so the panel toggle, still. */
-  html[data-theme] body[data-layout-animating] .app-titlebar {
+  html[data-theme] body:is([data-layout-animating="sidebar"], [data-layout-animating="pane"]) .app-titlebar {
     transition: padding var(--motion-layout) var(--ease-standard);
   }
   /* Collapsing leaves the rail in the sidebar's place (sidebar-collapsed-rail.css);
@@ -101,6 +101,54 @@
     .app-layout:not([data-entry="observe"])
     .agent-pane {
     animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
+  }
+}
+/* The file panel shares the work area with the conversation. Keep its contents
+   at the chosen width as the grid uncovers them, just like the progress pane.
+   Outside the transition the normal flex layout handles live resizing. */
+@media (min-width: 901px) {
+  html[data-theme] #work-entry {
+    grid-template-columns: var(--reader-leading, 0px) minmax(0, 1fr) var(--reader-trailing, 0px);
+  }
+  /* At intermediate widths the reader also takes the sidebar's place. */
+  @media (max-width: 1279px) {
+    html[data-theme] body:not(.sidebar-collapsed) #work-entry {
+      --reader-leading: var(--sidebar-width, 248px);
+      @media (max-width: 1023px) {
+        --reader-leading: 56px;
+      }
+    }
+  }
+  @media (min-width: 1280px) {
+    html[data-theme] body:not(.output-collapsed) #work-entry {
+      --reader-trailing: calc(var(--progress-column) + 10px);
+    }
+  }
+  html[data-theme] .app-layout[data-reader] #work-entry:has(> #artifact-drawer:not([inert])) {
+    grid-template-columns: 0px minmax(0, 1fr) calc(var(--reader-width) + var(--panel-gap));
+  }
+  html[data-theme]
+    body[data-layout-animating="reader"]:not(.workspace-resizing)
+    .app-layout[data-entry="work"][data-reader]:not([data-reader="full"])
+    #work-entry {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 0;
+    overflow: clip;
+    transition: grid-template-columns var(--motion-layout) var(--ease-standard);
+    & > .chat-body {
+      grid-column: 2;
+    }
+    & > .artifact-drawer {
+      --reader-space: calc(100cqw - var(--rail-inset, 0px));
+      margin-left: var(--panel-gap);
+    }
+  }
+}
+@media (max-width: 900px) {
+  html[data-theme] body[data-layout-animating="reader"] .app-layout[data-reader] #work-entry > .chat-body {
+    visibility: visible;
+    pointer-events: none;
   }
 }
 /* The ant turns in place before it walks back under the rail. A stopped

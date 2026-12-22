@@ -2,6 +2,7 @@ import { atConversationEnd } from "./conversation-layout.js";
 import { historyScrollAnchor } from "./conversation-pages.js";
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
+import { animateLayout, playMotion, reducedMotion } from "../ui/motion.js";
 import { fileIcon } from "../ui/file-icons.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
 import { fileLanguage, previewLabel, previewSwitcher } from "./artifact-preview-content.js";
@@ -112,21 +113,87 @@ export function createReaderTools({
       scroll.scrollTop += range.getBoundingClientRect().top - before.top;
     };
   }
+  let flight;
+  function stopMotion() {
+    flight?.animation.cancel();
+    flight?.observer?.disconnect();
+    flight = undefined;
+    drawer.inert = false;
+  }
+  function moveDrawer(opening, change, restore, onFinish) {
+    const overlay = full || window.matchMedia("(max-width: 900px)").matches;
+    const start = flight && getComputedStyle(drawer);
+    const opacity = start ? Number(start.opacity) : opening ? 0 : 1;
+    const outside = "translateX(100%)";
+    const transform = start ? start.transform : opening ? outside : "none";
+    stopMotion();
+    const frames = [{ opacity }, { opacity: opening ? 1 : 0 }];
+    if (overlay) {
+      frames[0].transform = transform;
+      frames[1].transform = opening ? "none" : outside;
+    }
+    const animation = playMotion(drawer, opening ? "panelIn" : "panelOut", { frames });
+    let observer;
+    if (!overlay && restore) {
+      const scroll = $("#conversation");
+      let top = scroll.scrollTop;
+      observer = new ResizeObserver(() => {
+        // A deliberate scroll during the transition replaces the original anchor.
+        if (scroll.scrollTop !== top) restore = anchorConversation();
+        restore?.();
+        top = scroll.scrollTop;
+      });
+      observer.observe(scroll);
+    }
+    flight = { animation, observer };
+    // Read the timings and scroll position before changing the grid. The first
+    // resize notification restores the anchor once the contents are mounted.
+    animateLayout(change, { part: "reader" });
+    const done = () => {
+      if (flight?.animation !== animation) return;
+      stopMotion();
+      onFinish?.();
+    };
+    animation.finished.then(done, done);
+  }
+  function hide(afterClose) {
+    // Leave the outgoing contents visible but inert through any intervening refresh.
+    if (drawer.inert) return;
+    const finish = () => {
+      layoutMode();
+      drawer.replaceChildren();
+      afterClose?.();
+    };
+    if (!afterClose || drawer.hidden || reducedMotion() || document.hidden) return finish();
+    paintToggles();
+    moveDrawer(false, () => (drawer.inert = true), anchorConversation(), finish);
+  }
   function layoutMode(mode, tab) {
     markActive(tab);
     if (!mode) full = false;
     const next = full ? "full" : mode;
-    if (next !== layout.dataset.reader) {
+    if (next !== layout.dataset.reader || drawer.inert) {
       const restore = resumeConversation ?? anchorConversation();
-      drawer.hidden = !mode;
-      if (next) layout.dataset.reader = next;
-      else layout.removeAttribute("data-reader");
+      const change = () => {
+        drawer.hidden = !mode;
+        if (next) layout.dataset.reader = next;
+        else layout.removeAttribute("data-reader");
+      };
+      const opening = mode && (drawer.hidden || drawer.inert) && !reducedMotion() && !document.hidden;
+      if (opening) moveDrawer(true, change, restore);
+      else {
+        if (!mode || full || drawer.inert) stopMotion();
+        change();
+      }
       if (next && (full || window.matchMedia("(max-width: 900px)").matches)) resumeConversation = restore;
       else {
         resumeConversation = undefined;
-        restore?.();
+        if (!opening) restore?.();
       }
     }
+    paintToggles(mode);
+  }
+  function paintToggles(mode) {
     const files = $("#files-pane-toggle");
     const hasUploads = state.attachments?.some((file) => file.uploadId);
     files.hidden = !mode && !state.selected && !hasUploads;
@@ -341,6 +408,7 @@ export function createReaderTools({
   });
   return {
     layoutMode,
+    hide,
     describe,
     controls,
     toolbar,

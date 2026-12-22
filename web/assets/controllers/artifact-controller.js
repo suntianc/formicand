@@ -94,7 +94,7 @@ export function createArtifactController({
       browsing = false;
       renderArtifactDrawer();
     },
-    close: () => closeArtifactDrawer(true),
+    close: () => closeArtifactDrawer({ restoreFocus: true }),
     select(action, path, inApp) {
       if (action === "artifact") openArtifact(path, { inApp });
       else if (action === "project") {
@@ -118,7 +118,7 @@ export function createArtifactController({
         return;
       }
       if (reader.escape()) return;
-      closeArtifactDrawer(true);
+      closeArtifactDrawer({ restoreFocus: true });
     } else if (isPrimaryModifier(event) && event.key.toLowerCase() === "f") {
       const field = $("#artifact-drawer .catalog-search input");
       const button = $("#artifact-drawer [data-find-file]");
@@ -137,7 +137,8 @@ export function createArtifactController({
     catalog.enter(folder);
     drawerOpen = true;
     browsing = true;
-    renderRightPanel();
+    // Opening the catalog does not change the progress panel it covers.
+    renderArtifactDrawer();
   }
 
   const bindDrawer = createDrawerInteractions({
@@ -182,7 +183,7 @@ export function createArtifactController({
         .then((result) => downloadText(result.diff.patch, "changes.diff"))
         .catch((error) => showToast(error.message));
     },
-    close: () => closeArtifactDrawer(true),
+    close: () => closeArtifactDrawer({ restoreFocus: true }),
     retryFile(file) {
       file.cache.delete(file.key);
       renderArtifactDrawer();
@@ -244,7 +245,7 @@ export function createArtifactController({
     if (id === "choose") choosing = null;
     if (drawerTab === id) drawerTab = openFiles[Math.min(index, openFiles.length - 1)] ?? null;
     if (openFiles.length) renderRightPanel();
-    else closeArtifactDrawer(true);
+    else closeArtifactDrawer({ restoreFocus: true });
   }
 
   /** The panel's change: the whole change, or one file of it opened on its diff. */
@@ -370,16 +371,24 @@ export function createArtifactController({
     drawerTrigger = active && active !== document.body ? active : null;
   }
 
-  function closeArtifactDrawer(restoreFocus = false) {
+  function closeArtifactDrawer({ restoreFocus, afterClose } = {}) {
     navigation++;
     drawerOpen = browsing = false;
     drawerLine = null;
-    renderArtifactDrawer();
-    if (!restoreFocus) return;
+    if (!restoreFocus && !afterClose) return renderArtifactDrawer();
     const trigger = drawerTrigger;
     drawerTrigger = null;
-    const focus = trigger?.isConnected && trigger.getClientRects().length ? trigger : $("#files-pane-toggle");
-    focus?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    renderArtifactDrawer({
+      afterClose() {
+        // A trigger in the progress panel is visible again only after the drawer leaves.
+        if (document.activeElement !== active && document.activeElement !== document.body) return;
+        if (afterClose) return afterClose();
+        const focus =
+          trigger?.isConnected && trigger.getClientRects().length ? trigger : $("#files-pane-toggle");
+        focus?.focus({ preventScroll: true });
+      }
+    });
   }
 
   /**
@@ -624,7 +633,7 @@ export function createArtifactController({
     }</div>`;
   }
 
-  function renderArtifactDrawer() {
+  function renderArtifactDrawer({ afterClose } = {}) {
     const drawer = $("#artifact-drawer");
     if (!drawer) return;
     const attachments = state.detail?.artifacts || [];
@@ -650,11 +659,10 @@ export function createArtifactController({
       requests.cancel();
       drawerOpen = false;
       reader.leave();
-      reader.layoutMode();
       bindDrawer(drawer, null);
-      drawer.innerHTML = "";
       delete drawer.dataset.signature;
       delete drawer.dataset.tab;
+      reader.hide(afterClose);
       return;
     }
     reader.layoutMode("file", tab);
