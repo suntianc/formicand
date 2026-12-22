@@ -301,7 +301,12 @@ test(
       await first.start();
       assert.deepEqual(await first.devices(), [fingerprint]);
       desktop = host(first);
+      // The key store is still locked as the app starts.
+      storage.available = false;
       await desktop.start();
+      await new Promise((done) => setTimeout(done, 100));
+      assert.deepEqual(await first.devices(), [fingerprint]);
+      storage.available = true;
       await waitFor(async () => !(await first.devices()).length && !(await leaving()));
       assert.equal((await desktop.status()).agent, null);
 
@@ -310,7 +315,9 @@ test(
       await first.stop();
       assert.deepEqual(await desktop.forget(), { removed: false });
       await first.start();
-      await desktop.pairLocal();
+      const joined = desktop.pairLocal();
+      // The app may still be starting as the owner pairs.
+      await Promise.all([joined, desktop.start()]);
       assert.equal(await leaving(), 0);
       await new Promise((done) => setTimeout(done, 1500));
       assert.deepEqual(await first.devices(), [fingerprint]);

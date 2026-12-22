@@ -310,19 +310,30 @@ function createPersonalAgentHost({
     }
   }
 
-  /** Tell an Agent that this device left, again and again until it has heard. `tried` hears how each try went. */
+  /**
+   * Tell an Agent that this device left, again and again until it has heard and
+   * that is written down. `tried` hears how each try went. Only a record or key
+   * that can no longer be used ends it, as this device cannot prove itself then.
+   */
   async function tell(agent, signal, tried) {
-    const key = await serial(ensureDevice);
     for (let wait = LEAVE_RETRY_MS; !signal.aborted; wait = Math.min(wait * 2, MAX_LEAVE_RETRY_MS)) {
-      // eslint-disable-next-line no-restricted-syntax -- an Agent that is off now is asked again below, until it answers
-      const heard = await removedBy(agent, key, signal).catch(() => false);
-      if (heard)
-        await serial(async () => {
-          const record = await read();
-          await write(withLeaving(record, without(record.leaving, agent)));
-        });
-      tried(heard);
-      if (heard) return;
+      try {
+        const key = await serial(ensureDevice);
+        // eslint-disable-next-line no-restricted-syntax -- an Agent that is off now is asked again below, until it answers
+        if (await removedBy(agent, key, signal).catch(() => false)) {
+          await serial(async () => {
+            const record = await read();
+            await write(withLeaving(record, without(record.leaving, agent)));
+          });
+          tried(true);
+          return;
+        }
+      } catch (error) {
+        if (error.code === UNUSABLE) throw error;
+        // The key store may still be locked, or the disk full.
+        console.warn("还没能告诉 Queen 这台设备已取消配对，稍后再试", error.message);
+      }
+      tried(false);
       // eslint-disable-next-line no-restricted-syntax -- the wait only fails when it is cut short, which ends the loop
       await delay(wait, undefined, { signal, ref: false }).catch(() => {});
     }
@@ -337,7 +348,7 @@ function createPersonalAgentHost({
     const goodbye = { first, stop: () => controller.abort() };
     goodbyes.set(agent.publicKey, goodbye);
     goodbye.over = tell(agent, controller.signal, tried)
-      .catch((error) => console.warn("没能告诉 Queen 这台设备已取消配对，下次启动再试", error.message))
+      .catch((error) => console.warn("没法告诉 Queen 这台设备已取消配对", error.message))
       .finally(() => {
         tried(false);
         goodbyes.delete(agent.publicKey);
@@ -354,9 +365,10 @@ function createPersonalAgentHost({
 
   /** Tell every Agent that has not heard yet, as after a start or a pairing. */
   async function sayGoodbyes() {
-    if (closed) return;
     try {
       const { agent, leaving = [] } = await serial(read);
+      // A pairing under way may be with one of them; this is called again when it is over.
+      if (closed || pairing) return;
       // An older version may have paired with one of them again.
       for (const left of agent ? without(leaving, agent) : leaving) void sayGoodbye(left);
     } catch (error) {
