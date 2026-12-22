@@ -21,28 +21,24 @@ function nodes(home) {
   });
 }
 
-test("desktop app is a node of the Queen it joined, and comes back when it opens again", async () => {
-  test.skip(process.platform === "win32", "the control socket fixture uses Unix sockets");
-  test.setTimeout(120000);
+/** A real Queen in a folder of her own, and the settings of any app that joins her. */
+async function startQueen() {
   // Short: a Unix socket path is capped near 104 bytes.
   const root = await mkdtemp("/tmp/fqn-");
-  const project = join(root, "project");
-  const queenHome = join(root, "queen");
-  await mkdir(project);
-  const env = Object.fromEntries(
+  const home = join(root, "queen");
+  const shared = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/^(?:FORMICAND_|PI_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/.test(name)
     )
   );
-  Object.assign(env, {
-    FORMICAND_DESKTOP_DATA: join(root, "profile"),
-    FORMICAND_HOME: join(root, "home"),
-    FORMICAND_AGENT_HOME: queenHome,
+  const env = {
+    ...shared,
+    FORMICAND_AGENT_HOME: home,
     PI_CODING_AGENT_DIR: join(root, "pi"),
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1",
     PI_OFFLINE: "1"
-  });
+  };
   const queen = spawn(process.execPath, [resolve("dist/agent/cli.js"), "serve"], {
     env: {
       ...env,
@@ -52,47 +48,120 @@ test("desktop app is a node of the Queen it joined, and comes back when it opens
     },
     stdio: ["ignore", "pipe", "inherit"]
   });
-  const queenExited = new Promise((done) => queen.once("exit", done));
-  const launch = () =>
-    launchDesktop({
-      executablePath: createRequire(import.meta.url)("electron"),
-      args: ["--use-mock-keychain", resolve(".")],
-      env,
-      timeout: 60000
-    });
-  let native;
+  const exited = new Promise((done) => queen.once("exit", done));
+  const profiles = new Set();
+  const stop = async () => {
+    for (const profile of profiles) await stopNativeBackend(profile);
+    queen.kill("SIGTERM");
+    await exited;
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  };
   try {
     await new Promise((done, fail) => {
       queen.stdout.setEncoding("utf8").on("data", (text) => text.includes("已启动") && done());
       queen.once("exit", (code) => fail(new Error(`Queen exited with ${code}`)));
     });
-    native = await launch();
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return {
+    root,
+    home,
+    /** The desktop app of one computer; the same name opens the same one again. */
+    launch(name) {
+      const profile = join(root, name, "profile");
+      profiles.add(profile);
+      return launchDesktop({
+        executablePath: createRequire(import.meta.url)("electron"),
+        args: ["--use-mock-keychain", resolve(".")],
+        env: { ...env, FORMICAND_DESKTOP_DATA: profile, FORMICAND_HOME: join(root, name, "home") },
+        timeout: 60000
+      });
+    },
+    stop
+  };
+}
+
+async function addProject(page, name, directory) {
+  await mkdir(directory, { recursive: true });
+  await page.locator("#new-project").click();
+  await page.locator("#add-project-name").fill(name);
+  await page.locator("#add-project-directory").fill(directory);
+  // The dialog opens before the page has reached the backend, and says to try again until it has.
+  await expect(async () => {
+    await page.locator("#add-project-submit").click({ timeout: 1000 });
+    await expect(page.locator("#add-project-modal")).toBeHidden({ timeout: 1000 });
+  }).toPass({ timeout: 30000 });
+}
+
+test("desktop app is a node of the Queen it joined, and comes back when it opens again", async () => {
+  test.skip(process.platform === "win32", "the control socket fixture uses Unix sockets");
+  test.setTimeout(120000);
+  const queen = await startQueen();
+  let native;
+  try {
+    native = await queen.launch("one");
     const page = await native.firstWindow();
-    await page.locator("#new-project").click();
-    await page.locator("#add-project-name").fill("节点验收项目");
-    await page.locator("#add-project-directory").fill(project);
-    // The dialog opens before the page has reached the backend, and says to try again until it has.
-    await expect(async () => {
-      await page.locator("#add-project-submit").click({ timeout: 1000 });
-      await expect(page.locator("#add-project-modal")).toBeHidden({ timeout: 1000 });
-    }).toPass({ timeout: 30000 });
+    await addProject(page, "节点验收项目", join(queen.root, "project"));
     await page.evaluate(() => window.formicandDesktop.personalAgent.pairLocal());
     await expect
-      .poll(async () => (await nodes(queenHome)).map((node) => node.projects?.map(({ name }) => name)))
+      .poll(async () => (await nodes(queen.home)).map((node) => node.projects?.map(({ name }) => name)))
       .toEqual([["节点验收项目"]]);
     const version = await native.evaluate(({ app }) => app.getVersion());
-    expect((await nodes(queenHome))[0].version).toBe(version);
+    expect((await nodes(queen.home))[0].version).toBe(version);
 
     await quitDesktop(native);
-    await expect.poll(async () => (await nodes(queenHome))[0].online).toBe(false);
+    await expect.poll(async () => (await nodes(queen.home))[0].online).toBe(false);
 
-    native = await launch();
-    await expect.poll(async () => (await nodes(queenHome))[0].projects?.length, { timeout: 30000 }).toBe(1);
+    native = await queen.launch("one");
+    await expect.poll(async () => (await nodes(queen.home))[0].projects?.length, { timeout: 30000 }).toBe(1);
   } finally {
     await quitDesktop(native);
-    await stopNativeBackend(join(root, "profile"));
-    queen.kill("SIGTERM");
-    await queenExited;
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await queen.stop();
+  }
+});
+
+test("one desktop app works in another through the Queen both joined", async () => {
+  test.skip(process.platform === "win32", "the control socket fixture uses Unix sockets");
+  test.setTimeout(120000);
+  const queen = await startQueen();
+  const apps = [];
+  try {
+    apps.push(...(await Promise.all([queen.launch("one"), queen.launch("two")])));
+    const [here, there] = await Promise.all(apps.map((app) => app.firstWindow()));
+    await Promise.all([
+      addProject(here, "本机项目", join(queen.root, "here")),
+      addProject(there, "另一台的项目", join(queen.root, "there"))
+    ]);
+    for (const page of [here, there])
+      await page.evaluate(() => window.formicandDesktop.personalAgent.pairLocal());
+    // Pairing from the page reads the status at once; here it was called beside it, so the poll finds it.
+    const tabs = here.getByRole("tab").and(here.locator(".computer-tab"));
+    await expect(tabs).toHaveCount(2, { timeout: 30000 });
+    await expect(tabs.nth(1)).not.toHaveClass(/is-offline/, { timeout: 30000 });
+    await tabs.nth(1).click();
+    await expect(here.locator(".project-name", { hasText: "另一台的项目" })).toBeVisible();
+    await expect(here.locator(".project-name", { hasText: "本机项目" })).toHaveCount(0);
+
+    // A change made here is made there, and shows there.
+    await addProject(here, "从这边加的项目", join(queen.root, "from-here"));
+    await expect(there.locator(".project-name", { hasText: "从这边加的项目" })).toBeVisible({
+      timeout: 15000
+    });
+    // Its live events come back the same way.
+    await addProject(there, "那边加的项目", join(queen.root, "from-there"));
+    await expect(here.locator(".project-name", { hasText: "那边加的项目" })).toBeVisible({
+      timeout: 15000
+    });
+
+    // It closes: the page says so, and the way home is open.
+    await quitDesktop(apps.pop());
+    await expect(tabs.nth(1)).toHaveClass(/is-offline/, { timeout: 30000 });
+    await tabs.nth(0).click();
+    await expect(here.locator(".project-name", { hasText: "本机项目" })).toBeVisible();
+  } finally {
+    for (const app of apps) await quitDesktop(app);
+    await queen.stop();
   }
 });
