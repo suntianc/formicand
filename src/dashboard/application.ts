@@ -9,6 +9,7 @@ import { createMemoryService } from "./memory-service.js";
 import { createDirectDrafts } from "./direct-drafts.js";
 import { closeDirect } from "./direct-workspace-service.js";
 import { createProjectDeletion } from "./project-deletion.js";
+import { leaveLine } from "./task-lifecycle.js";
 import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
@@ -698,12 +699,20 @@ export function createDashboardApplication(options: {
       workspaces.updateProject(projectId, input, runs.withIdleProjectTasks),
     archiveProject: (projectId) =>
       workspaces.archiveProject(projectId, (taskIds, action) =>
-        runs.withIdleProjectTasks(taskIds, action, "归档项目")
+        runs.withIdleProjectTasks(
+          taskIds,
+          async () => {
+            for (const taskId of taskIds) await leaveLine(mainCapacity, await workspaces.locateTask(taskId));
+            return action();
+          },
+          "归档项目"
+        )
       ),
     directDrafts: createDirectDrafts(developmentRoot, workspaceRoot),
     deleteProject: createProjectDeletion({
       workspaces,
       runs,
+      mainCapacity,
       projectData,
       backendId: backendIdentity.backendId,
       storageRoot: workspaceRoot,

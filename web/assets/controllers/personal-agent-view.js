@@ -75,6 +75,7 @@ export function createTurns() {
         current.message = {
           text: event.text,
           files: event.files ?? [],
+          from: event.source?.from,
           via: event.source?.via,
           at: event.at,
           pending: false
@@ -193,8 +194,9 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     const parts = [];
     const message = turn.message;
     const key = turnKey(turn.id);
-    // An answer to a proposal is the program's note to the brain; the card already showed it.
-    if (message && message.via !== "confirmation") {
+    // The program's own notes to the brain: an answer to a proposal, whose card already
+    // showed it, and a report on jobs, which the reply tells the owner about.
+    if (message && message.via !== "confirmation" && message.from !== "node") {
       const text = message.text.replace(/\s+$/, "");
       parts.push(
         `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy">${filesMarkup(message.files)}${text ? `<div class="user-message-bubble"><div class="markdown-body">${userText(esc(text))}</div></div>` : ""}</div></article>`

@@ -46,6 +46,8 @@ interface Waiting {
   at: Date;
   /** The failed turn taken up again, under its own id. */
   retry?: true;
+  /** Told once whether the message got into Pi's session: false when its turn ended before it did. */
+  taken?: (taken: boolean) => void;
 }
 
 /** What the brain is told when the owner retries a turn that broke off. */
@@ -207,6 +209,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     this.current = undefined;
     this.stopping = undefined;
     if (lost) {
+      this.tell(lost, false);
       this.keep({ type: "error", id: lost.id, message: reason });
       this.keep({ type: "settled", id: lost.id, at: new Date().toISOString() });
     }
@@ -238,10 +241,15 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   }
 
   /** Take a message into the session's queue; it runs when the turns before it end. */
-  send(text: string, source: MessageSource, files: MessageFile[] = []): { id: string } {
+  send(
+    text: string,
+    source: MessageSource,
+    files: MessageFile[] = [],
+    taken?: (taken: boolean) => void
+  ): { id: string } {
     if (this.closing) throw new Error("personal Agent 正在退出");
     if (this.state === "unconfigured") throw new RequestInputError("还没有设置模型连接");
-    const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date() };
+    const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date(), taken };
     this.queue.push(waiting);
     this.publish({ type: "state", ...this.status() });
     this.pump();
@@ -308,8 +316,16 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     );
   }
 
+  /** Say once whether the message got into the session; its turn may end before it does. */
+  private tell(message: Waiting, taken: boolean) {
+    const { taken: tell } = message;
+    message.taken = undefined;
+    tell?.(taken);
+  }
+
   private settled(id: string) {
     if (this.current?.id !== id) return;
+    this.tell(this.current, false);
     this.current = undefined;
     const stopped = this.stopping === id;
     this.stopping = undefined;
@@ -333,11 +349,12 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       this.settled(current.id);
       return;
     }
+    const message = record.message as Record<string, unknown> | undefined;
+    if (record.type === "message_end" && message?.role === "user") this.tell(current, true);
     const activity = activityRecord(record);
     if (!activity) return;
     if (activity.keep) this.keep({ type: "activity", id: current.id, record: activity.record });
     else this.publish({ type: "activity", id: current.id, record: activity.record });
-    const message = record.message as Record<string, unknown> | undefined;
     if (record.type === "message_end" && message?.role === "assistant" && message.stopReason === "error")
       this.keep({
         type: "error",

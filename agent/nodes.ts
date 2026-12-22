@@ -38,6 +38,66 @@ export interface NodeView {
   problem?: string;
 }
 
+/** Something Maestro asks about a job; its parts are answered together, one answer each. */
+export interface NodeJobQuestion {
+  id: string;
+  /** Only the person at that computer may answer it. */
+  ownerOnly?: true;
+  parts: object[];
+}
+
+const JOB_STATES = [
+  "queued",
+  "starting",
+  "working",
+  "asking",
+  "done",
+  "failed",
+  "stopped",
+  "unknown"
+] as const;
+
+/** What a computer says of a job it was sent. */
+export interface NodeJobAnswer {
+  id: string;
+  state: (typeof JOB_STATES)[number];
+  title?: string;
+  /** Its place in line while that computer runs as many as it may. */
+  position?: number;
+  error?: string;
+  questions?: NodeJobQuestion[];
+  /** What Maestro last said, where one job was asked for. */
+  reply?: string;
+}
+
+/** The request went out and nothing clear came back, so it may have been carried out. */
+export class NodeUnsureError extends LinkError {}
+
+/** The node was not there to be asked: nothing reached it, and the same request may later. */
+export class NodeAwayError extends LinkError {}
+
+function isJobAnswer(value: unknown): value is NodeJobAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const job = value as Record<string, unknown>;
+  return (
+    typeof job.id === "string" &&
+    JOB_STATES.some((state) => state === job.state) &&
+    ["title", "error", "reply"].every(
+      (field) => job[field] === undefined || typeof job[field] === "string"
+    ) &&
+    (job.position === undefined || Number.isSafeInteger(job.position)) &&
+    (job.questions === undefined ||
+      (Array.isArray(job.questions) &&
+        job.questions.every(
+          (question: unknown) =>
+            typeof question === "object" &&
+            question !== null &&
+            typeof (question as { id?: unknown }).id === "string" &&
+            Array.isArray((question as { parts?: unknown }).parts)
+        )))
+  );
+}
+
 function isProject(value: unknown): value is NodeProject {
   if (typeof value !== "object" || value === null) return false;
   const project = value as Record<string, unknown>;
@@ -62,21 +122,36 @@ export class Nodes {
 
   /** Every paired computer; the ones online are asked for their projects now. */
   list(): Promise<NodeView[]> {
-    return Promise.all(
-      this.devices.list().map(async ({ id, name }): Promise<NodeView> => {
-        const reached = this.links.linkOf(id);
-        if (!reached) return this.offline(id, name);
-        const { version } = reached.hello;
-        const view = { id, name, online: true, ...(version === undefined ? {} : { version }) };
-        try {
-          return { ...view, projects: await this.projects(id) };
-        } catch (error) {
-          if (!(error instanceof LinkError)) throw error;
-          // Its link may have dropped while it was asked.
-          return { ...(this.links.linkOf(id) ? view : this.offline(id, name)), problem: error.message };
-        }
-      })
-    );
+    return Promise.all(this.devices.list().map((device) => this.look(device)));
+  }
+
+  /** One paired computer, asked the same way. */
+  async find(id: string): Promise<NodeView | undefined> {
+    const device = this.devices.list().find((known) => known.id === id);
+    return device && this.look(device);
+  }
+
+  /** Whether the computer is still paired. */
+  known(id: string): boolean {
+    return this.devices.list().some((device) => device.id === id);
+  }
+
+  online(id: string): boolean {
+    return this.links.linkOf(id) !== undefined;
+  }
+
+  private async look({ id, name }: { id: string; name: string }): Promise<NodeView> {
+    const reached = this.links.linkOf(id);
+    if (!reached) return this.offline(id, name);
+    const { version } = reached.hello;
+    const view = { id, name, online: true, ...(version === undefined ? {} : { version }) };
+    try {
+      return { ...view, projects: await this.projects(id) };
+    } catch (error) {
+      if (!(error instanceof LinkError)) throw error;
+      // Its link may have dropped while it was asked.
+      return { ...(this.links.linkOf(id) ? view : this.offline(id, name)), problem: error.message };
+    }
   }
 
   private offline(id: string, name: string): NodeView {
@@ -99,10 +174,30 @@ export class Nodes {
     return { system, cpu, memory, disk, memoryBytes, diskBytes };
   }
 
-  /** One request to a node. Every failure is a `LinkError` that says what is wrong. */
-  private async ask(id: string, path: string): Promise<object> {
+  /** How these jobs stand; one the computer does not have is left out. */
+  async jobs(id: string, jobs: string[]): Promise<Map<string, NodeJobAnswer>> {
+    const query = new URLSearchParams(jobs.map((job) => ["id", job]));
+    const { jobs: answers } = (await this.ask(id, `/node/jobs?${query.toString()}`)) as { jobs?: unknown };
+    if (!Array.isArray(answers) || !answers.every(isJobAnswer))
+      throw new LinkError("这台电脑给出的活的状态格式不对");
+    return new Map(answers.map((answer) => [answer.id, answer]));
+  }
+
+  /** Read one job, or with a body send it or something about it. */
+  async jobRequest(id: string, path: string, body?: object): Promise<NodeJobAnswer> {
+    const answer = await this.ask(id, `/node/jobs${path}`, body);
+    if (!isJobAnswer(answer)) throw new NodeUnsureError("这台电脑给出的活的状态格式不对");
+    return answer;
+  }
+
+  /**
+   * One request to a node, a POST when it has a body. Every failure is a
+   * `LinkError` that says what is wrong; one where the node may still have
+   * done what was asked is a `NodeUnsureError`.
+   */
+  private async ask(id: string, path: string, body?: object): Promise<object> {
     const reached = this.links.linkOf(id);
-    if (!reached) throw new LinkError("这台电脑不在线");
+    if (!reached) throw new NodeAwayError("这台电脑不在线");
     const { node } = reached.hello;
     if (node === undefined || node < NODE_API)
       throw new LinkError("这台电脑上的 Formicand 版本太旧，还不能接活，需要升级");
@@ -110,19 +205,24 @@ export class Nodes {
     const signal = AbortSignal.timeout(this.answerMs);
     let answer: { status: number; text: string };
     try {
-      answer = await linkRequest(reached.link, { path, signal });
+      answer = await linkRequest(reached.link, {
+        path,
+        signal,
+        ...(body === undefined ? {} : { method: "POST", body })
+      });
     } catch (error) {
       if (signal.aborted) {
-        const late = new LinkError("这台电脑没有及时回应");
+        const late = new NodeUnsureError("这台电脑没有及时回应");
         // Nothing at all came or went in that time: it sleeps or is off the network, and is no longer online.
         if (reached.link.quietMs >= this.answerMs) reached.link.close(late);
         throw late;
       }
-      throw error instanceof LinkError
-        ? error
-        : new LinkError(`没能问到这台电脑：${error instanceof Error ? error.message : String(error)}`, {
-            cause: error
-          });
+      throw new NodeUnsureError(
+        error instanceof LinkError
+          ? error.message
+          : `没能问到这台电脑：${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
+      );
     }
     let value: unknown;
     try {
@@ -131,10 +231,13 @@ export class Nodes {
       if (!(error instanceof SyntaxError)) throw error;
     }
     if (typeof value !== "object" || value === null)
-      throw new LinkError(`这台电脑返回了无法识别的内容（${String(answer.status)}）`);
+      throw new NodeUnsureError(`这台电脑返回了无法识别的内容（${String(answer.status)}）`);
     if (answer.status !== 200) {
       const { error } = value as { error?: unknown };
-      throw new LinkError(typeof error === "string" ? error : `这台电脑返回 ${String(answer.status)}`);
+      const said = typeof error === "string" ? error : `这台电脑返回 ${String(answer.status)}`;
+      // 503 comes before anything is passed on; other failures of its own may come after.
+      if (answer.status === 503) throw new NodeAwayError(said);
+      throw answer.status >= 500 ? new NodeUnsureError(said) : new LinkError(said);
     }
     return value;
   }

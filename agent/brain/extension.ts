@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { MEMORY_LIMITS } from "../../src/kit/memory/memory-store.js";
 import { createFormicandModel } from "../../src/kit/model/model-profile.js";
 import { createModelStreams } from "../../src/kit/model/model-provider.js";
-import { sessionHandoff } from "../../src/kit/session/context-handoff.js";
+import { plainUserText, sessionHandoff } from "../../src/kit/session/context-handoff.js";
 import { registerContextWindows, registerToolResultTrim } from "../../src/kit/session/context-windows.js";
 import { HISTORY_TOOLS, registerHistoryTools } from "../../src/kit/session/history-tools.js";
 import { summaryInstructions } from "../../src/kit/session/handoff-summary.js";
@@ -14,6 +14,7 @@ import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
 import type { WebToolOptions } from "../../src/kit/web/web-tools.js";
 import { ISOLATED_BROWSER_TOOLS, registerIsolatedBrowser } from "../../src/kit/browser/browser-tools.js";
 import { registerFileSearch } from "./file-search.js";
+import { isNodeMessage } from "./incoming.js";
 import { COMPUTER_TOOLS, registerComputer } from "./computer.js";
 import { brainToolRefusal } from "./guard.js";
 import {
@@ -31,7 +32,7 @@ import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import { readProfile } from "../profile.js";
 import { registerAttachmentTool } from "./attachments.js";
-import { registerNodeTools } from "./node-tools.js";
+import { JOB_TOOLS, registerNodeTools } from "./node-tools.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
 
@@ -54,6 +55,7 @@ const OWN_TOOLS = [
   "add_mcp_server",
   "remove_mcp_server",
   "list_nodes",
+  ...JOB_TOOLS,
   ...HISTORY_TOOLS,
   ...COMPUTER_TOOLS,
   ...ISOLATED_BROWSER_TOOLS,
@@ -189,6 +191,11 @@ export default async function brainExtension(pi: ExtensionAPI) {
       const index = await memoryText();
       return sessionHandoff({
         entries: ctx.sessionManager.getBranch(),
+        // Reports on jobs would crowd out what the owner said; read_jobs still has them.
+        userText: (entry) => {
+          const text = plainUserText(entry);
+          return text !== undefined && isNodeMessage(text) ? undefined : text;
+        },
         intro: HANDOFF_INTRO,
         sections: index
           ? [{ heading: "Memory", text: index, share: 0.15, maxChars: MEMORY_LIMITS.index }]

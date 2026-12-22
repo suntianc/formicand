@@ -14,6 +14,7 @@ import { removeDevelopmentSites, SITE_NAME } from "../workspace/development-clea
 import type { ProjectRecord } from "../workspace/project-catalog.js";
 import type { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import type { createWorkspaceDirectory } from "./workspace-directory.js";
+import type { MainCapacityService } from "./main-capacity-service.js";
 import type { RunService } from "./run-service.js";
 
 type WorkspaceDirectory = ReturnType<typeof createWorkspaceDirectory>;
@@ -72,6 +73,7 @@ async function projectCalls(storageRoot: string, taskIds: string[]): Promise<Set
 export function createProjectDeletion(ports: {
   workspaces: WorkspaceDirectory;
   runs: Pick<RunService, "cancelTask" | "withIdleProjectTasks">;
+  mainCapacity: Pick<MainCapacityService, "cancelTask">;
   projectData: ProjectDataRuntime;
   backendId: string;
   /** Where this backend keeps its conversations. */
@@ -139,6 +141,8 @@ export function createProjectDeletion(ports: {
     // Ask about all drafts before removing even the first clean checkout.
     if (!options || options.mode === "ask")
       for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options, true);
+    // Left in line, each would fail to start and keep its place there for good.
+    for (const taskId of taskIds) await ports.mainCapacity.cancelTask(taskId);
     await removeDevelopments(project, taskIds, options);
     for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);

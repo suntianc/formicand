@@ -557,12 +557,30 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       });
     },
 
-    admit(request: MainCapacityRequest): Promise<MainCapacityDecision> {
+    async admit(request: MainCapacityRequest): Promise<MainCapacityDecision> {
       // The queue keeps a non-empty prompt. A wake has none of its own: what it
       // is for, such as an answer, already waits in the conversation's records.
-      return ledger.admit(
-        request.resume && request.prompt === "" ? { ...request, prompt: MAIN_CONTINUATION_COMMAND } : request
-      );
+      const demand =
+        request.resume && request.prompt === "" ? { ...request, prompt: MAIN_CONTINUATION_COMMAND } : request;
+      const { queue } = await ledger.state();
+      const failed = queue.find((entry) => entry.taskId === request.taskId && entry.state === "failed");
+      if (!failed) return ledger.admit(demand);
+      // What this conversation was given before never started, and would not by
+      // itself: it goes first, now that somebody is here again.
+      await ledger.retry(failed.requestId);
+      try {
+        return await ledger.admit(demand);
+      } catch (error) {
+        if (!(error instanceof ProjectDataConflictError)) throw error;
+        throw new ProjectDataConflictError(
+          `上一条内容没能启动：${failed.lastError ?? "原因不明"}。已经重新启动它，请等它开始后再发送，草稿已保留`,
+          undefined,
+          "main_capacity_conflict"
+        );
+      } finally {
+        // Not awaited: this runs inside the launch the start may have to wait for.
+        if (!stopping) void dispatch().catch(log);
+      }
     },
 
     /**
@@ -622,9 +640,14 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       };
     },
 
-    /** A cancelled Task gives up its place in line as well as any running slot. */
-    async cancelTask(taskId: string): Promise<void> {
-      if (await ledger.cancelTask(taskId)) await dispatch();
+    /**
+     * Take a Task out of line; whether it was in it. The next start is not
+     * awaited: it may need a conversation the caller is holding.
+     */
+    async cancelTask(taskId: string): Promise<boolean> {
+      if (!(await ledger.cancelTask(taskId))) return false;
+      if (!stopping) void dispatch().catch(log);
+      return true;
     },
 
     attachStarter(start: (entry: MainCapacityQueueEntry) => Promise<void>) {

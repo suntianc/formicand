@@ -293,6 +293,57 @@ test("a release names the claim it is for and keeps a newer one", async (t) => {
   assert.deepEqual((await store.read()).slots, [], "the current claim is released");
 });
 
+test("what never started goes first when its conversation is given something else", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-capacity-failed-"));
+  const store = new MainCapacityStore(join(root, "capacity", "state.json"));
+  const service = createMainCapacityService({
+    store,
+    backendId: "failed-test",
+    settings: () => ({ resident: 1, continuation: 0 }),
+    projects: async () => [],
+    sessions: async () => []
+  });
+  t.after(async () => {
+    await service.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  const demand = (taskId, prompt) => ({
+    projectId: "project-1",
+    sessionId: taskId,
+    taskId,
+    runId: `run-${taskId}`,
+    kind: "regular",
+    prompt,
+    origin: "http",
+    queueWhenFull: true
+  });
+  const started = [];
+  let refusal = new Error("模型 API 未配置");
+  service.attachStarter(async (entry) => {
+    started.push(entry.prompt);
+    if (refusal) throw refusal;
+  });
+  const running = await service.admit(demand("task-a", "first"));
+  assert.equal((await service.admit(demand("task-b", "waits"))).state, "queued");
+  await service.release(running.requestId);
+  const until = async (check) => {
+    for (let tries = 0; !(await check()); tries += 1) {
+      assert.ok(tries < 200, "timed out");
+      await delay(10);
+    }
+  };
+  await until(async () => (await service.waiting("task-b"))?.state === "failed");
+
+  refusal = undefined;
+  await assert.rejects(service.admit(demand("task-b", "goes on")), (error) => {
+    assert.equal(error.code, "main_capacity_conflict");
+    return /上一条内容没能启动：模型 API 未配置.*已经重新启动/.test(error.message);
+  });
+  await until(async () => !(await service.waiting("task-b")));
+  assert.deepEqual(started, ["waits", "waits"]);
+  assert.equal(await service.cancelTask("task-b"), false);
+});
+
 for (const phase of ["startup", "tick"]) {
   test(`capacity stop drains the in-flight ${phase} before returning`, { timeout: 10_000 }, async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-capacity-stop-"));

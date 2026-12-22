@@ -167,8 +167,8 @@ export interface RunServicePorts {
     releaseIfCurrent(taskId: string, runId: string, requestId: string): Promise<boolean>;
     /** The process exists: remove the queue row but keep the slot until it exits. */
     markStarted(requestId: string): Promise<void>;
-    /** A cancelled Task gives up its waiting demand, if it has one. */
-    cancelTask(taskId: string): Promise<void>;
+    /** A cancelled Task gives up its waiting demand; whether it had one. */
+    cancelTask(taskId: string): Promise<boolean>;
   };
   /**
    * Every workspace root whose Tasks the Main guardian inspects.

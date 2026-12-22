@@ -3,16 +3,19 @@ import type { MessageFile } from "./uploads.js";
 
 /**
  * Where a message came from. The brain keeps one session for everyone, so
- * every message carries its source; for now only the owner talks to it.
+ * every message carries its source, and only the owner's are instructions.
  */
-export interface MessageSource {
-  from: "owner";
-  /**
-   * How the owner reached it: the local `chat` command, a paired Formicand
-   * client, or their answer to a proposal, which the service writes down for them.
-   */
-  via: "terminal" | "client" | "confirmation";
-}
+export type MessageSource =
+  | {
+      from: "owner";
+      /**
+       * How the owner reached it: the local `chat` command, a paired Formicand
+       * client, or their answer to a proposal, which the service writes down for them.
+       */
+      via: "terminal" | "client" | "confirmation";
+    }
+  /** The program's report on jobs other computers were given, quoting what those said. */
+  | { from: "node" };
 
 export const MAX_MESSAGE_CHARS = 32_000;
 
@@ -33,6 +36,19 @@ function localTime(date: Date): string {
   return `${local} ${sign}${pad(offset / 60)}:${pad(offset % 60)}`;
 }
 
+export function xmlAttribute(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+/** Whether a message in the session is the program's report rather than something said to the brain. */
+export function isNodeMessage(text: string): boolean {
+  return text.startsWith('<message from="node"');
+}
+
 /**
  * The text the brain sees: the message in an envelope naming its source and
  * time, and the files sent with it by their place in the working folder. A
@@ -40,13 +56,12 @@ function localTime(date: Date): string {
  */
 export function envelope(text: string, source: MessageSource, at: Date, files: MessageFile[] = []): string {
   const body = text.replace(/<\/message/gi, "<\\/message");
-  const xml = (value: string) =>
-    value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const attached = files
     .map(
       (file) =>
-        `\n<file path="${xml(file.path)}" size="${String(file.size)}"${file.reference ? ' name="' + xml(file.name) + '" reference="true"' : ""} />`
+        `\n<file path="${xmlAttribute(file.path)}" size="${String(file.size)}"${file.reference ? ' name="' + xmlAttribute(file.name) + '" reference="true"' : ""} />`
     )
     .join("");
-  return `<message from="${source.from}" via="${source.via}" at="${localTime(at)}">\n${body}${attached}\n</message>`;
+  const via = source.from === "owner" ? ` via="${source.via}"` : "";
+  return `<message from="${source.from}"${via} at="${localTime(at)}">\n${body}${attached}\n</message>`;
 }

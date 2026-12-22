@@ -40,6 +40,7 @@ import {
 } from "./model.js";
 import { agentSearchStatus, saveAgentSearch } from "./search.js";
 import { LinkServer, linkPort } from "./link-server.js";
+import { NodeJobs } from "./node-jobs.js";
 import { Nodes } from "./nodes.js";
 import { PairingCodes } from "./pairing.js";
 import { readProfile, saveProfile } from "./profile.js";
@@ -166,6 +167,7 @@ function streamEvents(
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
 const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
+const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop))?$/;
 const MEMORY = /^\/memory\/([^/?]+)$/;
 
 /**
@@ -454,7 +456,19 @@ export async function startAgentService(options: {
       }
     } else if (request.method === "GET" && request.url === "/nodes")
       json(response, 200, { nodes: await nodes.list() });
-    else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
+    else if (request.method === "GET" && request.url === "/jobs") json(response, 200, { jobs: jobs.list() });
+    else if (request.method === "POST" && request.url === "/jobs")
+      json(response, 200, await jobs.dispatch(await readBody(request)));
+    else if (JOB.test(request.url ?? "") && ["GET", "POST"].includes(request.method ?? "")) {
+      const [, id = "", what] = JOB.exec(request.url ?? "") ?? [];
+      if (request.method === "GET" && !what) json(response, 200, await jobs.read(id));
+      else if (request.method === "POST" && what === "message")
+        json(response, 200, await jobs.message(id, await readBody(request)));
+      else if (request.method === "POST" && what === "answer")
+        json(response, 200, await jobs.answer(id, await readBody(request)));
+      else if (request.method === "POST" && what === "stop") json(response, 200, await jobs.stop(id));
+      else json(response, 404, { error: "没有这个接口" });
+    } else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
       const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";
       if (!(await devices.remove(id))) {
         json(response, 404, { error: "没有这台设备" });
@@ -565,6 +579,10 @@ export async function startAgentService(options: {
     port: linkPort(process.env)
   });
   const nodes = new Nodes(devices, link);
+  const jobs = new NodeJobs(options.home, nodes, brain);
+  await jobs.open();
+  // A computer that comes back is asked at once what it finished meanwhile.
+  link.on("presence", () => jobs.look());
   const deviceViews = () =>
     devices
       .list()
@@ -586,6 +604,7 @@ export async function startAgentService(options: {
     console.error("[update] 更新模块没能准备好：", error);
   }
   void brain.start();
+  jobs.start();
   return {
     status,
     async close() {
@@ -597,6 +616,7 @@ export async function startAgentService(options: {
       updater.close();
       computer.releaseSessions();
       await Promise.all([
+        jobs.close(),
         brain.close(),
         new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));

@@ -59,6 +59,7 @@ async function fixture(t) {
   });
   deferCleanup(t, () => projectData.close());
   const cancelled = [];
+  const withdrawn = [];
   const deleteProject = createProjectDeletion({
     workspaces: directory,
     runs: {
@@ -68,6 +69,12 @@ async function fixture(t) {
         await store.transitionTask(taskId, "cancelled");
       },
       withIdleProjectTasks: (_ids, action) => action()
+    },
+    mainCapacity: {
+      cancelTask: async (taskId) => {
+        withdrawn.push(taskId);
+        return false;
+      }
     },
     projectData,
     backendId: BACKEND,
@@ -85,7 +92,8 @@ async function fixture(t) {
     directory,
     projectData,
     deleteProject,
-    cancelled
+    cancelled,
+    withdrawn
   };
 }
 
@@ -187,6 +195,8 @@ test("deleting a project removes its app data, checkouts and branches but not th
 
   // Only the conversation that could still be working was closed first.
   assert.deepEqual(f.cancelled, ["doomed-task"]);
+  // None of its conversations keeps a place in line for a slot.
+  assert.ok(f.withdrawn.includes("doomed-task"));
   assert.deepEqual([...result.taskIds].sort(), ["doomed-task", "idle-task"]);
   assert.deepEqual((await f.directory.globalTaskPayload()).projects, []);
   assert.equal(await exists(join(f.storageRoot, "doomed-task")), false);

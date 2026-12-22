@@ -14,6 +14,12 @@ interface Turn {
   settle(): void;
 }
 
+/** The text of a message the brain wrote. */
+function saidIn(record: ActivityRecord): string {
+  const { content = [] } = record.message as { content?: { type: string; text?: string }[] };
+  return content.map((item) => (item.type === "text" ? (item.text ?? "") : "")).join("");
+}
+
 /** Terminal output that can be silenced while a secret is typed. */
 function maskableOutput() {
   let masked = false;
@@ -41,24 +47,25 @@ function maskableOutput() {
 export async function chat(home: string, words: string[]) {
   const address = controlAddress(home);
   let turn: Turn | undefined;
+  /** Turns in which Queen reports on a job, by id: nobody here began them, but the owner is meant to hear them. */
+  const reports = new Map<string, Turn>();
   let ready: (state: BrainEvent & { type: "state" }) => void = () => {};
   const firstState = new Promise<BrainEvent & { type: "state" }>((resolve) => (ready = resolve));
   // Events of a turn can arrive before the reply naming its id; they wait here.
   const early: Exclude<BrainEvent, { type: "state" }>[] = [];
   const pending = new Map<string, Proposal>();
-  /** One step of the turn: the reply as it is written, each tool on stderr, and retries. */
-  const step = (record: ActivityRecord) => {
+  /** One step of a turn: the reply as it is written, each tool on stderr, and retries. */
+  const step = (record: ActivityRecord, shown: Turn) => {
     if (record.type === "message_update") {
       const update = record.assistantMessageEvent as { type?: unknown; delta?: unknown };
       if (update.type !== "text_delta" || typeof update.delta !== "string") return;
       process.stdout.write(update.delta);
-      if (turn) turn.streamed = true;
+      shown.streamed = true;
     } else if (record.type === "tool_execution_start") {
       const target = toolTarget(record.args);
       console.error(`  › ${String(record.toolName)}${target ? `：${target}` : ""}`);
-    } else if (record.type === "message_end" && !turn?.streamed) {
-      const content = (record.message as { content?: { type: string; text?: string }[] }).content ?? [];
-      process.stdout.write(content.map((item) => (item.type === "text" ? (item.text ?? "") : "")).join(""));
+    } else if (record.type === "message_end" && !shown.streamed) {
+      process.stdout.write(saidIn(record));
     } else if (record.type === "auto_retry_start")
       console.error(
         `\n（模型请求失败，第 ${String(record.attempt)} 次重试：${String(record.errorMessage)}）`
@@ -66,14 +73,26 @@ export async function chat(home: string, words: string[]) {
   };
   /** Proposals the owner left for later in this chat. */
   const later = new Set<string>();
-  const show = (event: BrainEvent) => {
-    if (event.type === "activity") step(event.record);
+  const show = (event: BrainEvent, shown: Turn) => {
+    if (event.type === "activity") step(event.record, shown);
     else if (event.type === "error") console.error(`\n出错了：${event.message}`);
     else if (event.type === "settled") {
       process.stdout.write("\n");
-      turn?.settle();
+      shown.settle();
     }
   };
+  const terminal = process.stdin.isTTY;
+  let lines: Interface | undefined;
+  /** A question is on screen, to be drawn again below whatever was printed over it. */
+  let asking = false;
+  const report = (id: string) =>
+    reports.set(id, {
+      id,
+      streamed: false,
+      settle: () => {
+        if (asking) lines?.prompt(true);
+      }
+    });
   const events = controlEvents(address, "/brain/events", (value) => {
     const event = value as BrainEvent | ServiceEvent;
     if (event.type === "proposal") pending.set(event.proposal.id, event.proposal);
@@ -81,12 +100,14 @@ export async function chat(home: string, words: string[]) {
     else if (event.type === "state") ready(event);
     // The terminal has `formicand-agent update` and `formicand-agent devices` for those.
     else if (event.type === "update" || event.type === "devices") return;
+    else if (terminal && event.type === "message" && event.source.from === "node") {
+      report(event.id);
+      process.stdout.write("\n");
+    } else if (reports.has(event.id)) show(event, reports.get(event.id)!);
     else if (!turn?.id) early.push(event);
-    else if (event.id === turn.id) show(event);
+    else if (event.id === turn.id) show(event, turn);
   });
-  const terminal = process.stdin.isTTY;
   const output = maskableOutput();
-  let lines: Interface | undefined;
   try {
     const state = await Promise.race([firstState, events.done.then(() => undefined)]);
     if (!state) throw new Error("personal Agent 关闭了连接");
@@ -119,7 +140,7 @@ export async function chat(home: string, words: string[]) {
       try {
         current.id = await start();
         if (!current.id) return;
-        for (const event of early.splice(0)) if (event.id === current.id) show(event);
+        for (const event of early.splice(0)) if (event.id === current.id) show(event, current);
         await Promise.race([
           settled,
           events.done.then(() => Promise.reject(new Error("personal Agent 断开了连接")))
@@ -163,9 +184,14 @@ export async function chat(home: string, words: string[]) {
           resolve(ahead);
           return;
         }
-        const closed = () => resolve(undefined);
+        const closed = () => {
+          asking = false;
+          resolve(undefined);
+        };
         reader.once("close", closed);
+        asking = true;
         reader.question(prompt, (answer) => {
+          asking = false;
           reader.off("close", closed);
           if (hidden) {
             output.mask(false);
@@ -226,6 +252,27 @@ export async function chat(home: string, words: string[]) {
       }
       return true;
     };
+    /** What Queen reported since the owner last spoke, when nobody was here to hear it. */
+    const missed = async () => {
+      const { events: kept } = (await controlRequest(address, "/brain/history")) as { events: BrainEvent[] };
+      let spoke = kept.length - 1;
+      for (; spoke >= 0; spoke -= 1) {
+        const event = kept[spoke];
+        if (event.type === "message" && event.source.from === "owner") break;
+      }
+      const since = kept.slice(spoke + 1);
+      const ids = new Set(
+        since.flatMap((event) => (event.type === "message" && !reports.has(event.id) ? [event.id] : []))
+      );
+      for (const event of since)
+        if (event.type === "activity" && ids.has(event.id) && event.record.type === "message_end") {
+          const said = saidIn(event.record);
+          if (said) console.log(`\n${said}`);
+        }
+      // One still under way goes on here.
+      ids.forEach(report);
+    };
+    if (terminal) await missed();
     if (words.length > 0) {
       await ask(words.join(" "));
       await review();
