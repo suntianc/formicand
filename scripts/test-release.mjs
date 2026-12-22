@@ -1,7 +1,7 @@
 import { npmCommand } from "./npm-command.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, readlink, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
@@ -41,9 +41,10 @@ async function sourceStamp() {
     try {
       hash.update(await readFile(join(root, file)));
     } catch (error) {
-      // A tracked file deleted on disk takes a fixed marker in the digest.
-      if (error.code !== "ENOENT") throw error;
-      hash.update("<missing>");
+      // A tracked link to a directory counts by its target; a tracked file deleted on disk takes a fixed marker.
+      if (error.code === "EISDIR") hash.update(await readlink(join(root, file)));
+      else if (error.code === "ENOENT") hash.update("<missing>");
+      else throw error;
     }
   }
   return {
