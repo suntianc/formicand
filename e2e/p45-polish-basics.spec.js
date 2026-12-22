@@ -132,9 +132,19 @@ test("mixed prose keeps inline references together and standalone files in rows"
     const opening = body.locator("p").first();
     await expect(opening).toHaveCSS("line-height", "26px");
     await expect(body.locator("li code")).toHaveCSS("font-family", /Formicand Text/);
-    await expect(body.locator(".reference-list .file-icon")).toHaveCount(2);
-    await expect(body.locator(".reference-list .file-icon").first()).toBeVisible();
-    await expect(body.locator("p").last().locator(".file-icon")).toBeVisible();
+    const grouped = body.locator('[data-file-ref="src/test.ts"]');
+    const single = body.locator('[data-file-ref="docs/readme.md"]');
+    await expect(grouped.locator(".file-icon")).toBeVisible();
+    await expect(single.locator(".file-icon")).toBeVisible();
+    await expect(single.locator(".file-chip-out")).toBeVisible();
+    await expect(body.locator("[data-all-files]")).toHaveCount(1);
+    const dimensions = (file) =>
+      file.evaluate((row) => [
+        row.offsetWidth,
+        row.offsetHeight,
+        row.querySelector(".file-icon").getBoundingClientRect().width
+      ]);
+    expect(await dimensions(single)).toEqual(await dimensions(grouped));
     await expect(opening.locator(".file-icon")).toBeHidden();
 
     const geometry = await body.evaluate(async (root) => {

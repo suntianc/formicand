@@ -97,7 +97,8 @@ function referenceMarkup(rows, options) {
     }
     rows = [...unique.values()];
   }
-  return rows.length === 1
+  // A file keeps its full row even when deduplication leaves just one.
+  return rows.length === 1 && !rows[0].reference.openable
     ? `<p class="standalone-reference">${rows[0].html}</p>`
     : `<ul class="reference-list">${rows.map((row) => `<li>${row.html}</li>`).join("")}</ul>`;
 }
@@ -116,7 +117,11 @@ function listMarkup(type, items, options) {
     const done = task[1] !== " ";
     return `<li class="task-item${done ? " is-done" : ""}"><input type="checkbox" disabled${done ? " checked" : ""} aria-label="${done ? ui("已完成") : ui("未完成")}" /><span>${inlineMarkdown(task[2], options)}</span></li>`;
   });
-  if (type === "ul" && references.length > 1 && references.length === items.length)
+  if (
+    type === "ul" &&
+    references.length === items.length &&
+    (references.length > 1 || references[0]?.reference.openable)
+  )
     return referenceMarkup(references, options);
   const cls = isTaskList ? ' class="task-list"' : "";
   return `<${type}${cls}>${entries.join("")}</${type}>`;
@@ -307,7 +312,13 @@ function inlineMarkdown(value, options, onReference) {
   const fragments = [];
   let file;
   const fileChip = (reference, display) => {
-    if (onReference) file = { ...reference, link: display.link, label: display.label };
+    if (onReference)
+      file = {
+        ...reference,
+        link: display.link,
+        label: display.label,
+        openable: Boolean(display.link || display.openable)
+      };
     return renderFileChip(reference, display);
   };
   const webLink = (url, label) => linkChip(url, label, { siteOnly: options.linkify === "sites" });

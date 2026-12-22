@@ -1178,7 +1178,8 @@ html[data-theme="dark"] .link-chip-favicon {
   color: var(--color-text-3);
 }
 .markdown-body .reference-list .file-chip::after {
-  content: attr(data-file-detail);
+  /* Keep the file's accessible name stable when its type or size appears. */
+  content: attr(data-file-detail) / "";
   flex: none;
 }
 .markdown-body .reference-list span.file-chip::after {
