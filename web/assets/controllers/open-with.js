@@ -2,6 +2,7 @@ import { createMenu } from "../ui/menu.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 
 const FINDER_ID = "finder";
 
@@ -78,9 +79,12 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
       : icon("open-app");
   }
 
-  /** The split button, or nothing outside the desktop or without a file. */
+  /** Applications open files of this computer only. */
+  const opens = (target) => Boolean(bridge && target && !remoteComputer());
+
+  /** The split button, or nothing outside the desktop or without a file here. */
   function markup(taskId, target) {
-    if (!bridge || !target) return "";
+    if (!opens(target)) return "";
     renderedOnce = true;
     // Warm the app list in the background so opening the menu is instant.
     if (fileOpenWith === "full") loadApps(taskId, target);
@@ -171,7 +175,7 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
 
   /** Wires the button rendered by `markup` inside `container`. */
   function bind(container, taskId, target) {
-    if (!bridge || !target) return;
+    if (!opens(target)) return;
     container.querySelector("[data-open-main]")?.addEventListener("click", () => {
       void open(taskId, target, FINDER_ID);
     });
@@ -198,13 +202,13 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
     bind,
     /** Hands the file to the system's default application; false outside the desktop. */
     openDefault(taskId, target) {
-      if (!bridge || !taskId || !target) return false;
+      if (!taskId || !opens(target)) return false;
       void open(taskId, target);
       return true;
     },
     /** Fixed button state: background app loading never forces a drawer repaint. */
     signature(taskId, target) {
-      return bridge && target ? `${FINDER_ID}:${platform}:${defaultAppIcon ? "1" : "0"}` : "";
+      return opens(target) ? `${FINDER_ID}:${platform}:${defaultAppIcon ? "1" : "0"}` : "";
     },
     clear() {
       openTicket += 1;

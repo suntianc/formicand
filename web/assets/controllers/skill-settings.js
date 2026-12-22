@@ -406,7 +406,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
         </div>
         <div class="skill-add-field" data-skill-kind-panel="folder" hidden>
           <label for="skill-folder">文件夹路径</label><small>可以是一个技能，或装着多个技能的文件夹</small>
-          <div class="skill-add-input"><input id="skill-folder" data-skill-folder placeholder="/path/to/skills" autocomplete="off" spellcheck="false"><button class="app-button is-secondary" type="button" data-skill-choose>选择…</button></div>
+          <div class="skill-add-input"><input id="skill-folder" data-skill-folder placeholder="/path/to/skills" autocomplete="off" spellcheck="false"><button class="app-button is-secondary" type="button" data-local-only data-skill-choose>选择…</button></div>
         </div>
         <div class="skill-add-field" data-skill-kind-panel="archive" hidden>
           <label for="skill-archive">zip 文件</label><small></small>

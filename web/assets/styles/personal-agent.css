@@ -64,9 +64,6 @@ html[data-theme]
 .pa-sidebar[hidden] {
   display: none;
 }
-.pa-sidebar {
-  margin-bottom: 8px;
-}
 /* Queen's avatar takes the folder's place; the link's dot sits on its corner. */
 .pa-avatar {
   position: relative;

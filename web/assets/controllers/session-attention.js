@@ -52,8 +52,12 @@ function overlayImage(text) {
  * rail's 置顶 and 项目 entries, the 工作 entry while 观测 is showing, and the
  * app's icon in the Dock or taskbar. The rows themselves are drawn by the
  * project controller.
+ *
+ * `elsewhere` names the computers the page is not working in, with what waits
+ * on each: 项目 leads to them too, and the app's icon counts this computer's
+ * sessions wherever the page is.
  */
-export function createSessionAttention({ sidebar, state, isUnread, desktop }) {
+export function createSessionAttention({ sidebar, state, isUnread, desktop, elsewhere = () => [] }) {
   let sentCount;
   function paint(button, mark) {
     if (!button) return;
@@ -102,15 +106,21 @@ export function createSessionAttention({ sidebar, state, isUnread, desktop }) {
       paint(sidebar.querySelector("#rail-pinned"), attentionMark(pinned));
       // With both states present, the folder can show the question while the
       // work icon shows the count. A hidden work icon leaves the count on the folder.
-      const projects = attentionMark(listed);
-      const simultaneous = listed.unseen > 0 && listed.question;
+      const others = elsewhere();
+      const led = {
+        unseen: others.reduce((sum, { attention }) => sum + attention.unseen, listed.unseen),
+        question: listed.question || others.some(({ attention }) => attention.question),
+        running: listed.running
+      };
+      const projects = attentionMark(led);
+      const simultaneous = led.unseen > 0 && led.question;
       sidebar.toggleAttribute("data-project-question-and-results", simultaneous);
       if (simultaneous) projects.label += " · " + ui("有待回答的问题");
       paint(sidebar.querySelector("#rail-projects"), projects);
       const unseen = pinned.unseen + listed.unseen;
       const away = attentionMark({ unseen });
       for (const entry of sidebar.querySelectorAll("#entry-work, #entry-observe")) paint(entry, away);
-      sendCount(unseen);
+      sendCount(unseen + (others.find(({ local }) => local)?.attention.unseen ?? 0));
     }
   };
 }

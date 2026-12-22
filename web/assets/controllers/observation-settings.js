@@ -1,5 +1,6 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 import { createSettingsPages } from "./settings-pages.js";
 import { createSkillSettings } from "./skill-settings.js";
 import { createMemorySettings } from "./memory-settings.js";
@@ -29,8 +30,12 @@ export function createObservationSettings({
 }) {
   const observeData = createObserveData({
     local: {
-      origin: location.origin,
-      name: ui("本机"),
+      get origin() {
+        return management.state().baseUrl || location.origin;
+      },
+      get name() {
+        return remoteComputer()?.name ?? ui("本机");
+      },
       role: "internal",
       status: () => {
         // The same "online" flag the page's offline banner uses: a catalog read

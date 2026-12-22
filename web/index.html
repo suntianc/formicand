@@ -271,7 +271,7 @@
           <rect x="2" y="13" width="9" height="9" rx="3.5" opacity="0.52" />
           <path d="M17.5 14v7M14 17.5h7" stroke="currentColor" stroke-width="2.55" fill="none" />
         </symbol>
-        <symbol id="i-boxes" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <symbol id="i-nodes" viewBox="0 0 24 24" fill="currentColor" stroke="none">
           <path d="m12 1 5 2.8v5.5L12 12 7 9.3V3.8Z" />
           <path d="m6 11 5 2.8v5.4L6 22l-5-2.8v-5.4Z" opacity="0.5" />
           <path d="m18 11 5 2.8v5.4L18 22l-5-2.8v-5.4Z" opacity="0.74" />
@@ -845,6 +845,10 @@
             </button>
           </div>
           <div class="titlebar-context" data-entry-panel="work">
+            <span class="titlebar-project titlebar-computer" id="topbar-computer" hidden
+              ><span data-topbar-computer-icon></span><span data-topbar-computer-name></span
+              ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
+            ></span>
             <span class="titlebar-project" id="topbar-project" hidden
               ><svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg
               ><span data-topbar-project-name></span
@@ -982,37 +986,41 @@
                 ><span class="new-label">搜索</span><kbd class="shortcut"></kbd>
               </button>
             </div>
-            <div class="sidebar-scroll" data-sidebar-scroll>
-              <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
-              <button
-                class="rail-item"
-                id="rail-pinned"
-                type="button"
-                data-rail-entry="pinned"
-                aria-label="置顶"
-                aria-controls="pinned-section"
-              >
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-pin" /></svg>
-              </button>
-              <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
-              <button
-                class="rail-item"
-                id="rail-projects"
-                type="button"
-                data-rail-entry="projects"
-                aria-label="项目"
-                aria-controls="sidebar-projects"
-              >
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
-              </button>
-              <div class="sidebar-projects" id="sidebar-projects">
-                <div class="sidebar-section-label">
-                  <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
-                  ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
-                    <svg class="ui-icon"><use href="#i-plus" /></svg>
-                  </button>
+            <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
+            <div class="computer-sheet">
+              <div class="computer-tabs" id="computer-tabs" role="tablist" aria-label="电脑" hidden></div>
+              <div class="sidebar-scroll" data-sidebar-scroll>
+                <button
+                  class="rail-item"
+                  id="rail-pinned"
+                  type="button"
+                  data-rail-entry="pinned"
+                  aria-label="置顶"
+                  aria-controls="pinned-section"
+                >
+                  <svg class="ui-icon" aria-hidden="true"><use href="#i-pin" /></svg>
+                </button>
+                <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
+                <button
+                  class="rail-item"
+                  id="rail-projects"
+                  type="button"
+                  data-rail-entry="projects"
+                  aria-label="项目"
+                  aria-controls="sidebar-projects"
+                >
+                  <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
+                </button>
+                <div class="sidebar-projects" id="sidebar-projects">
+                  <div class="sidebar-section-label">
+                    <span class="sidebar-section-title"
+                      >项目 <span id="conversation-count" hidden>0</span></span
+                    ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
+                      <svg class="ui-icon"><use href="#i-plus" /></svg>
+                    </button>
+                  </div>
+                  <div class="project-list" id="project-list" aria-label="项目、Maestro 会话与子 Agent"></div>
                 </div>
-                <div class="project-list" id="project-list" aria-label="项目、Maestro 会话与子 Agent"></div>
               </div>
             </div>
           </div>
@@ -1422,6 +1430,7 @@
       </div>
       <div class="settings-content">
         <div class="settings-column">
+          <p class="settings-computer" id="settings-computer" hidden></p>
           <section class="settings-panel is-large" data-settings-panel="general" aria-label="通用">
             <header class="settings-intro">
               <h1 class="settings-page-title">通用</h1>

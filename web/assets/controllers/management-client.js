@@ -58,13 +58,17 @@ function writeJson(storage, key, value) {
   }
 }
 
-/** `""` means the page's own origin; otherwise an explicit backend origin. */
+/** Another of the owner's computers, reached through the Queen this one is paired with. */
+const COMPUTER_PATH = /^\/personal-agent\/computers\/[0-9a-f]{4}(?:-[0-9a-f]{4}){3}$/;
+export const computerBaseUrl = (id) => `/personal-agent/computers/${id}`;
+
+/** `""` means the page's own origin; otherwise an explicit backend origin or another computer's path. */
 export function normalizeBackendUrl(value) {
   if (value === undefined || value === null || value === "") return "";
   if (typeof value !== "string")
     throw new ManagementClientError("后端地址必须是字符串", { code: "invalid_backend_url" });
   const raw = value.trim().replace(/\/+$/, "");
-  if (!raw) return "";
+  if (!raw || COMPUTER_PATH.test(raw)) return raw;
   let parsed;
   try {
     parsed = new URL(raw);
@@ -88,7 +92,7 @@ function parseProtocol(text) {
 
 /**
  * @param {object} options
- * @param {string} [options.baseUrl]  initial backend origin; empty for the page's own
+ * @param {string} [options.baseUrl]  initial backend; empty for the page's own
  * @param {string} [options.clientName]
  * @param {string} [options.protocolVersion]
  * @param {typeof fetch} [options.fetch]
@@ -163,6 +167,12 @@ export function createManagementClient({
     if (typeof token === "string") headers["x-formicand-token"] = token;
     return headers;
   }
+
+  const unreachable = () =>
+    new ManagementClientError(
+      state.baseUrl ? "联系不上这台电脑，请稍后重试。" : "无法联系后端，请确认本机后端仍在运行。",
+      { code: "network", network: true }
+    );
 
   function abortInflight() {
     for (const controller of inflight) controller.abort();
@@ -359,10 +369,7 @@ export function createManagementClient({
       } catch (error) {
         assertCurrent();
         if (error?.name === "AbortError") throw error;
-        throw new ManagementClientError("无法联系后端，请确认本机后端仍在运行。", {
-          code: "network",
-          network: true
-        });
+        throw unreachable();
       }
       assertCurrent();
       if (!response.ok) {
@@ -398,10 +405,7 @@ export function createManagementClient({
       } catch (error) {
         assertCurrent();
         if (error?.name === "AbortError" || error instanceof ManagementClientError) throw error;
-        throw new ManagementClientError("无法联系后端，请确认本机后端仍在运行。", {
-          code: "network",
-          network: true
-        });
+        throw unreachable();
       }
       assertCurrent();
       return result;

@@ -1,0 +1,395 @@
+import { join } from "node:path";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
+import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
+import { createProject, createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
+
+async function finish(dashboard, taskId) {
+  const task = await readTaskRecord(dashboard.workspaceRoot, taskId);
+  const now = new Date().toISOString();
+  await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+    ...task,
+    status: "completed",
+    completedAt: now,
+    updatedAt: now
+  });
+}
+
+/** This computer with one project, and the office's with another, both real backends. */
+async function twoComputers(page, { more = [], ...options } = {}) {
+  const [here, office] = await Promise.all([
+    startConfiguredDashboard({ defaultProject: false }),
+    startConfiguredDashboard({ defaultProject: false })
+  ]);
+  const fill = async (dashboard, name, tasks) => {
+    const { projectId } = await createProject(page, dashboard, name, join(dashboard.root, name));
+    for (const [taskId, goal] of tasks) await createTask(page, dashboard, { taskId, goal, projectId });
+  };
+  await fill(here, "notes", [["here-one", "本机的会话"]]);
+  await fill(office, "website", [
+    ["office-one", "改官网首页"],
+    ["office-two", "查加载变慢"]
+  ]);
+  const queen = await pairComputers(page, {
+    others: [{ id: OFFICE, name: "公司电脑", dashboard: office, system: "windows" }, ...more],
+    ...options
+  });
+  return {
+    here,
+    office,
+    queen,
+    async stop() {
+      queen.close();
+      await Promise.all([here.stop(), office.stop()]);
+    }
+  };
+}
+
+const tab = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
+const row = (page, taskId) => page.locator(`.conversation-item[data-task="${taskId}"]`);
+const box = (locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON());
+
+test("the page works in another computer and comes back, each with its own sessions and drafts", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  const asked = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "POST") asked.push(url.pathname);
+  });
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, "here-one")).toHaveClass(/active/);
+    const input = page.locator("#composer-input");
+    await input.fill("写在本机的草稿");
+
+    await tab(page, "公司电脑").click();
+    await expect(tab(page, "公司电脑")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, "office-one")).toBeVisible();
+    await expect(row(page, "here-one")).toHaveCount(0);
+    await expect(input).toHaveValue("");
+    await expect(input).toHaveAttribute("placeholder", "在公司电脑上继续…");
+    await row(page, "office-one").click();
+    await input.fill("写在公司电脑的草稿");
+    // A file goes there as a copy: that computer cannot read this one's disk.
+    await page.locator(".attach-button").first().click();
+    await expect(page.locator(".att-picker").first()).toBeHidden();
+    await page
+      .locator("#file-input")
+      .setInputFiles({ name: "数据.txt", mimeType: "text/plain", buffer: Buffer.from("1,2,3") });
+    await expect
+      .poll(() => asked.filter((path) => path.endsWith("/api/uploads")))
+      .toEqual([`/personal-agent/computers/${OFFICE}/api/uploads`]);
+    await expect(page.locator("#attachment-strip")).toContainText("数据");
+
+    // What is changed now is changed there.
+    await page.locator("#new-project").click();
+    const dialog = page.getByRole("dialog", { name: "添加项目" });
+    await expect(dialog.locator("#add-project-directory-choose")).toBeHidden();
+    await dialog.locator("#add-project-name").fill("billing");
+    await dialog.locator("#add-project-directory").fill(join(computers.office.root, "website"));
+    await dialog.locator("#add-project-submit").click();
+    await expect
+      .poll(() => asked.filter((path) => path.endsWith("/api/projects")))
+      .toEqual([`/personal-agent/computers/${OFFICE}/api/projects`]);
+    if (await dialog.isVisible()) await page.keyboard.press("Escape");
+
+    // Settings say whose they are, and only where they are that computer's.
+    await page.locator("#user-menu-button").click();
+    await expect(page.locator("#settings-computer")).toBeHidden();
+    await expect(page.locator("[data-backend-open]")).toBeHidden();
+    await page.locator('[data-settings-section="skills"]').click();
+    await expect(page.locator("#settings-computer")).toHaveText("公司电脑");
+    await page.locator("#settings-back").click();
+
+    await tab(page, "MacBook Pro").click();
+    await expect(row(page, "here-one")).toHaveClass(/active/);
+    await expect(input).toHaveValue("写在本机的草稿");
+    await expect(input).toHaveAttribute("placeholder", "描述任务，或添加后续要求…");
+    await tab(page, "公司电脑").click();
+    await row(page, "office-one").click();
+    await expect(input).toHaveValue("写在公司电脑的草稿");
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("tab, list and conversation are one sheet; with Queen open the list stands apart", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const computers = await twoComputers(page);
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    const sheet = page.locator(".sidebar-scroll");
+    const panel = await box(page.locator("#work-entry"));
+    // The sheet covers the panel's left border and both end at the same bottom.
+    expect((await box(sheet)).right).toBe(panel.left + 1);
+    expect((await box(sheet)).bottom).toBe(panel.bottom);
+    expect((await box(tab(page, "MacBook Pro"))).left).toBe((await box(sheet)).left);
+    await expect(page.locator("#topbar-computer")).toBeHidden();
+
+    await page.locator("[data-pa-open]").click();
+    await expect(page.locator("#personal-agent-pane")).toBeVisible();
+    expect((await box(sheet)).right).toBeLessThan(panel.left - 4);
+    // Another computer's list, with Queen's conversation where it was.
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+    await expect(page.locator("#personal-agent-pane")).toBeVisible();
+    await row(page, "office-two").click();
+    await expect(page.locator("#personal-agent-pane")).toBeHidden();
+    await expect(row(page, "office-two")).toHaveClass(/active/);
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("what waits on a computer out of view marks it, and this computer's results still notify", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  try {
+    await markTaskRunning(computers.office, { taskId: "office-one", runId: "run-office" });
+    await markTaskRunning(computers.here, { taskId: "here-one", runId: "run-here" });
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    await writeHumanQuestion(computers.office, {
+      taskId: "office-one",
+      runId: "run-office",
+      question: "用哪张图？"
+    });
+    await expect(tab(page, "公司电脑").locator(".computer-dot")).toHaveAttribute("data-kind", "question", {
+      timeout: 15_000
+    });
+    await expect(tab(page, "公司电脑")).toHaveAccessibleName(/有待回答的问题/);
+
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+    await expect(tab(page, "公司电脑").locator(".computer-dot")).toHaveCount(0);
+    await finish(computers.here, "here-one");
+    await expect(tab(page, "MacBook Pro").locator(".computer-dot")).toHaveAttribute("data-kind", "unseen", {
+      timeout: 15_000
+    });
+    const notices = await page.evaluate(() => window.notices);
+    expect(notices.map(({ taskId, title, computer }) => ({ taskId, title, computer }))).toEqual([
+      { taskId: "here-one", title: "任务已完成", computer: undefined }
+    ]);
+
+    // Clicking that notice comes back to it.
+    await page.evaluate(() => window.openNotice("here-one"));
+    await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, "here-one")).toHaveClass(/active/);
+    await expect(row(page, "here-one").locator(".conversation-unread")).toHaveCount(0);
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("a computer that goes away says so, comes back on its own, and is left when it is unpaired", async ({
+  page
+}) => {
+  const computers = await twoComputers(page, {
+    more: [
+      { id: HOME, name: "家里的 Mac mini", online: false },
+      { id: STUDIO, name: "工作室服务器", online: true, controllable: false }
+    ]
+  });
+  try {
+    await page.goto(computers.here.base);
+    const toast = page.locator("#toast");
+    await tab(page, "家里的 Mac mini").click();
+    await expect(toast).toContainText("家里的 Mac mini 不在线");
+    await tab(page, "工作室服务器").click();
+    await expect(toast).toContainText("版本太旧");
+    await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
+
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+    computers.queen.set(OFFICE, { online: false });
+    await expect(tab(page, "公司电脑")).toHaveClass(/is-offline/);
+    // Leaving and trying to return says why it cannot.
+    await tab(page, "MacBook Pro").click();
+    await expect(row(page, "here-one")).toBeVisible();
+    await tab(page, "公司电脑").click();
+    await expect(toast).toContainText("公司电脑 不在线");
+    computers.queen.set(OFFICE, { online: true });
+    await expect(tab(page, "公司电脑")).not.toHaveClass(/is-offline/);
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+
+    computers.queen.remove(OFFICE);
+    await expect(toast).toContainText("公司电脑 已不在 Queen 的设备里");
+    await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, "here-one")).toBeVisible();
+    await expect(tab(page, "公司电脑")).toHaveCount(0);
+
+    // Known computers are there from the first paint, away until Queen says otherwise.
+    computers.queen.reach(false);
+    await page.reload();
+    await expect(tab(page, "家里的 Mac mini")).toHaveClass(/is-offline/);
+    await expect(row(page, "here-one")).toBeVisible();
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("with one computer nothing changes: no tabs, and the rail keeps its project list", async ({ page }) => {
+  const here = await startConfiguredDashboard();
+  const queen = await pairComputers(page, { others: [] });
+  try {
+    await page.goto(here.base);
+    await expect(page.locator("[data-pa-open]")).toBeVisible();
+    await expect(page.locator("#computer-tabs")).toBeHidden();
+    await page.locator("#sidebar-toggle").click();
+    const key = page.locator("#rail-projects");
+    await expect(key).toHaveAttribute("title", "项目");
+    await expect(key.locator("use")).toHaveAttribute("href", "#i-folder");
+    await expect(page.locator(".rail-liquid")).toBeHidden();
+    await key.hover();
+    await expect(page.locator(".sidebar-projects")).toBeVisible();
+  } finally {
+    queen.close();
+    await here.stop();
+  }
+});
+
+test("collapsed, the computers part from the rail, list their sessions and open one there", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    await page.locator("#sidebar-toggle").click();
+    const key = page.getByRole("button", { name: "电脑", exact: true });
+    const dock = page.getByRole("group", { name: "电脑" });
+    await expect(key).toHaveAttribute("aria-expanded", "false");
+    await key.hover();
+    await expect(page.locator(".sidebar-projects")).toBeHidden();
+    await key.click();
+    const office = dock.getByRole("button", { name: /^公司电脑/ });
+    const here = dock.getByRole("button", { name: /^MacBook Pro/ });
+    await expect(key).toHaveAttribute("aria-expanded", "true");
+    await expect(here).toHaveAttribute("aria-current", "true");
+    await expect.poll(() => office.evaluate((node) => node.style.opacity)).toBe("1");
+    // At rest the two stand either side of the button they came from.
+    const middle = async (locator) => {
+      const { top, height } = await box(locator);
+      return top + height / 2;
+    };
+    await expect
+      .poll(async () => Math.round((await middle(here)) + (await middle(office)) - 2 * (await middle(key))))
+      .toBe(0);
+    await office.hover();
+    await expect(page.locator(".rail-dock-tip")).toHaveText("公司电脑");
+    await expect(page.locator(".rail-dock-tip")).toHaveClass(/is-shown/);
+
+    // Looking at a list goes nowhere; choosing a session does.
+    await office.click();
+    const list = page.getByRole("region", { name: "公司电脑" });
+    await expect(list.getByText("website")).toBeVisible();
+    await expect(page.locator("#topbar-computer")).toHaveText("MacBook Pro");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(key).toHaveAttribute("aria-expanded", "true");
+    await office.click();
+    await list.getByRole("button", { name: "查加载变慢" }).click();
+    await expect(page.locator("#topbar-computer")).toHaveText("公司电脑");
+    await expect(page.locator("#topbar-task, .session-title").first()).toContainText("查加载变慢");
+    await expect(list).toBeHidden();
+    await expect(office).toHaveAttribute("aria-current", "true");
+    // The computer on screen lists its whole project tree.
+    await office.click();
+    await expect(row(page, "office-two")).toBeVisible();
+    await expect(page.locator(".rail-tree-title")).toHaveText("公司电脑");
+
+    await key.click();
+    await expect(key).toHaveAttribute("aria-expanded", "false");
+    await expect(dock).toBeHidden();
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("dragging the rail pulls the computers after it, and letting go brings both home", async ({ page }) => {
+  const computers = await twoComputers(page);
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    await page.locator("#sidebar-toggle").click();
+    const rail = page.locator("#conversation-sidebar");
+    const key = page.locator("#rail-projects");
+    await key.click();
+    const second = page.locator("#rail-dock > button").nth(1);
+    await expect.poll(() => second.evaluate((node) => node.style.opacity)).toBe("1");
+    await page.waitForTimeout(900);
+    const home = { rail: await box(rail), second: await box(second) };
+
+    const { x, y } = await page.locator("#sidebar-search").evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.left + 18, y: rect.top + 18 };
+    });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y + 90, { steps: 3 });
+    const pulled = await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const at = (node) => node.getBoundingClientRect().toJSON();
+              done({
+                rail: at(document.querySelector("#conversation-sidebar")),
+                second: at(document.querySelectorAll("#rail-dock > button")[1])
+              });
+            })
+          )
+        )
+    );
+    // The rail gives way less than the pointer went, and the second bar is behind it.
+    const down = pulled.rail.top - home.rail.top;
+    expect(down).toBe(90);
+    expect(pulled.rail.left - home.rail.left).toBeGreaterThan(20);
+    expect(pulled.rail.left - home.rail.left).toBeLessThan(60);
+    expect(pulled.second.top - home.second.top).toBeLessThan(down - 5);
+    await page.mouse.up();
+
+    // Sideways it springs back, down it stays, and the search under the pointer was not pressed.
+    await expect.poll(async () => Math.round((await box(rail)).left)).toBe(Math.round(home.rail.left));
+    await expect
+      .poll(async () => Math.round((await box(second)).top - home.second.top), { timeout: 5000 })
+      .toBe(90);
+    await expect(page.locator(".rail-liquid path")).toHaveAttribute("d", /^M[^M]+$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.locator("#sidebar-search").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("with reduced motion the computers are simply there, and the narrow window makes room", async ({
+  page
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 760, height: 700 });
+  const computers = await twoComputers(page);
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    await page.locator("#sidebar-toggle").click();
+    const composer = page.locator("#composer-input");
+    const before = (await box(composer)).left;
+    await page.locator("#rail-projects").click();
+    const button = page.locator("#rail-dock > button").first();
+    expect(await button.evaluate((node) => node.style.opacity)).toBe("1");
+    expect((await box(composer)).left).toBeGreaterThan(before + 40);
+    expect((await box(composer)).left).toBeGreaterThan((await box(button)).right);
+    await page.locator("#rail-projects").click();
+    await expect(page.locator("#rail-dock")).toBeHidden();
+  } finally {
+    await computers.stop();
+  }
+});

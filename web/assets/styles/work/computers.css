@@ -1,0 +1,475 @@
+/* The owner's computers (computers.js). With one computer nothing here shows.
+
+   Open sidebar (computer-tabs.js): each computer is a folder tab on top of the
+   project list, and the tab on screen, its list and the conversation are one
+   sheet with one outline. Collapsed (rail-dock.js): the rail's computers
+   button lets a second bar part from it like a drop of liquid. */
+
+/* Where the rail is, for the rail alone: inherited, each frame of a drag would restyle all it holds. */
+@property --rail-aside {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --rail-offset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+html[data-theme] .computer-sheet {
+  display: contents;
+}
+html[data-theme] .computer-tabs[hidden] {
+  display: none;
+}
+/* What hands a path to this computer's desktop has nothing to act on elsewhere. */
+html[data-remote-computer] [data-local-only] {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------- marks */
+
+/* A system's logo keeps its shape but not its colour among the interface's own icons. */
+:is(.computer-tab, .rail-dock, .computer-menu, .titlebar-computer, .settings-computer) .ui-icon {
+  filter: grayscale(1);
+}
+
+.computer-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warn);
+  pointer-events: none;
+}
+.computer-dot[data-kind="unseen"] {
+  background: var(--color-attention);
+}
+.titlebar-computer > [data-topbar-computer-icon],
+.settings-computer {
+  display: inline-flex;
+  align-items: center;
+}
+/* The open sidebar's tab says which computer this is; the title row says it only without that tab. */
+@media (min-width: 1024px) {
+  html[data-theme] body:not(.sidebar-collapsed) .titlebar-computer {
+    display: none;
+  }
+}
+.settings-computer {
+  gap: 7px;
+  align-self: flex-start;
+  margin: 0 0 14px;
+  color: var(--color-text-2);
+  font-size: var(--type-nav);
+  line-height: 19px;
+}
+.settings-computer[hidden] {
+  display: none;
+}
+.settings-computer .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.computer-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 168px;
+  max-width: 260px;
+}
+.computer-menu > button {
+  position: relative;
+}
+.computer-menu > .is-offline {
+  opacity: 0.5;
+}
+.computer-menu .computer-dot {
+  position: static;
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------- tabs */
+
+html[data-theme] .computer-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--type-nav);
+  line-height: 19px;
+}
+html[data-theme] .computer-tab .ui-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+html[data-theme] .computer-tab:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+html[data-theme] .computer-tab.is-offline > .ui-icon {
+  opacity: 0.42;
+}
+html[data-theme] .computer-tab[aria-selected="true"] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.computer-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme] .computer-tab > .computer-dot {
+  top: 6px;
+  right: 3px;
+}
+
+@media (max-width: 639px), (min-width: 1024px) {
+  html[data-theme] body[data-computers]:not(.sidebar-collapsed) {
+    --sheet-foot: 10px;
+
+    .computer-sheet {
+      position: relative;
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-height: 0;
+      margin: 0 -2px;
+    }
+    .computer-tabs {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex: none;
+      margin-bottom: -1px;
+    }
+    .computer-tab:not([aria-selected="true"]) {
+      width: 31px;
+    }
+    .computer-tab[aria-selected="true"] {
+      flex: 0 1 auto;
+      min-width: 0;
+      padding: 0 10px;
+      border-color: var(--panel-edge);
+      border-bottom-color: var(--panel-fill);
+      border-radius: 10px 10px 0 0;
+      background: var(--panel-fill);
+    }
+    /* The tab's feet: the outline turns out of it into the sheet's top edge. */
+    .computer-tab[aria-selected="true"]::before,
+    .computer-tab[aria-selected="true"]::after {
+      position: absolute;
+      bottom: -1px;
+      width: var(--sheet-foot);
+      height: var(--sheet-foot);
+      content: "";
+      pointer-events: none;
+    }
+    .computer-tab[aria-selected="true"]::before {
+      right: 100%;
+      background: radial-gradient(
+        circle at 0 0,
+        transparent calc(var(--sheet-foot) - 1.3px),
+        var(--panel-edge) calc(var(--sheet-foot) - 0.8px),
+        var(--panel-fill) calc(var(--sheet-foot) + 0.2px)
+      );
+    }
+    .computer-tab[aria-selected="true"]::after {
+      left: 100%;
+      background: radial-gradient(
+        circle at 100% 0,
+        transparent calc(var(--sheet-foot) - 1.3px),
+        var(--panel-edge) calc(var(--sheet-foot) - 0.8px),
+        var(--panel-fill) calc(var(--sheet-foot) + 0.2px)
+      );
+    }
+    .computer-tabs[data-first] .computer-tab[aria-selected="true"]::before {
+      content: none;
+    }
+    .sidebar-scroll {
+      padding: 12px 9px 62px;
+      border: 1px solid var(--panel-edge);
+      border-radius: 10px 10px var(--radius-panel) var(--radius-panel);
+      background: var(--panel-fill);
+      box-shadow: var(--panel-shadow);
+    }
+    .computer-tabs[data-first] + .sidebar-scroll {
+      border-top-left-radius: 0;
+    }
+    /* The sheet runs down to the window's edge, under the settings button. */
+    .conversation-sidebar:has(.work-sidebar:not([hidden])) {
+      position: relative;
+      padding-bottom: 0;
+      overflow: visible;
+    }
+    .conversation-sidebar:has(.work-sidebar:not([hidden])) > .sidebar-bottom {
+      position: absolute;
+      right: 12px;
+      bottom: 16px;
+      z-index: 1;
+    }
+  }
+}
+@media (max-width: 639px) {
+  html[data-theme] body[data-computers]:not(.sidebar-collapsed) .conversation-sidebar {
+    position: fixed;
+  }
+}
+
+/* The sheet reaches under the main panel's left edge, so tab, list and
+   conversation are one. Queen's conversation is not on any computer: the list
+   stands apart as a card of its own then. */
+@media (min-width: 1024px) {
+  html[data-theme]
+    body[data-computers]:not(.sidebar-collapsed)
+    .app-layout[data-entry="work"]:not([data-view="personal-agent"]) {
+    .conversation-sidebar {
+      z-index: 1;
+    }
+    .sidebar-scroll {
+      /* To the panel's border: the sidebar's padding, the column gap and that border. */
+      margin-right: -21px;
+      padding-right: 18px;
+      border-right: 0;
+      border-radius: 10px 0 0 var(--radius-panel);
+      clip-path: inset(-1px 0 -24px -24px);
+    }
+    .computer-tabs[data-first] + .sidebar-scroll {
+      border-top-left-radius: 0;
+    }
+    /* Where the panel's left edge turns into the sheet's top edge. */
+    .computer-sheet::after {
+      --turn: 14px;
+
+      position: absolute;
+      top: calc(36px - var(--turn));
+      right: -21px;
+      width: var(--turn);
+      height: var(--turn);
+      background: radial-gradient(
+        circle at 0 0,
+        transparent calc(var(--turn) - 1.3px),
+        var(--panel-edge) calc(var(--turn) - 0.8px),
+        var(--panel-fill) calc(var(--turn) + 0.2px)
+      );
+      content: "";
+      pointer-events: none;
+    }
+    #work-entry {
+      border-bottom-left-radius: 0;
+    }
+    /* A file read over the whole window has no sidebar beside it. */
+    @media (max-width: 1279px) {
+      &[data-reader] #work-entry {
+        border-bottom-left-radius: var(--radius-panel);
+      }
+    }
+  }
+}
+
+/* The icon rail (640-1023): the computers above its projects, one icon each. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  html[data-theme] body[data-computers]:not(.sidebar-collapsed) {
+    .computer-tabs {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .computer-tab {
+      width: 36px;
+    }
+    .computer-tab[aria-selected="true"] {
+      background: var(--selected-fill);
+    }
+    .computer-tab-name {
+      display: none;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- the rail and its liquid */
+
+.rail-liquid,
+.rail-dock,
+.rail-computer-list,
+.rail-dock-tip,
+html[data-theme] .rail-tree-title {
+  display: none;
+}
+@media (min-width: 640px) {
+  html[data-theme] body.sidebar-collapsed .computer-tabs {
+    display: none;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar[data-liquid] {
+    left: var(--rail-aside);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+
+    /* The rail and the bar beside it are one drawn shape. */
+    &::before {
+      content: none;
+    }
+    .rail-liquid {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      overflow: visible;
+      filter: drop-shadow(0 1px 1.5px var(--liquid-lift)) drop-shadow(0 8px 14px var(--liquid-lift));
+      pointer-events: none;
+    }
+    .rail-liquid path {
+      fill: url("#rail-liquid-fill");
+      stroke: var(--settings-glass-edge);
+      stroke-width: 1;
+    }
+    .rail-liquid stop:first-child {
+      stop-color: var(--liquid-top);
+    }
+    .rail-liquid stop:last-child {
+      stop-color: var(--liquid-bottom);
+    }
+    .rail-dock {
+      display: contents;
+    }
+    .rail-dock[hidden] {
+      display: none;
+    }
+    .rail-dock > button {
+      position: fixed;
+      top: -16px;
+      left: -16px;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      border-radius: 16px;
+      background: transparent;
+      color: var(--color-text-2);
+    }
+    .rail-dock .ui-icon {
+      width: 16px;
+      height: 16px;
+    }
+    .rail-dock > .is-offline .ui-icon {
+      opacity: 0.42;
+    }
+    .rail-dock > button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+      background: var(--color-surface-3);
+      color: var(--color-text);
+    }
+    .rail-dock .computer-dot {
+      top: 3px;
+      right: 3px;
+      box-shadow: 0 0 0 1.5px var(--liquid-top);
+    }
+    .rail-dock-tip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 33;
+      display: block;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--color-text);
+      color: var(--color-bg);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 19px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--motion-fast);
+    }
+    .rail-dock-tip.is-shown {
+      opacity: 1;
+    }
+  }
+  /* Solid, in the colours the rail's glass has over the main panel. */
+  html[data-theme] .conversation-sidebar {
+    --liquid-top: color-mix(in srgb, #fff 14%, var(--panel-fill));
+    --liquid-bottom: color-mix(in srgb, #fff 4%, var(--panel-fill));
+    --liquid-lift: #00000073;
+  }
+  html[data-theme="light"] .conversation-sidebar {
+    --liquid-top: color-mix(in srgb, #fcfbf8 90%, var(--panel-fill));
+    --liquid-bottom: color-mix(in srgb, #fcfbf8 55%, var(--panel-fill));
+    --liquid-lift: #18181b1f;
+  }
+  /* The computer on screen, unless Queen is: hers is not on any of them. */
+  html[data-theme]
+    body.sidebar-collapsed
+    .app-layout:not([data-view="personal-agent"])
+    .rail-dock
+    > button[aria-current="true"] {
+    background: var(--selected-fill);
+    color: var(--color-text);
+  }
+
+  /* A computer's list opens beside the second bar; the one on screen has the project tree. */
+  html[data-theme] body.sidebar-collapsed #conversation-sidebar[data-computers] {
+    :is(.sidebar-projects, .rail-computer-list) {
+      position: fixed;
+      top: var(--dock-list-top, 52px);
+      left: var(--dock-list-left, 148px);
+      z-index: 31;
+      display: none;
+      flex-direction: column;
+      gap: 1px;
+      width: 264px;
+      max-height: min(70vh, 560px, calc(100vh - 56px));
+      margin: 0;
+      padding: 8px;
+      overflow: auto;
+      border: 1px solid var(--popover-edge);
+      border-radius: 12px;
+      background: var(--popover-fill);
+      box-shadow: var(--popover-shadow);
+      cursor: default;
+      user-select: text;
+    }
+    .sidebar-projects.is-open,
+    .rail-computer-list:not([hidden]) {
+      display: flex;
+    }
+    .rail-tree-title {
+      display: inline-flex;
+    }
+    .sidebar-section-title:has(+ .rail-tree-title) {
+      display: none;
+    }
+    .sidebar-section-label .sidebar-section-title {
+      color: var(--color-text);
+      font-weight: 600;
+    }
+    .rail-computer-state {
+      margin-left: auto;
+      color: var(--color-text-3);
+    }
+    #rail-projects::after {
+      content: none;
+    }
+  }
+
+  /* A narrow window's conversation steps aside while the second bar is out;
+     a wide one's already stands clear of it. */
+  html[data-theme] body.sidebar-collapsed[data-rail-dock] .app-layout > #work-entry {
+    padding-left: clamp(72px, 1020px - 100%, 132px);
+  }
+}

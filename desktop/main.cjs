@@ -459,26 +459,26 @@ function reportComputerConnection(target) {
 }
 
 /** A clicked notice brings the window forward on the conversation or project it is about. */
-function openNotice(backendId, { taskId, projectId }) {
+function openNotice(backendId, { computer, taskId, projectId }) {
   if (!mainWindow) {
     app.emit("activate");
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   revealWindow(mainWindow, background);
-  if (backendId !== selectedBackend?.backendId) return;
-  if (taskId) mainWindow.webContents.send("formicand:open-task", taskId);
-  else if (projectId) mainWindow.webContents.send("formicand:open-project", projectId);
+  if (computer === undefined && backendId !== selectedBackend?.backendId) return;
+  if (taskId) mainWindow.webContents.send("formicand:open-task", taskId, computer);
+  else if (projectId) mainWindow.webContents.send("formicand:open-project", projectId, computer);
 }
 const desktopNotifications = createDesktopNotifications({
   getBackendId: () => selectedBackend?.backendId,
   supported: () => Notification.isSupported(),
-  show: ({ title, body, backendId, taskId, projectId }) => {
+  show: ({ title, body, backendId, computer, taskId, projectId }) => {
     const notice = new Notification({ title, body });
     shownNotices.add(notice);
     notice.on("click", () => {
       shownNotices.delete(notice);
-      openNotice(backendId, { taskId, projectId });
+      openNotice(backendId, { computer, taskId, projectId });
     });
     notice.on("close", () => shownNotices.delete(notice));
     notice.show();

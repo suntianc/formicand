@@ -17,7 +17,7 @@ import {
   projectFileUrls
 } from "../artifacts.js";
 import { parseUnifiedDiff } from "../diff-view.js";
-import { isDrivePath, isWindowsHost } from "../ui/file-path.js";
+import { isDrivePath, isWindowsBackend } from "../ui/file-path.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -285,10 +285,10 @@ export function createArtifactController({
 
   /**
    * A file a reply names previews from the project folder, or from anywhere on
-   * this machine by its full path; a drive path names a file only on Windows.
+   * the computer it ran on by its full path; a drive path names a file only on Windows.
    */
   function canOpenReference(path) {
-    return Boolean(state.selected) && (!isDrivePath(path) || isWindowsHost());
+    return Boolean(state.selected) && (!isDrivePath(path) || isWindowsBackend());
   }
 
   /**

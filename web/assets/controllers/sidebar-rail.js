@@ -32,6 +32,12 @@ const END_EDGE = 8;
 const ANT_ROOM = 30;
 const ANT_LINGER = 240;
 const CLICK_SLOP = 3;
+/** Past this the pointer drags the rail by its body, and the entry under it is not pressed. */
+const BODY_SLOP = 4;
+/** What opens over the page from the rail is not its body. */
+const NOT_BODY =
+  ".rail-menu, .sidebar-projects, #pinned-section, .observe-group, .sidebar-bottom, .rail-dock";
+
 const STRIDE_REST = 100;
 /** The rail's own margin above it in the panel (sidebar-collapsed-rail.css). */
 const RAIL_TOP = 16;
@@ -75,6 +81,12 @@ export function createSidebarRail({
   const settings = sidebar.querySelector(".sidebar-bottom");
   const panel = sidebar.querySelector("#rail-menu");
   let rail = readRail(read());
+  /**
+   * The computers' bar joined to the rail (rail-dock.js), while there is more
+   * than one: the rail then moves by its body, sideways too, and pulls it along.
+   */
+  let dock = null;
+  const joined = () => dock?.joined() === true;
 
   function read() {
     try {
@@ -94,6 +106,11 @@ export function createSidebarRail({
   }
 
   const isRail = () => wide.matches && body.classList.contains("sidebar-collapsed");
+  /** With several computers, 项目 is the way to all of them. */
+  const entryOf = (id) => {
+    const entry = RAIL_ENTRIES.find((item) => item.id === id);
+    return id === "projects" && dock?.many() ? { ...entry, label: "电脑", icon: "nodes" } : entry;
+  };
 
   function apply() {
     for (const [index, id] of rail.order.entries())
@@ -104,7 +121,8 @@ export function createSidebarRail({
   /** Icon-only entries are named on hover while the rail shows; in the sidebar their words do. */
   function paintTitles() {
     const showing = isRail();
-    for (const entry of RAIL_ENTRIES) {
+    for (const { id } of RAIL_ENTRIES) {
+      const entry = entryOf(id);
       const control = entry.control && sidebar.querySelector(entry.control);
       if (!control) continue;
       if (showing) control.title = ui(entry.label);
@@ -129,10 +147,11 @@ export function createSidebarRail({
       resetAnt();
     }
     placeRail();
+    dock?.sync();
   }
 
   const menuRow = (id) => {
-    const entry = RAIL_ENTRIES.find((item) => item.id === id);
+    const entry = entryOf(id);
     const pinned = !rail.hidden.includes(id);
     const label = ui(entry.label);
     return `<div class="rail-menu-row${pinned ? "" : " is-unpinned"}" role="none" draggable="true" data-rail-id="${id}"><span class="rail-menu-handle" aria-hidden="true">${icon("grip")}</span><span class="rail-menu-icon" aria-hidden="true">${icon(entry.icon)}</span><span class="rail-menu-label">${esc(label)}</span><button type="button" class="rail-menu-pin" role="menuitemcheckbox" aria-checked="${pinned}" aria-label="${esc(label)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="${esc(pinned ? ui("从收起栏移除") : ui("固定到收起栏"))}">${icon("pin")}</button></div>`;
@@ -158,6 +177,8 @@ export function createSidebarRail({
   // a short window lowers it only as far as fits.
   let shown = 0;
   let drag = null;
+  /** The pointer is down on the rail's body and may yet drag it. */
+  let press = null;
   function placeRail(offset = rail.offset) {
     if (!isRail()) return;
     const box = sidebar.getBoundingClientRect();
@@ -168,6 +189,7 @@ export function createSidebarRail({
     const room = settings.getBoundingClientRect().top - gap - box.height - (box.top - shown);
     shown = Math.round(Math.min(Math.max(offset, floor), Math.max(room, 0)));
     sidebar.style.setProperty("--rail-offset", `${shown}px`);
+    dock?.moveTo(shown);
   }
   function keepOffset(offset) {
     placeRail(offset);
@@ -198,8 +220,9 @@ export function createSidebarRail({
     clearTimeout(rest);
     cancelAnimationFrame(frame);
     frame = 0;
-    if (drag && grip.hasPointerCapture(drag.pointerId)) grip.releasePointerCapture(drag.pointerId);
-    drag = null;
+    if (drag?.holder.hasPointerCapture(drag.pointerId)) drag.holder.releasePointerCapture(drag.pointerId);
+    drag = press = null;
+    dock?.release();
     grip.classList.remove("is-out", "is-in", "is-walking", "is-dragging", "is-tapped");
   }
   const onPreference = onMotionPreferenceChange((reduce) => {
@@ -250,52 +273,68 @@ export function createSidebarRail({
     },
     { signal }
   );
+  function grab(event, holder) {
+    clearTimeout(linger);
+    holder.setPointerCapture(event.pointerId);
+    drag = {
+      holder,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      aside: 0,
+      from: shown,
+      offset: shown,
+      moved: false
+    };
+    grip.classList.add("is-dragging");
+    menu.close();
+  }
   grip.addEventListener(
     "pointerdown",
     (event) => {
       if (event.button !== 0 || drag || !isRail()) return;
       event.preventDefault();
-      clearTimeout(linger);
-      grip.setPointerCapture(event.pointerId);
-      drag = { pointerId: event.pointerId, y: event.clientY, from: shown, offset: shown, moved: false };
-      grip.classList.add("is-dragging");
-      menu.close();
+      grab(event, grip);
     },
     { signal }
   );
   function follow() {
     frame = 0;
+    if (!drag) return;
     const last = shown;
     placeRail(drag.offset);
+    if (joined()) dock.hold(drag.aside);
     if (shown === last || reducedMotion()) return;
     grip.classList.add("is-walking");
     clearTimeout(rest);
     rest = setTimeout(() => grip.classList.remove("is-walking"), STRIDE_REST);
   }
-  grip.addEventListener(
-    "pointermove",
-    (event) => {
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      const dy = event.clientY - drag.y;
-      if (!drag.moved && Math.abs(dy) < CLICK_SLOP) return;
-      drag.moved = true;
-      drag.offset = drag.from + dy;
-      if (!frame) frame = requestAnimationFrame(follow);
-    },
-    { signal, passive: true }
-  );
+  const drags = (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const dy = event.clientY - drag.y;
+    const dx = joined() ? event.clientX - drag.x : 0;
+    if (!drag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
+    if (!drag.moved) dock?.closeList();
+    drag.moved = true;
+    drag.offset = drag.from + dy;
+    drag.aside = dx;
+    if (!frame) frame = requestAnimationFrame(follow);
+  };
   const drop = (event) => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(rest);
-    const { moved, offset } = drag;
+    const { moved, offset, holder, settled } = drag;
     if (moved) keepOffset(offset);
+    settled?.();
     drag = null;
+    dock?.release();
     grip.classList.remove("is-dragging", "is-walking");
     if (!moved && !reducedMotion()) grip.classList.add("is-tapped");
     const bounds = grip.getBoundingClientRect();
     if (
+      holder !== grip ||
       event.type !== "pointerup" ||
       event.clientX < bounds.left ||
       event.clientX > bounds.right ||
@@ -304,8 +343,40 @@ export function createSidebarRail({
     )
       leaveAnt();
   };
+  // The body is only taken once the pointer has moved: until then a press
+  // belongs to the entry under it, and capturing it would take its click.
+  sidebar.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button !== 0 || drag || !joined() || event.target.closest(`#rail-grip, ${NOT_BODY}`)) return;
+      press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    },
+    { signal }
+  );
+  sidebar.addEventListener(
+    "pointermove",
+    (event) => {
+      if (drag || press?.pointerId !== event.pointerId) return;
+      if (!(event.buttons & 1)) {
+        press = null;
+        return;
+      }
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < BODY_SLOP) return;
+      grab(event, sidebar);
+      Object.assign(drag, { x: press.x, y: press.y });
+      press = null;
+      const swallow = (click) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      drag.settled = () => setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
+    },
+    { signal, passive: true }
+  );
+  sidebar.addEventListener("pointermove", drags, { signal, passive: true });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
-    grip.addEventListener(type, drop, { signal });
+    sidebar.addEventListener(type, drop, { signal });
   function focusAnt() {
     const box = sidebar.getBoundingClientRect();
     showAnt(roomFor("top", box) >= ANT_ROOM ? "top" : "bottom");
@@ -395,7 +466,7 @@ export function createSidebarRail({
   // rises until it fits, and past the window's height it scrolls.
   const place = (event) => {
     const entry = isRail() && event.target.closest?.(FLYOUT_ENTRIES);
-    if (!entry) return;
+    if (!entry || (entry.id === "rail-projects" && dock?.many())) return;
     sidebar.classList.remove("rail-dismissed");
     const list = entry.nextElementSibling;
     const fit = () => {
@@ -434,6 +505,16 @@ export function createSidebarRail({
 
   return {
     isRail,
+    /** The computers' bar, and what the rail tells it of its own moves. */
+    join(next) {
+      dock = next;
+      paintTitles();
+    },
+    /** Another computer came or went, so 项目 may lead somewhere else. */
+    refresh: paintTitles,
+    get offset() {
+      return shown;
+    },
     get order() {
       return [...rail.order];
     },

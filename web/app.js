@@ -1,6 +1,7 @@
 import { createWorkBackend, bindWorkRefresh } from "./assets/controllers/work-backend.js";
 import { requestErrorMessage } from "./assets/request-error.js";
 import { bindConversationScrollback, historyScrollAnchor } from "./assets/controllers/conversation-pages.js";
+import { escapeHtml } from "./assets/ui/html.js";
 import { ui, localizeShell } from "./assets/ui/language.js";
 import { labelShellShortcuts, bindRadioGroupKeys } from "./assets/ui/keyboard-shortcuts.js";
 import { installLanguageSettings } from "./assets/controllers/language-settings.js";
@@ -23,6 +24,10 @@ import { createConnectionController } from "./assets/controllers/connection-cont
 import { revealScrollbarsWhileScrolling } from "./assets/ui/scrollbars.js";
 import { createTaskNotifications } from "./assets/controllers/task-notifications.js";
 import { createSessionAttention } from "./assets/controllers/session-attention.js";
+import { createComputers, LOCAL } from "./assets/controllers/computers.js";
+import { computerIcon, createRailDock } from "./assets/controllers/rail-dock.js";
+import { createComputerTabs } from "./assets/controllers/computer-tabs.js";
+import { setRemoteComputer } from "./assets/ui/remote-computer.js";
 import { createBackendConnection } from "./assets/controllers/backend-connection.js";
 import { createProjectController } from "./assets/controllers/project-controller.js";
 import { createConversationMenu } from "./assets/controllers/conversation-menu.js";
@@ -57,7 +62,7 @@ import { createTaskSearch } from "./assets/controllers/task-search.js";
 import { createWorkSessions } from "./assets/controllers/work-sessions.js";
 import { bindWorkShortcuts, createWorkView } from "./assets/controllers/work-view.js";
 import { conversationTitle, textContent } from "./assets/controllers/work-title.js";
-import { createPersonalAgentClient } from "./assets/controllers/personal-agent-client.js";
+import { agentOffers, createPersonalAgentClient } from "./assets/controllers/personal-agent-client.js";
 import { createPersonalAgentView } from "./assets/controllers/personal-agent-view.js";
 import { createPersonalAgentPairing } from "./assets/controllers/personal-agent-pairing.js";
 import { installPersonalAgentSettings } from "./assets/controllers/personal-agent-settings.js";
@@ -97,6 +102,8 @@ const state = {
 let observation;
 /** The personal Agent's conversation, which a work conversation replaces in the main column. */
 let personalAgentView;
+/** The computers beside the collapsed sidebar, once the page has drawn them. */
+let railDock;
 let initialized = false;
 const $ = (selector) => document.querySelector(selector);
 createComposerLayout($("#composer-input"));
@@ -140,6 +147,7 @@ const entryController = createEntryController({
   storage: draftStorage,
   onChange: (next) => {
     observation?.applyEntry(next);
+    railDock?.sync();
     if (next.mode !== "work") return;
     requirementPanel.render();
     seeSelected();
@@ -187,26 +195,33 @@ function seeSelected() {
   conversationReadState.setUnread(taskId, false);
   workView.renderConversationList();
 }
-const taskNotifications = createTaskNotifications({
-  notify: window.formicandDesktop?.notify,
-  isViewing,
-  markUnseen: (taskId) => {
-    unseenWhileAway.add(taskId);
-    conversationReadState.setUnread(taskId, true);
-  }
-});
+function markUnseen(taskId) {
+  unseenWhileAway.add(taskId);
+  conversationReadState.setUnread(taskId, true);
+}
+/** A notice about the computer on screen; clicking it comes back to that computer. */
+const notify =
+  window.formicandDesktop?.notify &&
+  ((notice) =>
+    window.formicandDesktop.notify(
+      computers.isLocal() ? notice : { ...notice, computer: computers.shown().id }
+    ));
+const taskNotifications = createTaskNotifications({ notify, isViewing, markUnseen });
 window.addEventListener("focus", seeSelected);
 document.addEventListener("visibilitychange", seeSelected);
 const sessionAttention = createSessionAttention({
   sidebar: $("#conversation-sidebar"),
   state,
   isUnread: (taskId) => conversationReadState.isUnread(taskId),
-  desktop: window.formicandDesktop
+  desktop: window.formicandDesktop,
+  elsewhere: () => computers.list().filter((computer) => !computer.shown)
 });
 // Work and Observe share the desktop host's selected backend, session and catalog stream.
 const {
   management,
   api,
+  reach,
+  transportHeaders,
   isStreaming: catalogIsStreaming
 } = createWorkBackend({
   browserSessionStorage,
@@ -217,12 +232,44 @@ const {
   localChanged: () => observation.data.localChanged()
 });
 
+const personalAgentClient = createPersonalAgentClient();
+/** This computer and the others paired with the same Queen; the page works in one of them at a time. */
+const computers = createComputers({
+  storage: draftStorage,
+  reach,
+  transportHeaders,
+  current: () =>
+    state.projectsLoaded
+      ? { backendId: management.state().backendId, projects: state.projects, tasks: state.tasks }
+      : undefined,
+  isUnread: (taskId) => conversationReadState.isUnread(taskId),
+  createNotices: (id) =>
+    createTaskNotifications({
+      // Another computer tells its own owner; from here a dot is enough.
+      notify: id === LOCAL ? window.formicandDesktop?.notify : undefined,
+      markUnseen(taskId) {
+        markUnseen(taskId);
+        computers.refresh();
+      }
+    }),
+  canLeave,
+  enter: enterComputer,
+  localSystem: { darwin: "macos", win32: "windows", linux: "linux" }[
+    document.documentElement.dataset.desktopPlatform
+  ],
+  readSystem: async (id) =>
+    agentOffers(personalAgentView.version().agentStatus, "device-resources")
+      ? (await personalAgentClient.request(`/devices/${encodeURIComponent(id)}/resources`)).system
+      : undefined,
+  showToast
+});
 const backendFiles = createBackendFiles(management, showToast);
 window.addEventListener(
   "unload",
   () => {
     backendFiles.clear();
     observation?.dispose();
+    computers.dispose();
     management.stop();
   },
   { once: true }
@@ -249,7 +296,8 @@ const composerAttachments = createComposerAttachments({
   onFilesChanged: () => artifacts.updateUploads(),
   upload: (file, options) => management.upload(file, options),
   hydrate: (root) => backendFiles.hydrateImages(root),
-  getBackendId: () => management.state().backendId,
+  // Only the backend on this computer can read a file where it is; another one is sent a copy.
+  getBackendId: () => (computers.isLocal() ? management.state().backendId : null),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
   session: () => composerSession,
   beginNextDraft: () => delivery.beginNextDraft(),
@@ -427,7 +475,7 @@ const connectEventStream = connection.connect;
 const projectClones = createProjectClones({
   api,
   showToast,
-  notify: window.formicandDesktop?.notify,
+  notify,
   getBackendId: () => catalog.backendId,
   onChanged: () => projectController.render(),
   // A finished clone stays where it is; its project just joins the list.
@@ -659,7 +707,6 @@ observation = createObservationSettings({
   onSettingsClose: seeSelected,
   showToast
 });
-const personalAgentClient = createPersonalAgentClient();
 const personalAgentSettings = installPersonalAgentSettings({
   host: observation.settingsPages.host,
   client: personalAgentClient,
@@ -690,6 +737,7 @@ personalAgentView = createPersonalAgentView({
   openAppUpdates: () => observation.settingsPages.host.open("about"),
   onVersion: () => personalAgentSettings.refreshVersion(),
   onDevices: (devices) => personalAgentSettings.setDevices(devices),
+  onComputers: computers.adopt,
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });
@@ -832,17 +880,60 @@ async function bootBackend() {
     updateSendButton();
     return;
   }
-  // Bind drafts to the backend before the first conversation is activated, or
-  // the composer would read the pre-connection namespace.
-  catalog.adoptBackendIdentity(connected.backendId);
-  void computerUse.refresh();
-  await composerModel.refresh();
-  if (!state.projectsLoaded) await refresh();
-  void projectClones.refresh();
+  await loadBackend(connected.backendId);
   await draftRecovery.refresh();
   updateSendButton();
   window.formicandDesktop?.rendererReady?.(connected.backendId);
   if (state.modelConfigured === false && state.selected) void modelSettings.open();
+}
+/** Show the backend the page has just been bound to. */
+async function loadBackend(backendId) {
+  // Bind drafts to the backend before the first conversation is activated, or
+  // the composer would read the pre-connection namespace.
+  catalog.adoptBackendIdentity(backendId);
+  void computerUse.refresh();
+  await composerModel.refresh();
+  if (!state.projectsLoaded) await refresh();
+  void projectClones.refresh();
+  updateSendButton();
+}
+/** Leaving a computer ends what the page is still sending to it. */
+function canLeave() {
+  if (composerAttachments.reading || delivery.currentSubmission()) {
+    showToast(
+      composerAttachments.reading
+        ? ui("附件仍在读取，请稍候再切换电脑")
+        : ui("消息仍在发送，请稍候再切换电脑")
+    );
+    return false;
+  }
+  return repliesSaved();
+}
+/** Work in another computer: everything the page shows and asks from here on is that one's. */
+async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
+  const here = () => management.state().status === "connected" && management.state().baseUrl === baseUrl;
+  if (again && here()) return true;
+  setRemoteComputer(computer.local ? null : computer);
+  if (seen) taskNotifications.snapshot(seen);
+  if (taskId) catalog.openOn(taskId);
+  if (again) await management.connect({ baseUrl });
+  else {
+    sessionMenu.close();
+    composerMenu.reset();
+    await management.switchBackend({ baseUrl });
+  }
+  if (!here()) {
+    updateSendButton();
+    return false;
+  }
+  await loadBackend(management.state().backendId);
+  seeSelected();
+  return here();
+}
+/** Open a session wherever it is, from a list or a notice that may be about another computer. */
+async function openOnComputer(id, taskId) {
+  if (id !== computers.shown().id && !(await computers.show(id, { taskId }))) return;
+  if (state.tasks.some((task) => task.taskId === taskId)) openConversation(taskId);
 }
 initialized = true;
 void bootBackend().catch((error) => showToast(requestErrorMessage(error)));
@@ -853,10 +944,14 @@ async function prepareInterfaceClose() {
     showToast(ui("附件仍在读取，请稍候再关闭窗口或更新模型连接"));
     return false;
   }
-  const repliesSaved = humanQuestions.flushDrafts();
-  if (!repliesSaved) showToast(ui("人工回复草稿暂时无法保存，请保留当前窗口并稍后重试"));
+  const saved = repliesSaved();
   const composerSaved = composerSession.prepareClose();
-  return repliesSaved && composerSaved;
+  return saved && composerSaved;
+}
+function repliesSaved() {
+  const saved = humanQuestions.flushDrafts();
+  if (!saved) showToast(ui("人工回复草稿暂时无法保存，请保留当前窗口并稍后重试"));
+  return saved;
 }
 observation.data.start();
 backendConnection = createBackendConnection({
@@ -864,23 +959,47 @@ backendConnection = createBackendConnection({
   settingsHost: observation.settingsPages.host,
   showToast,
   onReady: async ({ backendId }) => {
-    catalog.adoptBackendIdentity(backendId);
-    void computerUse.refresh();
-    await composerModel.refresh();
+    await loadBackend(backendId);
     await refresh();
-    void projectClones.refresh();
-    updateSendButton();
   }
 });
+railDock = createRailDock({
+  sidebar: $("#conversation-sidebar"),
+  rail: sidebarRail,
+  computers,
+  isWork: () => entryController.state().mode === "work",
+  isUnread: (taskId) => conversationReadState.isUnread(taskId),
+  openSession: (id, taskId) => void openOnComputer(id, taskId)
+});
+createComputerTabs({
+  root: $("#computer-tabs"),
+  topbar: $("#topbar-computer"),
+  computers,
+  show: computers.show
+});
+computers.onChange(() => {
+  const shown = computers.shown();
+  if (!shown.local) setRemoteComputer(shown);
+  $("#composer-input").placeholder = shown.local
+    ? ui("描述任务，或添加后续要求…")
+    : ui("在{name}上继续…").replace("{name}", () => shown.name);
+  observation.settingsPages.setComputer(
+    computers.many() ? `${computerIcon(shown)}<span>${escapeHtml(shown.name)}</span>` : ""
+  );
+  sessionAttention.render();
+  workView.paintTopbarContext();
+});
+computers.refresh();
 window.formicandDesktop?.onPrepareClose(prepareInterfaceClose);
 // A clicked system notification leaves settings for the conversation it named.
-window.formicandDesktop?.onOpenTask?.((taskId) => {
-  if (!state.tasks.some((task) => task.taskId === taskId)) return;
+window.formicandDesktop?.onOpenTask?.((taskId, computer = LOCAL) => {
+  if (computer === computers.shown().id && !state.tasks.some((task) => task.taskId === taskId)) return;
   observation.settingsPages.close({ restoreFocus: false });
-  openConversation(taskId);
+  void openOnComputer(computer, taskId);
 });
 // A clicked notice about a finished clone opens a new conversation in its project.
-window.formicandDesktop?.onOpenProject?.((projectId) => {
+window.formicandDesktop?.onOpenProject?.(async (projectId, computer = LOCAL) => {
+  if (!(await computers.show(computer))) return;
   if (!state.projects?.some((project) => project.projectId === projectId)) return;
   observation.settingsPages.close({ restoreFocus: false });
   projectController.select(projectId);
@@ -890,7 +1009,8 @@ installLanguageSettings({ prepareClose: prepareInterfaceClose, storage: draftSto
 installSelectMenus();
 installDesktopUpdates({
   host: observation.settingsPages.host,
-  runningTasks: () => state.tasks.filter((task) => task.status === "running").length
+  // The tasks an update would interrupt are this computer's, whichever the page works in.
+  runningTasks: () => (computers.lists(LOCAL)?.tasks ?? []).filter((task) => task.status === "running").length
 });
 const modelSettings = installDesktopSettings({
   host: observation.settingsPages.host,

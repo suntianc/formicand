@@ -22,9 +22,13 @@ export const SETTINGS_SECTIONS = [
   "about"
 ];
 
+/** What these hold belongs to the computer the page works in; the others belong to this window. */
+const COMPUTER_SECTIONS = new Set(["models", "tools", "agents", "skills", "mcp", "memory", "archived"]);
+
 export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose } = {}) {
   let section = "general";
   let opened = false;
+  let computerMarkup = "";
   let previousFocus;
   const handlers = new Map();
   const trigger = document.querySelector("#user-menu-button");
@@ -55,6 +59,8 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
   }
 
   function paint() {
+    const mark = $("#settings-computer");
+    if (mark) mark.hidden = !computerMarkup || !COMPUTER_SECTIONS.has(section);
     for (const button of sectionButtons()) {
       const selected = button.dataset.settingsSection === section;
       if (button.dataset.settingsSection === "about") button.hidden = !selected;
@@ -143,6 +149,14 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
 
   renderMcp();
 
+  /** Whose settings these are, while there is more than one computer; empty with only this one. */
+  function setComputer(markup) {
+    if (computerMarkup === markup) return;
+    computerMarkup = markup;
+    $("#settings-computer").innerHTML = markup;
+    paint();
+  }
+
   /** Re-render the open section after its data changed. */
   function refresh() {
     if (opened && section === "tools") renderMcp();
@@ -160,6 +174,7 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
     close,
     refresh,
     setSection,
+    setComputer,
     onSection,
     section: () => section,
     state: () => ({ open: opened, section }),
