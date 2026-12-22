@@ -1,7 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
-  MAIN_CAPACITY_QUEUE_LIMIT,
   type MainCapacityExternalTask,
   type MainCapacityQueueEntry,
   type MainCapacitySlot,
@@ -179,8 +178,6 @@ export class MainCapacityStore {
     if (record.version !== 1 || !Array.isArray(record.slots) || !Array.isArray(record.queue))
       throw new MainCapacityStateError(`外部 Maestro 容量记录版本无效：${this.path}（原文件已保留）`);
     const queue = record.queue.map(queuedOf);
-    if (queue.length > MAIN_CAPACITY_QUEUE_LIMIT)
-      throw new MainCapacityStateError(`外部 Maestro 排队记录超出上限：${this.path}（原文件已保留）`);
     return {
       version: 1,
       externalTasks: Array.isArray(record.externalTasks) ? record.externalTasks.map(externalTaskOf) : [],

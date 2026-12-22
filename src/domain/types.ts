@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PiThinkingLevel } from "../kit/model/model-settings.js";
+import type { MainSessionKind } from "./main-session.js";
 
 export type AgentRole = "main" | "coordinator" | "subagent";
 export type TaskStatus = "created" | "running" | "paused" | "waiting" | "completed" | "failed" | "cancelled";
@@ -167,6 +168,8 @@ export interface TaskRecord {
   title?: string;
   /** Queen sent this work here; she may follow, answer and stop only such conversations. */
   dispatchedBy?: "queen";
+  /** The kind of slot such a conversation last ran in, which a restart of the same work takes again. */
+  slotKind?: MainSessionKind;
   /** If equal to version, the last Task write changed only title, pin or archive metadata. */
   catalogOnlyVersion?: number;
   pinned?: boolean;

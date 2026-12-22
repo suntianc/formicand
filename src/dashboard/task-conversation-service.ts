@@ -66,10 +66,19 @@ export function createTaskConversationService({
    */
   async function forkConversation(
     sourceTaskId: string,
-    input: { taskId: string; messageId: string; title?: string }
+    input: {
+      taskId: string;
+      messageId: string;
+      title?: string;
+      /** What the new conversation is for, when that is not the source's goal. */
+      goal?: string;
+      dispatchedBy?: "queen";
+      note?: string;
+    }
   ) {
     const source = await locateTask(sourceTaskId);
-    const metadata = { goal: source.task.goal ? stripReferencesBlock(source.task.goal) : source.task.goal };
+    const goal = input.goal ?? (source.task.goal ? stripReferencesBlock(source.task.goal) : source.task.goal);
+    const metadata = { goal, ...(input.dispatchedBy ? { dispatchedBy: input.dispatchedBy } : {}) };
     const temporaryRoot = source.task.temporaryWorkspaceRoot;
     if (temporaryRoot) await workspaces.createTemporaryTask(input.taskId, metadata, temporaryRoot);
     else await workspaces.createProjectTask(input.taskId, source.projectId, metadata);
@@ -78,7 +87,8 @@ export function createTaskConversationService({
       const copied = await copyMainConversation(
         { root: source.workspaceRoot, taskId: sourceTaskId },
         { root: target.workspaceRoot, taskId: input.taskId },
-        input.messageId
+        input.messageId,
+        input.note
       );
       if (!copied) throw new HttpError(404, "这条回复已不在当前会话里，无法 Fork。");
       if (input.title) await target.store.updateTask(input.taskId, { title: input.title });

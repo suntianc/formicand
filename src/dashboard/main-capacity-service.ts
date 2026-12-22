@@ -8,7 +8,8 @@ import {
   type MainCapacityExternalTask,
   type MainCapacityQueueEntry,
   type MainCapacityRequest,
-  type MainCapacitySettings
+  type MainCapacitySettings,
+  type MainCapacityState
 } from "../domain/main-capacity.js";
 import {
   ProjectDataAuthError,
@@ -45,6 +46,8 @@ export interface MainCapacityServicePorts {
   taskState(taskId: string): Promise<{ status: string; activeRunId?: string } | undefined>;
   /** Whether this Run still has delegated work in flight or undelivered. */
   unfinishedWork(taskId: string, runId: string): Promise<boolean>;
+  /** Close the Main of a Run that only waits for an answer; its exit frees the slot. */
+  restOnQuestion?(taskId: string, runId: string): Promise<void>;
   host?: string;
   tickMs?: number;
   /** Base backoff for a recoverable dispatch failure (tests use a small one). */
@@ -103,7 +106,7 @@ export interface MainCapacityView {
 export interface MainCapacityWaiting {
   requestId: string;
   state: MainCapacityQueueEntry["state"];
-  /** Its place in line, from 1, while it is `queued`. */
+  /** Its place in line for its kind of slot, from 1, while it is `queued`. */
   position?: number;
   lastError?: string;
 }
@@ -112,7 +115,7 @@ export interface MainCapacityWaiting {
 const DISPATCH_GRACE_MS = 120_000;
 
 /** A failure the same accepted demand can survive by waiting for the service again. */
-function transientDispatchFailure(error: unknown): boolean {
+export function transientDispatchFailure(error: unknown): boolean {
   return (
     error instanceof ProjectDataUnavailableError ||
     error instanceof ProjectDataAuthError ||
@@ -311,7 +314,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
         // queue, so a resident Main is never counted as running work.
         if (await slotIdle(slot, ignoreFreshReservations)) {
           if (await ledger.release(slot.requestId)) await dispatch();
-        }
+        } else if (!ignoreFreshReservations) await ports.restOnQuestion?.(slot.taskId, slot.runId).catch(log);
         continue;
       }
       // Re-validate against the current record under the store lock: a child
@@ -468,7 +471,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       // queue shows the ones still waiting or waiting to be retried.
       queued: state.queue
         .filter((entry) => entry.state !== "starting")
-        .map((entry, index) => ({
+        .map((entry) => ({
           requestId: entry.requestId,
           projectId: entry.projectId,
           ...(names.has(entry.projectId) ? { projectName: names.get(entry.projectId)! } : {}),
@@ -476,7 +479,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
           taskId: entry.taskId,
           kind: entry.kind,
           ...(entry.requirementId ? { requirementId: entry.requirementId } : {}),
-          position: index + 1,
+          position: ledger.positionOf(state, entry.requestId),
           origin: entry.origin,
           enqueuedAt: entry.enqueuedAt,
           state: entry.state,
@@ -521,6 +524,23 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       });
     }
     return describe();
+  }
+
+  function waitingAs({ queue }: MainCapacityState, index: number): MainCapacityWaiting | undefined {
+    if (index < 0) return undefined;
+    const { requestId, state, lastError } = queue[index];
+    return {
+      requestId,
+      state,
+      ...(state === "queued" ? { position: ledger.positionOf({ queue }, requestId) } : {}),
+      ...(lastError ? { lastError } : {})
+    };
+  }
+
+  async function leave(of: Parameters<typeof ledger.cancel>[0]): Promise<boolean> {
+    if (!(await ledger.cancel(of))) return false;
+    if (!stopping) void dispatch().catch(log);
+    return true;
   }
 
   return {
@@ -626,29 +646,51 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     },
 
     async waiting(taskId: string): Promise<MainCapacityWaiting | undefined> {
-      const { queue } = await ledger.state();
-      const index = queue.findIndex((entry) => entry.taskId === taskId);
-      if (index < 0) return undefined;
-      const { requestId, state, lastError } = queue[index];
-      return {
-        requestId,
+      const state = await ledger.state();
+      return waitingAs(
         state,
-        ...(state === "queued"
-          ? { position: queue.slice(0, index + 1).filter((entry) => entry.state === "queued").length }
-          : {}),
-        ...(lastError ? { lastError } : {})
-      };
+        state.queue.findIndex((entry) => entry.taskId === taskId)
+      );
     },
+
+    /** The same for one demand, whichever conversation takes it. */
+    async waitingFor(requestId: string): Promise<MainCapacityWaiting | undefined> {
+      const state = await ledger.state();
+      return waitingAs(
+        state,
+        state.queue.findIndex((entry) => entry.requestId === requestId)
+      );
+    },
+
+    /** The Tasks that hold a resident slot now, for demands other than this one. */
+    async residentTasks(requestId: string): Promise<Set<string>> {
+      const { slots } = await ledger.state();
+      const others = slots.filter((slot) => slot.kind === "regular" && slot.requestId !== requestId);
+      return new Set(others.map((slot) => slot.taskId));
+    },
+
+    /**
+     * Put new work in line and give it a slot if one is free. The conversation
+     * that takes it is chosen as it starts, by the starter, with `assign`.
+     */
+    async submit(request: MainCapacityRequest & { requestId: string }): Promise<void> {
+      await ledger.enqueue(request);
+      // A pass under way may already have looked past it.
+      repeat = true;
+      await (dispatching ?? dispatch());
+    },
+
+    assign: ledger.assign,
 
     /**
      * Take a Task out of line; whether it was in it. The next start is not
      * awaited: it may need a conversation the caller is holding.
      */
-    async cancelTask(taskId: string): Promise<boolean> {
-      if (!(await ledger.cancelTask(taskId))) return false;
-      if (!stopping) void dispatch().catch(log);
-      return true;
-    },
+    cancelTask: (taskId: string) => leave({ taskId }),
+
+    /** The same for what is waiting for a project, and for one demand; not for one that is being started. */
+    cancelProject: (projectId: string) => leave({ projectId }),
+    cancelRequest: (requestId: string) => leave({ requestId }),
 
     attachStarter(start: (entry: MainCapacityQueueEntry) => Promise<void>) {
       starter = start;

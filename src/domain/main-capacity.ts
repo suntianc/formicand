@@ -18,7 +18,11 @@ export interface MainCapacitySettings {
 }
 
 /** What work sent by a paired Queen is held to until this host sets its own numbers. */
-export const DEFAULT_MAIN_CAPACITY: MainCapacitySettings = { resident: 3, continuation: 0 };
+export const DEFAULT_MAIN_CAPACITY: MainCapacitySettings = { resident: 3, continuation: 2 };
+
+/** A host that reserves nothing for continuations runs them in its resident slots. */
+export const slotKind = (settings: MainCapacitySettings, kind: MainSessionKind): MainSessionKind =>
+  settings.continuation ? kind : "regular";
 
 /** A practical bound: a single external service never needs more open Mains. */
 export const MAIN_CAPACITY_LIMIT = 32;

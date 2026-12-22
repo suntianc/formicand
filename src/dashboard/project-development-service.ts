@@ -487,6 +487,16 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       };
     },
 
+    /** Whether a conversation still has a draft or a development that is neither merged nor withdrawn. */
+    async openWorkForTask(taskId: string): Promise<boolean> {
+      const { projectId } = await taskProject(taskId);
+      if ((await directDrafts(ports, projectId, taskId).read()).drafts.length) return true;
+      const records = await (await gateway()).queryDevelopments(projectId, ports.backendId);
+      return records.some(
+        (record) => record.taskId === taskId && ["active", "paused"].includes(record.status)
+      );
+    },
+
     async contextHandoffForTask(taskId: string): Promise<WindowDevelopment | undefined> {
       const { projectId } = await taskProject(taskId);
       const service = await gateway();

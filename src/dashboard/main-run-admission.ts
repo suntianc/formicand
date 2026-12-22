@@ -66,7 +66,7 @@ export function createMainRunAdmission({
     if (!mainCapacity || !mainSessions || !location.projectId || submission?.admittedRequestId)
       return undefined;
     if (!budgeted(location)) return undefined;
-    const { taskId, dispatchedBy } = location.task;
+    const { taskId, dispatchedBy, slotKind } = location.task;
     const owner = await mainSessions.resolve(location, {
       ...(submission?.mainSessionId === undefined || submission.mainSessionId === null
         ? {}
@@ -75,11 +75,17 @@ export function createMainRunAdmission({
     if (owner?.entryKind !== "external" && dispatchedBy !== "queen") return undefined;
     // Queen's work gets its session as it starts; until then its Task stands in.
     const sessionId = owner?.sessionId ?? taskId;
+    // New work of Queen's is admitted before it has a conversation, so what is
+    // said in one goes on with work that has ended or waits for this. Without
+    // anything said, the work that was under way takes the kind it had.
+    const goesOn =
+      dispatchedBy === "queen" ? submission?.source || submission?.edit : submission?.source === "human";
+    const kind = goesOn ? "continuation" : (slotKind ?? owner?.kind ?? "regular");
     const decision = await mainCapacity.admit({
       projectId: location.projectId,
       sessionId,
       taskId,
-      kind: owner?.kind ?? "regular",
+      kind,
       ...(typeof submission?.requirementId === "string" ? { requirementId: submission.requirementId } : {}),
       runId: input.runId,
       resume: input.resume,
@@ -105,6 +111,8 @@ export function createMainRunAdmission({
       origin: submission?.origin ?? "internal",
       queueWhenFull: submission?.queueWhenFull === true
     });
+    if (dispatchedBy === "queen" && slotKind !== kind && decision.state !== "duplicate")
+      await location.store.updateTask(taskId, { slotKind: kind });
     return { sessionId, decision };
   }
 

@@ -73,7 +73,9 @@ async function projectCalls(storageRoot: string, taskIds: string[]): Promise<Set
 export function createProjectDeletion(ports: {
   workspaces: WorkspaceDirectory;
   runs: Pick<RunService, "cancelTask" | "withIdleProjectTasks">;
-  mainCapacity: Pick<MainCapacityService, "cancelTask">;
+  mainCapacity: Pick<MainCapacityService, "cancelProject">;
+  /** Drop what is kept of the jobs a paired Queen sent to the project. */
+  forgetJobs(projectId: string): Promise<void>;
   projectData: ProjectDataRuntime;
   backendId: string;
   /** Where this backend keeps its conversations. */
@@ -142,7 +144,7 @@ export function createProjectDeletion(ports: {
     if (!options || options.mode === "ask")
       for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options, true);
     // Left in line, each would fail to start and keep its place there for good.
-    for (const taskId of taskIds) await ports.mainCapacity.cancelTask(taskId);
+    await ports.mainCapacity.cancelProject(project.projectId);
     await removeDevelopments(project, taskIds, options);
     for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);
@@ -160,10 +162,12 @@ export function createProjectDeletion(ports: {
       const { task } = await ports.workspaces.locateTask(taskId);
       if (WORKING.has(task.status)) await ports.runs.cancelTask(taskId);
     }
-    return ports.workspaces.deleteProject(
+    const deleted = await ports.workspaces.deleteProject(
       projectId,
       (taskIds, action) => ports.runs.withIdleProjectTasks(taskIds, action, "删除项目"),
       (project, taskIds) => purge(project, taskIds, options)
     );
+    await ports.forgetJobs(projectId);
+    return deleted;
   };
 }
