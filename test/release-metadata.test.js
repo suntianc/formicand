@@ -28,8 +28,18 @@ test("release metadata names versioned artifacts and requires matching package, 
   ]) {
     const metadata = releaseMetadata(version, version, `v${version}`);
     assert.equal(metadata.version, version);
-    assert.equal(metadata.prerelease, version.split("+")[0].includes("-"));
+    assert.equal(metadata.prerelease, !["1.2.3+01", "1.2.3+build.42"].includes(version), version);
   }
+  // Before 1.0 a version is a preview with or without a suffix.
+  for (const [version, prerelease] of [
+    ["0.1.0", true],
+    ["0.12.3+build.1", true],
+    ["0.1.0-beta.3", true],
+    ["1.0.0", false],
+    ["1.0.0-rc.1", true],
+    ["10.0.0", false]
+  ])
+    assert.equal(releaseMetadata(version, version, `v${version}`).prerelease, prerelease, version);
   for (const lockVersion of [undefined, null, 123, "1.2.4"])
     assert.throws(() => releaseMetadata("1.2.3", lockVersion, "v1.2.3"), /versions differ/);
   for (const tag of [undefined, "1.2.3", "v1.2.4", "refs/tags/v1.2.3", "v1.2.3\noutput=injected"])

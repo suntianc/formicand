@@ -27,6 +27,11 @@ export function releaseAssetUrl(repository, tag, name) {
   return `https://github.com/${releaseRepository(repository)}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
 }
 
+/** Before 1.0 every version is a preview, with or without a suffix; stable releases start at 1.0.0. */
+function isPrerelease(version) {
+  return version.startsWith("0.") || version.split("+")[0].includes("-");
+}
+
 export function releaseMetadata(version, lockVersion, tag) {
   if (typeof version !== "string" || /[\r\n]/.test(version) || !semver.test(version))
     throw new Error("Package version must be a release version with no path or shell characters");
@@ -37,7 +42,7 @@ export function releaseMetadata(version, lockVersion, tag) {
   return {
     tag,
     version,
-    prerelease: version.split("+")[0].includes("-"),
+    prerelease: isPrerelease(version),
     dmg,
     checksum: `${dmg}.sha256`
   };

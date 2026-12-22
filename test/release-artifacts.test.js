@@ -25,7 +25,7 @@ const draftScript = fileURLToPath(new URL("../scripts/release-draft.mjs", import
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function fixture(t, { notes, stable = false } = {}) {
-  const release = stable ? "0.1.2" : version;
+  const release = stable ? "1.0.0" : version;
   const releaseTag = "v" + release;
   const root = await mkdtemp(join(tmpdir(), "formicand-release-artifacts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -206,7 +206,7 @@ test("multi-platform release verifies both target receipts and checksums on the 
 test("a prerelease without a Windows certificate ships the installer unsigned; a stable release refuses", async (t) => {
   for (const stable of [false, true]) {
     const f = await fixture(t, { stable });
-    const release = stable ? "0.1.2" : version;
+    const release = stable ? "1.0.0" : version;
     await mkdir(join(f.root, ".git", "info"), { recursive: true });
     await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
     const staging = join(f.root, ".tmp/release");
@@ -765,14 +765,14 @@ test("a stable release leaves the Agent's unsigned Windows setup programs out an
   await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
   const staging = join(f.root, ".tmp/release");
   await mkdir(staging, { recursive: true });
-  const installer = "Formicand-0.1.2-win-x64.exe";
+  const installer = "Formicand-1.0.0-win-x64.exe";
   await writeFile(join(staging, installer), "installer fixture");
   const digest = createHash("sha512").update("installer fixture").digest("base64");
   await writeFile(
     join(staging, "latest.yml"),
-    `version: 0.1.2\nfiles:\n  - url: ${installer}\n    sha512: ${digest}\n    size: 17\npath: ${installer}\nsha512: ${digest}\n`
+    `version: 1.0.0\nfiles:\n  - url: ${installer}\n    sha512: ${digest}\n    size: 17\npath: ${installer}\nsha512: ${digest}\n`
   );
-  for (const name of ["Formicand-0.1.2-win-x64-setup.exe", "formicand-agent-0.1.2-win-x64-setup.exe"]) {
+  for (const name of ["Formicand-1.0.0-win-x64-setup.exe", "formicand-agent-1.0.0-win-x64-setup.exe"]) {
     await writeFile(join(staging, name), name);
     await writeFile(join(staging, name + ".sha256"), hash(name) + "  " + name + "\n");
   }

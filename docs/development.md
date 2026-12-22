@@ -559,7 +559,7 @@ Linux 上运行 `npm run agent:package:linux`，生成 `.tmp/release/formicand-a
 
 Agent 的自动更新在服务里（[agent/update.ts](../agent/update.ts)）：读 GitHub 上已发布的版本（含 Pre-release），找比当前高、带本平台更新包和 `.sha256` 的最新版本，下载到数据目录的 `updates/` 并核对 SHA-256。只有能自己换上新版本的副本才在启动 1 分钟后检查、之后每 6 小时检查：Linux 是安装脚本装的、由 systemd 用户服务启动的；Mac 是 Formicand Queen.app 拉起的、用发版证书签名、放在可写目录的；Windows 是安装程序装的。其余副本（源码检出、ad-hoc 包、容器）只在主人检查时报告新版本和发布页。默认自动更新：下载完等大脑没有正在跑的一轮时换上，`formicand-agent update auto off` 关掉后只检查、提醒，不下载；`formicand-agent update` 立即更新。同一时间只换一次。换上前先在 `updates/attempt` 记下目标版本，之后启动的服务版本比它低就记为失败（`updates/failed`），这个版本不再自动尝试，主人仍可手动更新。换上的方式：Linux 解到旁边的版本目录，先运行新版本的 `self-check`（加载全部模块并答出版本号），再让 `previous` 指向当前版本、`current` 指向新版本后退出，由 systemd 拉起新版本；服务 2 分钟内启动 5 次都失败时，systemd 放弃它并启动 `formicand-agent-rollback.service`，它运行安装目录里的 `recover.sh`：留着可用的 `previous` 就用旧版本的 `rollback` 命令把 `current` 指回去并重新启动；没有、或退回失败时等 30 秒再启动，所以与更新无关的失败也会一直重试。新版本一次连续运行满 2 分钟后删掉 `previous`；`previous` 指向的版本已不在、或留了超过一天（首次启动时间记在 `trial-started`）时启动就删掉。每次启动时，服务把命令、两个服务文件和 `recover.sh` 写成本版应有的内容（有变化才写，先写临时文件再改名），服务文件有改动就让 systemd 重新加载，所以更新也带上这些文件的变化；这一步出错时照常检查更新，错误显示在更新状态里。`self-check` 只加载命令行直接导入的模块，大脑进程（Pi 扩展）和按需加载的模块不在其中；大脑坏了服务照常运行，这类问题回退发现不了。Mac 解到 App 旁边，核对签名身份要求、版本号并运行 `self-check`，确认拉起服务的还是那个 App（它把自己的进程号传给服务）后启动替换脚本，服务以退出码 75 退出让 App 退出，脚本等 App 退出后换掉 App 并打开新的；替换失败时放回旧 App，2 分钟还没等到就放弃这次替换，两种情况都记下这个版本，并在 App 退出后重新打开旧 App。Windows 静默运行只装 Agent 的安装程序，由它结束旧进程、覆盖并重新打开托盘程序；10 分钟后服务还在就算失败。`FORMICAND_AGENT_RELEASES_URL` 可换版本列表地址，设成空串关掉检查。
 
-[发版工作流](../.github/workflows/release-mac.yml) 在 Windows 和 Linux 构建里接着打 Agent 的包，暂存脚本把它们和 SHA-256 记进安装包的构建记录，Mac 的 Agent 更新包记进 DMG 的构建记录，生成清单时逐个核对再上传。下载表里 Windows 一行换成带勾选页的安装程序，另加 Linux 的 Agent 一行写安装命令。Agent 的两个 Windows 安装程序还没有 Authenticode 签名，所以只随测试版发布；正式版暂存时跳过它们（打日志），Windows 只发 Formicand 安装包。Linux arm64 的包还没进发版流程。
+[发版工作流](../.github/workflows/release-mac.yml) 在 Windows 和 Linux 构建里接着打 Agent 的包，暂存脚本把它们和 SHA-256 记进安装包的构建记录，Mac 的 Agent 更新包记进 DMG 的构建记录，生成清单时逐个核对再上传。下载表里 Windows 一行换成带勾选页的安装程序，另加 Linux 的 Agent 一行写安装命令。Agent 的两个 Windows 安装程序还没有 Authenticode 签名，所以只随预发布版发布；正式版暂存时跳过它们（打日志），Windows 只发 Formicand 安装包。Linux arm64 的包还没进发版流程。
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
@@ -581,19 +581,21 @@ Mac 打包时，[图标校验脚本](../scripts/mac-release-icons.mjs)在临时�
 
 ### 发版步骤
 
+1.0 之前的版本都按预发布处理，带不带后缀都一样（`0.1.0`、`0.2.0-beta.1`）。从 `1.0.0` 起，只有带 `-` 后缀的版本是预发布，其余是正式版。发版脚本按[版本号](../scripts/release-metadata.mjs)判断，给草稿标上 Pre-release。
+
 遵守[公开版本不可覆盖的约定](../CONTRIBUTING.md#pr审阅与发布)。[主应用](../desktop/release-updates.cjs)和 [Queen](../agent/update.ts) 只接受更高的版本号。以下以从 `0.1.0-beta.2` 升到 `0.1.0-beta.3` 为例。
 
 1. 本地完成全部验收，见 [测试](testing.md#发版验收)。
 2. 运行 `npm version 0.1.0-beta.3 --no-git-tag-version`，把 `package.json`、`package-lock.json` 和本次源码、文档一起提交。
 3. 运行 `git tag v0.1.0-beta.3`，推送提交和新 tag。
 4. 通过下方的桌面发版工作流构建，或在干净的 tag 检出上运行 `FORMICAND_MAC_SIGNING_IDENTITY="Formicand Release" npm run release:local -- v0.1.0-beta.3`。三端发布工作流和 Mac 本地发版都会在打包前检查同名 Release，上传前再次确认目标仍是草稿。
-5. 核对草稿里的文件、版本和说明，手动点 Publish。测试版标成 Pre-release，并在说明里写明未用 Developer ID 签名、未公证。
+5. 核对草稿里的文件、版本和说明，手动点 Publish。预发布版确认已标 Pre-release，并在说明里写明未用 Developer ID 签名、未公证。
 
 已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。默认在后台下载并校验，下载好后右下角询问“立即重启”或“稍后”，“稍后”在退出 App 时安装，有任务在运行就留到下次；关掉“自动下载更新”后只提醒，“跳过此版本”的版本不再提醒也不下载。这几项设置存在用户数据目录的 `updates/preferences.json`，见 [更新设置](../desktop/update-preferences.cjs)。“关于”里列出的本版变化取自发布说明“本版变化”一节的前三条。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。
 
 Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`，指纹固定在 [mac-release-certificate.json](../scripts/mac-release-certificate.json)，发版构建和产物检查都拒绝别的证书，没填指纹时 Mac 发版直接失败，所以建好证书后先提交指纹再打 tag。固定证书模式先生成未签名的目录包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外签一次。脚本按真实路径去重，单独签 Mach-O 和嵌套应用、框架，静态资源由所在包的签名覆盖（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹而不是这一版的代码哈希，所以已安装的 App 只接受同一证书签的新版本，系统权限也按这张证书识别。App 下载 `.zip`，核对发布里的 SHA-256、签名和版本号，再把新 App 空跑一次，让系统对新 App 的首次扫描（约 3 秒）在后台做完。等 App 退出后在原位置替换，先打开新 App 再删旧 App；替换失败时放回旧 App，这个版本改为打开发布页。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
 
-[桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，测试版 tag（版本号带 `-` 后缀，如 `v0.1.0-beta.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
+[桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，预发布版 tag（如 `v0.1.0`、`v1.0.0-rc.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
 
 仓库中的发布模板 `.github/RELEASE_TEMPLATE.md` 把「本版变化」和下载放在前面。对照上一公开版本与本次候选的提交和最终代码，在 `## 本版变化` 下用一至三条短句概括重点，供应用内「关于」展示。需要用户处理的升级步骤和已知问题放在下载前的独立二级标题下。更新较多时，在下载后另写 `## 更新详情`，按使用场景分组并附上版本对比链接，条数不限。将「测试范围与文件校验」折叠区的默认说明换成[本版验证记录](../CONTRIBUTING.md#pr审阅与发布)，保留失败、跳过和未验证项。编辑时可在草稿里预览，发布前从 Assets 取包，按 tag 生成的下载链接在发布后生效。
 

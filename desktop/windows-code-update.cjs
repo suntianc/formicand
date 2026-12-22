@@ -117,7 +117,9 @@ async function prepareWindowsCode({ info, version, base, key, repository, fetchI
       const publishers = Array.isArray(publisherName) ? publisherName : [publisherName];
       if (!publishers.length || (await updater.verifyUpdateCodeSignature(publishers, cabinet)))
         throw new Error("应用代码的 Authenticode 签名无效");
-    } else if (!version.includes("-")) throw new Error("正式版应用更新缺少发布者");
+    } else if (!version.startsWith("0.") && !version.includes("-"))
+      // Same rule as the release scripts: before 1.0 every version is a preview and may be unsigned.
+      throw new Error("正式版应用更新缺少发布者");
     // expand.exe can lose non-ASCII characters in arguments. Pass the install path via cwd.
     await exec(
       path.join(process.env.SystemRoot, "System32", "expand.exe"),

@@ -50,7 +50,7 @@ Keep each PR focused on one complete change. Use the [PR template](.github/pull_
 
 For cross-machine changes, hand off a reachable commit and record the commands and results for each tested OS in the PR. Follow the [cross-platform workflow (Chinese)](docs/development.md#跨平台改动的分工与交接). Routine CI runs lightweight static checks and desktop policy tests. Changes to selected desktop paths also trigger native directory-package smoke tests. See the [workflow triggers (Chinese)](docs/development.md#分支和合并).
 
-Before making the corresponding product/platform commitments, a formal/stable release satisfies the following P0 gates: license/notices, distribution, actual models, Developer ID signing/notarization, clean installation and upgrade recovery. A public beta with limited scope documents its support, installation method and pending acceptance separately; it does not certify that every stable-release P0 gate is complete.
+Formal/stable releases start at 1.0.0. Before making the corresponding product/platform commitments, one satisfies the following P0 gates: license/notices, distribution, actual models, Developer ID signing/notarization, clean installation and upgrade recovery. Every version before 1.0, including a plain `0.x.y`, is a public beta with limited scope. It documents its support, installation method and pending acceptance separately and does not certify that every stable-release P0 gate is complete.
 
 A public beta still requires source, third-party license and package-content review, a reviewed commit/tag, an artifact manifest and SHA-256 checksums.
 

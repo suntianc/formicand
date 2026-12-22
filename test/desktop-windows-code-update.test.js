@@ -64,6 +64,20 @@ test("Windows update uses NSIS for different runtimes and rejects corrupted or u
   };
   await assert.rejects(prepare({ fetchImpl: async () => new Response(body) }), /Authenticode/);
   assert.equal(checks, 1);
+  // Without a publisher only previews are accepted: a suffix, or any version before 1.0.
+  delete config.publisherName;
+  for (const [version, refused] of [
+    ["1.1.0", true],
+    ["1.1.0-beta.2", false],
+    ["0.1.0", false]
+  ]) {
+    const release = { version, info: { ...info, name: `Formicand-${version}-win-x64-code.cab` } };
+    await assert.rejects(
+      prepare({ ...release, fetchImpl: async () => new Response(body) }),
+      (error) => /缺少发布者/.test(error.message) === refused,
+      version
+    );
+  }
 });
 
 test("Windows update restores a previous pointer after a discarded candidate and suppresses its retry", async (t) => {
