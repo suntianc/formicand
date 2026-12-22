@@ -244,12 +244,18 @@ export class LinkStream extends Duplex {
   }
 
   override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void) {
-    const pieces: Buffer[] = [];
-    for (let at = 0; at < chunk.length; at += MAX_DATA) pieces.push(chunk.subarray(at, at + MAX_DATA));
-    this.link.sendFrames(
-      pieces.map((piece) => [DATA, this.id, piece]),
-      callback
-    );
+    // One piece at a time, each once the socket took the last, so a large answer leaves room for other streams.
+    const next = (at: number) => {
+      if (at >= chunk.length || this.destroyed) {
+        callback();
+        return;
+      }
+      this.link.sendFrames([[DATA, this.id, chunk.subarray(at, at + MAX_DATA)]], (error) => {
+        if (error) callback(error);
+        else next(at + MAX_DATA);
+      });
+    };
+    next(0);
   }
 
   override _final(callback: (error?: Error | null) => void) {
@@ -299,6 +305,8 @@ export class Link extends EventEmitter<{
   private readonly send: CipherState;
   private readonly receive: CipherState;
   closed = false;
+  /** When the other side last showed it is there: it sent something, or took what had been waiting to go. */
+  private heardAt = Date.now();
   /** The other side's static public key. */
   readonly remoteStatic: Buffer;
 
@@ -321,9 +329,13 @@ export class Link extends EventEmitter<{
       return;
     }
     socket.setKeepAlive(true, 30_000);
+    // Every stream with data to send waits for the same socket.
+    socket.setMaxListeners(MAX_STREAMS + 10);
     socket.on("data", (chunk: Buffer) => {
+      this.heardAt = Date.now();
       for (const message of reader.push(chunk)) this.onMessage(message);
     });
+    socket.on("drain", () => (this.heardAt = Date.now()));
     socket.on("error", (error) => this.close(error));
     socket.on("close", () => this.close());
     // Whoever gets this link attaches its listeners first, so nothing that came with the handshake is missed.
@@ -396,6 +408,11 @@ export class Link extends EventEmitter<{
     }
     if (ok) callback();
     else this.socket.once("drain", () => callback());
+  }
+
+  /** How long the other side has shown no sign of being there. A computer that sleeps leaves the link looking open. */
+  get quietMs(): number {
+    return Date.now() - this.heardAt;
   }
 
   /** @internal */

@@ -137,6 +137,20 @@ test(
       }))
     );
     assert.equal((await control(home, "/devices")).devices[0].online, true);
+    // A page that follows Queen's events hears the devices first, whatever it missed.
+    const eventsUrl = new URL("http://127.0.0.1/personal-agent/brain/events");
+    const events = (await host.forward(new Request(eventsUrl), eventsUrl)).body.getReader();
+    let heard = "";
+    await waitFor(async () => {
+      heard += Buffer.from((await events.read()).value).toString();
+      return heard.includes('"devices"');
+    }, "devices on the event stream");
+    await events.cancel();
+    const current = heard.split("\n").find((line) => line.includes('"type":"devices"'));
+    assert.deepEqual(
+      JSON.parse(current).devices.map(({ name, online }) => [name, online]),
+      [["Work Mac", true]]
+    );
     // Other computers' projects are for Queen's own tools, not for a paired device.
     const url = new URL("http://127.0.0.1/personal-agent/nodes");
     assert.equal((await host.forward(new Request(url), url)).status, 404);
@@ -256,6 +270,7 @@ async function queenSide(t) {
   return {
     devices,
     links,
+    http,
     key,
     async connect(self) {
       const device = keyPair();
@@ -288,11 +303,59 @@ test("a computer that cannot take requests or stops answering is reported, not w
   assert.equal(answer.status, 200);
 
   // One that went to sleep keeps its link looking open; asking finds out and it goes offline.
-  const asleep = await queen.connect({ name: "Asleep", serve: (stream) => stream.on("error", () => {}) });
+  const ignore = (stream) => stream.on("error", () => {});
+  const asleep = await queen.connect({ name: "Asleep", serve: ignore });
+  await delay(200);
+  const asked = Date.now();
   const silent = (await nodes.list()).find((node) => node.id === asleep.id);
   assert.equal(silent.online, false);
-  assert.match(silent.problem, /没有回应/);
+  assert.match(silent.problem, /没有及时回应/);
+  // Last seen until now, not when it connected.
+  assert.ok(Date.parse(silent.lastSeenAt) >= asked);
   assert.equal(queen.links.linkOf(asleep.id), undefined);
+
+  // One that is late while its link is in use stays online.
+  const busy = await queen.connect({ name: "Busy", serve: ignore });
+  let using = true;
+  const traffic = (async () => {
+    while (using) {
+      (await busy.client.exchange({ path: "/status" })).body.resume();
+      await delay(10);
+    }
+  })();
+  const late = (await nodes.list()).find((node) => node.id === busy.id);
+  using = false;
+  await traffic;
+  assert.equal(late.online, true);
+  assert.equal(late.lastSeenAt, undefined);
+  assert.match(late.problem, /没有及时回应/);
+});
+
+test("a large answer leaves room for other requests on the link", async (t) => {
+  const queen = await queenSide(t);
+  const size = 24 * 1024 * 1024;
+  let received = 0;
+  let receivedAtAsk;
+  const { id, client } = await queen.connect({
+    name: "Mac",
+    serve: (stream) => {
+      receivedAtAsk ??= received;
+      stream.on("error", () => {}).resume();
+    }
+  });
+  queen.http.removeAllListeners("request");
+  queen.http.on("request", (_request, response) => {
+    response.end(Buffer.alloc(size));
+    // Asked once the whole answer was handed over.
+    queen.links
+      .linkOf(id)
+      .link.openStream()
+      .on("error", () => {});
+  });
+  const answer = await client.exchange({ path: "/big" });
+  for await (const chunk of answer.body) received += chunk.length;
+  assert.equal(received, size);
+  assert.ok(receivedAtAsk < size / 2, `asked after ${receivedAtAsk} bytes`);
 });
 
 test("a device that keeps its link dials again when it drops, and stops once closed", async (t) => {

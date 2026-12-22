@@ -4,7 +4,7 @@ import { LinkError } from "../src/kit/link/link.js";
 import type { Devices } from "./devices.js";
 import type { LinkServer } from "./link-server.js";
 
-/** A node answers within its own 10 seconds, even to say its backend did not; one silent for longer is gone. */
+/** A node answers within its own 10 seconds, even to say its backend did not. */
 const NODE_ANSWER_MS = 15_000;
 
 /** A project a node can be given work in. */
@@ -19,7 +19,8 @@ export interface NodeView {
   id: string;
   name: string;
   online: boolean;
-  lastSeenAt: string;
+  /** When an offline computer was last connected. */
+  lastSeenAt?: string;
   /** The Formicand version, when it is online and says so. */
   version?: string;
   projects?: NodeProject[];
@@ -44,20 +45,25 @@ export class Nodes {
   /** Every paired computer; the ones online are asked for their projects now. */
   list(): Promise<NodeView[]> {
     return Promise.all(
-      this.devices.list().map(async ({ id, name, lastSeenAt }): Promise<NodeView> => {
+      this.devices.list().map(async ({ id, name }): Promise<NodeView> => {
         const reached = this.links.linkOf(id);
-        if (!reached) return { id, name, online: false, lastSeenAt };
+        if (!reached) return this.offline(id, name);
         const { version } = reached.hello;
-        const view = { id, name, online: true, lastSeenAt, ...(version === undefined ? {} : { version }) };
+        const view = { id, name, online: true, ...(version === undefined ? {} : { version }) };
         try {
           return { ...view, projects: await this.projects(id) };
         } catch (error) {
           if (!(error instanceof LinkError)) throw error;
           // Its link may have dropped while it was asked.
-          return { ...view, online: this.links.linkOf(id) !== undefined, problem: error.message };
+          return { ...(this.links.linkOf(id) ? view : this.offline(id, name)), problem: error.message };
         }
       })
     );
+  }
+
+  private offline(id: string, name: string): NodeView {
+    const device = this.devices.list().find((known) => known.id === id);
+    return { id, name, online: false, ...(device ? { lastSeenAt: device.lastSeenAt } : {}) };
   }
 
   private async projects(id: string): Promise<NodeProject[]> {
@@ -82,10 +88,10 @@ export class Nodes {
       answer = await linkRequest(reached.link, { path, signal });
     } catch (error) {
       if (signal.aborted) {
-        // A computer that went to sleep leaves its link looking open; drop it so it no longer shows as online.
-        const silent = new LinkError("这台电脑没有回应");
-        reached.link.close(silent);
-        throw silent;
+        const late = new LinkError("这台电脑没有及时回应");
+        // Nothing at all came or went in that time: it sleeps or is off the network, and is no longer online.
+        if (reached.link.quietMs >= this.answerMs) reached.link.close(late);
+        throw late;
       }
       throw error instanceof LinkError
         ? error

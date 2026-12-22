@@ -124,9 +124,9 @@ export type DeviceView = Omit<Device, "publicKey"> & { online: boolean };
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
- * its state and where updates stand, then proposals as they are made and
- * answered, updates as they move and devices as they come and go. The stream
- * stays open until the caller leaves.
+ * its state, where updates stand and the devices, then proposals as they are
+ * made and answered, updates as they move and devices as they come and go. The
+ * stream stays open until the caller leaves.
  */
 function streamEvents(
   brain: Brain,
@@ -148,6 +148,7 @@ function streamEvents(
   const present = () => write({ type: "devices", devices: deviceViews() });
   write({ type: "state", ...brain.status() });
   updated(updater.status());
+  present();
   brain.on("event", write);
   proposals.on("proposal", proposed);
   proposals.on("closed", closed);
