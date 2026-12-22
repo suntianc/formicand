@@ -1,5 +1,5 @@
 /* Observation · overview. Geometry follows the 「观测 · 总览」 board in
-   design/formicand-p4.5-ui.pen: 28 px between the card rows, 16 px between the
+   design/formicand.pen: 28 px between the card rows, 16 px between the
    node cards, a 12 px card radius with 18 px padding, and 72 px phase columns.
    Colours come from the theme tokens, so the dark and light boards share one
    rule set. */

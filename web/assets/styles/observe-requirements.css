@@ -1,5 +1,5 @@
 /* Observation · requirements: the list, filters and scope controls.
-   Geometry follows the 「观测 · 需求」 board in design/formicand-p4.5-ui.pen. */
+   Geometry follows the 「观测 · 需求」 board in design/formicand.pen. */
 
 /* The table reaches the panel edges, so the view owns the padding the other
    observation views put on the scrolling body. */

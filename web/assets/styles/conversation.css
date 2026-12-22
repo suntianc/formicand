@@ -1,6 +1,6 @@
 /* P4.5 conversation polish: the composer, the run pill, the thinking mark and
    the streaming reply. Loaded last; geometry follows the 「对话 · 对话面板」 board in
-   design/formicand-p4.5-ui.pen. */
+   design/formicand.pen. */
 
 /* The static pose also covers reduced motion and the first paint. */
 html[data-theme] formicand-thinking.thinking-spinner {
