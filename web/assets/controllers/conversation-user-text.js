@@ -2,6 +2,39 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { atConversationEnd } from "./conversation-layout.js";
 
+const visibleLines = 5;
+
+// A clicked "Show more" must not expand the context of a later draft. Measure
+// the rendered line breaks, including wrapped words and atomic reference chips.
+export function collapsedUserText(element) {
+  const rect = element.getBoundingClientRect();
+  const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+  if (!rect.height || !lineHeight) return "";
+  if (Math.round(rect.height / lineHeight) <= visibleLines) return element.textContent;
+  const edge = rect.top + visibleLines * lineHeight;
+  const range = document.createRange();
+  let text = "";
+  for (const node of element.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE) {
+      if (node.getBoundingClientRect().top >= edge) break;
+      text += node.textContent;
+      continue;
+    }
+    let start = 0;
+    let end = Math.min(node.length, 2048);
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      range.setStart(node, mid);
+      range.setEnd(node, mid + 1);
+      if (range.getBoundingClientRect().top < edge) start = mid + 1;
+      else end = mid;
+    }
+    text += node.data.slice(0, start);
+    if (start < node.length) break;
+  }
+  return text.trimEnd();
+}
+
 // Keep the original text (including reference chips) separate from the control.
 // The button keeps its state while a streaming reply reconciles the text.
 export function userText(html) {
@@ -23,7 +56,7 @@ export function installUserText() {
       if (!target.isConnected || !contentRect.height) continue;
       const button = target.nextElementSibling;
       const lineHeight = Number.parseFloat(getComputedStyle(target).lineHeight);
-      const fits = Math.round(contentRect.height / lineHeight) <= 5;
+      const fits = Math.round(contentRect.height / lineHeight) <= visibleLines;
       if (button.hidden === fits) continue;
       changes.push({ button, fits });
       panes.add(target.closest(".chat-scroll"));

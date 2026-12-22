@@ -458,6 +458,10 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   return {
     close,
     syncEditor: editor.syncNow,
+    replaceDraft(text, { focus = true } = {}) {
+      editor.replaceRange(0, input.value.length, text, { focus });
+      close();
+    },
     get open() {
       return !menu.hidden;
     },

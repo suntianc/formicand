@@ -1,7 +1,7 @@
 import { ui } from "../ui/language.js";
 
 /**
- * The host's model for context summaries and conversation titles.
+ * The host's model for context summaries, conversation titles and prompt polishing.
  *
  * Empty follows each session's own model. The choices are the enabled models
  * of providers that have a key, the same ones a built-in Agent may pick.

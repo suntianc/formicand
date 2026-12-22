@@ -259,7 +259,10 @@ const composerAttachments = createComposerAttachments({
 /** The project the draft belongs to: the open session's, or the one chosen for a new session. */
 function composerProjectId() {
   if (state.selected) {
-    const task = state.detail?.task || state.tasks.find((entry) => entry.taskId === state.selected);
+    const task =
+      state.detail?.task?.taskId === state.selected
+        ? state.detail.task
+        : state.tasks.find((entry) => entry.taskId === state.selected);
     return task?.projectId || undefined;
   }
   // A new draft goes where sending it would put it: the chosen project, else the first one.
@@ -797,6 +800,8 @@ const delivery = createConversationDelivery({
   composerSession,
   composerModel,
   composerMenu,
+  getProjectId: composerProjectId,
+  lastRoundMessages: conversationView.lastRoundMessages,
   attachments: composerAttachments,
   messageEdit,
   firstUse,

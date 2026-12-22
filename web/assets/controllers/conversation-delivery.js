@@ -4,6 +4,7 @@ import { composePrompt } from "../attachments.js";
 import { requestErrorMessage } from "../request-error.js";
 import { renderMessageQueue } from "../message-queue.js";
 import { uploadedFileIds } from "./file-upload.js";
+import { createComposerPolish } from "./composer-polish.js";
 
 export function createConversationDelivery({
   $,
@@ -12,6 +13,8 @@ export function createConversationDelivery({
   composerSession,
   composerModel,
   composerMenu,
+  getProjectId,
+  lastRoundMessages,
   attachments,
   messageEdit,
   firstUse,
@@ -31,6 +34,16 @@ export function createConversationDelivery({
   const continuingTasks = new Set();
   const stopEpochs = new Map();
   const promotingMessages = new Set();
+  const polish = createComposerPolish({
+    $,
+    state,
+    api,
+    composerSession,
+    composerModel,
+    composerMenu,
+    getProjectId,
+    lastRoundMessages
+  });
 
   /** Stop the round: Main's turn and its working Subagents, all at once; the session stays. */
   async function stopRound(taskId = state.selected) {
@@ -425,6 +438,7 @@ export function createConversationDelivery({
       $("#send-button").title = ui("请先保存或取消正在编辑的消息");
       $("#send-button").disabled = true;
     }
+    polish.sync($("#send-button").disabled || composerModel.configured === false);
   }
 
   async function promoteQueuedMessage(taskId, messageId, action = "steer") {

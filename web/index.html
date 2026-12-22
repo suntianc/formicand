@@ -1146,6 +1146,33 @@
                   hidden
                 ></section>
                 <div class="composer">
+                  <button id="composer-polish" type="button" aria-label="润色提示词" disabled>
+                    <span class="polish-caption" aria-hidden="true">
+                      <svg class="ui-icon"><use href="#i-undo" /></svg>
+                      <span class="polish-label"></span>
+                      <span class="polish-dots"><i></i><i></i><i></i></span>
+                    </span>
+                    <span class="polish-ant" aria-hidden="true">
+                      <span class="polish-head"></span>
+                      <svg class="polish-star" viewBox="0 0 24 24">
+                        <defs>
+                          <linearGradient id="polish-gold" x1="0" y1="0" x2="0.75" y2="1">
+                            <stop offset="0" stop-color="#563917" />
+                            <stop offset=".28" stop-color="#27211d" />
+                            <stop offset=".49" stop-color="#89622a" />
+                            <stop offset=".71" stop-color="#ffdc85" />
+                            <stop offset="1" stop-color="#a86d23" />
+                          </linearGradient>
+                        </defs>
+                        <path
+                          id="polish-glint"
+                          d="M11.13 1.08Q12 -1.04 12.87 1.08C14.5 8.26 15.74 9.5 22.92 11.13Q25.04 12 22.92 12.87C15.74 14.5 14.5 15.74 12.87 22.92Q12 25.04 11.13 22.92C9.5 15.74 8.26 14.5 1.08 12.87Q-1.04 12 1.08 11.13C8.26 9.5 9.5 8.26 11.13 1.08Z"
+                        />
+                      </svg>
+                      <svg class="polish-spark" viewBox="0 0 24 24"><use href="#polish-glint" /></svg>
+                    </span>
+                  </button>
+                  <span id="polish-status" class="sr-only" role="status"></span>
                   <!-- Attachments sit above the draft, as they do above a sent message. -->
                   <div id="attachment-strip" class="attachment-strip" hidden></div>
                   <textarea
@@ -1504,7 +1531,7 @@
                 <div class="settings-group-head"><h2 class="settings-group-title">辅助模型</h2></div>
                 <div class="settings-rows">
                   <div class="settings-row">
-                    <label class="settings-row-label" for="utility-model-select">压缩与标题</label>
+                    <label class="settings-row-label" for="utility-model-select">压缩、标题与润色</label>
                     <select id="utility-model-select" class="settings-select">
                       <option value="">跟随会话模型</option>
                     </select>

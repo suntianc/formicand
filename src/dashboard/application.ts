@@ -660,6 +660,13 @@ export function createDashboardApplication(options: {
       home: data.home,
       userHome: homedir(),
       projectForId: workspaces.projectForId,
+      async polishModel(request) {
+        const { utilityCompletion } = await import("../runtime/role-completion.js");
+        return utilityCompletion(
+          () => resolveUtilityModel(runtimeConfig),
+          resolveModelRole(runtimeConfig, request)
+        ).complete;
+      },
       fileIndex: projectFiles
     }),
     projectFiles,

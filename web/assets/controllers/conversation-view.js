@@ -872,5 +872,28 @@ export function createConversationView({
     }
   }
 
-  return { renderConversation };
+  // The final round is one render part even when the user interjected. Its
+  // siblings are a possible window divider, earlier rounds and the trailing UI.
+  function lastRoundMessages() {
+    const root = $("#conversation");
+    if (
+      !state.selected ||
+      lastRender?.taskId !== state.selected ||
+      !lastRender.exchangeKeys.length ||
+      root.firstChild !== lastRender.firstChild
+    )
+      return [];
+    const { counts, exchangeKeys, exchangePartOffset } = lastRender;
+    const part = exchangePartOffset + exchangeKeys.length - 1;
+    const end = root.childNodes.length - counts[part + 1];
+    const messages = [];
+    for (let i = end - counts[part]; i < end; i++) {
+      const node = root.childNodes[i];
+      if (node?.matches?.('.chat-message.user, .chat-message.main[data-answer-kind="final"]'))
+        messages.push(node);
+    }
+    return messages;
+  }
+
+  return { renderConversation, lastRoundMessages };
 }

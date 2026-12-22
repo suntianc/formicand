@@ -1,6 +1,5 @@
 import { firstMainExchange } from "../runtime/main-message-edit.js";
 import type { ResolvedModelRole } from "../runtime/role-models.js";
-import { withFallbackModel } from "../kit/session/handoff-summary.js";
 import { writeSessionTitle } from "../runtime/session-title.js";
 import type { TaskLocation } from "./workspace-directory.js";
 
@@ -32,21 +31,8 @@ export function createSessionTitles(ports: {
       tried.delete(task.taskId);
       return;
     }
-    let utility: ResolvedModelRole | undefined;
-    try {
-      utility = ports.utilityModel();
-    } catch (error) {
-      console.warn(
-        "[Formicand] The utility model is unusable; using the conversation's model:",
-        error instanceof Error ? error.message : String(error)
-      );
-    }
-    const { roleCompletion } = await import("../runtime/role-completion.js");
-    const model = (selection: ResolvedModelRole) => ({
-      complete: roleCompletion(selection),
-      contextWindow: selection.profile.contextWindow
-    });
-    const { complete } = withFallbackModel(utility && model(utility), model(ports.mainModel(location)));
+    const { utilityCompletion } = await import("../runtime/role-completion.js");
+    const { complete } = utilityCompletion(ports.utilityModel, ports.mainModel(location));
     const title = await writeSessionTitle(exchange, complete);
     if (title) await ports.saveTitle(task.taskId, title);
   }

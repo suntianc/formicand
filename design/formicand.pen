@@ -46662,6 +46662,1730 @@
               ]
             }
           ]
+        },
+        {
+          "type": "variants",
+          "id": "Q57x1",
+          "x": 0,
+          "y": 7152,
+          "name": "提示词润色 · 上沿小黑蚁",
+          "context": "跟随输入框右上沿。中心距右边缘 34 px，前足压边 3 px。小蚁为 44 × 44 px 按钮，左侧容纳临时反馈。",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 1176,
+          "height": 151,
+          "fill": "$fc-base",
+          "cornerRadius": 18,
+          "layout": "none",
+          "reusable": {
+            "状态": [
+              "就绪",
+              "待输入",
+              "悬停",
+              "润色中",
+              "已润色",
+              "失败"
+            ]
+          },
+          "clip": true,
+          "children": [
+            {
+              "type": "text",
+              "id": "i9XCai",
+              "x": 25,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "待输入"
+            },
+            {
+              "type": "rectangle",
+              "id": "p2WVVI",
+              "x": 20,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "WBncH",
+              "x": 20,
+              "y": 62,
+              "name": "润色 · 待输入",
+              "context": "草稿为空时收起星光，不可触发。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "待输入"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "gEAnE",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "Y5npIN",
+                      "x": 4,
+                      "y": 20.75,
+                      "name": "小黑蚁 · 探出上沿",
+                      "opacity": 0.56,
+                      "width": 36,
+                      "height": 19.25,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          3.588785046728972,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v15h-116v-15l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        107
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "JJoBB",
+              "x": 217,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "就绪"
+            },
+            {
+              "type": "rectangle",
+              "id": "ivUFJ",
+              "x": 212,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "V5dc8",
+              "x": 212,
+              "y": 62,
+              "name": "润色 · 就绪",
+              "context": "有正文时点小蚁，直接润色当前草稿，保留附件，不发送。\n点击时由应用准备参考上下文，包含项目名称、技术栈、简要结构，以及最近一轮用户和 AI 对话中折叠规则外的正文。手动展开不计入，也不按滚动位置截取。\n文件信息只取本条草稿仍附带的上传文件名和用户明确 @ 引用的项目文件路径。二者可单独提供或同时提供。不从文件管理的打开或预览状态、历史附件列表补充文件，不自动读取文件正文。原有附件和 @ 引用随草稿保留。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "就绪"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "a9MztB",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "dtCMv",
+                      "x": 2.25,
+                      "y": 9,
+                      "name": "小黑蚁 · 探出上沿",
+                      "width": 39.5,
+                      "height": 31,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          2.6853146853146854,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v41l-12 9h-92l-12-9v-41l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        143
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "vabn0",
+                      "x": 8,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "JQs9s",
+                      "x": 29.5,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "DOGQG",
+                      "x": 32.18382352941177,
+                      "y": 6.968531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 11,
+                      "height": 11,
+                      "effect": [
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 2.3
+                        },
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 5.1
+                        }
+                      ],
+                      "stroke": "$fc-polish-rim",
+                      "strokeWidth": 0.48,
+                      "strokeLinejoin": "round",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 142,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "$fc-polish-shade",
+                            "position": 0
+                          },
+                          {
+                            "color": "$fc-polish-core",
+                            "position": 0.28
+                          },
+                          {
+                            "color": "$fc-polish-mid",
+                            "position": 0.49
+                          },
+                          {
+                            "color": "$fc-polish-shine",
+                            "position": 0.71
+                          },
+                          {
+                            "color": "$fc-polish-tip",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "lanK7",
+                      "x": 39.63382352941177,
+                      "y": 17.568531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 4.15,
+                      "height": 4.15,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$fc-polish-glow",
+                        "blur": 1.65
+                      },
+                      "fill": "$fc-polish-dust",
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "hdEew",
+              "x": 409,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "悬停"
+            },
+            {
+              "type": "rectangle",
+              "id": "GSTWZ",
+              "x": 404,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "rxXRy",
+              "x": 404,
+              "y": 62,
+              "name": "润色 · 悬停",
+              "context": "指针悬停或键盘聚焦时显示润色提示词，Enter 或空格触发。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "悬停"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ajNty",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "rQCZp",
+                      "x": 2,
+                      "y": 7,
+                      "name": "小黑蚁 · 探出上沿",
+                      "width": 40,
+                      "height": 33,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          2.6853146853146854,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v41l-12 9h-92l-12-9v-41l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        143
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "NIkmj",
+                      "x": 8,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "WUOqd",
+                      "x": 29.5,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "yO2xT",
+                      "x": 32.05735294117647,
+                      "y": 4.867307692307693,
+                      "name": "润色 · 星芒",
+                      "width": 11.65,
+                      "height": 11.65,
+                      "effect": [
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 2.3
+                        },
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 5.1
+                        }
+                      ],
+                      "stroke": "$fc-polish-rim",
+                      "strokeWidth": 0.48,
+                      "strokeLinejoin": "round",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 142,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "$fc-polish-shade",
+                            "position": 0
+                          },
+                          {
+                            "color": "$fc-polish-core",
+                            "position": 0.28
+                          },
+                          {
+                            "color": "$fc-polish-mid",
+                            "position": 0.49
+                          },
+                          {
+                            "color": "$fc-polish-shine",
+                            "position": 0.71
+                          },
+                          {
+                            "color": "$fc-polish-tip",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "pMkJC",
+                      "x": 39.832352941176474,
+                      "y": 15.792307692307693,
+                      "name": "润色 · 星芒",
+                      "width": 4.15,
+                      "height": 4.15,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$fc-polish-glow",
+                        "blur": 1.65
+                      },
+                      "fill": "$fc-polish-dust",
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "K2uPo7",
+                  "x": 34,
+                  "y": 12,
+                  "name": "润色提示词 · 悬停提示",
+                  "context": "悬停或聚焦小蚁时显示，随焦点移开收起。",
+                  "height": 26,
+                  "gap": 4,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "uRhPt",
+                      "name": "提示文字",
+                      "fill": "$fc-sub",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "lineHeight": 1.4,
+                      "content": "润色提示词"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "r3cJc1",
+              "x": 601,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "润色中"
+            },
+            {
+              "type": "rectangle",
+              "id": "CrTvK",
+              "x": 596,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Q6II99",
+              "x": 596,
+              "y": 62,
+              "name": "润色 · 润色中",
+              "context": "原文保留，星芒轻闪。用户继续编辑时丢弃本次改写。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "润色中"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "mXsEm",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "rFw7W",
+                      "x": 2.25,
+                      "y": 11,
+                      "name": "小黑蚁 · 探出上沿",
+                      "width": 39.5,
+                      "height": 29,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          2.6853146853146854,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v41l-12 9h-92l-12-9v-41l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        143
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "vkLoF",
+                      "x": 8,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "xdRg6",
+                      "x": 29.5,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "h5NcLo",
+                      "x": 32.93382352941177,
+                      "y": 9.494755244755245,
+                      "name": "润色 · 星芒",
+                      "width": 9.5,
+                      "height": 9.5,
+                      "effect": [
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 2.3
+                        },
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 5.1
+                        }
+                      ],
+                      "stroke": "$fc-polish-rim",
+                      "strokeWidth": 0.48,
+                      "strokeLinejoin": "round",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 142,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "$fc-polish-shade",
+                            "position": 0
+                          },
+                          {
+                            "color": "$fc-polish-core",
+                            "position": 0.28
+                          },
+                          {
+                            "color": "$fc-polish-mid",
+                            "position": 0.49
+                          },
+                          {
+                            "color": "$fc-polish-shine",
+                            "position": 0.71
+                          },
+                          {
+                            "color": "$fc-polish-tip",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "VhKTz",
+                  "x": 38,
+                  "y": 12,
+                  "name": "润色中 · 原文保留",
+                  "height": 26,
+                  "cornerRadius": 9,
+                  "gap": 4,
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "Tfzz1",
+                      "name": "提示文字",
+                      "fill": "$fc-sub",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "lineHeight": 1.4,
+                      "content": "润色中"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "TeXhw",
+                      "name": "进度",
+                      "width": 16,
+                      "height": 10,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "t31Sdp",
+                          "x": 1,
+                          "y": 4,
+                          "name": "进度点",
+                          "width": 2.8,
+                          "height": 2.8,
+                          "fill": "$fc-sub"
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "gUoVa",
+                          "x": 6.3,
+                          "y": 4,
+                          "name": "进度点",
+                          "opacity": 0.56,
+                          "width": 2.8,
+                          "height": 2.8,
+                          "fill": "$fc-sub"
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "U776P",
+                          "x": 11.6,
+                          "y": 4,
+                          "name": "进度点",
+                          "opacity": 0.27,
+                          "width": 2.8,
+                          "height": 2.8,
+                          "fill": "$fc-sub"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "qECmd",
+              "x": 793,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "已润色"
+            },
+            {
+              "type": "rectangle",
+              "id": "rw5FV",
+              "x": 788,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "i0E3Q",
+              "x": 788,
+              "y": 62,
+              "name": "润色 · 已润色",
+              "context": "润色结果原位写回，仍可编辑。撤销可恢复原文，继续编辑后收起按钮。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "已润色"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "XcndU",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "Nl4JK",
+                      "x": 2.25,
+                      "y": 9,
+                      "name": "小黑蚁 · 探出上沿",
+                      "width": 39.5,
+                      "height": 31,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          2.6853146853146854,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v41l-12 9h-92l-12-9v-41l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        143
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "YUd7D",
+                      "x": 8,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "jczRM",
+                      "x": 29.5,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "khoJm",
+                      "x": 32.18382352941177,
+                      "y": 6.968531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 11,
+                      "height": 11,
+                      "effect": [
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 2.3
+                        },
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 5.1
+                        }
+                      ],
+                      "stroke": "$fc-polish-rim",
+                      "strokeWidth": 0.48,
+                      "strokeLinejoin": "round",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 142,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "$fc-polish-shade",
+                            "position": 0
+                          },
+                          {
+                            "color": "$fc-polish-core",
+                            "position": 0.28
+                          },
+                          {
+                            "color": "$fc-polish-mid",
+                            "position": 0.49
+                          },
+                          {
+                            "color": "$fc-polish-shine",
+                            "position": 0.71
+                          },
+                          {
+                            "color": "$fc-polish-tip",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "AG1kW",
+                      "x": 39.63382352941177,
+                      "y": 17.568531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 4.15,
+                      "height": 4.15,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$fc-polish-glow",
+                        "blur": 1.65
+                      },
+                      "fill": "$fc-polish-dust",
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "EgOvm",
+                  "x": 29,
+                  "y": 12,
+                  "name": "恢复润色前的草稿",
+                  "context": "点击箭头或文字均恢复原稿，保留整行可点击范围。",
+                  "height": 26,
+                  "gap": 4,
+                  "padding": [
+                    0,
+                    9,
+                    0,
+                    10
+                  ],
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "M4bgr",
+                      "name": "撤销",
+                      "width": 13,
+                      "height": 13,
+                      "stroke": "$fc-sub",
+                      "strokeWidth": 1.4,
+                      "strokeLinecap": "round",
+                      "strokeLinejoin": "round",
+                      "geometry": "M3.5 12h9.8q7.2 0 7.2 8.3m-11.5-13.8l-5.5 5.5 5.5 5.5",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "cbbVD",
+                      "name": "提示文字",
+                      "fill": "$fc-sub",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "lineHeight": 1.4,
+                      "content": "撤销润色"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "X0P9mt",
+              "x": 985,
+              "y": 18,
+              "name": "状态名称",
+              "fill": "$fc-sub",
+              "fontFamily": "Noto Sans SC",
+              "fontSize": 12,
+              "fontWeight": "500",
+              "content": "失败"
+            },
+            {
+              "type": "rectangle",
+              "id": "A0nks4",
+              "x": 980,
+              "y": 102,
+              "name": "编辑框上沿",
+              "width": 176,
+              "height": 29,
+              "stroke": "$fc-edge",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$fc-up",
+              "cornerRadius": [
+                0,
+                24,
+                0,
+                0
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "bgrZE",
+              "x": 980,
+              "y": 62,
+              "name": "润色 · 失败",
+              "context": "保留草稿，再点小蚁或点重试。",
+              "width": 164,
+              "height": 44,
+              "reusable": {
+                "状态": "失败"
+              },
+              "layout": "none",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Po04I",
+                  "x": 120,
+                  "y": 0,
+                  "name": "润色提示词",
+                  "context": "可点击区域 44 × 44 px",
+                  "width": 44,
+                  "height": 44,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "ZUmDe",
+                      "x": 2.25,
+                      "y": 9,
+                      "name": "小黑蚁 · 探出上沿",
+                      "width": 39.5,
+                      "height": 31,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "assets/agents/rail-ant.png",
+                        "mode": "stretch",
+                        "transform": [
+                          1.8823529411764706,
+                          0,
+                          0,
+                          2.6853146853146854,
+                          -0.4411764705882353,
+                          0
+                        ]
+                      },
+                      "geometry": "M0 0h204v69l-44 23v41l-12 9h-92l-12-9v-41l-44-23z",
+                      "viewBox": [
+                        0,
+                        0,
+                        204,
+                        143
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "POZK2",
+                      "x": 8,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ouvD2",
+                      "x": 29.5,
+                      "y": 37.4,
+                      "name": "搭在边缘的前足",
+                      "width": 6.5,
+                      "height": 5.6,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#00000070",
+                        "offset": {
+                          "x": 0,
+                          "y": 1
+                        },
+                        "blur": 1.5
+                      },
+                      "stroke": "#09090c",
+                      "strokeWidth": 0.55,
+                      "strokeAlignment": "outer",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 0,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#0e0f11",
+                            "position": 0
+                          },
+                          {
+                            "color": "#16181c",
+                            "position": 0.5
+                          },
+                          {
+                            "color": "#3d4147",
+                            "position": 0.77
+                          },
+                          {
+                            "color": "#90959c",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": [
+                        3.2,
+                        3.2,
+                        2.3,
+                        2.3
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "wZ5Lf",
+                      "x": 32.18382352941177,
+                      "y": 6.968531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 11,
+                      "height": 11,
+                      "effect": [
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 2.3
+                        },
+                        {
+                          "type": "shadow",
+                          "shadowType": "outer",
+                          "color": "$fc-polish-glow",
+                          "blur": 5.1
+                        }
+                      ],
+                      "stroke": "$fc-polish-rim",
+                      "strokeWidth": 0.48,
+                      "strokeLinejoin": "round",
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 142,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "$fc-polish-shade",
+                            "position": 0
+                          },
+                          {
+                            "color": "$fc-polish-core",
+                            "position": 0.28
+                          },
+                          {
+                            "color": "$fc-polish-mid",
+                            "position": 0.49
+                          },
+                          {
+                            "color": "$fc-polish-shine",
+                            "position": 0.71
+                          },
+                          {
+                            "color": "$fc-polish-tip",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    },
+                    {
+                      "type": "path",
+                      "id": "i18f6",
+                      "x": 39.63382352941177,
+                      "y": 17.568531468531468,
+                      "name": "润色 · 星芒",
+                      "width": 4.15,
+                      "height": 4.15,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$fc-polish-glow",
+                        "blur": 1.65
+                      },
+                      "fill": "$fc-polish-dust",
+                      "geometry": "M11.13 1.08q0.87-2.12 1.74 0c1.63 7.18 2.87 8.42 10.05 10.05q2.12 0.87 0 1.74c-7.18 1.63-8.42 2.87-10.05 10.05q-0.87 2.12-1.74 0c-1.63-7.18-2.87-8.42-10.05-10.05q-2.12-0.87 0-1.74c7.18-1.63 8.42-2.87 10.05-10.05z",
+                      "viewBox": [
+                        0,
+                        0,
+                        24,
+                        24
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "SOAxs",
+                  "x": 9,
+                  "y": 12,
+                  "name": "重试润色",
+                  "height": 26,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#00000012",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    },
+                    "blur": 4
+                  },
+                  "stroke": "$fc-edge",
+                  "strokeWidth": 0.8,
+                  "strokeAlignment": "inner",
+                  "fill": "$fc-up",
+                  "cornerRadius": 9,
+                  "gap": 4,
+                  "padding": [
+                    0,
+                    9
+                  ],
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "LmIXJ",
+                      "name": "提示文字",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "lineHeight": 1.4,
+                      "content": "润色失败，重试"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -77507,6 +79231,2138 @@
                   }
                 }
               }
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "f5bdyF",
+          "x": 0,
+          "y": 11100,
+          "name": "提示词润色 · 小黑蚁（日间）",
+          "context": "按截图还原。焦点在草稿时小蚁在输入框右上方探出，点一次原位润色，不自动发送。",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 838,
+          "height": 267,
+          "fill": "$fc-base",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "qKa8D",
+              "x": 39,
+              "y": 0,
+              "name": "上条回复 · 运行记录",
+              "width": 744,
+              "height": 62,
+              "stroke": "$fc-rule",
+              "strokeWidth": {
+                "right": 1,
+                "bottom": 1,
+                "left": 1
+              },
+              "strokeAlignment": "inner",
+              "fill": "$fc-card",
+              "cornerRadius": [
+                0,
+                0,
+                14,
+                14
+              ],
+              "layout": "none",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "CFHDQ",
+                  "x": 15,
+                  "y": 0,
+                  "name": "时间戳",
+                  "fill": "#38393B",
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": -1.05,
+                  "lineHeight": 1.17,
+                  "content": "21:14:53"
+                },
+                {
+                  "type": "text",
+                  "id": "fHAL2",
+                  "x": 87,
+                  "y": 0,
+                  "name": "运行日志",
+                  "fill": "#38393B",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": 0.52,
+                  "lineHeight": 1.17,
+                  "content": "③ 已运行 40 秒"
+                },
+                {
+                  "type": "text",
+                  "id": "F4M5qz",
+                  "x": 15,
+                  "y": 26,
+                  "name": "时间戳",
+                  "fill": "#38393B",
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": -1.05,
+                  "lineHeight": 1.17,
+                  "content": "21:15:13"
+                },
+                {
+                  "type": "text",
+                  "id": "vOzro",
+                  "x": 87,
+                  "y": 26,
+                  "name": "运行日志",
+                  "fill": "#38393B",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": 0.52,
+                  "lineHeight": 1.17,
+                  "content": "④ 已运行 60 秒，正常退出"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "T0Qid",
+              "x": 40,
+              "y": 89,
+              "name": "回复操作 · 复制与 Fork",
+              "gap": 22,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "L8fau",
+                  "name": "复制",
+                  "width": 16,
+                  "height": 16,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "KgVHF",
+                      "x": 0,
+                      "y": 0,
+                      "name": "后一页",
+                      "opacity": 0.5,
+                      "width": 16,
+                      "height": 16,
+                      "fill": "$fc-mut",
+                      "geometry": "M3.8 0.9h4.9q2.7 0 2.8 2.75h-4.85q-3.1 0-3.1 3.05v4.9q-2.7 0-2.7-2.75v-5.01q0-2.94 2.95-2.94z",
+                      "viewBox": [
+                        0,
+                        0,
+                        16,
+                        16
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Aragp",
+                      "x": 5,
+                      "y": 5,
+                      "name": "前一页",
+                      "width": 10,
+                      "height": 10,
+                      "fill": "$fc-mut",
+                      "cornerRadius": 2.7
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rbZjW",
+                  "name": "Fork",
+                  "gap": 5,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "XGfn5",
+                      "name": "分叉",
+                      "width": 15,
+                      "height": 15,
+                      "fill": "$fc-mut",
+                      "geometry": "M1.3 2.35a2.05 2.05 0 1 1 4.1 0 2.05 2.05 0 1 1-4.1 0m8.45 1.05a2.55 2.55 0 1 1 5.1 0 2.55 2.55 0 1 1-5.1 0m-9.2 9.85a2.72 2.72 0 1 1 5.44 0 2.72 2.72 0 1 1-5.44 0m1.83-9.25h1.8v4c2.37-1.85 6.77-0.6 7.19-2.96l1.76 0.45c-0.67 4.24-7.85 1.79-9.06 6.07l-1.71 0.02z",
+                      "viewBox": [
+                        0,
+                        0,
+                        16,
+                        16
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "SnFsJ",
+                      "name": "Fork",
+                      "fill": "$fc-mut",
+                      "fontFamily": "Inter",
+                      "fontSize": 12,
+                      "fontWeight": "400",
+                      "content": "Fork"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "L7JOj",
+              "x": 39,
+              "y": 123,
+              "name": "工作输入框 · 就绪",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "hTpDB",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 57.2,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13,
+                      "name": "当前模型"
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "L4CL3",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "yvEKs",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "yjaKI",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "W83HSo",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 就绪",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "就绪"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "A5xMY",
+          "x": 918,
+          "y": 11100,
+          "name": "提示词润色 · 小黑蚁（夜间）",
+          "context": "按截图还原。焦点在草稿时小蚁在输入框右上方探出，点一次原位润色，不自动发送。",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 838,
+          "height": 267,
+          "fill": "$fc-base",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "zisjo",
+              "x": 39,
+              "y": 0,
+              "name": "上条回复 · 运行记录",
+              "width": 744,
+              "height": 62,
+              "stroke": "$fc-rule",
+              "strokeWidth": {
+                "right": 1,
+                "bottom": 1,
+                "left": 1
+              },
+              "strokeAlignment": "inner",
+              "fill": "$fc-card",
+              "cornerRadius": [
+                0,
+                0,
+                14,
+                14
+              ],
+              "layout": "none",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "x8iSU",
+                  "x": 15,
+                  "y": 0,
+                  "name": "时间戳",
+                  "fill": "#DADAD9",
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": -1.05,
+                  "lineHeight": 1.17,
+                  "content": "21:14:53"
+                },
+                {
+                  "type": "text",
+                  "id": "X7rCW0",
+                  "x": 87,
+                  "y": 0,
+                  "name": "运行日志",
+                  "fill": "#DADAD9",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": 0.52,
+                  "lineHeight": 1.17,
+                  "content": "③ 已运行 40 秒"
+                },
+                {
+                  "type": "text",
+                  "id": "DUEG4",
+                  "x": 15,
+                  "y": 26,
+                  "name": "时间戳",
+                  "fill": "#DADAD9",
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": -1.05,
+                  "lineHeight": 1.17,
+                  "content": "21:15:13"
+                },
+                {
+                  "type": "text",
+                  "id": "cF0QR",
+                  "x": 87,
+                  "y": 26,
+                  "name": "运行日志",
+                  "fill": "#DADAD9",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 15,
+                  "fontWeight": "400",
+                  "letterSpacing": 0.52,
+                  "lineHeight": 1.17,
+                  "content": "④ 已运行 60 秒，正常退出"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "cqgJN",
+              "x": 40,
+              "y": 89,
+              "name": "回复操作 · 复制与 Fork",
+              "gap": 22,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "WOYGU",
+                  "name": "复制",
+                  "width": 16,
+                  "height": 16,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "xmMmb",
+                      "x": 0,
+                      "y": 0,
+                      "name": "后一页",
+                      "opacity": 0.5,
+                      "width": 16,
+                      "height": 16,
+                      "fill": "$fc-mut",
+                      "geometry": "M3.8 0.9h4.9q2.7 0 2.8 2.75h-4.85q-3.1 0-3.1 3.05v4.9q-2.7 0-2.7-2.75v-5.01q0-2.94 2.95-2.94z",
+                      "viewBox": [
+                        0,
+                        0,
+                        16,
+                        16
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "IU2aW",
+                      "x": 5,
+                      "y": 5,
+                      "name": "前一页",
+                      "width": 10,
+                      "height": 10,
+                      "fill": "$fc-mut",
+                      "cornerRadius": 2.7
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gqnwN",
+                  "name": "Fork",
+                  "gap": 5,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "path",
+                      "id": "lgiVn",
+                      "name": "分叉",
+                      "width": 15,
+                      "height": 15,
+                      "fill": "$fc-mut",
+                      "geometry": "M1.3 2.35a2.05 2.05 0 1 1 4.1 0 2.05 2.05 0 1 1-4.1 0m8.45 1.05a2.55 2.55 0 1 1 5.1 0 2.55 2.55 0 1 1-5.1 0m-9.2 9.85a2.72 2.72 0 1 1 5.44 0 2.72 2.72 0 1 1-5.44 0m1.83-9.25h1.8v4c2.37-1.85 6.77-0.6 7.19-2.96l1.76 0.45c-0.67 4.24-7.85 1.79-9.06 6.07l-1.71 0.02z",
+                      "viewBox": [
+                        0,
+                        0,
+                        16,
+                        16
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "QEwIO",
+                      "name": "Fork",
+                      "fill": "$fc-mut",
+                      "fontFamily": "Inter",
+                      "fontSize": 12,
+                      "fontWeight": "400",
+                      "content": "Fork"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "RcKnk",
+              "x": 39,
+              "y": 123,
+              "name": "工作输入框 · 就绪",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "Y1nJzE",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 57.2,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13,
+                      "name": "当前模型"
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "Uzpwe",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "B3fGo",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "IZZjC",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "wpUIZ",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 就绪",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "就绪"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "u6Y7c5",
+          "x": 1836,
+          "y": 11100,
+          "name": "提示词润色 · 黑金星芒与夜间微光",
+          "context": "日间用黑金渐变、金边与暖金微光。夜间主星暖白，副星淡金。实际控件的局部特写。",
+          "width": 328,
+          "height": 100,
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "rNQFM",
+              "x": 0,
+              "y": 0,
+              "name": "日间 · 黑金",
+              "theme": {
+                "mode": "light"
+              },
+              "width": 164,
+              "height": 100,
+              "fill": "$fc-base",
+              "layout": "none",
+              "clip": true,
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "ao8Pe",
+                  "x": 0,
+                  "y": 69,
+                  "name": "工作输入框 · 右上沿",
+                  "width": 116,
+                  "height": 31,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#0000001a",
+                    "offset": {
+                      "x": 0,
+                      "y": 5
+                    },
+                    "blur": 18
+                  },
+                  "stroke": "$fc-edge",
+                  "strokeWidth": {
+                    "top": 1,
+                    "right": 1
+                  },
+                  "strokeAlignment": "inner",
+                  "fill": {
+                    "type": "gradient",
+                    "gradientType": "linear",
+                    "enabled": true,
+                    "rotation": 0,
+                    "size": {
+                      "height": 1
+                    },
+                    "colors": [
+                      {
+                        "color": "$fc-card",
+                        "position": 0
+                      },
+                      {
+                        "color": "$fc-up",
+                        "position": 1
+                      }
+                    ]
+                  },
+                  "cornerRadius": [
+                    0,
+                    24,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "id": "IzDwm",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "触角星光",
+                  "x": 0,
+                  "y": 29,
+                  "variant": {
+                    "状态": "就绪"
+                  },
+                  "descendants": {
+                    "a9MztB": {
+                      "x": 60
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "g3mcAK",
+              "x": 164,
+              "y": 0,
+              "name": "夜间 · 暖白",
+              "theme": {
+                "mode": "dark"
+              },
+              "width": 164,
+              "height": 100,
+              "fill": "$fc-base",
+              "layout": "none",
+              "clip": true,
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "ezCXT",
+                  "x": 0,
+                  "y": 69,
+                  "name": "工作输入框 · 右上沿",
+                  "width": 116,
+                  "height": 31,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#0000001a",
+                    "offset": {
+                      "x": 0,
+                      "y": 5
+                    },
+                    "blur": 18
+                  },
+                  "stroke": "$fc-edge",
+                  "strokeWidth": {
+                    "top": 1,
+                    "right": 1
+                  },
+                  "strokeAlignment": "inner",
+                  "fill": {
+                    "type": "gradient",
+                    "gradientType": "linear",
+                    "enabled": true,
+                    "rotation": 0,
+                    "size": {
+                      "height": 1
+                    },
+                    "colors": [
+                      {
+                        "color": "$fc-card",
+                        "position": 0
+                      },
+                      {
+                        "color": "$fc-up",
+                        "position": 1
+                      }
+                    ]
+                  },
+                  "cornerRadius": [
+                    0,
+                    24,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "id": "Dyk1y",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "触角星光",
+                  "x": 0,
+                  "y": 29,
+                  "variant": {
+                    "状态": "就绪"
+                  },
+                  "descendants": {
+                    "a9MztB": {
+                      "x": 60
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "ywrZ5",
+          "x": 0,
+          "y": 11447,
+          "name": "提示词润色 · 一键改写（日间）",
+          "context": "空白时安静收起，输入后鼠标悬停或键盘聚焦显示提示。点击小蚁后自动润色，写回草稿，可撤销。",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 838,
+          "height": 710,
+          "fill": "$fc-base",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "b3HyvC",
+              "x": 39,
+              "y": 18,
+              "name": "工作输入框 · 待输入",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "G3qZ6",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "描述任务，或添加后续要求…",
+                      "fill": "$fc-mut",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "cDIp8",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "wHgcC",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "itN20",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "kRSnv",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 待输入",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "待输入"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "slU3M",
+              "x": 39,
+              "y": 175,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "z8nS5B",
+              "x": 39,
+              "y": 185,
+              "name": "工作输入框 · 悬停",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "YPsI2",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "nASA6",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "a6s3V",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "j1xJxW",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "w4Okc",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 悬停",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "悬停"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "pFb2G",
+              "x": 39,
+              "y": 342,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "loPAu",
+              "x": 39,
+              "y": 352,
+              "name": "工作输入框 · 润色中",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "GEsVV",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "O7d1w",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "lvsfX",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "VDff1",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "d7JsS",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 润色中",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "润色中"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "sY3aB",
+              "x": 39,
+              "y": 509,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "EdY1I",
+              "x": 39,
+              "y": 519,
+              "name": "工作输入框 · 已润色",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 157,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "bcjSM",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 117,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "请保持代码不变，连续运行这个脚本 3 次，每次 60 秒。\n逐次记录实际耗时和退出状态。",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 72,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 79.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 88,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 79,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 83.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 72,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "tX72e",
+                  "x": 27,
+                  "y": 120,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "IY6WV",
+                  "x": 502,
+                  "y": 122,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "c6rjL",
+                  "x": 707,
+                  "y": 120,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "v00tEo",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 已润色",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "已润色"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "DjJeL",
+          "x": 918,
+          "y": 11447,
+          "name": "提示词润色 · 一键改写（夜间）",
+          "context": "空白时安静收起，输入后鼠标悬停或键盘聚焦显示提示。点击小蚁后自动润色，写回草稿，可撤销。",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 838,
+          "height": 710,
+          "fill": "$fc-base",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "GJmOd",
+              "x": 39,
+              "y": 18,
+              "name": "工作输入框 · 待输入",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "NZSw0",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "描述任务，或添加后续要求…",
+                      "fill": "$fc-mut",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "rsM2n",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "H9fcT",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "Y1CvR9",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "cjT12",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 待输入",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "待输入"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "JRv7Y",
+              "x": 39,
+              "y": 175,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "gW4g5",
+              "x": 39,
+              "y": 185,
+              "name": "工作输入框 · 悬停",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "nhe7g",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "Iigpc",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "MWTz0",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "ZpU7O",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "gdjzk",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 悬停",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "悬停"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "u7QqiQ",
+              "x": 39,
+              "y": 342,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "DkynI",
+              "x": 39,
+              "y": 352,
+              "name": "工作输入框 · 润色中",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 134,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "ie5x5",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 94,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "这个脚本再跑 3 次，每次都跑 60 秒，记录耗时和退出状态，别改代码",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 56.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 65,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 56,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 60.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 49,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "Ap4n9",
+                  "x": 27,
+                  "y": 97,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "XoLeJ",
+                  "x": 502,
+                  "y": 99,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "tMHRM",
+                  "x": 707,
+                  "y": 97,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "Xa126",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 润色中",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "润色中"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "nNfwK",
+              "x": 39,
+              "y": 509,
+              "name": "场景分隔",
+              "opacity": 0.74,
+              "width": 744,
+              "height": 1,
+              "fill": "$fc-rule"
+            },
+            {
+              "type": "frame",
+              "id": "zrlyA",
+              "x": 39,
+              "y": 519,
+              "name": "工作输入框 · 已润色",
+              "context": "润色只改变编辑框里的草稿。用户仍然用右下角发送按钮发送消息。",
+              "width": 744,
+              "height": 157,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "F0XWwW",
+                  "type": "ref",
+                  "ref": "vZfpb",
+                  "name": "草稿与发送",
+                  "x": 0,
+                  "y": 40,
+                  "height": 117,
+                  "descendants": {
+                    "R9a7x": {
+                      "name": "输入内容",
+                      "y": 14.5,
+                      "content": "请保持代码不变，连续运行这个脚本 3 次，每次 60 秒。\n逐次记录实际耗时和退出状态。",
+                      "fill": "$fc-ink",
+                      "fontWeight": "400",
+                      "lineHeight": 1.55
+                    },
+                    "vhcdT": {
+                      "x": 19,
+                      "y": 72,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "pKSoL": {
+                      "enabled": false
+                    },
+                    "UR5mt": {
+                      "enabled": false
+                    },
+                    "R5uhXM": {
+                      "x": 525,
+                      "y": 79.5,
+                      "content": "codex/gpt-6.2-sol",
+                      "fontFamily": "Inter",
+                      "fontWeight": "400",
+                      "fontSize": 13
+                    },
+                    "Q9mz0T": {
+                      "x": 644,
+                      "y": 88,
+                      "width": 1.7,
+                      "height": 1.7
+                    },
+                    "LzgqJ": {
+                      "x": 651,
+                      "y": 79,
+                      "fontWeight": "400",
+                      "fill": "$fc-mut"
+                    },
+                    "riGDv": {
+                      "x": 668,
+                      "y": 83.3,
+                      "width": 13,
+                      "height": 13,
+                      "opacity": 0.68
+                    },
+                    "lXLeN": {
+                      "x": 699,
+                      "y": 72,
+                      "width": 34,
+                      "height": 34
+                    },
+                    "d5kaV": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "path",
+                  "id": "i6M8EF",
+                  "x": 27,
+                  "y": 120,
+                  "name": "添加附件",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-sub",
+                  "strokeWidth": 2.3,
+                  "strokeLinecap": "round",
+                  "geometry": "M2.5 9h13m-6.5-6.5v13",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "MsOfC",
+                  "x": 502,
+                  "y": 122,
+                  "name": "模型供应商 · Magpie",
+                  "width": 16,
+                  "height": 16,
+                  "fill": "$fc-ink",
+                  "fillRule": "evenodd",
+                  "geometry": "M3 15l6 1 12 11 0 2 2 1 9 20 3 2 0 2 3 3 2 0 1 2 5 1 0 1 3-1 1-2 2 0 1-2 2 0 5-5 2 0 9-9 0-2 2-1 6-13 10-7 12 0 0 1 5 1 1 2 2 0 4 4 4 0 0 1 4 0 0 1 5 1 2 3-14 2-5 4 0 3-1 0 1 7 1 0 0 2 3 4 0 3 1 0 1 14-1 0 0 6-1 0-1 6-1 0-4 10-3 2 0 2-7 7-2 0-1 2-2 0-1 2-3 0-2 2-7 1 0 1-14 0 0-1-4 0-2-2-7-2-6-6-2 0-2-3-2 0-2-3-7-2 0-1-5 0 0-2 4-3-8 2 2-5 4-4 0-2 7-6 0-2-5 4-1-3-2-1 0-2-2-1 0-2-5-5-2 0-1-2-5-2-4-4-2 0-3-3 0-2-2-1-1-6 4 1 4 4 2 0-8-8-1-5-1 0 0-6 2 0 7 7 0-2-3-2 0-2-2-1-1-5-1 0 0-6z m97 12l-1 0 0 2 2 0 0-2z m-88 9l-1 0 0 2 6 5 0-2z m-1 10l-1 1 3 1z m66 2l-11 3 0 1-4 1-1 2-2 0-2 3-2 0-8 8 0 2-3 2-1 3 4 0 3-2 5 0 3-2 8-1 0-1 9-2 0-1 6-2 1-2 2 0 4-5-1-6z m-61 2l-1 1 2 0z m73 8l-1 0 0 3-3 4-1 4-2 1 0 2-5 5-2 0-2 3-7 3-1 2-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0 0 1-2 0-6 4 0 5 6 7 2 0 3 3 6 1 0 1 16 0 0-1 4 0 0-1 7-2 1-2 5-2 6-6 0-2 2-1 0-2 2-1 0-2 2-2 0-3 2-3 0-6-4 0 0-1-3 0 0-1-3 0-1-2-2 0-6-6z m-58 29l-1 1 3 0 0-1z",
+                  "viewBox": [
+                    0,
+                    0,
+                    128,
+                    128
+                  ]
+                },
+                {
+                  "type": "path",
+                  "id": "W3UpC",
+                  "x": 707,
+                  "y": 120,
+                  "name": "发送",
+                  "width": 18,
+                  "height": 18,
+                  "stroke": "$fc-inverse",
+                  "strokeWidth": 2,
+                  "strokeLinecap": "round",
+                  "strokeLinejoin": "round",
+                  "geometry": "M9 14.9v-11.6m-4.9 5.2l4.9-5.1 4.9 5.1",
+                  "viewBox": [
+                    0,
+                    0,
+                    18,
+                    18
+                  ]
+                },
+                {
+                  "id": "XieEU",
+                  "type": "ref",
+                  "ref": "Q57x1",
+                  "name": "小黑蚁 · 已润色",
+                  "x": 568,
+                  "y": 0,
+                  "variant": {
+                    "状态": "已润色"
+                  }
+                }
+              ]
             }
           ]
         }
@@ -289534,6 +293390,142 @@
         },
         {
           "value": "#00000014",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-shade": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFE5B1",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#563917",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-core": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFF7DE",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#27211D",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-mid": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFFFFF",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#89622A",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-shine": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFFBF1",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#FFDC85",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-tip": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFE5B9",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#A86D23",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-rim": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFF0CD",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#D89939",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-glow": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFDF985F",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#F4AD3190",
+          "theme": {
+            "mode": "light"
+          }
+        }
+      ]
+    },
+    "fc-polish-dust": {
+      "type": "color",
+      "value": [
+        {
+          "value": "#FFE8B2",
+          "theme": {
+            "mode": "dark"
+          }
+        },
+        {
+          "value": "#D8972D",
           "theme": {
             "mode": "light"
           }

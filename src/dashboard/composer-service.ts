@@ -10,6 +10,7 @@ import type { SkillSummary } from "../kit/skills/skill-catalog.js";
 import { parseSkillFrontmatter } from "../kit/skill-frontmatter.js";
 import { agentLocations, availableAgents } from "../runtime/agent-definitions.js";
 import { createProjectFileIndex, type ProjectFileIndex } from "../workspace/project-file-index.js";
+import { createPromptPolisher, type PolishOptions } from "./prompt-polish.js";
 
 export { fuzzyScore } from "../workspace/project-file-index.js";
 
@@ -34,11 +35,9 @@ export interface ComposerResource {
   description?: string;
 }
 
-export interface ComposerServiceOptions {
-  harnessRoot: string;
+export interface ComposerServiceOptions extends PolishOptions {
   home: string;
   userHome: string;
-  projectForId(projectId: string): Promise<{ projectDirectory?: string } | null>;
   /** The shared listing of project files; one is made when absent. */
   fileIndex?: ProjectFileIndex;
 }
@@ -209,6 +208,8 @@ export function createComposerService(options: ComposerServiceOptions) {
   }
 
   return {
+    polish: createPromptPolisher(options, fileIndex),
+
     /** What the `/` menu offers for a project, or for no project. */
     async slash(projectId?: string) {
       const directory = await projectDirectory(projectId);

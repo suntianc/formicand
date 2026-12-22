@@ -12,8 +12,6 @@ import { HumanRequestStore } from "../runtime/human.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
 import { projectExecutionIsAlive } from "../workspace/project-execution.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
-import type { roleCompletion } from "../runtime/role-completion.js";
-import { withFallbackModel, type SummaryModel } from "../kit/session/handoff-summary.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { now, type TaskRecord } from "../domain/types.js";
 import { type RunServicePorts, type SerializeTask } from "./run-service-contracts.js";
@@ -73,20 +71,6 @@ export function createTaskRunControl({
   activeRunIds: Map<string, string>;
   prepareRunTransition: ReturnType<typeof createResidentMainSettlement>["prepareRunTransition"];
 }) {
-  /** The utility model for a summary; an unusable one leaves the summary to Main's. */
-  function utilitySummaryModel(completeRole: typeof roleCompletion): SummaryModel | undefined {
-    try {
-      const selection = resolveUtilityModel();
-      return (
-        selection && { complete: completeRole(selection), contextWindow: selection.profile.contextWindow }
-      );
-    } catch (error) {
-      console.warn(
-        "[Formicand] The utility model is unusable; using Main's:",
-        error instanceof Error ? error.message : String(error)
-      );
-    }
-  }
   /** `change` names what waits for the project to be idle, for the refusal. */
   function withIdleProjectTasks<T>(
     taskIds: string[],
@@ -216,7 +200,7 @@ export function createTaskRunControl({
         );
         const file = session.getSessionFile();
         const selection = resolveMainModel(conversationModelRequest(task));
-        const { roleCompletion } = await import("../runtime/role-completion.js");
+        const { utilityCompletion } = await import("../runtime/role-completion.js");
         const compacted = await compactStoredMainSession(
           session,
           {
@@ -227,10 +211,7 @@ export function createTaskRunControl({
               readWindowDevelopment && { readDevelopment: () => readWindowDevelopment(taskId) })
           },
           usage && file && usage.sessionFile === basename(file) ? usage.contextWindow : undefined,
-          withFallbackModel(utilitySummaryModel(roleCompletion), {
-            complete: roleCompletion(selection),
-            contextWindow: selection.profile.contextWindow
-          })
+          utilityCompletion(resolveUtilityModel, selection)
         );
         return compacted ? { queued: false } : { error: "发送第一条消息后可换窗口。" };
       })

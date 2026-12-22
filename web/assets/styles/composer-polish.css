@@ -1,0 +1,211 @@
+/* Keep the grip on the top hairline, clear of scrollback and live controls. */
+#conversation-pane:not(.is-new-session) > .composer-wrap {
+  padding-top: 34px;
+}
+html[data-theme] #composer-tray:has(#queued-messages:not([hidden])) {
+  padding-bottom: 62px;
+}
+html[data-theme] #composer-tray:has(#queued-messages[hidden]) .run-control {
+  margin-right: 152px;
+}
+html[data-theme] #human-questions:not([hidden]) {
+  border-bottom: 38px solid transparent;
+}
+@container (width < 560px) {
+  html[data-theme] #composer-tray:has(#queued-messages[hidden]) .run-control {
+    margin: 0 0 38px;
+  }
+}
+
+#composer-polish {
+  position: absolute;
+  top: -41px;
+  right: 11px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+  color: var(--color-text-2);
+  cursor: pointer;
+  font: 500 12px/18px var(--ui-font);
+  opacity: 1;
+}
+#composer-polish:disabled {
+  cursor: default;
+}
+#composer-polish:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.polish-caption {
+  position: absolute;
+  right: 100%;
+  top: 10px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding-right: 15px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast);
+}
+#composer-polish:is(
+    :enabled:hover,
+    :focus-visible,
+    [data-mode="busy"],
+    [data-mode="undo"],
+    [data-mode="error"],
+    [data-mode="same"]
+  )
+  .polish-caption {
+  opacity: 1;
+  pointer-events: auto;
+}
+.polish-caption .ui-icon {
+  display: none;
+  width: 13px;
+  height: 13px;
+}
+#composer-polish[data-mode="undo"] .ui-icon {
+  display: block;
+}
+#composer-polish[data-mode="undo"]:hover .polish-caption {
+  color: var(--color-text);
+}
+.polish-ant {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.polish-head {
+  position: absolute;
+  width: 39.5px;
+  height: 31px;
+  left: 2.25px;
+  bottom: 4px;
+  background: url("../brand/polish-ant.png") center top / 188.2353% 268.5315% no-repeat;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 48.25%,
+    78.4% 64%,
+    78.4% 93%,
+    72.55% 100%,
+    27.45% 100%,
+    21.57% 93%,
+    21.57% 64%,
+    0 48.25%
+  );
+}
+.polish-ant::before,
+.polish-ant::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 8px;
+  top: 37.4px;
+  width: 6.5px;
+  height: 5.6px;
+  border-radius: 3.2px 3.2px 2.3px 2.3px;
+  background: linear-gradient(#90959c, #3d4147 23%, #16181c 50%, #0e0f11);
+  box-shadow:
+    0 0 0 0.55px #09090c,
+    0 1px 1.5px #0007;
+}
+.polish-ant::after {
+  left: 29.5px;
+}
+.polish-star,
+.polish-spark {
+  position: absolute;
+  overflow: visible;
+  filter: drop-shadow(0 0 1.15px #f4ad3190) drop-shadow(0 0 2.55px #f4ad3190);
+  transition: transform var(--motion-fast);
+}
+.polish-star {
+  top: 7px;
+  left: 32.18px;
+  width: 11px;
+  height: 11px;
+  fill: url("#polish-gold");
+  stroke: #d89939;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.polish-spark {
+  top: 17.55px;
+  left: 39.63px;
+  width: 4.15px;
+  height: 4.15px;
+  fill: #d8972d;
+}
+html[data-theme="dark"] .polish-star {
+  fill: #fffdf3;
+  stroke: #fff0cd;
+  filter: drop-shadow(0 0 1.15px #ffdf9890) drop-shadow(0 0 2.55px #ffdf985f);
+}
+html[data-theme="dark"] .polish-spark {
+  fill: #ffe8b2;
+}
+#composer-polish:enabled:is(:hover, :focus-visible) .polish-star {
+  transform: scale(1.1);
+}
+#composer-polish[data-mode="busy"] .polish-star {
+  transform: scale(0.82);
+}
+#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-head {
+  left: 4px;
+  width: 36px;
+  height: 19.25px;
+  background-size: 188.2353% 358.8785%;
+  clip-path: polygon(0 0, 100% 0, 100% 64.5%, 78.4% 86%, 78.4% 100%, 21.57% 100%, 21.57% 86%, 0 64.5%);
+  opacity: 0.56;
+}
+#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-ant::before,
+#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-ant::after,
+#composer-polish:is([data-mode="rest"], :not([data-mode])) svg,
+#composer-polish[data-mode="busy"] .polish-spark {
+  display: none;
+}
+.polish-dots {
+  display: none;
+  gap: 2.5px;
+  margin-left: 2px;
+}
+#composer-polish[data-mode="busy"] .polish-dots {
+  display: flex;
+}
+.polish-dots i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.polish-dots i:nth-child(2) {
+  opacity: 0.6;
+  animation-delay: 0.16s;
+}
+.polish-dots i:nth-child(3) {
+  opacity: 0.3;
+  animation-delay: 0.32s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .polish-dots i {
+    animation: polish-dot 1.15s ease-in-out infinite;
+  }
+}
+@keyframes polish-dot {
+  0%,
+  65%,
+  100% {
+    opacity: 0.28;
+  }
+  28% {
+    opacity: 1;
+  }
+}

@@ -108,6 +108,8 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用。[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送、创建会话和运行中插入消息时，先用发送时的文字和已上传附件显示消息。[会话详情](../web/assets/controllers/session-catalog.js) 返回后，按消息 ID 或上传 ID 同步正式消息。[消息视图](../web/assets/controllers/conversation-rounds.js) 复用已加载的缩略图。下一条草稿独立保存，请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
+[润色控制器](../web/assets/controllers/composer-polish.js) 从最后一轮默认展示的正文取上下文，复用输入框的引用和编辑逻辑。[润色服务](../src/dashboard/prompt-polish.ts) 按项目 ID 取目录，[项目概况](../src/workspace/project-overview.ts) 复用 `@` 文件索引，从项目根目录和引用所在子项目的清单中提取技术名称和简要结构。[润色提示词](../.pi/prompts/formicand-prompt-polish.md) 与草稿分开发给模型，不创建 Task 或 Run。
+
 工作页输入框下面一行只放两样：左边是 Maestro 还在运行的[后台任务](../web/assets/controllers/background-jobs.js)，写「后台任务」和一条命令，命令占固定宽度；有几条就每条停 4 秒轮流换，比宽度长的先停 1.5 秒、每秒 40 像素移到末尾、再停 1.5 秒；减少动态效果时不动，长命令用省略号，悬停看全部命令；页面隐藏时停下。右边是上下文用量（[工作视图](../web/assets/controllers/work-view.js)），悬停看第几个窗口和已用 token 数。命令来自任务详情的 `jobs[].command`，随详情刷新。设计稿在 `design/formicand.pen` 的「后台脚本」页。
 
 工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。
@@ -316,7 +318,7 @@ Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding
 
 **后台任务结束会叫醒 Maestro。** 用 `start_job` 开的后台任务一结束，就有一条 `job.finished` 消息进 Maestro 的收件箱，带退出码和日志末尾（[结束报告](../src/runtime/job-notices.ts)）。开任务的 Maestro 在任务结束时立刻写；任务比开它的进程活得久时，同一 Run 的新 Maestro 在还有任务运行时每 2 秒看一次；结束时没有 Maestro 在跑的，由守护补写，这条消息再把 Maestro 拉起来。后两种拿不到退出码，消息里会说明。
 
-**会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。[工作记录](../src/runtime/session-work.ts)从当前 Pi 分支重建消息、工作树和派单归属。在线换窗和[离线换窗](../src/runtime/main-message-edit.ts)共用[交接页](../src/runtime/session-handoff.ts)。接口已报超限时直接按持久记录交接。
+**会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。换窗摘要、新会话标题和提示词润色共用主机设置的辅助模型（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。[工作记录](../src/runtime/session-work.ts)从当前 Pi 分支重建消息、工作树和派单归属。在线换窗和[离线换窗](../src/runtime/main-message-edit.ts)共用[交接页](../src/runtime/session-handoff.ts)。接口已报超限时直接按持久记录交接。
 
 交接页优先保留当前工作的最初要求、最近更正和有修改记录的请求。未归属工作的消息从最新一条开始选取完整原文，按原顺序展示。超出预算时列出省略条数、最早和最新的消息编号。其他工作按最近一次用户请求的时间倒序排列，空间内每项占一行，只列名称、条数和最新编号。可用 `read_history` 按编号回读或用 `search_history` 检索。用户后续更正优先，旧的交付指示不自动授权新工作。
 
@@ -473,6 +475,8 @@ Maestro 用 `project_preview` 的 `direct` 接续当前草稿，省略 `draftId`
 改接口时，同时改生产者、消费者和行为测试。
 
 `GET /api/projects/:id/directory` 读取本机项目的 `projectDirectory`。读取绑定不创建工作区。
+
+`POST /api/composer/polish` 接收非空 `draft`、可选的 `projectId`、会话模型选择（`profileId` 和 `model`）、最近一轮正文 `previousTurn`（`user` 最多 2048 字符，`assistant` 最多 4096 字符）、当前附件名 `attachments` 和草稿中 `@` 引用的路径 `files`。返回 `{ text }`。请求断开时取消生成，失败保留草稿。
 
 `POST /api/tasks/:id/human/:requestId/answer` 接收 `answer`，或按提问顺序提交 `parts` 数组。每项为非空字符串，选填题可用 `null` 表示跳过。提案只接收整项决定，MCP 的 `secrets` 单独提交。已关闭或已换 Run 的请求返回 409。
 

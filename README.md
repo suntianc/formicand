@@ -62,6 +62,8 @@ Right-click a project name to open its folder in Finder, File Explorer or your s
 
 > Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
 
+To polish a draft, select the little ant at the top right of the message box. **Polish prompt** replaces the draft and leaves it ready for you to send. Select **Undo polish** before editing again to restore the original.
+
 Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
 When a message you send to Maestro or Queen takes up more than five lines, you see the first five by default. Select **Expand** to read the rest and **Collapse** to return to the preview. Sending and copying always include the full text.
@@ -155,7 +157,7 @@ The workspace supports Chat Completions, Responses and Anthropic Messages. For a
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                                  |
 | Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                                     |
-| Automatic titles and context summaries                | Choose utility models in **Settings → General**. Both follow the conversation model by default.                                       |
+| Prompt polishing, automatic titles and summaries      | All three share the **Utility model** in **Settings → General**. The default follows the conversation model.                          |
 | Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese.                 |
 | Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%. |
 

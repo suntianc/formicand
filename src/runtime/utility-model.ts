@@ -5,7 +5,7 @@ import { resolveModelRole, type ResolvedModelRole } from "./role-models.js";
 
 /**
  * The model for the host's own small requests: the summary that hands a
- * context window over and the title of a new conversation.
+ * context window over, the title of a new conversation and draft polishing.
  *
  * It is a host setting, not an Agent: nothing runs as it, and a host that
  * names none keeps using the model of the session the request is for.

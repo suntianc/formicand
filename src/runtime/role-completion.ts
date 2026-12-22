@@ -4,7 +4,32 @@ import { createModels, createProvider } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { createFormicandModel } from "../kit/model/model-profile.js";
 import type { ResolvedModelRole } from "./role-models.js";
-import type { SummaryCompletion } from "../kit/session/handoff-summary.js";
+import {
+  withFallbackModel,
+  type SummaryCompletion,
+  type SummaryModel
+} from "../kit/session/handoff-summary.js";
+
+/** Compression, titles and draft polishing share one host setting and fallback. */
+export function utilityCompletion(
+  resolveUtility: () => ResolvedModelRole | undefined,
+  session: ResolvedModelRole
+): SummaryModel {
+  let utility: ResolvedModelRole | undefined;
+  try {
+    utility = resolveUtility();
+  } catch (error) {
+    console.warn(
+      "[Formicand] The utility model is unusable, using the session model",
+      error instanceof Error ? error.name : typeof error
+    );
+  }
+  const model = (selection: ResolvedModelRole) => ({
+    complete: roleCompletion(selection),
+    contextWindow: selection.profile.contextWindow
+  });
+  return withFallbackModel(utility && model(utility), model(session));
+}
 
 /**
  * One request to a resolved role's model from the Dashboard itself, for work
