@@ -18,7 +18,22 @@ export const STUDIO = "dddd-0000-0000-0004";
  * streamed both ways as the desktop's forwarding does. The page is the
  * product's own.
  */
-export async function pairComputers(page, { name = "MacBook Pro", others, features = AGENT_FEATURES }) {
+export async function pairComputers(
+  page,
+  {
+    name = "MacBook Pro",
+    others,
+    features = AGENT_FEATURES,
+    /** This computer's backend, for what is asked of it by way of Queen. */
+    here,
+    /** What she holds: the conversation so far, the jobs she sent and the files she made. */
+    history = [],
+    jobs = [],
+    outputs = [],
+    /** What Maestro last said in a job, by its id. */
+    replies = {}
+  }
+) {
   const computers = new Map(others.map((computer) => [computer.id, { online: true, ...computer }]));
   const streams = new Set();
   let reachable = true;
@@ -49,10 +64,19 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
       streams.add(outgoing);
       outgoing.on("close", () => streams.delete(outgoing));
       say(outgoing, { type: "state", state: "ready", busy: false });
+      say(outgoing, { type: "jobs", jobs });
+      say(outgoing, { type: "outputs", outputs });
       return say(outgoing, { type: "devices", devices: devices() });
     }
-    if (path === "/brain/history") return json(outgoing, { events: [] });
-    if (path === "/profile") return json(outgoing, {});
+    if (path === "/brain/history") return json(outgoing, { events: history });
+    const job = /^\/jobs\/([^/]+)\/reply$/.exec(path)?.[1];
+    if (job) return json(outgoing, { reply: replies[job] });
+    if (path === "/brain/preview")
+      return json(outgoing, { type: "text", text: `读到 ${url.searchParams.get("path")}`, lines: 1 });
+    if (path === "/profile") return json(outgoing, { avatar: "queen", instructions: "" });
+    if (path === "/devices") return json(outgoing, { devices: devices() });
+    if (path === "/search") return json(outgoing, { enabled: false, services: [] });
+    if (path === "/memory") return json(outgoing, { limit: 80, memories: [] });
     if (path === "/model") return json(outgoing, { model: null });
     if (path === "/model/thinking") return json(outgoing, { level: "medium", levels: ["medium"] });
     if (path === "/proposals") return json(outgoing, { proposals: [] });
@@ -60,7 +84,7 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
     if (measured) return json(outgoing, { system: computers.get(measured[1])?.system ?? "macos" });
     const [, id, api] = /^\/computers\/([^/]+)(\/api\/.+)$/.exec(path) ?? [];
     if (!id) return json(outgoing, { error: "没有这个地址" }, 404);
-    const computer = computers.get(id);
+    const computer = id === HERE && here ? { online: true, dashboard: here } : computers.get(id);
     if (!computer?.online) return json(outgoing, { error: "这台电脑不在线", code: "computer_offline" }, 502);
     if (computer.trouble === "silent") return;
     if (computer.trouble === "lost")
@@ -140,6 +164,10 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
     set(id, patch) {
       computers.set(id, { ...computers.get(id), ...patch });
       announce();
+    },
+    /** An event of hers, as it happens. */
+    say(event) {
+      for (const stream of streams) say(stream, event);
     },
     remove(id) {
       computers.delete(id);

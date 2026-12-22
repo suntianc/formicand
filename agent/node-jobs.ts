@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LinkError } from "../src/kit/link/link.js";
@@ -22,6 +23,14 @@ import {
  * - `gone`: its conversation was deleted there.
  */
 export type JobState = NodeJobAnswer["state"] | "sending" | "undelivered" | "gone";
+
+/** A moment in a job the owner can follow it by: where it stood from then on, or what Queen said to it. */
+export interface JobStep {
+  at: string;
+  what: Exclude<JobState, "sending" | "starting"> | "sent" | "message" | "answered";
+  /** What was asked, answered or said, or why it ended. */
+  text?: string;
+}
 
 /** Work the brain sent to a paired computer. */
 export interface Job {
@@ -47,16 +56,24 @@ export interface Job {
   /** The end the brain was last told of, and every question it was told. */
   told?: JobState;
   toldQuestions: string[];
+  /** The conversation it is in on that computer. */
+  taskId?: string;
+  steps: JobStep[];
 }
 
+/** A job as the owner's page shows it. */
+export type JobCard = Omit<Job, "message" | "open" | "told" | "toldQuestions">;
+
 /** A job as the brain's tools show it. */
-export type JobView = Omit<Job, "message" | "open" | "told" | "toldQuestions"> & { online: boolean };
+export type JobView = Omit<JobCard, "taskId" | "steps"> & { online: boolean };
 
 const CHECK_MS = 5_000;
 const RESEND_MS = 30_000;
 /** Past this a job that never arrived is given up, rather than starting when nobody expects it. */
 const DELIVER_MS = 10 * 60_000;
 const KEPT_JOBS = 100;
+const KEPT_STEPS = 40;
+const STEP_CHARS = 200;
 /** The most a computer answers for in one request. */
 const ASKED_AT_ONCE = 100;
 /** What a report quotes of a reply; the whole of it is one tool call away. */
@@ -86,7 +103,8 @@ function isJob(value: unknown): value is Job {
       "state"
     ].every((field) => typeof job[field] === "string") &&
     typeof job.open === "boolean" &&
-    Array.isArray(job.toldQuestions)
+    Array.isArray(job.toldQuestions) &&
+    Array.isArray(job.steps)
   );
 }
 
@@ -115,8 +133,10 @@ function terms(message: string, merge: boolean): string {
  * one ends, stops or asks something, and only then. What it was told is
  * written down as it takes the message up, so a restart loses no report.
  */
-export class NodeJobs {
+export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
   private jobs: Job[] = [];
+  /** Each job as it was last announced. */
+  private readonly announced = new Map<string, string>();
   private readonly file: string;
   private writing: Promise<void> = Promise.resolve();
   private readonly asking = new Set<string>();
@@ -143,6 +163,9 @@ export class NodeJobs {
     private readonly brain: Pick<Brain, "send">,
     private readonly now: () => number = Date.now
   ) {
+    super();
+    // Each open event stream is one listener.
+    this.setMaxListeners(0);
     this.file = join(home, "jobs.json");
   }
 
@@ -157,6 +180,7 @@ export class NodeJobs {
     const { jobs } = JSON.parse(saved) as { jobs?: unknown };
     if (!Array.isArray(jobs) || !jobs.every(isJob)) throw new Error(`派出去的活的记录损坏：${this.file}`);
     this.jobs = jobs;
+    this.announce();
   }
 
   /** Ask after the open jobs from now on. */
@@ -189,13 +213,52 @@ export class NodeJobs {
       if (dropped.size) this.jobs = this.jobs.filter((job) => !dropped.has(job));
       return replaceFile(this.file, `${JSON.stringify({ jobs: this.jobs }, null, 2)}\n`, { mode: 0o600 });
     };
+    this.announce();
     const run = this.writing.then(write, write);
     this.writing = run;
     return run;
   }
 
+  /** Tell the open pages of every job that looks different now. */
+  private announce(): void {
+    const ids = new Set(this.jobs.map((job) => job.id));
+    for (const id of this.announced.keys())
+      if (!ids.has(id)) {
+        this.announced.delete(id);
+        this.emit("gone", id);
+      }
+    for (const job of this.jobs) {
+      const card = this.card(job);
+      const text = JSON.stringify(card);
+      if (this.announced.get(job.id) === text) continue;
+      this.announced.set(job.id, text);
+      this.emit("job", card);
+    }
+  }
+
+  private card(job: Job): JobCard {
+    const { message: _message, open: _open, told: _told, toldQuestions: _questions, ...card } = job;
+    return card;
+  }
+
+  /** The jobs as the owner's page shows them, newest first. */
+  cards(): JobCard[] {
+    return this.jobs.map((job) => this.card(job)).reverse();
+  }
+
+  private step(job: Job, what: JobStep["what"], text?: string): void {
+    const said = text?.replace(/\s+/g, " ").trim();
+    job.steps.push({
+      at: new Date(this.now()).toISOString(),
+      what,
+      ...(said ? { text: said.length > STEP_CHARS ? `${said.slice(0, STEP_CHARS)}…` : said } : {})
+    });
+    // The first says when it was sent.
+    if (job.steps.length > KEPT_STEPS) job.steps.splice(1, job.steps.length - KEPT_STEPS);
+  }
+
   private view(job: Job): JobView {
-    const { message: _message, open: _open, told: _told, toldQuestions: _questions, ...shown } = job;
+    const { taskId: _taskId, steps: _steps, ...shown } = this.card(job);
     return { ...shown, online: this.nodes.online(job.computer) };
   }
 
@@ -207,12 +270,14 @@ export class NodeJobs {
 
   /** Take what the computer says of a job. */
   private apply(job: Job, answer: NodeJobAnswer): void {
-    const { state, position, error, questions, title } = answer;
+    const { state, position, error, questions, title, taskId } = answer;
     const before = job.state;
+    const asked = new Set(job.questions?.map((question) => question.id));
     // One whose start was cut short begins only once it is sent again.
     if (state !== "starting") delete job.message;
     job.state = state;
     if (title) job.title = title;
+    if (taskId) job.taskId = taskId;
     job.position = position;
     job.error = error;
     job.questions = questions;
@@ -220,7 +285,13 @@ export class NodeJobs {
       this.changed(job);
       job.note = before === "queued" && state === "done" ? UNSEEN_START : undefined;
       job.updatedAt = new Date(this.now()).toISOString();
+      // Going on is what an answer or a message is for; saying so again adds nothing.
+      const spoken = ["message", "answered"].includes(job.steps.at(-1)?.what ?? "");
+      if (state !== "starting" && state !== "asking" && !(state === "working" && spoken))
+        this.step(job, state, error);
     }
+    for (const question of questions ?? [])
+      if (!asked.has(question.id)) this.step(job, "asking", question.parts[0]?.question);
     if (!ENDS.has(state)) {
       // Under way, here or because someone went on with it there: its next end is news again.
       job.open = true;
@@ -237,6 +308,7 @@ export class NodeJobs {
     job.questions = undefined;
     job.note = undefined;
     job.error = error;
+    this.step(job, state, error);
   }
 
   /** The brain has heard that the job stands like this; nothing more is due until that changes. */
@@ -298,8 +370,10 @@ export class NodeJobs {
       updatedAt: at,
       state: "sending",
       open: true,
-      toldQuestions: []
+      toldQuestions: [],
+      steps: []
     };
+    this.step(job, "sent");
     this.jobs.push(job);
     // Written down first, so a job that got through is never one nobody knows of.
     await this.save();
@@ -368,6 +442,7 @@ export class NodeJobs {
       throw error;
     }
     this.unsure.delete(id);
+    this.step(job, "message", message);
     return this.continued(job, answer);
   }
 
@@ -376,7 +451,18 @@ export class NodeJobs {
     const question = encodeURIComponent(text(input.question, "问题编号"));
     const { answers } = input;
     if (!Array.isArray(answers)) throw new RequestInputError("answers 须为数组，每个问题一项");
-    return this.continued(job, await this.request(job, `/answer/${question}`, { answers }));
+    const answer = await this.request(job, `/answer/${question}`, { answers });
+    this.step(job, "answered", answers.filter((said) => typeof said === "string").join(" · "));
+    return this.continued(job, answer);
+  }
+
+  /** What Maestro last said in a job, for the owner to read; the brain has not heard it by that. */
+  async reply(id: string): Promise<string | undefined> {
+    const job = this.required(id);
+    if (job.state === "sending" || !this.nodes.online(job.computer)) return undefined;
+    const reply = await this.lastReply(job);
+    await this.save();
+    return reply;
   }
 
   /** The brain set it going again, so its next end is news even if it has already come. */

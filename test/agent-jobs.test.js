@@ -690,8 +690,103 @@ test(
       tasks.map(({ taskId, dispatchedBy }) => [taskId, dispatchedBy]),
       [[`queen-${job.id}`, "queen"]]
     );
-    // Jobs are for Queen's own tools; a paired device has no route to them.
-    const url = new URL("http://127.0.0.1/personal-agent/jobs");
-    assert.equal((await host.forward(new Request(url), url)).status, 404);
+    // The owner's page is told of the job and its course, and can read what Maestro said last.
+    const page = (path, init) => {
+      const url = new URL(`http://127.0.0.1/personal-agent${path}`);
+      return host.forward(new Request(url, init), url);
+    };
+    const stream = (await page("/brain/events")).body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    let told;
+    while (!told) {
+      text += (await stream.read()).value;
+      const lines = text.split("\n").slice(0, -1);
+      told = lines.map((line) => JSON.parse(line)).find(({ type }) => type === "jobs");
+    }
+    await stream.cancel();
+    assert.deepEqual(
+      told.jobs.map(({ id, taskId }) => [id, taskId]),
+      [[job.id, `queen-${job.id}`]]
+    );
+    const course = told.jobs[0].steps.map(({ what }) => what);
+    assert.equal(course[0], "sent");
+    assert.deepEqual(course.slice(-3), ["asking", "answered", "done"]);
+    const { reply } = await (await page(`/jobs/${job.id}/reply`)).json();
+    assert.ok(reply.trim());
+    assert.equal((await page("/jobs/nothing/reply")).status, 400);
+    // The jobs themselves are for Queen's own tools; a paired device has no route to them.
+    for (const [path, method] of [
+      ["/jobs", "GET"],
+      ["/jobs", "POST"],
+      [`/jobs/${job.id}`, "GET"],
+      [`/jobs/${job.id}/stop`, "POST"],
+      [`/jobs/${job.id}/message`, "POST"],
+      [`/jobs/${job.id}/answer`, "POST"]
+    ])
+      assert.equal(
+        (await page(path, { method, ...(method === "POST" ? { body: "{}" } : {}) })).status,
+        404,
+        path
+      );
   }
 );
+
+test("the owner's page follows a job from its sending on, and reads its reply without taking it from Queen", async (t) => {
+  const side = await jobsSide(t);
+  const seen = [];
+  side.jobs.on("job", (job) => seen.push(job));
+  side.jobs.on("gone", (id) => seen.push({ id, state: "gone from the list" }));
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  assert.deepEqual(
+    seen.map(({ state }) => state),
+    ["sending", "working"]
+  );
+  assert.equal(job.steps, undefined, "the brain's tools stay as they were");
+  Object.assign(entry, {
+    taskId: "task-1",
+    state: "asking",
+    questions: [{ id: "q1", parts: [{ question: "用什么\n颜色？" }] }]
+  });
+  await side.until(() => side.told.length, "the question");
+  side.answerWith(({ path }, reply) => {
+    if (!path.includes("/answer/")) return false;
+    delete entry.questions;
+    entry.state = "working";
+    reply(200, entry);
+    return true;
+  });
+  side.pass(MINUTE);
+  await side.jobs.answer(job.id, { question: "q1", answers: ["红", null] });
+  Object.assign(entry, { state: "done", reply: "好了" });
+  side.brain.busy = true;
+  assert.equal(await side.jobs.reply(job.id), "好了");
+  const [card] = side.jobs.cards();
+  assert.deepEqual(
+    card.steps.map(({ what, text }) => [what, text]),
+    [
+      ["sent", undefined],
+      ["working", undefined],
+      ["asking", "用什么 颜色？"],
+      ["answered", "红"],
+      ["done", undefined]
+    ]
+  );
+  assert.equal(Date.parse(card.steps[3].at) - Date.parse(card.steps[2].at), MINUTE);
+  assert.equal(card.taskId, "task-1");
+  assert.deepEqual(seen.at(-1), card);
+  for (const field of ["message", "open", "told", "toldQuestions"]) assert.ok(!(field in card));
+  // Queen still hears the end, though the owner read it first.
+  side.brain.busy = false;
+  await side.until(() => side.told.some((text) => text.includes("好了")), "the end");
+
+  // One that never got there leaves the page as it leaves the list.
+  side.answerWith(({ method }, reply) => {
+    if (method !== "POST") return false;
+    reply(400, { error: "没有这个项目" });
+    return true;
+  });
+  await assert.rejects(side.send("送不到的"), /没有这个项目/);
+  assert.equal(seen.at(-1).state, "gone from the list");
+  assert.equal(side.jobs.cards().length, 1);
+});

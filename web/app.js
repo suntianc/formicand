@@ -738,6 +738,8 @@ personalAgentView = createPersonalAgentView({
   onVersion: () => personalAgentSettings.refreshVersion(),
   onDevices: (devices) => personalAgentSettings.setDevices(devices),
   onComputers: computers.adopt,
+  computerOf: computers.ofDevice,
+  openJobSession: ({ computer, taskId }) => void openOnComputer(computers.ofDevice(computer).id, taskId),
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });
@@ -936,6 +938,7 @@ async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
 async function openOnComputer(id, taskId) {
   if (id !== computers.shown().id && !(await computers.show(id, { taskId }))) return;
   if (state.tasks.some((task) => task.taskId === taskId)) openConversation(taskId);
+  else showToast(ui("在列表里没找到这个会话"), { tone: "warn" });
 }
 initialized = true;
 void bootBackend().catch((error) => showToast(requestErrorMessage(error)));
@@ -990,6 +993,7 @@ computers.onChange(() => {
   );
   sessionAttention.render();
   workView.paintTopbarContext();
+  personalAgentView.computersChanged();
 });
 computers.refresh();
 window.formicandDesktop?.onPrepareClose(prepareInterfaceClose);

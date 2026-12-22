@@ -8,6 +8,7 @@ import { createModal } from "../ui/modal.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
+import { createComputerQuotas } from "./queen-quotas.js";
 import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
 import {
   bindServiceList,
@@ -111,6 +112,10 @@ export function installPersonalAgentSettings({
     intervalMs: USAGE_POLL_MS,
     active: false
   });
+  const quotas = createComputerQuotas({ panel, client, showToast });
+  /** The computers whose Formicand can be asked now. */
+  const askable = () =>
+    offers("computers") ? devices.devices.filter((device) => device.online && device.controllable) : [];
   /** Undefined while reading, null if unavailable. */
   let model;
   let profile = null;
@@ -245,13 +250,14 @@ export function installPersonalAgentSettings({
     const self = status.device?.fingerprint;
     const listed = [...devices.devices].sort((left, right) => (right.id === self) - (left.id === self));
     const measured = offers("device-resources");
+    const counted = new Set(askable().map(({ id }) => id));
     const rows = listed.map((device) => {
       const mine = device.id === self;
       const meta = `${mine ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}`;
       const revoke = mine
         ? ""
         : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`;
-      return `<div class="settings-row pa-device" data-pa-device="${esc(device.id)}"><span class="pa-device-mark">${deviceMark(device.id)}</span><span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${meta}</small></span></span>${measured && device.online ? `<span class="pa-usage">${usageMarkup(usage.get(device.id))}</span>` : ""}${revoke}</div>`;
+      return `<div class="settings-row pa-device" data-pa-device="${esc(device.id)}"><span class="pa-device-mark">${deviceMark(device.id)}</span><span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${meta}</small></span></span>${measured && device.online ? `<span class="pa-usage">${usageMarkup(usage.get(device.id))}</span>` : ""}${revoke}${counted.has(device.id) ? quotas.markup(device.id) : ""}</div>`;
     });
     return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows pa-devices">${rows.join("")}</div></div>`;
   }
@@ -421,6 +427,7 @@ export function installPersonalAgentSettings({
     // Starting it again asks at once, so a computer that just came online has its figures.
     usagePoll.setActive(false);
     usagePoll.setActive(true);
+    quotas.watch(askable().map(({ id }) => id));
   }
 
   function paintMenu() {

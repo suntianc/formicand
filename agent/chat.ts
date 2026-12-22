@@ -98,8 +98,16 @@ export async function chat(home: string, words: string[]) {
     if (event.type === "proposal") pending.set(event.proposal.id, event.proposal);
     else if (event.type === "proposal-closed") pending.delete(event.id);
     else if (event.type === "state") ready(event);
-    // The terminal has `formicand-agent update` and `formicand-agent devices` for those.
-    else if (event.type === "update" || event.type === "devices") return;
+    // The terminal has `formicand-agent update` and `formicand-agent devices` for the first two; the rest is the page's.
+    else if (
+      event.type === "update" ||
+      event.type === "devices" ||
+      event.type === "jobs" ||
+      event.type === "job" ||
+      event.type === "job-gone" ||
+      event.type === "outputs"
+    )
+      return;
     else if (terminal && event.type === "message" && event.source.from === "node") {
       report(event.id);
       process.stdout.write("\n");

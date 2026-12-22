@@ -31,7 +31,8 @@ html[data-remote-computer] [data-local-only] {
 /* ---------------------------------------------------------------- marks */
 
 /* A system's logo keeps its shape but not its colour among the interface's own icons. */
-:is(.computer-tab, .rail-dock, .computer-menu, .titlebar-computer, .settings-computer) .ui-icon {
+:is(.computer-tab, .rail-dock, .computer-menu, .titlebar-computer, .settings-computer, .queen-job-place)
+  .ui-icon {
   filter: grayscale(1);
 }
 

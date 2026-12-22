@@ -1,0 +1,568 @@
+/* Queen's side panel: what she has going on the owner's computers and the
+   files she made, beside her conversation. A column from 1280 px up, below
+   that a drawer over the conversation, as the requirement panel is. */
+
+.queen-pane {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--side-edge);
+  border-radius: var(--radius-panel);
+  color: var(--color-text);
+  background-color: var(--side-fill);
+  background-image: var(--panel-sheen);
+  box-shadow: 0 3px 10px #00000014;
+}
+.app-layout[data-entry="work"][data-queen-pane] .queen-pane {
+  display: flex;
+}
+@media (min-width: 1280px) {
+  html[data-theme] body .app-layout[data-view="personal-agent"][data-entry="work"][data-queen-pane] {
+    grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr) minmax(0, var(--progress-column));
+    padding-right: 10px;
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .app-layout[data-view="personal-agent"][data-entry="work"][data-queen-pane] {
+    grid-template-columns: 0 minmax(0, 1fr) minmax(0, var(--progress-column));
+  }
+  html[data-theme]
+    body
+    .app-layout[data-view="personal-agent"][data-entry="work"][data-queen-pane]
+    .app-titlebar {
+    padding-right: 0;
+  }
+  .queen-pane {
+    margin-left: calc(var(--panel-gap) - 10px);
+  }
+  .queen-pane [data-queen-close] {
+    display: none;
+  }
+  /* The panel keeps its width while the grid uncovers or covers it. */
+  html[data-theme] body[data-layout-animating="queen"] .app-layout {
+    transition:
+      grid-template-columns var(--motion-layout) var(--ease-standard),
+      padding var(--motion-layout) var(--ease-standard);
+  }
+  html[data-theme] body[data-layout-animating="queen"] .app-titlebar {
+    transition: padding var(--motion-layout) var(--ease-standard);
+  }
+  body[data-layout-animating="queen"] .app-layout[data-entry="work"] .queen-pane {
+    display: flex;
+    animation: motion-fade-out var(--motion-layout) var(--ease-exit) both;
+  }
+  body[data-layout-animating="queen"] .app-layout[data-entry="work"][data-queen-pane] .queen-pane {
+    animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
+  }
+  body[data-layout-animating="queen"] .queen-pane > * {
+    min-width: calc(var(--progress-column) - 2px);
+  }
+}
+@media (max-width: 1279px) {
+  .app-layout[data-entry="work"][data-view="personal-agent"] .queen-pane {
+    position: fixed;
+    top: 44px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 24;
+    display: flex;
+    width: min(360px, calc(100vw - 20px));
+    /* Solid: the words under a clear panel would show through. */
+    background-color: var(--side-fill-solid);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(calc(100% + 24px));
+    pointer-events: none;
+    transition:
+      transform var(--motion-base) var(--ease-exit),
+      opacity var(--motion-base) var(--ease-exit),
+      visibility 0s linear var(--motion-base);
+  }
+  .app-layout[data-entry="work"][data-view="personal-agent"][data-queen-pane] .queen-pane {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+    transition:
+      transform var(--motion-base) var(--ease-standard),
+      opacity var(--motion-base),
+      visibility 0s;
+  }
+  .app-layout[data-entry="work"][data-queen-pane] #work-entry::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 22;
+    border-radius: inherit;
+    background: #00000048;
+    pointer-events: none;
+  }
+  html[data-theme="light"] .app-layout[data-entry="work"][data-queen-pane] #work-entry::after {
+    background: #00000030;
+  }
+  /* The drawer covers the control that opened it and has its own way back. */
+  .app-layout[data-queen-pane] #queen-pane-toggle {
+    visibility: hidden;
+  }
+}
+@media (max-width: 639px) {
+  .app-layout[data-entry="work"][data-view="personal-agent"] .queen-pane {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-layout[data-entry="work"][data-view="personal-agent"] .queen-pane {
+    transform: none;
+  }
+}
+:root[data-reduced-motion="reduce"] .queen-pane {
+  transform: none !important;
+}
+
+#queen-pane-toggle {
+  position: relative;
+}
+.app-layout:not([data-view="personal-agent"]) #queen-pane-toggle {
+  display: none;
+}
+#queen-pane-toggle.has-news::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warn);
+}
+
+/* ---------------------------------------------------------------- frame */
+
+.queen-pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 6px;
+}
+.queen-pane-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queen-tabs {
+  display: flex;
+  flex: 1;
+}
+.queen-tabs > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 18px;
+}
+.queen-tabs > [aria-selected="true"] {
+  color: var(--color-text);
+  background: var(--segmented-active);
+  outline: 1px solid var(--selected-edge);
+  outline-offset: -1px;
+  box-shadow: var(--selected-shadow);
+  font-weight: 500;
+}
+.queen-tabs > button:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+.queen-tab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  color: var(--color-warn);
+  background: var(--color-warn-soft);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.queen-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--color-text-2);
+  background: transparent;
+  cursor: pointer;
+}
+.queen-back:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+.queen-back .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.queen-pane-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 16px 20px;
+  overflow: hidden auto;
+}
+.queen-pane-foot {
+  flex: none;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.queen-pane-foot[hidden] {
+  display: none;
+}
+.queen-pane-foot .app-button {
+  justify-content: center;
+  width: 100%;
+  height: 38px;
+}
+.queen-pane .app-button .ui-icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------------------------------------------------------------- a job, wherever it is shown */
+
+.queen-job-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--color-text-3);
+}
+.queen-job-mark :is(.ui-icon, .ui-spinner) {
+  width: 16px;
+  height: 16px;
+}
+.queen-job-mark.is-done {
+  color: var(--color-ok);
+}
+.queen-job-mark:is(.is-failed, .is-undelivered) {
+  color: var(--color-danger);
+}
+.queen-job-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warn);
+}
+.queen-job-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.queen-job-copy strong,
+.queen-ask-open strong {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--type-nav);
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queen-job-copy small,
+.queen-job-place {
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+  line-height: 18px;
+}
+.queen-job-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.queen-job-place .ui-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.queen-job-place :is(.system-mark, .ui-icon) {
+  color: var(--color-text-3);
+}
+.queen-job-place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queen-job-place i,
+.queen-detail-place > i {
+  flex: none;
+  font-style: normal;
+}
+
+/* In the conversation: one card, a line per job. */
+.queen-jobs {
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.queen-job-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 14px 10px 16px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.queen-job-row + .queen-job-row {
+  border-top: 1px solid var(--color-line);
+}
+:is(.queen-job-row, .queen-side-row, .queen-ask-open):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.queen-job-row:hover {
+  background: var(--color-surface-3);
+}
+.queen-job-state {
+  flex: none;
+  color: var(--color-text-2);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.queen-job-state.is-asking {
+  color: var(--color-warn);
+  font-weight: 500;
+}
+.queen-job-state:is(.is-failed, .is-undelivered) {
+  color: var(--color-danger);
+}
+.queen-job-row > .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-3);
+}
+
+/* ---------------------------------------------------------------- the lists */
+
+.queen-side-group + .queen-side-group {
+  margin-top: 20px;
+}
+.queen-side-group > h3,
+.queen-reply > h3 {
+  margin: 0 0 6px;
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+  font-weight: 500;
+  line-height: 20px;
+}
+.queen-side-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 16px);
+  min-width: 0;
+  margin: 0 -8px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.queen-side-row:hover {
+  background: var(--color-surface-3);
+}
+.queen-side-meta,
+.queen-ask-open time {
+  flex: none;
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.queen-ask {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.queen-ask + .queen-ask {
+  margin-top: 10px;
+}
+.queen-ask-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 12px 14px 0;
+  border: 0;
+  border-radius: inherit;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.queen-ask-open .queen-job-place {
+  grid-column: 1 / -1;
+}
+.queen-ask-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 10px 12px 12px 14px;
+}
+.queen-ask-foot > span {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--type-nav);
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.queen-ask-foot .app-button {
+  flex: none;
+  gap: 6px;
+}
+.queen-side-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 72px 16px;
+  color: var(--color-text-3);
+  font-size: var(--type-nav);
+  text-align: center;
+}
+.queen-side-empty p {
+  margin: 0;
+}
+.queen-side-empty .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---------------------------------------------------------------- one job */
+
+.queen-detail-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 14px;
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.queen-detail-place > span:last-child:not(.queen-job-place) {
+  flex: none;
+}
+.queen-asked {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+.queen-asked strong {
+  font-size: var(--type-nav);
+  font-weight: 600;
+  line-height: 21px;
+}
+.queen-asked p {
+  margin: 4px 0 0;
+  color: var(--color-text-2);
+  font-size: var(--type-caption);
+  line-height: 19px;
+  white-space: pre-wrap;
+}
+.queen-course {
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+.queen-course li {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding-bottom: 18px;
+}
+.queen-course li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 2px;
+  left: 8.5px;
+  width: 1px;
+  background: var(--color-line);
+}
+.queen-course .queen-job-mark.is-past {
+  color: var(--color-ok);
+}
+.queen-course strong {
+  display: block;
+  color: var(--color-text-2);
+  font-size: var(--type-nav);
+  font-weight: 400;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.queen-course li:last-child strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.queen-course time {
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.queen-reply {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+}
+.queen-reply .markdown-body {
+  font-size: var(--type-nav);
+  overflow-wrap: anywhere;
+}
+.queen-side-problem {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--color-text-3);
+  font-size: var(--type-caption);
+}
+.queen-side-problem .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}

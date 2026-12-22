@@ -266,6 +266,8 @@ export function createComputers({
     /** Whether there is more than this computer. */
     many: () => others.length > 0,
     shown: () => find(shown) ?? local(),
+    /** The computer Queen knows by this device id, this one included. */
+    ofDevice: (device) => find(device === self.fingerprint ? LOCAL : device),
     isLocal: () => shown === LOCAL,
     moving: () => moving !== null,
     /** The projects and sessions of a computer that is not on screen, or undefined until they were read. */

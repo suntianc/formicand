@@ -124,6 +124,10 @@
           />
           <path d="m9.8 12.8 7.8-5-3.1 8a3.1 3.1 0 1 1-4.7-3Z" />
         </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.25" />
+          <path d="M12 7v5.2l3.4 2" />
+        </symbol>
         <symbol id="i-circle-check" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9.25" />
           <path d="M8 12.2 10.8 15l5.4-5.5" />
@@ -893,6 +897,16 @@
             </button>
             <button
               class="session-header-button"
+              id="queen-pane-toggle"
+              type="button"
+              aria-controls="queen-pane"
+              aria-expanded="false"
+              hidden
+            >
+              <svg class="ui-icon" aria-hidden="true"><use href="#i-panel-right" /></svg>
+            </button>
+            <button
+              class="session-header-button"
               id="files-pane-toggle"
               type="button"
               title="文件"
@@ -1375,6 +1389,12 @@
             <div class="requirement-panel-body" data-requirement-body></div>
             <div class="requirement-usage" data-requirement-usage></div>
           </div>
+        </aside>
+
+        <aside class="queen-pane" id="queen-pane" aria-label="Queen 右侧栏">
+          <header class="queen-pane-head" data-queen-head></header>
+          <div class="queen-pane-body" id="queen-pane-body" role="tabpanel" data-queen-body></div>
+          <footer class="queen-pane-foot" data-queen-foot hidden></footer>
         </aside>
       </div>
     </div>

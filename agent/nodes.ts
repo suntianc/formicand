@@ -43,7 +43,7 @@ export interface NodeJobQuestion {
   id: string;
   /** Only the person at that computer may answer it. */
   ownerOnly?: true;
-  parts: object[];
+  parts: { question: string }[];
 }
 
 const JOB_STATES = [
@@ -62,6 +62,8 @@ export interface NodeJobAnswer {
   id: string;
   state: (typeof JOB_STATES)[number];
   title?: string;
+  /** The conversation it is in there. */
+  taskId?: string;
   /** Its place in line while that computer runs as many as it may. */
   position?: number;
   error?: string;
@@ -76,13 +78,22 @@ export class NodeUnsureError extends LinkError {}
 /** The node was not there to be asked: nothing reached it, and the same request may later. */
 export class NodeAwayError extends LinkError {}
 
+const isParts = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.every(
+    (part: unknown) =>
+      typeof part === "object" &&
+      part !== null &&
+      typeof (part as { question?: unknown }).question === "string"
+  );
+
 function isJobAnswer(value: unknown): value is NodeJobAnswer {
   if (typeof value !== "object" || value === null) return false;
   const job = value as Record<string, unknown>;
   return (
     typeof job.id === "string" &&
     JOB_STATES.some((state) => state === job.state) &&
-    ["title", "error", "reply"].every(
+    ["title", "taskId", "error", "reply"].every(
       (field) => job[field] === undefined || typeof job[field] === "string"
     ) &&
     (job.position === undefined || Number.isSafeInteger(job.position)) &&
@@ -93,7 +104,7 @@ function isJobAnswer(value: unknown): value is NodeJobAnswer {
             typeof question === "object" &&
             question !== null &&
             typeof (question as { id?: unknown }).id === "string" &&
-            Array.isArray((question as { parts?: unknown }).parts)
+            isParts((question as { parts?: unknown }).parts)
         )))
   );
 }
