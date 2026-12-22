@@ -82,13 +82,14 @@ test("native App after normal model setup performs anonymous search and source f
     await page.locator("#add-project-submit").click();
     await expect(page.locator("#add-project-modal")).toBeHidden();
     // Electron handles HTTP before Playwright routing. Exercise the actual preview
-    // service with a cached page in this test's isolated desktop profile.
+    // service with a cached site icon in this test's isolated desktop profile.
     const url = "https://example.org/paper";
+    const site = new URL("/", url).href;
     const cache = join(root, "cache", "link-previews");
     await mkdir(cache, { recursive: true });
     await writeFile(
-      join(cache, createHash("sha256").update(url).digest("hex") + ".json"),
-      JSON.stringify({ url, title: "Public paper", icon: siteIcon, fetchedAt: Date.now() })
+      join(cache, createHash("sha256").update(site).digest("hex") + ".json"),
+      JSON.stringify({ url: site, title: "Site home", icon: siteIcon, fetchedAt: Date.now() })
     );
     await page.locator("#composer-input").fill("搜索相关论文，读取来源并附链接");
     await page.locator("#send-button").click();

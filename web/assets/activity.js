@@ -173,6 +173,7 @@ export function applyStreamingTextDeltas(state, contentIndex, delta) {
 // snapshots update the transcript without appending the reasoning again.
 export function projectLiveActivity(events, { active = true } = {}) {
   const turns = [];
+  const visits = [];
   const callsById = new Map();
   let turn;
   let message;
@@ -327,6 +328,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
         call.result = prettyValue(source.partialResult);
       }
       if (type === "tool_execution_end") {
+        if (active && source.toolName === "visit") visits.push(source);
         call.rawResult = userFacingResult(source.result);
         call.result = prettyValue(call.rawResult);
         call.completed = true;
@@ -383,7 +385,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       };
     })
     .filter((current) => current.items.length);
-  return { turns: projected, streaming };
+  return { turns: projected, streaming, visits };
 }
 
 export function buildLiveActivity(events) {

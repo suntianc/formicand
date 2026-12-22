@@ -1,4 +1,4 @@
-import { sourceIcon } from "../link-previews.js";
+import { cachedSourceIcon, prefetchSourceIcon, sourceIcon } from "../link-previews.js";
 import { fingerprint } from "./fingerprint.js";
 import { escapeHtml as esc } from "./html.js";
 import { icon } from "./icons.js";
@@ -8,6 +8,14 @@ import { createMenu } from "./menu.js";
 
 const SOURCES_SHOWN = 3;
 const SOURCES_FADING = 2;
+const STACK_SIZE = SOURCES_SHOWN + SOURCES_FADING;
+
+function showIcon(mark, src) {
+  const image = new Image();
+  image.alt = "";
+  image.src = src;
+  mark.replaceChildren(image);
+}
 
 // Both conversation views reuse settled markup. Observe only mounted marks so
 // closed menus and offscreen history don't start extra preview requests.
@@ -15,20 +23,15 @@ if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
   const viewport = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting || !target.isConnected) continue;
-      viewport.unobserve(target);
       const url = target.dataset.url;
       sourceIcon(url).then((icon) => {
         if (!icon || !target.isConnected || target.dataset.url !== url) return;
-        const image = new Image();
-        image.alt = "";
-        image.src = icon;
-        target.replaceChildren(image);
-        // The matching menu row should already show its icon on the first frame.
-        if (!target.closest(".reply-source-stack")) return;
+        // A menu row that retried a failed icon also updates its stack mark.
         const sources = target.closest(".reply-sources");
-        const row = sources.querySelector(`.reply-source[href="${CSS.escape(url)}"] .reply-source-mark`);
-        viewport.unobserve(row);
-        row.replaceChildren(image.cloneNode());
+        for (const mark of sources.querySelectorAll(`.reply-source-mark[data-url="${CSS.escape(url)}"]`)) {
+          viewport.unobserve(mark);
+          showIcon(mark, icon);
+        }
       });
     }
   });
@@ -36,7 +39,9 @@ if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
     "formicand-source-mark",
     class extends HTMLElement {
       connectedCallback() {
-        viewport.observe(this);
+        const icon = cachedSourceIcon(this.dataset.url);
+        if (icon) showIcon(this, icon);
+        else viewport.observe(this);
       }
       disconnectedCallback() {
         viewport.unobserve(this);
@@ -51,7 +56,7 @@ function sourceMark({ url, host }, index = 0) {
 }
 
 /** Main wraps Pi events in runtime records. Queen delivers each step directly. */
-function turnSources(events) {
+function turnSources(events, limit = Infinity) {
   const sources = new Map();
   for (const record of events) {
     const step = record.type === "runtime_event" ? record.payload : record;
@@ -64,24 +69,26 @@ function turnSources(events) {
     if (!parsed || parsed.username || parsed.password) continue;
     const host = parsed.hostname.replace(/^www\./, "");
     const title = typeof source.title === "string" ? source.title.trim() : "";
-    sources.set(url, { url, host, title: title || host });
+    sources.set(url, { url, host, title });
+    if (sources.size === limit) break;
   }
   return [...sources.values()];
+}
+
+/** Warm only the marks the reply bar will display. Other rows stay lazy. */
+export function prefetchSourceIcons(visits) {
+  for (const { url, title } of turnSources(visits, STACK_SIZE)) prefetchSourceIcon(url, title);
 }
 
 /** List successful reads in visit order. Each page counts once, including long pages read in parts. */
 export function replySources(events, key) {
   const sources = turnSources(events);
   if (!sources.length) return "";
-  const marks = sources
-    .slice(0, SOURCES_SHOWN + SOURCES_FADING)
-    .map(sourceMark)
-    .reverse()
-    .join("");
+  const marks = sources.slice(0, STACK_SIZE).map(sourceMark).reverse().join("");
   const rows = sources
     .map(
       (source) =>
-        `<a class="reply-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${sourceMark(source)}<span class="reply-source-text"><strong>${esc(source.title)}</strong><small aria-hidden="true">${esc(source.host)}</small></span>${icon("arrow-up-right")}</a>`
+        `<a class="reply-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${sourceMark(source)}<span class="reply-source-text"><strong>${esc(source.title || source.host)}</strong><small aria-hidden="true">${esc(source.host)}</small></span>${icon("arrow-up-right")}</a>`
     )
     .join("");
   const label = sources.length === 1 ? ui("1 个来源") : ui`${sources.length} 个来源`;

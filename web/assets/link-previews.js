@@ -13,10 +13,22 @@ const waiting = [];
 let reader;
 let active = 0;
 const CONCURRENCY = 4;
+const PREVIEW_TTL = 7 * 24 * 60 * 60 * 1000;
+const ICON_MISS_TTL = 5 * 60 * 1000;
+const MAX_PREVIEWS = 256;
+
+function remember(url, preview) {
+  const ttl = preview.icon ? PREVIEW_TTL : ICON_MISS_TTL;
+  previews.set(url, { preview, expires: Date.now() + ttl });
+  if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value);
+}
 
 /** What was read for `url`, or undefined while it is unknown. */
 export function linkPreview(url) {
-  return previews.get(url);
+  const entry = previews.get(url);
+  if (!entry) return;
+  if (entry.expires > Date.now()) return entry.preview;
+  previews.delete(url);
 }
 
 /** Installs the function that reads one preview: `(url) => Promise<{ title, icon }>`. */
@@ -69,19 +81,20 @@ async function readPreview(url) {
   return { title, icon };
 }
 
-function requestPreview(url) {
-  if (previews.has(url)) return Promise.resolve(previews.get(url));
+function requestPreview(url, fallback) {
+  const known = linkPreview(url);
+  if (known && known !== fallback) return Promise.resolve(known);
   if (pending.has(url)) return pending.get(url);
   const { promise, resolve } = Promise.withResolvers();
   pending.set(url, promise);
-  waiting.push({ url, resolve });
+  waiting.push({ url, resolve, fallback });
   pump();
   return promise;
 }
 
 function pump() {
   while (active < CONCURRENCY && waiting.length) {
-    const { url, resolve } = waiting.shift();
+    const { url, resolve, fallback } = waiting.shift();
     active += 1;
     readPreview(url)
       .catch((error) => {
@@ -92,30 +105,63 @@ function pump() {
       .then((preview) => {
         active -= 1;
         pending.delete(url);
-        previews.set(url, preview);
+        if (fallback) {
+          preview.title ||= fallback.title;
+          preview.icon ||= fallback.icon;
+        }
+        remember(url, preview);
         resolve(preview);
         pump();
       });
   }
 }
 
+/** A successful visit supplies the page title. Only send the origin for its icon. */
+export function prefetchSourceIcon(url, title) {
+  if (!reader || linkPreview(url) || pending.has(url)) return;
+  const root = new URL(url).origin + "/";
+  const site = requestPreview(root);
+  if (url === root) return;
+  // Inline links arriving while the answer streams share the request as well.
+  pending.set(
+    url,
+    site.then(({ icon }) => {
+      const preview = { title, icon, fromSite: true };
+      remember(url, preview);
+      pending.delete(url);
+      return preview;
+    })
+  );
+}
+
+export function cachedSourceIcon(url) {
+  return linkPreview(url)?.icon || linkPreview(new URL(url).origin + "/")?.icon;
+}
+
 /** Reuse an inline link when available. A source alone only requests the site root. */
 export async function sourceIcon(url) {
   if (!reader) return "";
-  const page = await (previews.get(url) ?? pending.get(url));
+  const page = await (linkPreview(url) ?? pending.get(url));
   if (page?.icon) return page.icon;
   const site = await requestPreview(new URL(url).origin + "/");
-  return site.icon;
+  if (site.icon) return site.icon;
+  // An inline chip may have started a page request while we waited for the site.
+  const inline = await (pending.get(url) ?? linkPreview(url));
+  return inline?.icon || "";
 }
 
-function queueChip(chip) {
+async function queueChip(chip) {
   const url = chip.dataset.linkPreview;
-  const known = previews.get(url);
-  if (known) return apply(chip, known);
+  const current = () => chip.isConnected && chip.dataset.linkPreview === url;
   chip.dataset.previewState = "loading";
-  requestPreview(url).then((preview) => {
-    if (chip.isConnected && chip.dataset.linkPreview === url) apply(chip, preview);
-  });
+  const preview = linkPreview(url) ?? (await requestPreview(url));
+  if (!current()) return;
+  // Only an actual inline link can ask for the page itself. It may declare an
+  // icon missing from the homepage, or supply a missing title for a bare link.
+  if (preview.fromSite && (!preview.icon || (!preview.title && chip.hasAttribute("data-link-bare")))) {
+    const page = await requestPreview(url, preview);
+    if (current()) apply(chip, page);
+  } else apply(chip, preview);
 }
 
 /** Long files defer uncached links until they approach the reader viewport. */
@@ -137,7 +183,7 @@ export function hydrateLinkPreviews(roots, viewport) {
   for (const root of roots) {
     if (!root?.querySelectorAll) continue;
     for (const chip of root.querySelectorAll("a.link-chip[data-link-preview]:not([data-preview-state])")) {
-      if (observer && !previews.has(chip.dataset.linkPreview)) observer.observe(chip);
+      if (observer && !linkPreview(chip.dataset.linkPreview)) observer.observe(chip);
       else queueChip(chip);
     }
   }

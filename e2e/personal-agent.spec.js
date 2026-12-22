@@ -210,6 +210,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     FORMICAND_AGENT_WEB_LOCAL_READ: "0"
   };
   const firstAnswer = Promise.withResolvers();
+  const continueVisits = Promise.withResolvers();
   const model = await modelProtocolFixture(
     "openai-completions",
     async (body) => {
@@ -219,6 +220,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         /Fetched source evidence/.test(JSON.stringify(last.content)) &&
         sites.length
       ) {
+        await continueVisits.promise;
         return { name: "visit", arguments: { url: `https://${sites.shift()}.example.org/paper` } };
       }
       if (last.role === "tool" && JSON.stringify(last.content).includes("queen-source-42"))
@@ -451,6 +453,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     });
     await input.fill("查一下资料");
     await input.press("Enter");
+    // Queen is still waiting to read the second page.
+    await expect.poll(() => previews, { timeout: 20_000 }).toEqual(["https://example.org/"]);
+    continueVisits.resolve();
     const read = conversation.locator(".chat-message.main").last();
     await expect(read.locator(".markdown-body")).toHaveText("资料读完了", { timeout: 30_000 });
     const sourcesChip = read.getByRole("button", { name: "12 个来源" });
@@ -1102,6 +1107,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.setViewportSize(wide);
   } finally {
     firstAnswer.resolve();
+    continueVisits.resolve();
     host.close();
     bridge.close();
     await dashboard.stop();
