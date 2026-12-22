@@ -59,6 +59,7 @@ type WorkspaceDirectory = ReturnType<typeof createWorkspaceDirectory>;
 type RunService = ReturnType<typeof createDashboardRunService>;
 
 import { handleNodeRequest } from "./node-routes.js";
+import type { NodeJobs } from "./node-jobs.js";
 import { handleProjectCatalogRequest } from "./project-catalog-routes.js";
 import { handleModelSettingsRequest } from "./model-settings-routes.js";
 import { handleTaskConversationRequest } from "./task-conversation-routes.js";
@@ -96,6 +97,8 @@ export interface DashboardRoutePorts {
   linkPreviews?: LinkPreviewService;
   /** This machine's CPU, memory and disk use, which Queen shows for each computer; absent in partial handlers. */
   nodeResources?: { read(): Promise<NodeResources> };
+  /** Work a paired Queen sends this computer; absent in partial handlers. */
+  nodeJobs?: NodeJobs;
   mainCapacity?: MainCapacityService;
   uploads?: InputStore;
   computer: ComputerUse;

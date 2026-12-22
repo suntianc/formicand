@@ -1,6 +1,7 @@
 import { RuntimeOutputRecorder } from "../runtime/runtime-output.js";
-import { isCancelledCallback, isMainControlType } from "../runtime/main-inbox-delivery.js";
+import { isStopRecord, isMainControlType } from "../runtime/main-inbox-delivery.js";
 import { AgentProcessHost, type AgentProcessRecord } from "../runtime/agent-process.js";
+import type { InboxMessage } from "../domain/types.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { MainRunOutput } from "./main-run-outcome.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
@@ -86,6 +87,23 @@ export async function residentProcessAlive(record: AgentProcessRecord | undefine
 }
 
 /**
+ * Whether an Inbox holds a message that has started no saved turn yet, by
+ * default one Main has already picked up included: it is about to open a turn.
+ */
+export async function hasUnreadTurn(inbox: InboxStore, pickedUp = true): Promise<boolean> {
+  return (await inbox.list("main")).some(
+    (message) =>
+      (message.state === "ready" || (pickedUp && message.state === "leased")) && startsTurn(message)
+  );
+}
+
+function startsTurn(message: InboxMessage): boolean {
+  return (
+    !isMainControlType((message.payload as { type?: unknown } | undefined)?.type) && !isStopRecord(message)
+  );
+}
+
+/**
  * Whether an Inbox already holds a turn's worth of work.
  *
  * A continuation (or an edit) needs a wake command only when nothing else is
@@ -101,8 +119,6 @@ export async function hasQueuedTurn(inbox: InboxStore): Promise<boolean> {
       // would leave the new process idle with nothing to do.
       (message.state === "ready" ||
         (message.state === "leased" && Date.parse(message.lease?.expiresAt ?? "") <= at)) &&
-      !isMainControlType((message.payload as { type?: unknown } | undefined)?.type) &&
-      // A cancelled Subagent's callback is read with a turn but never starts one.
-      !isCancelledCallback(message)
+      startsTurn(message)
   );
 }

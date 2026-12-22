@@ -3,11 +3,14 @@ import { test } from "node:test";
 import { createRequire } from "node:module";
 import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
+import { isStopRecord } from "../dist/src/runtime/main-inbox-delivery.js";
+import { hasUnreadTurn } from "../dist/src/dashboard/resident-main.js";
+import { stopJobs } from "../dist/src/tools/jobs.js";
 import { oweNotice } from "../dist/src/runtime/owed-notices.js";
 import { mainContextPaths, readMainContextState } from "../dist/src/runtime/main-context.js";
 import { withFileLock } from "../dist/src/storage/file-lock.js";
@@ -260,6 +263,22 @@ test("killing a Main job stops it and releases the completion gate", async (t) =
   const killed = await h.details("kill_job", { jobId: started.jobId });
   assert.equal(killed.state, "exited");
   assert.equal((await h.details("finish_task", {})).completed, true);
+});
+
+test("a job the person stopped is reported as it ended, without calling for a turn", async (t) => {
+  const h = await harness(t, { longRunning: true, grantedBy: "user", grantedAt: new Date().toISOString() });
+  const { jobId, logPath } = await h.details("start_job", {
+    command: `"${process.execPath}" -e "console.log('up'); setTimeout(() => {}, 60000)"`
+  });
+  await stopJobs({ directory: dirname(logPath) });
+  assert.equal((await h.settled(jobId)).state, "exited");
+  await h.details("finish_task", {});
+  const inbox = new InboxStore(join(h.root, TASK, "runs", RUN, "agents", "main", "inbox-store.json"));
+  const [report] = (await inbox.list("main")).filter((message) => message.payload?.type === "job.finished");
+  assert.equal(report.payload.stopped, true);
+  assert.ok(report.payload.signal || report.payload.exitCode !== undefined, JSON.stringify(report.payload));
+  assert.equal(isStopRecord(report), true);
+  assert.equal(await hasUnreadTurn(inbox), false);
 });
 
 test("Main stays alive while a job runs and settles once it exits", async (t) => {

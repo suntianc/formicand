@@ -44,11 +44,16 @@ interface ContextMessage {
 export const MAIN_CONTROL_TYPES = ["main.interrupt", "main.resume", "main.pause", "main.compact"] as const;
 export type MainControlType = (typeof MAIN_CONTROL_TYPES)[number];
 
-/** The callback of a Subagent call that was cancelled (by a stop or a close). */
-export function isCancelledCallback(message: Pick<InboxMessage, "kind" | "payload">): boolean {
+/**
+ * What a stop leaves behind: the callback of a Subagent call it cancelled, or
+ * the report of a background job it ended. Main reads it with its next turn;
+ * it never starts one.
+ */
+export function isStopRecord(message: Pick<InboxMessage, "kind" | "payload">): boolean {
+  const payload = message.payload as { type?: unknown; status?: unknown; stopped?: unknown } | undefined;
   return (
-    message.kind === "callback" &&
-    (message.payload as { status?: unknown } | undefined)?.status === "cancelled"
+    (message.kind === "callback" && payload?.status === "cancelled") ||
+    (payload?.type === "job.finished" && payload.stopped === true)
   );
 }
 
@@ -509,7 +514,7 @@ export class MainInboxDelivery {
               // cancelled it, not new work: it reaches Main's context without
               // starting a turn, so a stopped round stays stopped.
               triggerTurn:
-                !isCancelledCallback(message) &&
+                !isStopRecord(message) &&
                 (trigger === undefined ? true : message.messageId === trigger.messageId),
               // Pi appends nextTurn messages immediately after its opening prompt.
               deliverAs: followUp
@@ -654,7 +659,7 @@ function startupTrigger(messages: readonly InboxMessage[]): InboxMessage | undef
     const payload = message.payload as { type?: unknown } | undefined;
     return isMainControlType(payload?.type) && payload.type !== "main.compact";
   });
-  return control ?? [...messages].reverse().find((message) => !isCancelledCallback(message));
+  return control ?? [...messages].reverse().find((message) => !isStopRecord(message));
 }
 
 /** Name the runtime event without repeating its model input. */

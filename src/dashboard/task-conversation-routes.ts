@@ -5,7 +5,6 @@ import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { type LocalPrincipal } from "./local-access.js";
 import { commandContent, runCommand, sendCommandOutcome } from "./management-commands.js";
 import { id } from "../domain/types.js";
-import { HumanRequestClosed, HumanRequestStore, type HumanRequest } from "../runtime/human.js";
 import { WatcherRuntime } from "../runtime/watcher.js";
 import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
@@ -20,44 +19,8 @@ import {
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
-import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
-import { applyProposalAnswer } from "./proposal-answer.js";
-import { publishTask } from "./catalog-publication.js";
-
-// An explicit null skips exactly one preference. Free-form strings remain
-// valid for existing clients. No change proposal accepts the skip protocol.
-function readHumanReply(request: HumanRequest, answer: unknown, parts: unknown) {
-  if (parts === undefined) {
-    if (typeof answer !== "string" || !answer.trim()) throw new RequestInputError("请先选择选项或填写回答");
-    return { answer, skipped: [] };
-  }
-  const questions = request.questions ?? [request];
-  if (
-    request.proposal ||
-    request.delivery !== "inbox" ||
-    answer !== undefined ||
-    !Array.isArray(parts) ||
-    parts.length !== questions.length
-  )
-    throw new RequestInputError("回答与问题不匹配");
-  const skipped: number[] = [];
-  const replies = questions.map((question, index) => {
-    const part: unknown = parts[index];
-    if (part === null && !question.required) {
-      skipped.push(index);
-      return "已跳过（未选择，不代表同意）";
-    }
-    if (typeof part !== "string" || !part.trim()) throw new RequestInputError("请先回答必答问题");
-    return part.trim();
-  });
-  return {
-    answer:
-      replies.length === 1
-        ? replies[0]
-        : replies.map((reply, index) => `${index + 1}. ${questions[index].question}\n${reply}`).join("\n\n"),
-    skipped
-  };
-}
+import { answerHumanRequest } from "./human-answer.js";
+import { publishTask, unarchiveOnMessage } from "./catalog-publication.js";
 
 /** A message with what its `/` and `@` references resolve to in front of it. */
 async function referencedPrompt(
@@ -114,33 +77,7 @@ export async function handleTaskConversationRequest(
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
-  const {
-    locateTask,
-    resolveWorkspacePath,
-    normalizeModel,
-    startMainRun,
-    resumeHumanAnswers,
-    appendRunEvent
-  } = ports;
-  /**
-   * A person who writes in an archived conversation wants it back, so an
-   * accepted message takes it out of the archive. Agent wakeups and queued
-   * starts do not pass here and leave the archive as it is.
-   */
-  async function unarchiveOnMessage(taskId: string): Promise<void> {
-    try {
-      if (!(await locateTask(taskId)).task.archived) return;
-      await publishTask(
-        ports.events,
-        await ports.taskListItem(await ports.taskLifecycle.updateTask(taskId, { archived: false }))
-      );
-    } catch (error) {
-      // The message is already accepted; failing the request would make the page send it again.
-      console.error(
-        `[formicand] unarchiving ${taskId} after a message failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
+  const { locateTask, resolveWorkspacePath, normalizeModel, startMainRun, resumeHumanAnswers } = ports;
   if (request.method === "POST" && url.pathname === "/api/tasks") {
     const body = await readJsonBody(request);
     sendCommandOutcome(
@@ -296,7 +233,7 @@ export async function handleTaskConversationRequest(
             ""
           )
     );
-    await unarchiveOnMessage(taskId);
+    await unarchiveOnMessage(ports, taskId);
     sendJson(response, 202, edited);
     return true;
   }
@@ -397,7 +334,7 @@ export async function handleTaskConversationRequest(
       origin: "http",
       queueWhenFull: true
     });
-    await unarchiveOnMessage(taskId);
+    await unarchiveOnMessage(ports, taskId);
     sendJson(response, 202, launched);
     return true;
   }
@@ -416,62 +353,7 @@ export async function handleTaskConversationRequest(
       throw new HttpError(403, "请在客户端回答问题", "human_session_required");
     const taskId = decodeURIComponent(humanAnswerMatch[1]);
     const requestId = decodeURIComponent(humanAnswerMatch[2]);
-    const location = await locateTask(taskId);
-    const human = new HumanRequestStore(location.workspaceRoot);
-    const question = await human.read(taskId, requestId);
-    if (
-      question.status === "cancelled" ||
-      question.runId !== location.task.activeRunId ||
-      location.task.status === "cancelled"
-    ) {
-      sendJson(response, 409, { error: "该问题所属运行已变更或取消，请刷新任务。" });
-      return true;
-    }
-    const body = await readJsonBody(request);
-    const { answer, skipped } = readHumanReply(question, body.answer, body.parts);
-    // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
-    const change: { accepted: boolean; mcp?: Awaited<ReturnType<typeof applyMcpAnswer>> } = {
-      accepted: false
-    };
-    const record = () =>
-      human.submitAnswer(taskId, requestId, answer, async (current, text) => {
-        const latest = await locateTask(taskId);
-        if (
-          latest.task.activeRunId !== current.runId ||
-          latest.task.status === "cancelled" ||
-          latest.projectId !== location.projectId ||
-          latest.workspaceRoot !== location.workspaceRoot
-        )
-          throw new HumanRequestClosed("question scope changed");
-        change.mcp = await applyMcpAnswer(ports.mcp, current, text, body.secrets);
-        const proposalOutcome = await applyProposalAnswer(ports, location.projectId, current, text);
-        change.accepted = true;
-        return { skipped, proposalOutcome, ...(change.mcp ? { mcpOutcome: change.mcp.outcome } : {}) };
-      });
-    let result: Awaited<ReturnType<typeof record>>;
-    try {
-      const projectProposal =
-        question.proposal && "scope" in question.proposal && question.proposal.scope === "project";
-      result = projectProposal ? await ports.withTaskProjectLock(taskId, record) : await record();
-    } catch (error) {
-      if (error instanceof HumanRequestClosed)
-        throw new HttpError(409, "该问题已关闭，请刷新任务。", "human_request_closed");
-      await undoMcpAnswer(
-        ports.mcp,
-        change.mcp,
-        async () => (await human.read(taskId, requestId)).status === "answered"
-      );
-      throw error;
-    }
-    if (change.accepted) {
-      await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
-        requestId
-      });
-    }
-    // The answer is stored: the conversation leaves the archive even if resuming fails.
-    await unarchiveOnMessage(taskId);
-    const resume = await resumeHumanAnswers(taskId);
-    sendJson(response, 200, { request: result.request, resume });
+    sendJson(response, 200, await answerHumanRequest(ports, taskId, requestId, () => readJsonBody(request)));
     return true;
   }
   // Running messages either steer the next model call or follow the current turn.
@@ -515,7 +397,7 @@ export async function handleTaskConversationRequest(
         message
       );
     const result = await ports.queueInterjection(taskId, target, message, delivery);
-    if (!result.error) await unarchiveOnMessage(taskId);
+    if (!result.error) await unarchiveOnMessage(ports, taskId);
     sendJson(response, result.error ? 409 : 202, result);
     return true;
   }

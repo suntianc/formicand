@@ -165,6 +165,8 @@ export interface TaskRecord {
   status: TaskStatus;
   goal?: string;
   title?: string;
+  /** Queen sent this work here; she may follow, answer and stop only such conversations. */
+  dispatchedBy?: "queen";
   /** If equal to version, the last Task write changed only title, pin or archive metadata. */
   catalogOnlyVersion?: number;
   pinned?: boolean;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fork, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, readFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -59,6 +59,8 @@ export interface JobStatus {
   tail: string;
   /** Set when the process is gone but no exit was recorded — a crash, or a restart. */
   note?: string;
+  /** The person had this job stopped, whatever way it then ended. */
+  stopped?: true;
 }
 
 export interface JobsOptions {
@@ -232,6 +234,9 @@ export async function jobStatus(
     logBytes,
     quietMs: Math.max(0, Date.now() - modifiedMs),
     tail: await readTail(record.logPath, tailBytes),
+    ...((await stat(stopPath(input.directory, record.jobId)).catch(whenMissing(undefined)))
+      ? { stopped: true as const }
+      : {}),
     // A process that is gone without a recorded exit ended while nothing was
     // watching. The log is still the evidence for what it did.
     ...(!alive && !recordedExit
@@ -358,6 +363,22 @@ async function nextJobId(directory: string): Promise<string> {
     if (match) highest = Math.max(highest, Number(match[1]));
   }
   return `job-${highest + 1}`;
+}
+
+/** Kept beside the record: the process that started the job rewrites the record when it exits. */
+function stopPath(directory: string, jobId: string): string {
+  return recordPath(directory, jobId).replace(/\.json$/, ".stopped");
+}
+
+/** Stop every running job because the person stopped the work they belong to. */
+export async function stopJobs(input: JobsOptions): Promise<void> {
+  const running = (await listJobs(input)).filter((job) => job.state === "running");
+  await Promise.all(
+    running.map(async ({ jobId }) => {
+      await writeFile(stopPath(input.directory, jobId), "");
+      await killJob({ directory: input.directory, jobId });
+    })
+  );
 }
 
 function recordPath(directory: string, jobId: string): string {

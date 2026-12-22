@@ -52,7 +52,9 @@ export async function reportFinishedJobs(input: {
           logPath: job.logPath,
           tail: job.tail,
           // A job whose parent was gone when it ended has no exit status.
-          ...(job.note ? { note: job.note } : {})
+          ...(job.note ? { note: job.note } : {}),
+          // Read with the next turn; it starts none (see `isStopRecord`).
+          ...(job.stopped ? { stopped: true, stoppedBy: "user" } : {})
         },
         createdAt: new Date().toISOString()
       });
