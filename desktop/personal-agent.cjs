@@ -14,7 +14,8 @@ const REQUEST_HEADERS = [
   "last-event-id",
   "range",
   "x-formicand-history",
-  "x-formicand-detail-revision"
+  "x-formicand-detail-revision",
+  "x-formicand-read-only"
 ];
 const RESPONSE_HEADERS = ["content-type", "cache-control", "content-disposition", "content-range", "etag"];
 const MAX_CODE = 4096;
@@ -28,8 +29,8 @@ const UNUSABLE = "personal_agent_record_unusable";
 const unusable = (message) =>
   Object.assign(new Error(`${message}，请重置这台设备的配对后重新配对`), { code: UNUSABLE });
 
-function json(status, error) {
-  return new Response(JSON.stringify({ error }), {
+function json(status, error, code) {
+  return new Response(JSON.stringify({ error, code }), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" }
   });
@@ -566,7 +567,8 @@ function createPersonalAgentHost({
           signal: request.signal
         });
       } catch (error) {
-        return json(502, `连不上 personal Agent：${error.message}`);
+        // It went out and no answer came: whoever asked cannot tell whether it was carried out.
+        return json(502, `连不上 personal Agent：${error.message}`, "computer_unreachable");
       }
       // The answer shares the window's origin, so it is never a document that could run.
       const answer = new Headers({

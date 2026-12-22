@@ -80,8 +80,7 @@ export function createMemorySettings({
     if (owner !== backend) {
       backend = owner;
       editorSeq++;
-      view.editing = undefined;
-      view.selected = "";
+      Object.assign(view, { scope: "user", projectId: "", editing: undefined, selected: "" });
       view.data = { memories: [] };
       preserveEditor = false;
     }

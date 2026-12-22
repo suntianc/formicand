@@ -15,7 +15,8 @@ const REQUEST_HEADERS = [
   "if-range",
   "if-none-match",
   "x-formicand-history",
-  "x-formicand-detail-revision"
+  "x-formicand-detail-revision",
+  "x-formicand-read-only"
 ];
 const RESPONSE_HEADERS = [
   "content-type",

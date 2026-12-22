@@ -184,13 +184,16 @@ test("a window's requests keep to this computer's own interface and carry no ses
     "x-formicand-token": "theirs",
     cookie: "a=b",
     origin: "http://evil.example",
-    "x-formicand-history": "h"
+    "x-formicand-history": "h",
+    // Observing must not set work going there: the backend hears that this is only a look.
+    "x-formicand-read-only": "1"
   });
   assert.equal(answer.statusCode, 200);
   const [[method, path, headers]] = seen;
   assert.deepEqual([method, path], ["GET", "/api/tasks?a=1"]);
   assert.equal(headers["x-formicand-token"], "mine");
   assert.equal(headers["x-formicand-history"], "h");
+  assert.equal(headers["x-formicand-read-only"], "1");
   assert.equal(headers.cookie, undefined);
   assert.equal(headers.origin, undefined);
   for (const wrong of [
@@ -208,6 +211,40 @@ test("a window's requests keep to this computer's own interface and carry no ses
   );
   await assert.rejects(ask("/window/api/hang"));
   await left;
+});
+
+test("what one computer's page says in headers reaches the other's backend, and a broken way is named", async (t) => {
+  const queen = await queenSide(t);
+  queen.http.removeAllListeners("request");
+  queen.http.on("request", (request, response) => void passToComputer(queen.links, request, response));
+  let seen;
+  const window = createHttpServer((request, response) => {
+    seen = request.headers;
+    if (request.method === "POST") return there.client.close();
+    response.end("{}");
+  });
+  const there = await queen.connect({ name: "There", serve: (stream) => window.emit("connection", stream) });
+  const asker = await queen.connect({ name: "Here", serve: () => {} });
+  const ask = (init) => asker.client.exchange({ path: `/computers/${there.id}/api/tasks`, ...init });
+  const answered = await ask({
+    headers: {
+      "x-formicand-read-only": "1",
+      "x-formicand-history": "h",
+      "x-formicand-detail-revision": "r",
+      "x-formicand-token": "theirs"
+    }
+  });
+  answered.body.resume();
+  assert.equal(answered.status, 200);
+  assert.deepEqual(
+    ["read-only", "history", "detail-revision", "token"].map((name) => seen[`x-formicand-${name}`]),
+    ["1", "h", "r", undefined]
+  );
+  // It arrived and the computer went before it answered: the page is told it cannot know.
+  const lost = await ask({ method: "POST", body: Buffer.from("{}") });
+  let text = "";
+  for await (const chunk of lost.body.setEncoding("utf8")) text += chunk;
+  assert.deepEqual([lost.status, JSON.parse(text).code], [502, "computer_unreachable"]);
 });
 
 test("a slow reader holds its sender back instead of the link", async (t) => {

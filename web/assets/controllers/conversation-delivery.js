@@ -787,6 +787,8 @@ export function createConversationDelivery({
 
   return {
     currentSubmission,
+    /** Whether anything is still on its way, also from a conversation no longer on screen. */
+    submitting: () => sending.size > 0,
     beginNextDraft,
     composerHasUnsentContent,
     draftReferences,

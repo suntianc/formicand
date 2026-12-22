@@ -235,6 +235,155 @@ test("a computer that goes away says so, comes back on its own, and is left when
   }
 });
 
+test("a move that could not be made leaves nothing behind, and a silent computer can be tried again", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  try {
+    await createTask(page, computers.here, { taskId: "here-two", goal: "本机的第二个会话" });
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    // Not the one that would open by itself.
+    const usual = await page.locator(".conversation-item.active").getAttribute("data-task");
+    const chosen = usual === "here-one" ? "here-two" : "here-one";
+    await row(page, chosen).click();
+    await expect(row(page, chosen)).toHaveClass(/active/);
+    // The page's own other lists were read; from here on that computer cannot be reached.
+    await page.locator("#sidebar-toggle").click();
+    await page.locator("#rail-projects").click();
+    const dock = page.getByRole("group", { name: "电脑" });
+    await dock.getByRole("button", { name: /^公司电脑/ }).click();
+    const wanted = page.getByRole("region", { name: "公司电脑" }).getByRole("button", { name: "查加载变慢" });
+    await expect(wanted).toBeVisible();
+    computers.queen.set(OFFICE, { trouble: "lost" });
+    await wanted.click();
+    await expect(page.locator("[data-backend-banner-action]")).toBeVisible();
+    // Home again: its own session, and no word of the one that belongs to the other computer.
+    await page.locator("#sidebar-toggle").click();
+    await tab(page, "MacBook Pro").click();
+    await expect(row(page, chosen)).toHaveClass(/active/);
+    await expect(page.locator("#toast")).not.toContainText("找不到链接中的会话");
+
+    // It takes the request and never answers: the page gives up and offers to try again.
+    computers.queen.set(OFFICE, { trouble: "silent" });
+    await tab(page, "公司电脑").click();
+    const retry = page.locator("[data-backend-banner-action]");
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    computers.queen.set(OFFICE, { trouble: undefined });
+    await retry.click();
+    await expect(row(page, "office-one")).toBeVisible();
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("a message still on its way keeps the page where it is, also from another conversation", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  try {
+    await createTask(page, computers.here, { taskId: "here-two", goal: "本机的第二个会话" });
+    let release;
+    const held = new Promise((done) => (release = done));
+    await page.route("**/api/tasks/here-one/run", async (route) => {
+      await held;
+      await route.abort();
+    });
+    await page.goto(computers.here.base);
+    await row(page, "here-one").click();
+    await page.locator("#composer-input").fill("继续");
+    await page.locator("#send-button").click();
+    await row(page, "here-two").click();
+    await expect(row(page, "here-two")).toHaveClass(/active/);
+    await tab(page, "公司电脑").click();
+    await expect(page.locator("#toast")).toContainText("消息仍在发送");
+    await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
+    release();
+    await expect(async () => {
+      await tab(page, "公司电脑").click();
+      await expect(tab(page, "公司电脑")).toHaveAttribute("aria-selected", "true", { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("settings name the computer they change, and keep nothing of the one left", async ({ page }) => {
+  const computers = await twoComputers(page);
+  const marked = page.locator('[data-settings-panel="general"] [data-settings-computer]');
+  const section = (name) => page.locator(`[data-settings-section="${name}"]`).click();
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    await page.locator("#user-menu-button").click();
+    await expect(marked).toHaveText(["MacBook Pro", "MacBook Pro"]);
+    await section("skills");
+    const skills = page.locator('[data-settings-panel="skills"]');
+    await skills.locator('[data-skill-scope-value="project"]').click();
+    await expect(skills.locator("[data-skill-project-name]")).toHaveText("notes");
+    await section("agents");
+    const agents = page.locator('[data-settings-panel="agents"]');
+    await agents.locator("[data-agent-directory]").click();
+    await agents.locator("[data-agent-new]").click();
+    await agents.getByLabel("名称").first().fill("half-written");
+    await page.locator("#settings-back").click();
+
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+    await page.locator("#user-menu-button").click();
+    await expect(agents.locator('input[value="half-written"]')).toHaveCount(0);
+    await expect(agents.getByLabel("名称").first()).not.toHaveValue("half-written");
+    await section("general");
+    await expect(marked).toHaveText(["公司电脑", "公司电脑"]);
+    await section("skills");
+    await expect(skills.locator('[data-skill-scope-value="global"]')).toHaveAttribute("aria-checked", "true");
+    await skills.locator('[data-skill-scope-value="project"]').click();
+    await expect(skills.locator("[data-skill-project-name]")).toHaveText("website");
+    // This window's own permissions are not that computer's.
+    await section("tools");
+    await expect(page.locator(".computer-setting")).toBeHidden();
+
+    // Left while they are open: they turn to this computer's by themselves.
+    await section("skills");
+    computers.queen.remove(OFFICE);
+    await expect(page.locator("#toast")).toContainText("已回到这台电脑");
+    await expect(skills.locator('[data-skill-scope-value="global"]')).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("the app's badge counts this computer's sessions wherever the page is", async ({ page }) => {
+  const computers = await twoComputers(page);
+  const badge = () => page.evaluate(() => window.badge ?? 0);
+  try {
+    await markTaskRunning(computers.office, { taskId: "office-one", runId: "run-office" });
+    await markTaskRunning(computers.office, { taskId: "office-two", runId: "run-office-two" });
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    // Seen running first, so that its end is news.
+    await page.locator("#sidebar-toggle").click();
+    await page.locator("#rail-projects").click();
+    await page
+      .getByRole("group", { name: "电脑" })
+      .getByRole("button", { name: /^公司电脑/ })
+      .click();
+    await expect(page.getByRole("region", { name: "公司电脑" }).getByText("改官网首页")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("#sidebar-toggle").click();
+    await finish(computers.office, "office-one");
+    await finish(computers.office, "office-two");
+    await expect(tab(page, "公司电脑")).toHaveAccessibleName(/2/, { timeout: 15_000 });
+    expect(await badge()).toBe(0);
+    // One of them opens and is seen; the other still waits there.
+    await tab(page, "公司电脑").click();
+    await expect(page.locator(".conversation-unread")).toHaveCount(1);
+    expect(await badge()).toBe(0);
+  } finally {
+    await computers.stop();
+  }
+});
+
 test("with one computer nothing changes: no tabs, and the rail keeps its project list", async ({ page }) => {
   const here = await startConfiguredDashboard();
   const queen = await pairComputers(page, { others: [] });
@@ -365,6 +514,25 @@ test("dragging the rail pulls the computers after it, and letting go brings both
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.locator("#sidebar-search").click();
     await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The rail goes while it is held: the next click is not taken for the end of that drag.
+    const again = await box(page.locator("#sidebar-search"));
+    await page.mouse.move(again.left + 18, again.top + 18);
+    await page.mouse.down();
+    await page.mouse.move(again.left + 30, again.top + 40, { steps: 3 });
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 600, height: size.height });
+    await expect(rail).not.toHaveAttribute("data-liquid", /.*/);
+    await page.setViewportSize(size);
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 50)));
+    await page.locator("#composer-input").evaluate((node) => {
+      window.clicked = 0;
+      document.addEventListener("click", () => (window.clicked += 1), { once: true });
+      node.click();
+    });
+    expect(await page.evaluate(() => window.clicked)).toBe(1);
+    await page.mouse.up();
   } finally {
     await computers.stop();
   }

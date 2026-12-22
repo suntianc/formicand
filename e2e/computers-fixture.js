@@ -62,6 +62,9 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
     if (!id) return json(outgoing, { error: "没有这个地址" }, 404);
     const computer = computers.get(id);
     if (!computer?.online) return json(outgoing, { error: "这台电脑不在线", code: "computer_offline" }, 502);
+    if (computer.trouble === "silent") return;
+    if (computer.trouble === "lost")
+      return json(outgoing, { error: "连不上这台电脑", code: "computer_unreachable" }, 502);
     const headers = Object.fromEntries(
       Object.entries(incoming.headers).filter(([header]) =>
         /^(accept|content-type|if-none-match|last-event-id|x-formicand-(?!desktop-nonce|token|agent))/.test(
@@ -110,6 +113,7 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
     window.formicandDesktop = {
       ...window.formicandDesktop,
       notify: async (notice) => Boolean(window.notices.push(notice)),
+      setAttention: async ({ count }) => void (window.badge = count),
       onOpenTask: (handler) => (window.openNotice = handler),
       openProjectDirectory: async () => "opened",
       chooseAttachmentReferences: async () => [],
@@ -129,7 +133,10 @@ export async function pairComputers(page, { name = "MacBook Pro", others, featur
     for (const stream of streams) say(stream, { type: "devices", devices: devices() });
   };
   return {
-    /** Change what Queen knows of a computer, and tell the page. */
+    /**
+     * Change what Queen knows of a computer, and tell the page. `trouble` is how
+     * asking it goes wrong: `silent` never answers, `lost` breaks off on the way.
+     */
     set(id, patch) {
       computers.set(id, { ...computers.get(id), ...patch });
       announce();

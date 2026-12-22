@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 
 /** What a group of sessions holds for the person: results not yet seen, a waiting question, work running. */
 export function attentionOf(tasks, isUnread) {
@@ -120,7 +121,9 @@ export function createSessionAttention({ sidebar, state, isUnread, desktop, else
       const unseen = pinned.unseen + listed.unseen;
       const away = attentionMark({ unseen });
       for (const entry of sidebar.querySelectorAll("#entry-work, #entry-observe")) paint(entry, away);
-      sendCount(unseen + (others.find(({ local }) => local)?.attention.unseen ?? 0));
+      // Away from this computer, its sessions are among the others, once they have been read.
+      const own = others.find(({ local }) => local);
+      sendCount(remoteComputer() ? (own?.attention.unseen ?? sentCount ?? 0) : unseen);
     }
   };
 }

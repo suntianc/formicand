@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { applyCatalogRecord } from "../web/assets/controllers/catalog-records.js";
 import { createComputers, LOCAL } from "../web/assets/controllers/computers.js";
-import { computerBaseUrl, normalizeBackendUrl } from "../web/assets/controllers/management-client.js";
+import {
+  computerBaseUrl,
+  createManagementClient,
+  normalizeBackendUrl,
+  REQUIRED_CAPABILITIES
+} from "../web/assets/controllers/management-client.js";
 import { tabsOf } from "../web/assets/controllers/computer-tabs.js";
 import { createLiquidDock, DOCK_STEP, giveWay } from "../web/assets/ui/liquid-dock.js";
 
@@ -191,6 +196,45 @@ test("another computer's path is a backend address; any other path is not", () =
     "//evil"
   ])
     assert.throws(() => normalizeBackendUrl(path), /http:\/\//);
+});
+
+test("a change lost on the way to another computer is asked after, not made twice", async (t) => {
+  const asked = [];
+  const reply = (status, value) =>
+    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+  let kept = true;
+  const client = createManagementClient({
+    hostManagedSession: true,
+    storage: memoryStorage(),
+    authorizeSession: async () => ({
+      session: { sessionId: "s" },
+      backend: { backendId: "backend_office" },
+      protocol: { version: "1.0", minClientVersion: "1.0", capabilities: REQUIRED_CAPABILITIES }
+    }),
+    fetch: async (url, { method = "GET", body } = {}) => {
+      const path = String(url).slice(computerBaseUrl(OFFICE).length);
+      if (path.startsWith("/api/operations/")) {
+        asked.push("receipt");
+        return kept ? reply(200, { body: { taskId: "forked" } }) : reply(404, { code: "operation_unknown" });
+      }
+      if (method === "POST") {
+        asked.push(JSON.parse(body).operationId);
+        return asked.length > 1 && !kept
+          ? reply(200, { taskId: "second" })
+          : reply(502, { error: "连不上这台电脑", code: "computer_unreachable" });
+      }
+      return reply(502, { error: "这台电脑不在线", code: "computer_offline" });
+    }
+  });
+  t.after(() => client.disconnect?.());
+  assert.equal((await client.connect({ baseUrl: computerBaseUrl(OFFICE) })).status, "connected");
+  assert.deepEqual(await client.command("/api/tasks/a/fork", {}), { taskId: "forked" });
+  assert.equal(asked.length, 2);
+  // Never accepted: the same operation goes again.
+  kept = false;
+  asked.length = 0;
+  assert.deepEqual(await client.command("/api/tasks/a/fork", {}), { taskId: "second" });
+  assert.deepEqual([asked[1], asked[2]], ["receipt", asked[0]]);
 });
 
 test("one catalog event changes only the lists it names", () => {

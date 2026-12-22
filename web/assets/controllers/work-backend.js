@@ -2,12 +2,19 @@ import { createManagementClient } from "./management-client.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { ui } from "../ui/language.js";
 
+/** As long as the desktop host waits for a backend to take this window in. */
+const ANSWER_MS = 10_000;
+
 /** Who answers at a base URL this window may use: its own backend, or another computer's through Queen. */
 async function whoAnswers(baseUrl, headers) {
   let response;
   let value;
   try {
-    response = await fetch(`${baseUrl}/api/backend`, { headers, cache: "no-store" });
+    response = await fetch(`${baseUrl}/api/backend`, {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(ANSWER_MS)
+    });
     value = await response.json();
     // eslint-disable-next-line no-restricted-syntax -- no answer, or one that is not JSON, is the refusal named below
   } catch {

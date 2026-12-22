@@ -22,13 +22,14 @@ export const SETTINGS_SECTIONS = [
   "about"
 ];
 
-/** What these hold belongs to the computer the page works in; the others belong to this window. */
+/** What these hold belongs to the computer the page works in; the others belong to this window, but for the groups marked there. */
 const COMPUTER_SECTIONS = new Set(["models", "tools", "agents", "skills", "mcp", "memory", "archived"]);
 
 export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose } = {}) {
   let section = "general";
   let opened = false;
   let computerMarkup = "";
+  let backend;
   let previousFocus;
   const handlers = new Map();
   const trigger = document.querySelector("#user-menu-button");
@@ -153,8 +154,18 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
   function setComputer(markup) {
     if (computerMarkup === markup) return;
     computerMarkup = markup;
-    $("#settings-computer").innerHTML = markup;
+    for (const mark of root.querySelectorAll("#settings-computer, [data-settings-computer]")) {
+      mark.innerHTML = markup;
+      mark.hidden = !markup;
+    }
     paint();
+  }
+
+  /** Another backend is in reach: an open section shows that one's settings, not what it read before. */
+  function setBackend(backendId) {
+    if (backend === backendId) return;
+    backend = backendId;
+    if (opened) runSection();
   }
 
   /** Re-render the open section after its data changed. */
@@ -175,6 +186,7 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
     refresh,
     setSection,
     setComputer,
+    setBackend,
     onSection,
     section: () => section,
     state: () => ({ open: opened, section }),

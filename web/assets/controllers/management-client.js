@@ -387,7 +387,9 @@ export function createManagementClient({
           typeof detail === "string" ? detail : detail?.message || `请求失败（HTTP ${response.status}）`,
           {
             code: (typeof detail === "object" && detail?.code) || payload?.code || `http_${response.status}`,
-            status: response.status
+            status: response.status,
+            // The way to another computer broke: like a lost connection here, it may have been carried out.
+            network: payload?.code === "computer_unreachable"
           }
         );
         if (payload?.details !== undefined) error.details = payload.details;

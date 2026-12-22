@@ -57,8 +57,10 @@ export function createObservationSettings({
     app: $("#app-layout"),
     onClose: onSettingsClose
   });
+  const identity = () => management.state().backendId;
   const agentSettings = createAgentSettings({
     panel: $('[data-settings-panel="agents"]'),
+    identity,
     api,
     projects: visibleProjects,
     onSection: settingsPages.onSection,
@@ -82,6 +84,7 @@ export function createObservationSettings({
   }
   createSkillSettings({
     panel: $('[data-settings-panel="skills"]'),
+    identity,
     api,
     projects: visibleProjects,
     onSection: settingsPages.onSection,
@@ -89,13 +92,14 @@ export function createObservationSettings({
   });
   createMcpSettings({
     panel: $('[data-settings-panel="mcp"]'),
+    identity,
     api,
     onSection: settingsPages.onSection,
     showToast
   });
   createMemorySettings({
     panel: $('[data-settings-panel="memory"]'),
-    identity: () => management.state().backendId,
+    identity,
     api,
     projects: visibleProjects,
     onSection: settingsPages.onSection,

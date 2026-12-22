@@ -14,7 +14,8 @@ const REQUEST_HEADERS = [
   "if-range",
   "if-none-match",
   "x-formicand-history",
-  "x-formicand-detail-revision"
+  "x-formicand-detail-revision",
+  "x-formicand-read-only"
 ];
 /** Meant for one connection, not for whoever is behind it. */
 const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding"]);
@@ -35,7 +36,7 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
     response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
     response.end(body);
   };
-  const refuse = (response, status, error) => send(response, status, JSON.stringify({ error }));
+  const refuse = (response, status, error, code) => send(response, status, JSON.stringify({ error, code }));
 
   /** What was sent, or undefined when it is too long. */
   async function readBody(request) {
@@ -75,7 +76,7 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
       // eslint-disable-next-line no-restricted-syntax -- the page is told that this computer's backend could not be reached; one that left hears nothing
     }).catch(() => undefined);
     if (response.destroyed) return;
-    if (!reply) return refuse(response, 502, "没能连上这台电脑的 Formicand 后台");
+    if (!reply) return refuse(response, 502, "没能连上这台电脑的 Formicand 后台", "computer_unreachable");
     response.writeHead(
       reply.statusCode,
       Object.fromEntries(Object.entries(reply.headers).filter(([name]) => !HOP_HEADERS.has(name)))

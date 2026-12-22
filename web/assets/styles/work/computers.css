@@ -65,6 +65,10 @@ html[data-remote-computer] [data-local-only] {
   font-size: var(--type-nav);
   line-height: 19px;
 }
+.settings-group-head > .settings-computer {
+  align-self: center;
+  margin: 0;
+}
 .settings-computer[hidden] {
   display: none;
 }
@@ -213,7 +217,7 @@ html[data-theme] .computer-tab > .computer-dot {
     }
     .conversation-sidebar:has(.work-sidebar:not([hidden])) > .sidebar-bottom {
       position: absolute;
-      right: 12px;
+      right: 20px;
       bottom: 16px;
       z-index: 1;
     }
@@ -234,6 +238,9 @@ html[data-theme] .computer-tab > .computer-dot {
     .app-layout[data-entry="work"]:not([data-view="personal-agent"]) {
     .conversation-sidebar {
       z-index: 1;
+    }
+    .conversation-sidebar:has(.work-sidebar:not([hidden])) > .sidebar-bottom {
+      right: 12px;
     }
     .sidebar-scroll {
       /* To the panel's border: the sidebar's padding, the column gap and that border. */

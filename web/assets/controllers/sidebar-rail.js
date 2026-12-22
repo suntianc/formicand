@@ -221,6 +221,7 @@ export function createSidebarRail({
     cancelAnimationFrame(frame);
     frame = 0;
     if (drag?.holder.hasPointerCapture(drag.pointerId)) drag.holder.releasePointerCapture(drag.pointerId);
+    drag?.settled?.();
     drag = press = null;
     dock?.release();
     grip.classList.remove("is-out", "is-in", "is-walking", "is-dragging", "is-tapped");

@@ -894,12 +894,13 @@ async function loadBackend(backendId) {
   void computerUse.refresh();
   await composerModel.refresh();
   if (!state.projectsLoaded) await refresh();
+  observation.settingsPages.setBackend(backendId);
   void projectClones.refresh();
   updateSendButton();
 }
 /** Leaving a computer ends what the page is still sending to it. */
 function canLeave() {
-  if (composerAttachments.reading || delivery.currentSubmission()) {
+  if (composerAttachments.reading || delivery.submitting()) {
     showToast(
       composerAttachments.reading
         ? ui("附件仍在读取，请稍候再切换电脑")
@@ -915,9 +916,10 @@ async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
   if (again && here()) return true;
   setRemoteComputer(computer.local ? null : computer);
   if (seen) taskNotifications.snapshot(seen);
-  if (taskId) catalog.openOn(taskId);
   if (again) await management.connect({ baseUrl });
   else {
+    // Also without one: a session wanted on a computer that was never reached is not this one's.
+    catalog.openOn(taskId ?? null);
     sessionMenu.close();
     composerMenu.reset();
     await management.switchBackend({ baseUrl });

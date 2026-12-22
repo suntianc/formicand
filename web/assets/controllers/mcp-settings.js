@@ -75,7 +75,7 @@ function dotClass(server) {
   return "is-muted";
 }
 
-export function createMcpSettings({ panel, api, onSection, showToast = () => {} }) {
+export function createMcpSettings({ panel, api, identity = () => "", onSection, showToast = () => {} }) {
   const view = {
     filter: "all",
     query: "",
@@ -87,6 +87,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     data: { path: "", servers: [] }
   };
   let requestSeq = 0;
+  let backend = identity();
   let loginTimer;
   const post = (path, json) => api(path, { method: "POST", json });
 
@@ -116,7 +117,21 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     scheduleLoginPoll();
   }
 
+  /** On another computer nothing chosen or typed on the last one applies, and no dialog asks about it. */
+  function follow() {
+    const now = identity();
+    if (!now || now === backend) return;
+    backend = now;
+    clearTimeout(loginTimer);
+    editorModal.close();
+    confirmModal.close();
+    Object.assign(view, { filter: "all", query: "", selected: "", tools: { server: "", term: "" } });
+    view.data = { path: "", servers: [] };
+    $("[data-mcp-search]").value = "";
+  }
+
   async function load() {
+    follow();
     const seq = ++requestSeq;
     view.loading = true;
     render();
@@ -381,7 +396,9 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
   // undo a later click, including switching back to the original mode.
   let exposureSave = Promise.resolve();
   function saveExposure(server, patch) {
+    const owner = identity();
     const save = exposureSave.then(async () => {
+      if (owner !== identity()) return;
       try {
         accept(await post("/api/mcp/exposure", { name: server.name, ...patch }));
       } catch (error) {
