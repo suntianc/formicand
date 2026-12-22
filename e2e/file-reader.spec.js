@@ -670,6 +670,7 @@ test("同一交付物的文件名和绝对路径只显示一张卡片，刷新�
     const file = answer.locator(".file-chip");
     await expect(file).toHaveCount(1);
     await expect(file).toHaveText(name);
+    await expect(file.locator(".file-chip-out")).toBeVisible();
     await expect(answer.locator("[data-all-files]")).toHaveCount(0);
     await page.reload();
     await file.click();

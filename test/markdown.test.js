@@ -79,9 +79,19 @@ test("duplicate bullet references collapse locally without removing inline or la
     `- [项目报告](${path})\n- \`report.md\`\n\n比较 \`report.md\` 和 \`${path}\`。\n\n\`report.md\``,
     ["report.md"]
   );
-  assert.equal(body.querySelectorAll(".reference-list").length, 0);
-  assert.equal(body.querySelector(".standalone-reference a").textContent, "项目报告");
+  assert.equal(body.querySelector(".reference-list a").textContent, "项目报告");
+  assert.equal(body.querySelectorAll("p .file-chip").length, 2);
   assert.equal(body.querySelectorAll(".file-chip").length, 4);
+});
+
+test("a single file bullet gets a card without promoting web links or mixed lists", () => {
+  const body = artifactReply("- `report.md`\n\n[来源](https://example.org)\n\n- `report.md`\n- 阅读说明", [
+    "report.md"
+  ]);
+  assert.equal(body.querySelectorAll(".reference-list li").length, 1);
+  assert.equal(body.querySelector(".reference-list button").dataset.fileRef, "report.md");
+  assert.equal(body.querySelector(".standalone-reference .link-chip-title").textContent, "来源");
+  assert.ok(body.querySelector("ul:not(.reference-list) button.file-chip"));
 });
 
 test("same basenames from different directories, other tasks and ambiguous names stay separate", () => {
