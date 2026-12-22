@@ -78,7 +78,8 @@ export function createMainRunAdmission({
     // New work of Queen's is admitted before it has a conversation, so what is
     // said in one goes on with work that has ended or waits for this. Without
     // anything said, the work that was under way takes the kind it had.
-    const goesOn = dispatchedBy === "queen" ? submission?.source : submission?.source === "human";
+    const goesOn =
+      dispatchedBy === "queen" ? submission?.source || submission?.edit : submission?.source === "human";
     const kind = goesOn ? "continuation" : (slotKind ?? owner?.kind ?? "regular");
     const decision = await mainCapacity.admit({
       projectId: location.projectId,

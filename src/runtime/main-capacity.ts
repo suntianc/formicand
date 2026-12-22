@@ -222,7 +222,9 @@ export function createMainCapacityLedger({
   }
 
   function join(state: MainCapacityState, entry: MainCapacityQueueEntry): number {
-    if (state.queue.length >= MAIN_CAPACITY_QUEUE_LIMIT)
+    // Each kind has its own line, and one that failed is no longer in it.
+    const line = state.queue.filter(({ kind, state: at }) => kind === entry.kind && at !== "failed");
+    if (line.length >= MAIN_CAPACITY_QUEUE_LIMIT)
       throw new ProjectDataConflictError(
         "外部 Maestro 排队已满，请等待现有需求运行",
         undefined,
@@ -316,14 +318,20 @@ export function createMainCapacityLedger({
      */
     release: dropSlot,
 
-    /** Drop every waiting demand of one Task or project, or one by its id; it never starts. */
+    /**
+     * Drop every waiting demand of one Task or project, or one by its id; it
+     * never starts. One being started is dropped only with its Task: otherwise
+     * its start still has to settle what becomes of it.
+     */
     cancel(of: Partial<Pick<MainCapacityQueueEntry, "taskId" | "projectId" | "requestId">>): Promise<number> {
       return store.update((state) => {
         const before = state.queue.length;
-        state.queue = state.queue.filter((entry) =>
-          (["taskId", "projectId", "requestId"] as const).some(
-            (key) => of[key] !== undefined && of[key] !== entry[key]
-          )
+        state.queue = state.queue.filter(
+          (entry) =>
+            (entry.state === "starting" && of.taskId === undefined) ||
+            (["taskId", "projectId", "requestId"] as const).some(
+              (key) => of[key] !== undefined && of[key] !== entry[key]
+            )
         );
         return before - state.queue.length;
       });

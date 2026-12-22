@@ -700,23 +700,26 @@ export function createDashboardApplication(options: {
     createProject: workspaces.createProject,
     updateProject: (projectId, input) =>
       workspaces.updateProject(projectId, input, runs.withIdleProjectTasks),
-    archiveProject: (projectId) =>
-      workspaces.archiveProject(projectId, (taskIds, action) =>
+    async archiveProject(projectId) {
+      const archived = await workspaces.archiveProject(projectId, (taskIds, action) =>
         runs.withIdleProjectTasks(
           taskIds,
           async () => {
             for (const taskId of taskIds) await leaveLine(mainCapacity, await workspaces.locateTask(taskId));
-            await mainCapacity.cancelProject(projectId);
             return action();
           },
           "归档项目"
         )
-      ),
+      );
+      await nodeJobs.leaveProject(projectId, { deleted: false });
+      return archived;
+    },
     directDrafts: createDirectDrafts(developmentRoot, workspaceRoot),
     deleteProject: createProjectDeletion({
       workspaces,
       runs,
       mainCapacity,
+      forgetJobs: (projectId) => nodeJobs.leaveProject(projectId, { deleted: true }),
       projectData,
       backendId: backendIdentity.backendId,
       storageRoot: workspaceRoot,

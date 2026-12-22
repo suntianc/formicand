@@ -225,7 +225,10 @@ test("new jobs and follow-ups wait in separate lines", async (t) => {
 });
 
 test("what the person says at the computer goes on with the last job and holds up no new one", async (t) => {
-  const { send, call, becomes, capacity, place, read } = await computer(t, { resident: 1, continuation: 1 });
+  const { send, call, becomes, capacity, place, read, until } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
   const first = await send("甲");
   await becomes(first.id, "done");
   const { taskId } = await place(first.id);
@@ -240,6 +243,18 @@ test("what the person says at the computer goes on with the last job and holds u
   assert.equal((await read(first.id)).state, "working");
   letGo("等主人插话");
   assert.equal((await becomes(first.id, "done")).reply, "做完：等主人插话");
+
+  // So does putting it another way there, with every resident slot taken.
+  const busy = await send("等第三件");
+  await becomes(busy.id, "working");
+  await until(async () => Boolean((await call(`/api/tasks/${taskId}`)).editableMessage));
+  const { editableMessage } = await call(`/api/tasks/${taskId}`);
+  const edit = { ...editableMessage, body: "等改过的话", attachmentIds: [], editId: randomUUID() };
+  await call(`/api/tasks/${taskId}/messages/edit`, edit);
+  assert.deepEqual((await capacity()).running.map((slot) => slot.kind).sort(), ["continuation", "regular"]);
+  letGo("等改过的话");
+  assert.equal((await becomes(first.id, "done")).reply, "做完：等改过的话");
+  letGo("等第三件");
 });
 
 test("a job with changes left to merge keeps its conversation", async (t) => {
@@ -313,7 +328,7 @@ test("a restart loses no job in line, and what was asked is still answered", asy
 });
 
 test("a job taken out of the project list while in line does not start", async (t) => {
-  const { send, call, becomes, until, conversations, capacity } = await computer(t, {
+  const { send, call, read, becomes, until, conversations, capacity } = await computer(t, {
     resident: 1,
     continuation: 0
   });
@@ -327,6 +342,7 @@ test("a job taken out of the project list while in line does not start", async (
   assert.equal(inLine.state, "queued");
   await call(`/api/projects/${project.projectId}/archive`, {});
   assert.deepEqual((await capacity()).queued, []);
+  assert.equal((await read(inLine.id)).state, "stopped");
   letGo("等归档");
   await becomes(busy.id, "done");
   await until(async () => (await capacity()).running.length === 0);

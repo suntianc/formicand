@@ -74,6 +74,8 @@ export function createProjectDeletion(ports: {
   workspaces: WorkspaceDirectory;
   runs: Pick<RunService, "cancelTask" | "withIdleProjectTasks">;
   mainCapacity: Pick<MainCapacityService, "cancelProject">;
+  /** Drop what is kept of the jobs a paired Queen sent to the project. */
+  forgetJobs(projectId: string): Promise<void>;
   projectData: ProjectDataRuntime;
   backendId: string;
   /** Where this backend keeps its conversations. */
@@ -160,10 +162,12 @@ export function createProjectDeletion(ports: {
       const { task } = await ports.workspaces.locateTask(taskId);
       if (WORKING.has(task.status)) await ports.runs.cancelTask(taskId);
     }
-    return ports.workspaces.deleteProject(
+    const deleted = await ports.workspaces.deleteProject(
       projectId,
       (taskIds, action) => ports.runs.withIdleProjectTasks(taskIds, action, "删除项目"),
       (project, taskIds) => purge(project, taskIds, options)
     );
+    await ports.forgetJobs(projectId);
+    return deleted;
   };
 }

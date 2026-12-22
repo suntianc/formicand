@@ -115,7 +115,7 @@ export interface MainCapacityWaiting {
 const DISPATCH_GRACE_MS = 120_000;
 
 /** A failure the same accepted demand can survive by waiting for the service again. */
-function transientDispatchFailure(error: unknown): boolean {
+export function transientDispatchFailure(error: unknown): boolean {
   return (
     error instanceof ProjectDataUnavailableError ||
     error instanceof ProjectDataAuthError ||
@@ -662,10 +662,11 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       );
     },
 
-    /** The Tasks that hold a resident slot now. */
-    async residentTasks(): Promise<Set<string>> {
+    /** The Tasks that hold a resident slot now, for demands other than this one. */
+    async residentTasks(requestId: string): Promise<Set<string>> {
       const { slots } = await ledger.state();
-      return new Set(slots.filter((slot) => slot.kind === "regular").map((slot) => slot.taskId));
+      const others = slots.filter((slot) => slot.kind === "regular" && slot.requestId !== requestId);
+      return new Set(others.map((slot) => slot.taskId));
     },
 
     /**
@@ -687,7 +688,7 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
      */
     cancelTask: (taskId: string) => leave({ taskId }),
 
-    /** The same for everything in line for a project, and for one demand. */
+    /** The same for what is waiting for a project, and for one demand; not for one that is being started. */
     cancelProject: (projectId: string) => leave({ projectId }),
     cancelRequest: (requestId: string) => leave({ requestId }),
 

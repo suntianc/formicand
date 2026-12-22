@@ -10,7 +10,11 @@ import { awaitsWork, mainFiles } from "./awaited-work.js";
 import { publishTask, unarchiveOnMessage } from "./catalog-publication.js";
 import { HttpError } from "./http.js";
 import { answerHumanRequest, readHumanReply, type HumanAnswerPorts } from "./human-answer.js";
-import type { MainCapacityService, MainCapacityWaiting } from "./main-capacity-service.js";
+import {
+  transientDispatchFailure,
+  type MainCapacityService,
+  type MainCapacityWaiting
+} from "./main-capacity-service.js";
 import { runCommand } from "./management-commands.js";
 import { createJobBoard, type JobBoard, type JobRecord, type Resident } from "./node-job-board.js";
 import { hasUnreadTurn } from "./resident-main.js";
@@ -90,13 +94,19 @@ function text(value: unknown, what: string): string {
 
 /** The id of a job's place in line, and of the conversation opened for it if one is. */
 const requestOf = (id: string) => `queen-${id}`;
+const NEW_JOB = /^queen-(.+)$/;
+
+const goalOf = (prompt: string) => prompt.slice(0, 4_000);
 
 /** Named by its place in line until a conversation is chosen. */
 const unplaced = (id: string) => ({ taskId: requestOf(id), sessionId: requestOf(id) });
 
-/** Tells the model why the history stops short of what it says is still open. */
+/** Its first Run. */
+const runOf = (id: string) => `main-${id}`;
+
+/** Tells the model that what the history leaves open is not its to finish. */
 const MOVED_ON =
-  "[Formicand] The last job above is not finished. It is carried on in a conversation of its own, which keeps its checkout, its open questions and whatever follows. This conversation goes on with other jobs: leave that one alone here.";
+  "[Formicand] This conversation goes on with new jobs. Whatever the ones above left open is carried on in a conversation of its own, with its checkout, its questions and what follows: leave that alone here. What they finished can be built on.";
 
 /** A job as it stands here: in line, or in the conversation that took it up. */
 interface FoundJob {
@@ -141,8 +151,9 @@ export function createNodeJobs(
       mainCapacity: Pick<
         MainCapacityService,
         | "assign"
+        | "cancelProject"
         | "cancelRequest"
-        | "cancelTask"
+        | "release"
         | "residentTasks"
         | "retry"
         | "submit"
@@ -172,6 +183,12 @@ export function createNodeJobs(
       if (isMissingTask(error)) return undefined;
       throw error;
     }
+  }
+
+  /** What more was said in a conversation and waits; a new job that is to go there is not part of it yet. */
+  async function saidInLine(taskId: string): Promise<MainCapacityWaiting | undefined> {
+    const waiting = await ports.mainCapacity.waiting(taskId);
+    return waiting && NEW_JOB.test(waiting.requestId) ? undefined : waiting;
   }
 
   async function find(id: string): Promise<FoundJob | undefined> {
@@ -241,7 +258,7 @@ export function createNodeJobs(
       location && task && ["running", "waiting"].includes(task.status)
         ? await new HumanRequestStore(location.workspaceRoot).list(task.taskId, "pending", task.activeRunId)
         : [];
-    const waiting = inLine ?? (task && (await ports.mainCapacity.waiting(task.taskId)));
+    const waiting = inLine ?? (task && (await saidInLine(task.taskId)));
     const state = location
       ? await stateOf(location, open.length > 0, waiting)
       : (waiting?.state ?? (record.dropped ? "stopped" : "starting"));
@@ -317,10 +334,10 @@ export function createNodeJobs(
     id: string,
     { projectId, requestId, prompt }: MainCapacityQueueEntry,
     { jobs, residents }: JobBoard
-  ): Promise<{ taskId: string; undo?(): Promise<void> }> {
+  ): Promise<{ taskId: string; opened: boolean }> {
     const record = jobs.get(id)!;
-    const goal = prompt.slice(0, 4_000);
-    const atWork = await ports.mainCapacity.residentTasks();
+    // An earlier try that was cut short may have named one already.
+    const atWork = await ports.mainCapacity.residentTasks(requestId);
     const free: Array<{ resident: Resident; location: TaskLocation; reply?: string; over: boolean }> = [];
     for (const resident of residents.filter((each) => each.projectId === projectId)) {
       const { taskId } = resident;
@@ -328,20 +345,22 @@ export function createNodeJobs(
       try {
         const location = await conversation(taskId);
         // One that was deleted or put away is not taken up again.
-        if (location && !location.task.archived) {
-          const reply = await lastEndingReply(location.workspaceRoot, taskId);
-          free.push({ resident, location, reply, over: await isOver(location) });
+        if (!location || location.task.archived) {
+          residents.splice(residents.indexOf(resident), 1);
           continue;
         }
+        const reply = await lastEndingReply(location.workspaceRoot, taskId);
+        free.push({ resident, location, reply, over: await isOver(location) });
       } catch (error) {
+        // The job waits for a service that is away, rather than leave its resident for that.
+        if (transientDispatchFailure(error)) throw error;
         console.error(
-          `[formicand] ${taskId} cannot be read, so new jobs go elsewhere: ${error instanceof Error ? error.message : String(error)}`
+          `[formicand] ${taskId} cannot be read, so this job goes elsewhere: ${error instanceof Error ? error.message : String(error)}`
         );
       }
-      residents.splice(residents.indexOf(resident), 1);
     }
     for (const { resident, location, reply, over } of free) {
-      const { task, store } = location;
+      const { task } = location;
       const { taskId } = task;
       if (
         !over ||
@@ -354,35 +373,31 @@ export function createNodeJobs(
       if (before) before.ended = { messageId: reply, at: task.updatedAt, goal: task.goal };
       resident.jobId = id;
       record.taskId = taskId;
-      // A name the person gave the conversation stays.
-      const title = !task.title || task.title === before?.title ? record.title : task.title;
-      await store.updateTask(taskId, { goal, title });
-      return {
-        taskId,
-        async undo() {
-          await store.updateTask(taskId, { goal: task.goal, title: task.title });
-        }
-      };
+      return { taskId, opened: false };
     }
     const taskId = requestOf(id);
     await discard(taskId);
     await ports.mainCapacity.assign(requestId, unplaced(id));
-    const from = free.at(0);
+    const from = free.find(({ reply }) => reply) ?? free.at(0);
     if (from?.reply)
       await ports.forkConversation(from.resident.taskId, {
         taskId,
         messageId: from.reply,
-        goal,
+        goal: goalOf(prompt),
         title: record.title,
         dispatchedBy: "queen",
         note: MOVED_ON
       });
     else
-      await ports.createProjectTask(taskId, projectId, { goal, title: record.title, dispatchedBy: "queen" });
+      await ports.createProjectTask(taskId, projectId, {
+        goal: goalOf(prompt),
+        title: record.title,
+        dispatchedBy: "queen"
+      });
     if (from) Object.assign(from.resident, { taskId, jobId: id });
     else residents.push({ projectId, taskId, jobId: id });
     record.taskId = taskId;
-    return { taskId, undo: () => discard(taskId) };
+    return { taskId, opened: true };
   }
 
   /**
@@ -390,21 +405,31 @@ export function createNodeJobs(
    * that cannot start leaves everything as it was, and stays in line as failed.
    */
   async function take(entry: MainCapacityQueueEntry): Promise<boolean> {
-    const id = /^queen-(.+)$/.exec(entry.requestId)?.[1];
-    if (!id || !(await board.job(id))) return false;
+    const id = NEW_JOB.exec(entry.requestId)?.[1];
+    if (!id) return false;
     const { projectId, requestId, runId, prompt, submission, origin } = entry;
     try {
-      const failure = await board.change(async (kept, save) => {
+      const started = await board.change(async (kept, save) => {
+        const record = kept.jobs.get(id);
+        // Called off while its start waited for its turn here.
+        if (!record || record.dropped) {
+          await ports.mainCapacity.release(requestId);
+          return undefined;
+        }
         await requireListed(projectId);
         // A restart may have come between choosing the conversation and running it there.
-        const chosen = kept.jobs.get(id)?.taskId;
-        const goesTo = chosen && (await conversation(chosen)) ? chosen : undefined;
-        if (goesTo) await ports.closeIdleMain(goesTo);
-        const { taskId, undo } = goesTo ? { taskId: goesTo } : await place(id, entry, kept);
+        const chosen = record.taskId && (await conversation(record.taskId)) ? record.taskId : undefined;
+        if (chosen) await ports.closeIdleMain(chosen);
+        const { taskId, opened } = chosen ? { taskId: chosen, opened: false } : await place(id, entry, kept);
         await save();
-        const { store } = await ports.locateTask(taskId);
+        const { task, store } = await ports.locateTask(taskId);
+        // A name the person gave the conversation stays; that of a job goes with it.
+        const named = [...kept.jobs.values()].some(
+          (job) => job.taskId === taskId && job.title === task.title
+        );
+        const title = task.title && !named ? task.title : record.title;
         try {
-          await store.updateTask(taskId, { slotKind: "regular" });
+          await store.updateTask(taskId, { goal: goalOf(prompt), title, slotKind: "regular" });
           const result = await ports.launchMainRun({
             taskId,
             prompt,
@@ -414,18 +439,22 @@ export function createNodeJobs(
             origin,
             admittedRequestId: requestId
           });
-          if (result.status === "failed") return new Error(result.error);
+          return {
+            taskId,
+            ...(result.status === "failed" ? { failure: { error: new Error(result.error) } } : {})
+          };
         } catch (error) {
           // Once its Run is written down, the job is where it is.
-          if ((await store.readTask(taskId)).activeRunId === runId) return error;
-          await undo?.();
-          if (undo) await ports.mainCapacity.assign(requestId, unplaced(id));
+          if ((await store.readTask(taskId)).activeRunId === runId) return { taskId, failure: { error } };
+          if (opened) await discard(taskId);
+          else await store.updateTask(taskId, { goal: task.goal, title: task.title });
+          if (!chosen) await ports.mainCapacity.assign(requestId, unplaced(id));
           throw error;
         }
-        return undefined;
       });
-      await publish((await board.job(id))!.taskId!);
-      if (failure) throw failure;
+      if (!started) return true;
+      await publish(started.taskId);
+      if (started.failure) throw started.failure.error;
     } catch (error) {
       if (starting.has(id)) refusals.set(id, error);
       throw error;
@@ -462,7 +491,7 @@ export function createNodeJobs(
         ...unplaced(id),
         projectId,
         kind: "regular",
-        runId: `main-${id}`,
+        runId: runOf(id),
         resume: false,
         prompt: message,
         submission: { body: message },
@@ -573,9 +602,7 @@ export function createNodeJobs(
           const job = await required(id);
           const waiting =
             job.waiting ??
-            (job.location && !job.record.ended
-              ? await ports.mainCapacity.waiting(job.location.task.taskId)
-              : undefined);
+            (job.location && !job.record.ended ? await saidInLine(job.location.task.taskId) : undefined);
           if (waiting?.state === "failed")
             throw new HttpError(
               409,
@@ -632,50 +659,67 @@ export function createNodeJobs(
     return seen(id);
   }
 
-  /** Take a job out of line; whether it was in it. One that is just being started is let start. */
-  async function drop(id: string, until: number): Promise<boolean> {
-    const requestId = requestOf(id);
-    while (Date.now() < until && (await ports.mainCapacity.waitingFor(requestId))?.state === "starting")
-      await delay(50);
-    if (!(await ports.mainCapacity.cancelRequest(requestId))) return false;
-    await board.change(({ jobs }) => {
-      const record = jobs.get(id);
-      if (record && !record.taskId) record.dropped = true;
-      return Promise.resolve();
-    });
-    return true;
-  }
-
   /**
    * Stop what is under way or in line: the turn, what it handed off, its background
    * commands and a wake it set itself. Queen has no other way to end those.
    * A merge check already running in the backend goes to its end; until its
    * result is in, the job is still `working`.
+   *
+   * No job starts meanwhile, so what is stopped in the conversation is this
+   * job's, and one whose start was under way has begun.
    */
   async function stop(id: string): Promise<NodeJob> {
     await settled(id);
-    const until = Date.now() + TURN_END_MS;
-    if (await drop(id, until)) return seen(id);
-    const { record, location } = await required(id);
-    // One that has ended, in a conversation that may be at another job by now, has nothing to stop.
-    if (!location || record.ended) return seen(id);
-    const { taskId } = location.task;
-    requireNotPaused(location);
-    // What was said since may be in line, or just starting.
-    while (Date.now() < until && (await ports.mainCapacity.waiting(taskId))?.state === "starting")
-      await delay(50);
-    await ports.mainCapacity.cancelTask(taskId);
-    await ports.stopTask(taskId);
-    // A turn still ending could start one more command or set one more wake.
-    while (Date.now() < until && (await ports.mainTurnActive(taskId))) await delay(50);
-    await clearSleep(location.workspaceRoot, taskId);
-    const main = mainFiles(await ports.locateTask(taskId));
-    if (main) await stopJobs({ directory: main.jobsDirectory });
-    ports.computer.finishTask(taskId);
+    await board.change(async ({ jobs }) => {
+      await required(id);
+      const record = jobs.get(id)!;
+      const inLine = await ports.mainCapacity.waitingFor(requestOf(id));
+      await ports.mainCapacity.cancelRequest(requestOf(id));
+      const location = record.taskId ? await conversation(record.taskId) : undefined;
+      if (!location || (inLine && location.task.activeRunId !== runOf(id))) {
+        record.dropped = true;
+        delete record.taskId;
+        return;
+      }
+      // One that is over, in a conversation that has gone on with another, has nothing to stop.
+      if (record.ended) return;
+      const { taskId } = location.task;
+      requireNotPaused(location);
+      const until = Date.now() + TURN_END_MS;
+      // What was said since may be in line, or just starting.
+      while (Date.now() < until && (await saidInLine(taskId))?.state === "starting") await delay(50);
+      const said = await saidInLine(taskId);
+      if (said) await ports.mainCapacity.cancelRequest(said.requestId);
+      await ports.stopTask(taskId);
+      // A turn still ending could start one more command or set one more wake.
+      while (Date.now() < until && (await ports.mainTurnActive(taskId))) await delay(50);
+      await clearSleep(location.workspaceRoot, taskId);
+      const main = mainFiles(await ports.locateTask(taskId));
+      if (main) await stopJobs({ directory: main.jobsDirectory });
+      ports.computer.finishTask(taskId);
+    });
     return seen(id);
   }
 
-  return { list, read, start, message, answer, stop, take };
+  /**
+   * A project was put away or deleted: nothing for it stays in line. Called once
+   * its conversations are let go, since a job that is starting may hold one.
+   */
+  async function leaveProject(projectId: string, { deleted }: { deleted: boolean }): Promise<void> {
+    await board.change(async ({ jobs, residents }) => {
+      await ports.mainCapacity.cancelProject(projectId);
+      for (const [id, record] of jobs) {
+        if (record.projectId !== projectId) continue;
+        if (deleted) jobs.delete(id);
+        else if (!record.taskId) record.dropped = true;
+      }
+      if (deleted)
+        for (const resident of residents.filter((each) => each.projectId === projectId))
+          residents.splice(residents.indexOf(resident), 1);
+    });
+  }
+
+  return { list, read, start, message, answer, stop, take, leaveProject };
 }
 
 export type NodeJobs = ReturnType<typeof createNodeJobs>;

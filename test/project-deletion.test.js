@@ -60,6 +60,7 @@ async function fixture(t) {
   deferCleanup(t, () => projectData.close());
   const cancelled = [];
   const withdrawn = [];
+  const forgotten = [];
   const deleteProject = createProjectDeletion({
     workspaces: directory,
     runs: {
@@ -75,6 +76,9 @@ async function fixture(t) {
         withdrawn.push(projectId);
         return false;
       }
+    },
+    forgetJobs: async (projectId) => {
+      forgotten.push(projectId);
     },
     projectData,
     backendId: BACKEND,
@@ -93,7 +97,8 @@ async function fixture(t) {
     projectData,
     deleteProject,
     cancelled,
-    withdrawn
+    withdrawn,
+    forgotten
   };
 }
 
@@ -197,6 +202,7 @@ test("deleting a project removes its app data, checkouts and branches but not th
   assert.deepEqual(f.cancelled, ["doomed-task"]);
   // Nothing for it stays in line for a slot.
   assert.deepEqual(f.withdrawn, [project.projectId]);
+  assert.deepEqual(f.forgotten, [project.projectId]);
   assert.deepEqual([...result.taskIds].sort(), ["doomed-task", "idle-task"]);
   assert.deepEqual((await f.directory.globalTaskPayload()).projects, []);
   assert.equal(await exists(join(f.storageRoot, "doomed-task")), false);
