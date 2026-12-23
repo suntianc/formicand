@@ -469,7 +469,10 @@ export function installPersonalAgentSettings({
   /* ---------------------------------------------------------------- data */
 
   async function loadMemory() {
-    memory = await client.request("/memory");
+    const mine = generation;
+    const read = await client.request("/memory");
+    if (mine !== generation) return;
+    memory = read;
     if (!memoryView.editing && memory.memories.length) void openMemory(memory.memories[0].name);
   }
 
@@ -556,6 +559,9 @@ export function installPersonalAgentSettings({
   }
 
   function showUnpaired() {
+    usagePoll.setActive(false);
+    quotas.reset();
+    usage.clear();
     devices = null;
     profile = null;
     memory = null;
@@ -588,11 +594,16 @@ export function installPersonalAgentSettings({
       return;
     }
     paint();
+    /** One part of the page; an answer for a page drawn before this one is dropped. */
+    const load = (path, keep) =>
+      client.request(path).then((value) => {
+        if (mine === generation) keep(value);
+      });
     const results = await Promise.allSettled([
-      offers("devices") ? client.request("/devices").then((value) => (devices = value)) : null,
+      offers("devices") ? load("/devices", (value) => (devices = value)) : null,
       offers("model") ? loadModel() : null,
       offers("search") ? loadSearch() : null,
-      offers("profile") ? client.request("/profile").then((value) => (profile = value)) : null,
+      offers("profile") ? load("/profile", (value) => (profile = value)) : null,
       offers("memory") ? loadMemory() : null
     ]);
     if (mine !== generation) return;
@@ -619,6 +630,7 @@ export function installPersonalAgentSettings({
       if (memoryView.editing?.saved !== name) return;
       memoryView.editing = { saved: name, name, description: record.description, body: record.body };
     } catch (error) {
+      if (memoryView.editing?.saved !== name) return;
       memoryView.editing = null;
       showToast(error.message);
     }

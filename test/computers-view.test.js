@@ -149,6 +149,33 @@ test("a later choice wins over a move still under way", async (t) => {
   assert.equal(computers.isLocal(), true);
 });
 
+test("asking again for a computer on its way waits for it, and one never reached is tried again", async (t) => {
+  const gates = [];
+  let reached = false;
+  const { computers, entered } = setup({
+    enter: () => new Promise((done) => gates.push(done)),
+    current: () => (reached ? { backendId: "backend_office", projects: [], tasks: [] } : undefined)
+  });
+  t.after(() => computers.dispose());
+  computers.adopt({
+    fingerprint: HERE,
+    reachable: true,
+    devices: [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑")]
+  });
+  const first = computers.show(OFFICE);
+  const second = computers.show(OFFICE, { taskId: "task-1" });
+  gates[0](false);
+  assert.deepEqual(await Promise.all([first, second]), [false, false]);
+  assert.equal(entered.length, 1);
+  const again = computers.show(OFFICE, { taskId: "task-1" });
+  assert.equal(entered.at(-1).taskId, "task-1");
+  reached = true;
+  gates[1](true);
+  assert.equal(await again, true);
+  assert.equal(await computers.show(OFFICE), true);
+  assert.equal(entered.length, 2);
+});
+
 test("the computer worked in is left once Queen no longer has it, and entered again when it returns", async (t) => {
   const { computers, entered, toasts } = setup();
   t.after(() => computers.dispose());
@@ -235,6 +262,69 @@ test("a change lost on the way to another computer is asked after, not made twic
   asked.length = 0;
   assert.deepEqual(await client.command("/api/tasks/a/fork", {}), { taskId: "second" });
   assert.deepEqual([asked[1], asked[2]], ["receipt", asked[0]]);
+});
+
+/** A client whose backends say who they are; `answer` decides everything else that is sent. */
+function officeClient({ answer = () => undefined, authorize } = {}) {
+  const sent = [];
+  const reply = (status, value) =>
+    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+  const welcome = (baseUrl) => ({
+    session: { sessionId: baseUrl || "self" },
+    backend: { backendId: baseUrl ? "backend_office" : "backend_home" },
+    protocol: { version: "1.0", minClientVersion: "1.0", capabilities: REQUIRED_CAPABILITIES }
+  });
+  const client = createManagementClient({
+    hostManagedSession: true,
+    storage: memoryStorage(),
+    authorizeSession: async (input) => (await authorize?.(input)) ?? welcome(input.baseUrl),
+    fetch: async (url, { method = "GET" } = {}) => {
+      const office = String(url).startsWith(computerBaseUrl(OFFICE));
+      const path = office
+        ? String(url).slice(computerBaseUrl(OFFICE).length)
+        : new URL(url, "http://home").pathname;
+      if (!path.startsWith("/api/events")) sent.push(`${office ? "office" : "home"} ${method} ${path}`);
+      return (await answer({ office, method, path, reply })) ?? reply(502, { code: "computer_offline" });
+    }
+  });
+  return { client, sent, welcome };
+}
+
+test("a change whose answer was lost is not made on the computer opened meanwhile", async (t) => {
+  const lost = Promise.withResolvers();
+  const { client, sent } = officeClient({
+    answer: ({ method, reply }) => {
+      if (method !== "POST") return undefined;
+      lost.resolve();
+      return reply(502, { error: "连不上这台电脑", code: "computer_unreachable" });
+    }
+  });
+  t.after(() => client.disconnect?.());
+  await client.connect({ baseUrl: computerBaseUrl(OFFICE) });
+  const change = client.command("/api/tasks/a/fork", {});
+  await lost.promise;
+  // Between two askings for the receipt.
+  await delay(50);
+  await client.switchBackend({ baseUrl: "" });
+  await assert.rejects(change, (error) => error.stale === true);
+  assert.deepEqual(
+    sent.filter((line) => line.startsWith("home") && /fork|operations/.test(line)),
+    []
+  );
+});
+
+test("a computer that fails to answer after the page left it does not take down the one on screen", async (t) => {
+  const gate = Promise.withResolvers();
+  const { client } = officeClient({
+    authorize: ({ baseUrl }) => (baseUrl ? gate.promise : undefined)
+  });
+  t.after(() => client.disconnect?.());
+  const there = client.connect({ baseUrl: computerBaseUrl(OFFICE) });
+  assert.equal((await client.switchBackend({ baseUrl: "" })).status, "connected");
+  gate.reject(new Error("联系不上这台电脑"));
+  await there;
+  const { status, backendId, error } = client.state();
+  assert.deepEqual([status, backendId, error], ["connected", "backend_home", null]);
 });
 
 test("one catalog event changes only the lists it names", () => {

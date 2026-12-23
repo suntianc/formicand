@@ -124,7 +124,10 @@ export function createProjectClones({
   async function load() {
     forget(getBackendId());
     const read = ++reads;
+    const asked = backend;
     const { clones: listed } = await api("/api/project-clones");
+    // The page went to another backend meanwhile.
+    if (getBackendId() !== asked) return;
     const previous = seen;
     seen = new Map(listed.map((clone) => [clone.cloneId, clone]));
     for (const [id, { since, after }] of expected) {
@@ -272,6 +275,14 @@ export function createProjectClones({
     },
     bind,
     refresh,
+    /** The page left this backend: its clones go with its projects, and are read there again later. */
+    reset() {
+      clearTimeout(timer);
+      timer = undefined;
+      clones = [];
+      markup = "";
+      failures = 0;
+    },
     /** A clone the dialog just started: shown at once, then followed. */
     started(clone) {
       expect(clone, clone.updatedAt);

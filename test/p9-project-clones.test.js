@@ -13,7 +13,7 @@ const view = (cloneId, state, extra = {}) => ({
   ...extra
 });
 
-function fixture(t, { focused = true, notify } = {}) {
+function fixture(t, { focused = true, notify, backend = () => "backend-a", hold } = {}) {
   const { window, document } = parseHTML('<html><body><div id="project-list"></div></body></html>');
   const previous = {
     window: globalThis.window,
@@ -39,14 +39,16 @@ function fixture(t, { focused = true, notify } = {}) {
       calls.push(`${options.method ?? "GET"} ${path}`);
       if (path === "/api/project-clones") {
         if (offline) throw new Error("后端连接中断");
-        return { clones: listed };
+        const answer = { clones: listed };
+        await hold?.();
+        return answer;
       }
       if (refuse) throw new Error(refuse);
       return {};
     },
     showToast: (message, options) => toasts.push({ message, ...options }),
     notify,
-    getBackendId: () => "backend-a",
+    getBackendId: backend,
     onChanged: () => {
       changes += 1;
       root.innerHTML = clones.markup();
@@ -246,4 +248,23 @@ test("an unreachable backend is reported once while the reads go on", async (t) 
     f.toasts.map((toast) => toast.message),
     ["后端连接中断"]
   );
+});
+
+test("clones of the computer that was left are not listed on the next one", async (t) => {
+  let at = "backend-a";
+  let gate;
+  const f = fixture(t, { backend: () => at, hold: () => gate?.promise });
+  f.list([view("site", "cloning")]);
+  await f.clones.refresh();
+  assert.match(f.root.innerHTML, /site/);
+  // Left while its list was being read.
+  gate = Promise.withResolvers();
+  const reading = f.clones.refresh();
+  f.clones.reset();
+  at = "backend-b";
+  assert.equal(f.clones.markup(), "");
+  gate.resolve();
+  gate = undefined;
+  await reading;
+  assert.equal(f.clones.markup(), "");
 });

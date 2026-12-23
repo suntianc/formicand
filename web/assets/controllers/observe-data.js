@@ -102,6 +102,7 @@ export function createObserveData({ local, now = () => new Date() }) {
     if (!force && entry.requirementsSignature === signature && entry.requirementsLoaded) return;
     entry.requirementsLoaded = true;
     entry.requirementsSignature = signature;
+    const read = (entry.requirementsRead = (entry.requirementsRead ?? 0) + 1);
     const next = new Map();
     let failed = false;
     await Promise.all(
@@ -133,7 +134,8 @@ export function createObserveData({ local, now = () => new Date() }) {
         }
       })
     );
-    if (entry.disposed) return;
+    // A read begun after this one knows better, whichever ends first.
+    if (entry.disposed || read !== entry.requirementsRead) return;
     entry.requirements = next;
     // A ledger that could not be read is retried by the next snapshot or
     // catalog change instead of being remembered as an empty list.

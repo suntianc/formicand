@@ -119,14 +119,19 @@ export function createComputerQuotas({ panel, client, showToast }) {
 
   async function save(id, draft) {
     draft.saving = true;
+    // The Queen it was changed for may have been left meanwhile.
+    const stands = () => drafts.get(id) === draft;
     try {
-      take(id, await client.request(path(id), { method: "POST", body: draft.settings }));
+      const answer = await client.request(path(id), { method: "POST", body: draft.settings });
+      if (stands()) take(id, answer);
     } catch (error) {
       // What it was before stands, such as when more is under way than the new number allows.
-      showToast(error.message);
+      if (stands()) showToast(error.message);
     } finally {
-      drafts.delete(id);
-      paint(id);
+      if (stands()) {
+        drafts.delete(id);
+        paint(id);
+      }
     }
   }
 
@@ -151,6 +156,16 @@ export function createComputerQuotas({ panel, client, showToast }) {
       listed = ids;
       poll.setActive(false);
       poll.setActive(ids.length > 0);
+    },
+    /** Another Queen, or none: her computers' numbers and what was being changed there go. */
+    reset() {
+      poll.setActive(false);
+      for (const id of new Set([...listed, ...drafts.keys()])) changes.set(id, (changes.get(id) ?? 0) + 1);
+      for (const { timer } of drafts.values()) clearTimeout(timer);
+      drafts.clear();
+      known.clear();
+      listed = [];
+      expanded = null;
     }
   };
 }

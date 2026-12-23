@@ -835,6 +835,7 @@ const catalog = createSessionCatalog({
   adoptArtifactTask: artifacts.adoptTask,
   resetBackendFiles: () => {
     computerUse.reset();
+    projectClones.reset();
     artifacts.resetTask();
     backendFiles.clear();
   },
@@ -915,9 +916,12 @@ async function loadBackend(backendId) {
   // Bind drafts to the backend before the first conversation is activated, or
   // the composer would read the pre-connection namespace.
   catalog.adoptBackendIdentity(backendId);
+  // Another computer may be opened while this one answers; then the rest is that one's.
+  const here = () => management.state().backendId === backendId;
   void computerUse.refresh();
   await composerModel.refresh();
-  if (!state.projectsLoaded) await refresh();
+  if (here() && !state.projectsLoaded) await refresh();
+  if (!here()) return;
   observation.settingsPages.setBackend(backendId);
   void projectClones.refresh();
   updateSendButton();
@@ -959,7 +963,7 @@ async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
 }
 /** Open a session wherever it is, from a list or a notice that may be about another computer. */
 async function openOnComputer(id, taskId) {
-  if (id !== computers.shown().id && !(await computers.show(id, { taskId }))) return;
+  if (!(await computers.show(id, { taskId }))) return;
   if (state.tasks.some((task) => task.taskId === taskId)) openConversation(taskId);
   else showToast(ui("在列表里没找到这个会话"), { tone: "warn" });
 }
