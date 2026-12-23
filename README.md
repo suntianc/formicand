@@ -33,11 +33,11 @@
 
 Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand/releases). **Formicand** is all you need for project work. Install [Formicand Queen](#formicand-queen) on the computer where you want your personal assistant to run. A server without a desktop takes the [server edition](#install-on-a-server-without-a-desktop). Upgrading an existing installation? See [updates and backup](#updates-and-data).
 
-| Platform                  | Installation                                                                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS 14+ · Apple Silicon | Open the DMG and drag `Formicand.app` to Applications. To run Queen locally, drag `Formicand Queen.app` there too.                                 |
-| Windows 10 / 11 · x64     | Run the installer ending in `-win-x64-setup.exe`. Select **Formicand Agent** to include Queen.                                                     |
-| Linux · x64               | Put the experimental AppImage in a writable folder, mark it executable and open it. Queen uses a [install command](#install-queen-with-a-command). |
+| Platform                  | Installation                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 14+ · Apple Silicon | Open the DMG and drag `Formicand.app` to Applications. To run Queen locally, drag `Formicand Queen.app` there too.                                  |
+| Windows 10 / 11 · x64     | Run the installer ending in `-win-x64-setup.exe`. Select **Formicand Agent** to include Queen.                                                      |
+| Linux · x64               | Put the experimental AppImage in a writable folder, mark it executable and open it. Queen uses an [install command](#install-queen-with-a-command). |
 
 <details>
 <summary>Prompts on first launch</summary>
@@ -134,6 +134,12 @@ Join both computers to the same Tailscale network. Open the pairing window on th
 A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
 
 **Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Choosing or dropping a file starts uploading a copy. Each message accepts up to 10 files of up to 20 MiB each. Use `@` to reference items in Queen’s working folder. References to local originals are available only when the desktop verifies that Queen runs on this computer. If you hold `Option` or `Alt` while dropping a file on a remote Queen, the transfer waits for you to click **Upload a copy**.
+
+### Send work to a computer, or switch to it
+
+With several computers connected to the same Queen, name a project in her conversation and say what you want done. She hands it to Maestro on that computer and tells you when it is done, stops or has a question. By default it stops once the changes are ready to merge; say so when you want it merged right away. The panel on the right lists the work she sent out and the files she made. Set how many jobs each computer takes at once in **Settings → Queen → Devices**.
+
+To work in another computer yourself, select its tab above the project list, or, with the sidebar collapsed, select **Computers** and pick a session. Projects, sessions and settings such as models are then that computer's. Either way, the other computer must be online with Formicand open, and Queen must be running.
 
 ### Install Queen with a command
 
