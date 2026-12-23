@@ -618,7 +618,7 @@ export async function serveBackend({
     };
     const started = performance.now();
     void application
-      .stop()
+      .stop({ asked: code === 0 })
       // console.log drops a failed write, so a full disk cannot turn a clean teardown into a failed one.
       .then((steps) =>
         console.log(

@@ -830,8 +830,11 @@ export function createDashboardApplication(options: DashboardOptions) {
     ready: projectData.ready.then(() =>
       workspaces.projectCatalog.recoverBindings(catalogEvents.previousProjectDirectories)
     ),
-    /** Resolves with how long each step took, so a slow restart names the step that held it. */
-    async stop(): Promise<Record<string, number>> {
+    /**
+     * Resolves with how long each step took, so a slow restart names the step that held it.
+     * `asked` is false when the backend gives up on its own instead of being told to stop.
+     */
+    async stop({ asked = true } = {}): Promise<Record<string, number>> {
       const steps: Record<string, number> = {};
       const step = async (name: string, work: () => unknown) => {
         const started = performance.now();
@@ -840,7 +843,7 @@ export function createDashboardApplication(options: DashboardOptions) {
       };
       // Queen sees this computer go before what it could still be asked for is gone.
       queenLink?.close();
-      selfUpdate?.close();
+      selfUpdate?.close({ asked });
       await step("subagents", () => subagents.stop());
       await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
       await step("developmentSites", () => developments.developmentSitesIdle());

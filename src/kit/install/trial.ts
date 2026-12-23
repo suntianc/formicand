@@ -10,10 +10,11 @@ import { join } from "node:path";
  * starts that often, so the service itself counts the runs that broke off, and
  * goes back at its fifth start too (abandonTrial in setup.ts).
  *
- * `trial-started` holds that count and when the run under way began. A run
- * that ends as asked takes its start back; one still there at the next start
- * broke off, unless the machine was restarted, asleep or off for a while in
- * between.
+ * `trial-started` holds that count, when the run under way began and the
+ * format the data was in before the trial, as the version before may not read
+ * what this one makes of it. A run that ends as asked takes its start back;
+ * one still there at the next start broke off, unless the machine was
+ * restarted, asleep or off for a while in between.
  */
 const TRIAL = "trial-started";
 /** The starts run.sh and the Windows keeper count, while `previous` is kept. */
@@ -29,6 +30,8 @@ interface Trial {
   failures: number;
   /** When the run under way began. */
   startedAt?: number;
+  /** What `InstallTarget.dataFormat` said before the version on trial first touched the data. */
+  data?: string;
 }
 
 function readTrial(root: string): Trial | undefined {
@@ -40,9 +43,13 @@ function readTrial(root: string): Trial | undefined {
     throw error;
   }
   try {
-    const { failures, startedAt } = JSON.parse(text) as Partial<Record<keyof Trial, unknown>>;
+    const { failures, startedAt, data } = JSON.parse(text) as Partial<Record<keyof Trial, unknown>>;
     if (typeof failures === "number")
-      return { failures, ...(typeof startedAt === "number" ? { startedAt } : {}) };
+      return {
+        failures,
+        ...(typeof startedAt === "number" ? { startedAt } : {}),
+        ...(typeof data === "string" ? { data } : {})
+      };
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
@@ -54,25 +61,25 @@ const writeTrial = (root: string, trial: Trial) => {
   writeFileSync(join(root, TRIAL), `${JSON.stringify(trial)}\n`);
 };
 
-/** Notes that a run on trial begins. Returns how many before it broke off. */
-export function beginTrialRun(root: string): number {
-  const { failures, startedAt } = readTrial(root) ?? { failures: 0 };
+/** Notes that a run on trial begins. Returns how many before it broke off, and whether the data was changed since the first. */
+export function beginTrialRun(root: string, data?: string): { failures: number; dataChanged: boolean } {
+  const { failures, startedAt, data: before = data }: Trial = readTrial(root) ?? { failures: 0 };
   const now = Date.now();
   const brokeOff =
     startedAt !== undefined &&
     startedAt > now - uptime() * 1000 &&
     startedAt <= now &&
     now - startedAt < CONFIRM_MS + RESTART_MS;
-  const trial = { failures: failures + (brokeOff ? 1 : 0), startedAt: now };
+  const trial = { failures: failures + (brokeOff ? 1 : 0), startedAt: now, data: before };
   writeTrial(root, trial);
-  return trial.failures;
+  return { failures: trial.failures, dataChanged: data !== before };
 }
 
 /** Notes that the run under way ends because it was asked to, which says nothing against its version. */
 export function endTrialRun(root: string): void {
   rmSync(join(root, STARTS), { force: true });
   const trial = readTrial(root);
-  if (trial) writeTrial(root, { failures: trial.failures });
+  if (trial) writeTrial(root, { ...trial, startedAt: undefined });
 }
 
 /** The trial is over, or begins anew. */

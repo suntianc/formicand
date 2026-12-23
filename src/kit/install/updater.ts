@@ -922,10 +922,11 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     }
   }
 
-  close() {
+  /** `asked`: the service ends because it was told to. One that gives up counts as broken off; see trial.ts. */
+  close({ asked }: { asked: boolean }) {
     this.closed = true;
     const { installation } = this.options;
-    if (installation.kind === "versions")
+    if (asked && installation.kind === "versions")
       try {
         endTrialRun(installation.paths.root);
       } catch (error) {

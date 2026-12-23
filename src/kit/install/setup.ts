@@ -39,6 +39,11 @@ export interface InstallTarget {
   cgroup?: SupervisorOptions["cgroup"];
   launch?: SupervisorOptions["launch"];
   end?: SupervisorOptions["end"];
+  /**
+   * The format of the stored data, for a product whose older versions refuse
+   * what a newer one has changed: any text that differs once it was changed.
+   */
+  dataFormat?: () => Promise<string>;
 }
 
 /** The product's install that an app folder belongs to, and what runs its service. */
@@ -230,7 +235,9 @@ const LAST_START = 5;
  * A service calls this before anything else it does: whether its version,
  * which an update put in place, keeps breaking off and has been gone back
  * from. The service then only has to end, and the system starts the previous
- * version.
+ * version. Once this version has changed the format of the data, the one before
+ * it could not start at all, so the way back goes, for the system's own count
+ * as well.
  */
 export async function abandonTrial(target: InstallTarget & { appRoot: string }): Promise<boolean> {
   const installed = installedVersion(target.appRoot);
@@ -241,7 +248,16 @@ export async function abandonTrial(target: InstallTarget & { appRoot: string }):
     if (previous === undefined || previous === installed.version) return false;
     // One run by hand is not started again, and ends when its terminal does.
     if (!(await supervisor?.startedThis()) || !(await exists(programOf(paths, PREVIOUS).entry))) return false;
-    if (beginTrialRun(paths.root) + 1 < LAST_START) return false;
+    const { failures, dataChanged } = beginTrialRun(paths.root, await target.dataFormat?.());
+    if (dataChanged) {
+      await rm(join(paths.root, PREVIOUS), { force: true });
+      clearTrial(paths.root);
+      console.error(
+        `[update] ${installed.version} 已经升级了数据格式，${previous} 读不了，以后不再自动退回，继续运行 ${installed.version}`
+      );
+      return false;
+    }
+    if (failures + 1 < LAST_START) return false;
     await goBack(paths, previous);
     console.error(`[update] 新版本 ${installed.version} 总是运行不久就退出，退回 ${previous}`);
     return true;

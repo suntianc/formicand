@@ -65,6 +65,24 @@ function loadSqlite() {
   return sqlite;
 }
 
+async function storedVersion(database: SqlTransaction): Promise<number> {
+  const [{ user_version: version }] = await database.query<{ user_version: number }>("PRAGMA user_version");
+  return version;
+}
+
+/** The version the index is at now, left as it is; 0 when there is none. */
+export async function localIndexVersion(storageRoot: string): Promise<number> {
+  const path = localIndexPath(storageRoot);
+  if (!(await indexExists(path))) return 0;
+  const { SqliteDatabase } = await loadSqlite();
+  const database = await SqliteDatabase.open(path);
+  try {
+    return await storedVersion(database);
+  } finally {
+    await database.close();
+  }
+}
+
 /**
  * Open the index for one operation and close it afterwards.
  *
@@ -80,7 +98,7 @@ export async function withLocalIndex<T>(
   const { SqliteDatabase } = await loadSqlite();
   const database = await SqliteDatabase.open(path);
   try {
-    const [{ user_version: version }] = await database.query<{ user_version: number }>("PRAGMA user_version");
+    const version = await storedVersion(database);
     if (version > SCHEMA_VERSION)
       throw new Error(
         `本机索引 ${path} 的版本 ${version} 高于当前程序支持的 ${SCHEMA_VERSION}，请升级 Formicand`
@@ -96,6 +114,16 @@ export async function withLocalIndex<T>(
   }
 }
 
+async function indexExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /**
  * Read the index only when it exists. A storage root nothing has written to
  * has no projects or Tasks, and reading it must not create files.
@@ -104,12 +132,7 @@ export async function withExistingLocalIndex<T>(
   storageRoot: string,
   action: (index: SqlTransaction) => Promise<T>
 ): Promise<T | undefined> {
-  try {
-    await access(localIndexPath(storageRoot));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
+  if (!(await indexExists(localIndexPath(storageRoot)))) return undefined;
   return withLocalIndex(storageRoot, action);
 }
 

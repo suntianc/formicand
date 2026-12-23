@@ -2,7 +2,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { ProjectDataError } from "../../domain/project-ledger.js";
 import { openPostgresDatabase, postgresTargetLabel, type PostgresTarget } from "./postgres-database.js";
 import { SqliteDatabase } from "./sqlite-database.js";
-import { migrateProjectData } from "./migrations.js";
+import { migrateProjectData, projectDataVersion } from "./migrations.js";
 import type { SqlDatabase } from "./database.js";
 
 export type ProjectDataEngine = "sqlite" | "postgres";
@@ -197,6 +197,22 @@ export async function openProjectDataDatabase(
     // eslint-disable-next-line no-restricted-syntax -- 这里关闭的是迁移失败的 PostgreSQL 连接池；close 自身的失败不能覆盖下面要抛出的原始迁移错误
     await database.close().catch(() => undefined);
     throw error;
+  }
+}
+
+/** The version the configured database is at, left as it is; undefined where another backend keeps the data. */
+export async function storedProjectDataVersion(
+  config: ResolvedProjectDataConfig
+): Promise<number | undefined> {
+  if (config.mode === "authority") return undefined;
+  const database =
+    config.engine === "sqlite"
+      ? await SqliteDatabase.open(config.sqlitePath!)
+      : await openPostgresDatabase(config.postgres!);
+  try {
+    return await projectDataVersion(database);
+  } finally {
+    await database.close();
   }
 }
 

@@ -374,6 +374,23 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
      ON project_data_deliveries(project_id, development_id, created_at)`
 ];
 
+/** The version the tables are at, 0 while there are none. */
+async function storedVersion(transaction: SqlTransaction): Promise<number> {
+  await transaction.execute(
+    `CREATE TABLE IF NOT EXISTS project_data_migrations (
+       version INTEGER PRIMARY KEY,
+       applied_at TEXT NOT NULL
+     )`
+  );
+  const rows = await transaction.query<{ version: number }>(
+    "SELECT COALESCE(MAX(version), 0) AS version FROM project_data_migrations"
+  );
+  return Number(rows[0]?.version ?? 0);
+}
+
+/** The version a database is at now; nothing is migrated. */
+export const projectDataVersion = (database: SqlDatabase) => database.transaction(storedVersion);
+
 /**
  * The version row is written in the same transaction as the tables, so a
  * database is either empty or complete at the current version. A file at an
@@ -382,16 +399,7 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
  */
 export async function migrateProjectData(database: SqlDatabase): Promise<number> {
   return database.transaction(async (transaction) => {
-    await transaction.execute(
-      `CREATE TABLE IF NOT EXISTS project_data_migrations (
-         version INTEGER PRIMARY KEY,
-         applied_at TEXT NOT NULL
-       )`
-    );
-    const rows = await transaction.query<{ version: number }>(
-      "SELECT COALESCE(MAX(version), 0) AS version FROM project_data_migrations"
-    );
-    const version = Number(rows[0]?.version ?? 0);
+    const version = await storedVersion(transaction);
     if (version === PROJECT_DATA_SCHEMA_VERSION) return version;
     if (![0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(version))
       throw incompatibleVersion(database.label, version);

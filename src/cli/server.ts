@@ -104,7 +104,8 @@ async function main(args: string[]) {
     env: process.env,
     home: homedir(),
     appRoot,
-    end: () => stopBackend()
+    end: () => stopBackend(),
+    dataFormat: async () => (await import("../server-edition/data-format.js")).dataFormat(appRoot, home)
   };
   const ctx: ServerCommandContext = {
     home,

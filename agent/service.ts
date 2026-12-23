@@ -51,6 +51,7 @@ export interface AgentStatus {
 
 export interface AgentService {
   status: AgentStatus;
+  /** Ends the service because it was asked to. */
   close(): Promise<void>;
 }
 
@@ -566,7 +567,7 @@ export async function startAgentService(options: {
       remote.closeAllConnections();
       // Open event streams would hold the server open.
       server.closeAllConnections();
-      updater.close();
+      updater.close({ asked: true });
       computer.releaseSessions();
       await Promise.all([
         jobs.close(),

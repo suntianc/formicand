@@ -221,7 +221,7 @@ function linuxUpdater(t, { home, root, github, idle = () => true, version = "0.1
     idle,
     restart: (code) => restarts.push(code)
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   return { updater, restarts };
 }
 
@@ -339,7 +339,7 @@ test("a copy that cannot replace itself only names the release page", async (t) 
     idle: () => true,
     restart: () => assert.fail("no restart")
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   const checked = await updater.check();
   assert.equal(checked.automatic, false);
   assert.equal(checked.latest.version, "0.2.0");
@@ -370,7 +370,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
       launched.push([command, args]);
     }
   });
-  t.after(() => windows.close());
+  t.after(() => windows.close({ asked: true }));
   await windows.install();
   await until(() => launched.length === 1);
   assert.deepEqual(launched, [[join(work, "windows", "updates", exe), ["/S"]]]);
@@ -411,7 +411,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
       macLaunched.push([command, args]);
     }
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   await updater.install();
   await until(() => restarts.length === 1);
   assert.deepEqual(restarts, [UPDATE_EXIT_CODE]);
@@ -716,7 +716,7 @@ test("one update goes in place once, however many ways it is asked for", async (
       launched.push([command, args]);
     }
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   // Automatic updates are on and the brain is idle, so the check's own download would also put it in place.
   await Promise.all([updater.check(), updater.install(), updater.install()]);
   await until(() => launched.length >= 1);
@@ -758,7 +758,7 @@ test("a release that comes out while one goes in place does not take its package
       launched.push(command);
     }
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   await updater.check();
   await until(() => updater.status().state === "ready");
   held = Promise.withResolvers();
@@ -869,7 +869,7 @@ test("the Mac service hands over only while the App that started it still runs",
     restart: () => assert.fail("no restart"),
     launch: async () => assert.fail("no swap")
   });
-  t.after(() => updater.close());
+  t.after(() => updater.close({ asked: true }));
   await updater.install();
   await until(() => updater.status().state === "failed");
   assert.match(updater.status().error, /拉起服务的 App 已经不在了/);
@@ -926,7 +926,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
     idle: () => true,
     restart: () => assert.fail("no restart")
   });
-  t.after(() => back.close());
+  t.after(() => back.close({ asked: true }));
   await back.open();
   assert.match(back.status().error, /新版本 0\.2\.0 起不来，已退回 0\.1\.0/);
   assert.equal((await readFile(join(home, "updates", "failed"), "utf8")).trim(), "0.2.0");
@@ -947,7 +947,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
     restart: () => assert.fail("no restart"),
     confirmMs: 20
   });
-  t.after(() => kept.close());
+  t.after(() => kept.close({ asked: true }));
   await kept.open();
   await until(() => {
     try {
@@ -972,7 +972,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
       restart: () => assert.fail("no restart"),
       confirmMs: 60_000
     });
-    t.after(() => again.close());
+    t.after(() => again.close({ asked: true }));
     await again.open();
   };
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
@@ -1022,7 +1022,7 @@ test("each start writes the units and scripts this version needs, reloading syst
       idle: () => true,
       restart: () => assert.fail("no restart")
     });
-    t.after(() => updater.close());
+    t.after(() => updater.close({ asked: true }));
     await updater.open();
   };
   await open();
