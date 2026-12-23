@@ -24,11 +24,16 @@ export async function developmentExecutable(options) {
   return brandExecutable(options);
 }
 
+/** What playwright.config.js or the person running the tests chose, read before a test clears its environment. */
+const background = process.env.FORMICAND_DESKTOP_BACKGROUND ?? "1";
+
 /**
- * Start the desktop app for a test. A foreground app registers the browser extension under
- * HOME (desktop/browser-handoff.cjs), and a test that kept the person's HOME would point their
- * extension at a temporary build. So a launch that brings no HOME of its own, or the person's,
- * runs on `user-home` inside its desktop data directory.
+ * Start the desktop app for a test. It stays out of the foreground (desktop/background-mode.cjs) also when
+ * the test passes on an environment cleared of FORMICAND_ variables, unless its `env` says otherwise.
+ *
+ * A foreground app registers the browser extension under HOME (desktop/browser-handoff.cjs), and a
+ * test that kept the person's HOME would point their extension at a temporary build. So a launch that
+ * brings no HOME of its own, or the person's, runs on `user-home` inside its desktop data directory.
  */
 export async function launchDesktop({ env, ...options }) {
   if (!env?.FORMICAND_DESKTOP_DATA)
@@ -38,7 +43,10 @@ export async function launchDesktop({ env, ...options }) {
       ? env.HOME
       : join(env.FORMICAND_DESKTOP_DATA, "user-home");
   await mkdir(home, { recursive: true });
-  return _electron.launch({ ...options, env: { ...env, HOME: home } });
+  return _electron.launch({
+    ...options,
+    env: { FORMICAND_DESKTOP_BACKGROUND: background, ...env, HOME: home }
+  });
 }
 
 /** A slow boot also creates a transient diagnostics WebContentsView. Wait for the real backend page. */
