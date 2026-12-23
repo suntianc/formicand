@@ -247,8 +247,10 @@ html[data-theme] .conversation-pane.is-new-session:not(.is-guided):has(.first-us
 body.sidebar-collapsed .conversation-sidebar .sidebar-empty-state {
   display: none;
 }
+/* The first start's sidebar. With several computers the owner is past that: one
+   that has nothing yet keeps the tabs, the switch and the way to add a project. */
 @media (min-width: 1024px) {
-  body:not(.sidebar-collapsed) .is-onboarding[data-entry="work"] {
+  body:not(.sidebar-collapsed, [data-computers]) .is-onboarding[data-entry="work"] {
     & .entry-switch,
     & .sidebar-search,
     & .shortcut,

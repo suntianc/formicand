@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { test, expect } from "./renderer-test.js";
-import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
 import { createProject, createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
@@ -149,7 +149,7 @@ test("the page works in another computer and comes back, each with its own sessi
   }
 });
 
-test("tab, list and conversation are one sheet; with Queen open the list stands apart", async ({ page }) => {
+test("tab, list and conversation are one sheet, with Queen open as well", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const computers = await twoComputers(page);
   try {
@@ -165,7 +165,7 @@ test("tab, list and conversation are one sheet; with Queen open the list stands 
 
     await page.locator("[data-pa-open]").click();
     await expect(page.locator("#personal-agent-pane")).toBeVisible();
-    expect((await box(sheet)).right).toBeLessThan(panel.left - 4);
+    expect((await box(sheet)).right).toBe((await box(page.locator("#work-entry"))).left + 1);
     // Another computer's list, with Queen's conversation where it was.
     await tab(page, "公司电脑").click();
     await expect(row(page, "office-one")).toBeVisible();
@@ -175,6 +175,40 @@ test("tab, list and conversation are one sheet; with Queen open the list stands 
     await expect(row(page, "office-two")).toHaveClass(/active/);
   } finally {
     await computers.stop();
+  }
+});
+
+test("a computer with no model and no project keeps the sidebar as it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const server = await startDashboard({ defaultProject: false });
+  const computers = await twoComputers(page, {
+    more: [{ id: HOME, name: "服务器", dashboard: server, system: "linux" }]
+  });
+  const places = async () =>
+    Promise.all(
+      ["#entry-observe", "#sidebar-search", "#computer-tabs", ".sidebar-scroll", "#new-project"].map(
+        async (selector) => {
+          await expect(page.locator(selector)).toBeVisible();
+          return (await box(page.locator(selector))).top;
+        }
+      )
+    );
+  try {
+    await page.goto(computers.here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    const before = await places();
+    await page.locator("[data-pa-open]").click();
+    await tab(page, "服务器").click();
+    await expect(page.locator(".sidebar-empty-state")).toBeVisible();
+    await expect(page.locator("#app-layout")).toHaveClass(/is-onboarding/);
+    expect(await places()).toEqual(before);
+    await expect(page.locator(".welcome-brand")).toBeHidden();
+
+    // Its first project is added from here.
+    await page.locator("#new-project").click();
+    await expect(page.getByRole("dialog", { name: "添加项目" })).toBeVisible();
+  } finally {
+    await Promise.all([computers.stop(), server.stop()]);
   }
 });
 

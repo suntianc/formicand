@@ -210,6 +210,13 @@ html[data-theme] .computer-tab > .computer-dot {
     .computer-tabs[data-first] + .sidebar-scroll {
       border-top-left-radius: 0;
     }
+    /* The sheet is its box already. */
+    .sidebar-empty-state {
+      padding: 6px 8px;
+      border: 0;
+      background: transparent;
+      color: var(--color-text-3);
+    }
     /* The sheet runs down to the window's edge, under the settings button. */
     .conversation-sidebar:has(.work-sidebar:not([hidden])) {
       position: relative;
@@ -231,12 +238,9 @@ html[data-theme] .computer-tab > .computer-dot {
 }
 
 /* The sheet reaches under the main panel's left edge, so tab, list and
-   conversation are one. Queen's conversation is not on any computer: the list
-   stands apart as a card of its own then. */
+   conversation are one, whichever conversation it is, Queen's too. */
 @media (min-width: 1024px) {
-  html[data-theme]
-    body[data-computers]:not(.sidebar-collapsed)
-    .app-layout[data-entry="work"]:not([data-view="personal-agent"]) {
+  html[data-theme] body[data-computers]:not(.sidebar-collapsed) .app-layout[data-entry="work"] {
     .conversation-sidebar {
       z-index: 1;
     }
