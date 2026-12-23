@@ -1,7 +1,8 @@
 import { escapeHtml as esc } from "./html.js";
+import { icon } from "./icons.js";
 import { ui } from "./language.js";
 
-/** System ids that have their own mark in file-icons.svg. */
+/** System IDs with an os-* glyph in the shared UI sprite. */
 const SYSTEM_MARKS = new Set([
   "macos",
   "windows",
@@ -22,9 +23,7 @@ const SYSTEM_MARKS = new Set([
 /** A computer's system logo, or "" when its system has none. */
 export function systemMark(system) {
   const id = String(system || "").replace(/^opensuse-.*/, "opensuse");
-  return SYSTEM_MARKS.has(id)
-    ? `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/assets/file-icons.svg#os-${id}"/></svg>`
-    : "";
+  return SYSTEM_MARKS.has(id) ? icon(`os-${id}`) : "";
 }
 
 const gib = (bytes) => `${(bytes / 1024 ** 3).toFixed(bytes >= 100 * 1024 ** 3 ? 0 : 1)} GB`;
