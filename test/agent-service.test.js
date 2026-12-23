@@ -119,7 +119,7 @@ test("settings Formicand hands its own processes do not reach the personal Agent
 test("an unknown command prints the usage", async () => {
   await assert.rejects(run(process.env, "nope"), (error) => {
     assert.equal(error.code, 2);
-    assert.match(error.stderr, /formicand-agent <命令>/);
+    assert.match(error.stderr, /queen <命令>/);
     return true;
   });
 });
@@ -366,7 +366,7 @@ test("the update commands reach the running service, and a copy that cannot repl
     assert.match(stdout, /自动更新：关/);
     assert.match((await update("auto", "on")).stdout, /自动更新：开/);
     await assert.rejects(update("check"), (error) => /关掉了检查更新/.test(error.stderr));
-    await assert.rejects(update("sideways"), (error) => /用法：formicand-agent/.test(error.stderr));
+    await assert.rejects(update("sideways"), (error) => /用法：\n {2}queen update/.test(error.stderr));
   } finally {
     child.kill("SIGTERM");
     await exited;

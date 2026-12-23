@@ -13,11 +13,11 @@ const {
   replaceOutdatedBackend
 } = require("../desktop/backend.cjs");
 const { desktopBackendEnvironment } = require("../desktop/backend-environment.cjs");
-const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 
 /** Create the empty configuration a fresh installation starts with. */
 async function prepare(paths) {
-  await prepareDesktopData(paths, "0.1.0");
+  await prepareInstalledData(paths, "0.1.0");
   await writeFile(paths.configPath, "{}", { flag: "wx" }).catch(() => undefined);
 }
 
@@ -28,7 +28,7 @@ test("the execution host keeps an explicit CAD runtime instead of replacing it w
   });
   const external = join(root, "external-python3");
   await writeFile(external, "explicit fixture");
-  const paths = desktopPaths(resolve("."), join(root, "data"), {});
+  const paths = installedPaths(resolve("."), join(root, "data"), {});
   const previous = process.env.FORMICAND_CADQUERY_PYTHON;
   try {
     process.env.FORMICAND_CADQUERY_PYTHON = external;
@@ -51,7 +51,7 @@ test(
     const home = join(root, "home");
     const bin = join(home, ".local/bin");
     await mkdir(bin, { recursive: true });
-    const paths = desktopPaths(resolve("."), join(root, "data"), {});
+    const paths = installedPaths(resolve("."), join(root, "data"), {});
     const previousPath = process.env.PATH;
     const previousHome = process.env.HOME;
     try {
@@ -74,7 +74,7 @@ test(
 
 test("native backend owns readiness, authenticates its API and shuts down", async () => {
   const root = await mkdtemp(join(tmpdir(), "formicand-backend-"));
-  const paths = desktopPaths(resolve("."), root, {});
+  const paths = installedPaths(resolve("."), root, {});
   let backend;
   try {
     await prepare(paths);
@@ -132,6 +132,12 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
       }),
       foreign
     );
+    // The server edition's service starts it again whenever it stops, so the App does not share the data home with it.
+    await writeFile(
+      instancePath(paths),
+      JSON.stringify({ ...record, codeRoot: join(root, ".local/share/formicand-server/versions/0.2.0/app") })
+    );
+    await assert.rejects(connectBackend(paths, {}, process.execPath), { code: "server_edition" });
     await writeFile(instancePath(paths), JSON.stringify(unnamed));
     // A stop that does not finish does not fail the launch: whatever still serves is attached.
     const unstopped = await replaceOutdatedBackend(reused, {
@@ -166,7 +172,7 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
 test("an unavailable native runtime reports startup failure without hanging shutdown", async () => {
   const root = await mkdtemp(join(tmpdir(), "formicand-runtime-missing-"));
   try {
-    const paths = desktopPaths(resolve("."), root, {});
+    const paths = installedPaths(resolve("."), root, {});
     await prepare(paths);
     await assert.rejects(
       connectBackend(paths, {}, join(root, "not-an-executable")),

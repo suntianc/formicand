@@ -48,16 +48,17 @@ export function startQueen(env) {
   });
 }
 
-/** One JSON answer from Queen's local channel, as the brain's tools get it. */
-export function control(home, path) {
+/** One JSON answer from Queen's local channel, as her commands and the brain's tools get it. */
+export function control(home, path, method = "GET", body) {
   return new Promise((done, fail) => {
-    const outgoing = request({ socketPath: join(home, "agent.sock"), path }, (response) => {
+    const headers = body ? { "content-type": "application/json" } : {};
+    const outgoing = request({ socketPath: join(home, "agent.sock"), path, method, headers }, (response) => {
       let text = "";
       response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
       response.on("end", () => done(JSON.parse(text)));
     });
     outgoing.once("error", fail);
-    outgoing.end();
+    outgoing.end(body && JSON.stringify(body));
   });
 }
 

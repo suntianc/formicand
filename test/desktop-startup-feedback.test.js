@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connectBackend } from "../desktop/backend.cjs";
-import { desktopPaths } from "../desktop/paths.cjs";
+import { installedPaths } from "../scripts/data-home.cjs";
 import { launchWithFeedback, showStartupView } from "../desktop/startup-feedback.cjs";
 
 async function setup(t) {
@@ -166,7 +166,7 @@ test("a failure before backend.log exists keeps its actionable OS cause without 
 
 test("missing packaged backend records a reason and supports retry before the service log is created", async (t) => {
   const f = await setup(t);
-  const paths = desktopPaths(join(f.logs, "missing-package"), f.logs, {});
+  const paths = installedPaths(join(f.logs, "missing-package"), f.logs, {});
   f.fail = async (detail) => {
     assert.match(detail, /missing_file/);
     assert.ok(!detail.includes(f.logs));

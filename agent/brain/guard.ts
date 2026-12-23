@@ -25,7 +25,8 @@ import { skillsDirectory } from "./installed.js";
  * - the home spelled absolute or through `~` and `$HOME`;
  * - a `..` path that climbs from the working folder into the home;
  * - this application's name, which is the default home's folder name, the
- *   keychain service and the command that changes its settings.
+ *   keychain service and the old name of the command that changes its settings. Under its name now, `queen`, the command itself refuses to run for the
+ *   brain, however the shell came to it (agent/environment.ts).
  */
 const OWN_NAME = "formicand-agent";
 

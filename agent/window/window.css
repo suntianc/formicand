@@ -829,6 +829,7 @@ h3 {
   width: 17px;
   height: 17px;
 }
+.request-kind,
 .request-fingerprint,
 #unpair-note {
   color: var(--color-text-2);

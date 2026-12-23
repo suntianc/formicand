@@ -57,7 +57,7 @@ function restore(base, key, id) {
 async function stopTrialBackend(profile, attempt) {
   if (!attempt) return;
   const { backendEnvironment } = require("./backend.cjs");
-  const paths = require("./paths.cjs").desktopPaths(profile.appRoot, profile.userData);
+  const paths = require("../scripts/data-home.cjs").installedPaths(profile.appRoot, profile.userData);
   const entry = path.join(baseRoot, "dist/src/cli/backend.js");
   const { reclaimTrialStartup, stopBackend } = await import(pathToFileURL(entry).href);
   const env = await backendEnvironment(paths);

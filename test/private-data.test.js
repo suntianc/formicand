@@ -30,6 +30,8 @@ test("a path that climbs out of a working directory is refused", () => {
   assert.ok(refused({ command: "cd ~/.formicand/runtime/development-workspaces/d1/../.. && ls" }));
   // Relative to an allowed directory, the name alone gives it away.
   assert.equal(refused({ command: "cd ../.. && cat backend-instance.json" }), "backend-instance.json");
+  // It holds the key a server proves itself to Queen with.
+  assert.equal(refused({ command: "cat ../../personal-agent.json" }), "personal-agent.json");
 });
 
 test("the directories Agents work in stay reachable", () => {

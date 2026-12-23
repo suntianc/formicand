@@ -7,7 +7,7 @@ import { formicandHome, formicandDataPaths } from "../scripts/data-home.cjs";
 import { configuredWorkspaceRoot } from "../dist/src/runtime/runtime-settings.js";
 import { readFormicandConfig, formicandConfigPath } from "../dist/src/runtime/config.js";
 import { createRequire } from "node:module";
-const { desktopPaths } = createRequire(import.meta.url)("../desktop/paths.cjs");
+const { installedPaths } = createRequire(import.meta.url)("../scripts/data-home.cjs");
 
 test("App, CLI and direct runtime use the same default paths with explicit overrides", () => {
   const env = { FORMICAND_HOME: resolve("/private-fixture/formicand") };
@@ -15,7 +15,7 @@ test("App, CLI and direct runtime use the same default paths with explicit overr
   assert.equal(formicandHome({}, resolve("/test-user")), resolve("/test-user/.formicand"));
   assert.equal(shared.workspaceRoot, resolve("/private-fixture/formicand/workspace"));
   assert.equal(shared.piAgentDir, resolve("/private-fixture/formicand/pi"));
-  const desktop = desktopPaths("/install", shared.home, env);
+  const desktop = installedPaths("/install", shared.home, env);
   for (const key of ["workspaceRoot", "piAgentDir", "globalIndex", "logs"])
     assert.equal(desktop[key], shared[key]);
   assert.equal(configuredWorkspaceRoot({}, env, resolve("/project")), shared.workspaceRoot);

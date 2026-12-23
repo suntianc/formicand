@@ -74,7 +74,6 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
     "desktop/backend.cjs",
     "desktop/profile.cjs",
     "desktop/product-name.cjs",
-    "desktop/paths.cjs",
     "desktop/update-lifecycle.cjs",
     "scripts/data-home.cjs",
     "src/gui/windows-helper/Cargo.toml",

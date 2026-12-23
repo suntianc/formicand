@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { DeviceKind } from "../src/kit/link/link.js";
 import { keyFingerprint } from "../src/kit/link/noise.js";
 import { replaceFile } from "../src/kit/replace-file.js";
 
@@ -12,13 +13,18 @@ export interface Device {
   publicKey: string;
   pairedAt: string;
   lastSeenAt: string;
+  /** What the owner let it in as; what it says later changes nothing. */
+  kind?: DeviceKind;
 }
 
 function isDevice(value: unknown): value is Device {
   if (typeof value !== "object" || value === null) return false;
   const device = value as Record<string, unknown>;
-  return ["id", "name", "publicKey", "pairedAt", "lastSeenAt"].every(
-    (field) => typeof device[field] === "string"
+  return (
+    ["id", "name", "publicKey", "pairedAt", "lastSeenAt"].every(
+      (field) => typeof device[field] === "string"
+    ) &&
+    (device.kind === undefined || device.kind === "server")
   );
 }
 
@@ -70,8 +76,8 @@ export class Devices {
     return this.devices.find((device) => device.publicKey === key);
   }
 
-  /** Pair a device, or rename it if its key is already here. */
-  async add(publicKey: Buffer, name: string, now = new Date()): Promise<Device> {
+  /** Pair a device, or rename it if its key is already here, which leaves its kind as it was. */
+  async add(publicKey: Buffer, name: string, kind?: DeviceKind, now = new Date()): Promise<Device> {
     const at = now.toISOString();
     const existing = this.byKey(publicKey);
     const device: Device = existing
@@ -81,7 +87,8 @@ export class Devices {
           name,
           publicKey: publicKey.toString("base64url"),
           pairedAt: at,
-          lastSeenAt: at
+          lastSeenAt: at,
+          ...(kind === undefined ? {} : { kind })
         };
     this.devices = [...this.devices.filter((other) => other.id !== device.id), device];
     await this.save();

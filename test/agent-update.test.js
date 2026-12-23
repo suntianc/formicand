@@ -1,34 +1,57 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import {
+  constants,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  writeFile
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { QUEEN } from "../dist/agent/product.js";
+import { controlService, NotAnsweringError } from "../dist/src/kit/install/service-commands.js";
 import {
-  recoverScript,
-  rollbackLinux,
-  rollbackUnit,
-  serviceUnit,
-  setupLinux,
-  uninstallLinux
-} from "../dist/agent/linux-install.js";
+  installOf,
+  rollBack,
+  setupInstall,
+  toInstall,
+  uninstall,
+  writeAppCommand
+} from "../dist/src/kit/install/setup.js";
+import { endProgramsIn } from "../dist/src/kit/install/supervisor.js";
+import { runCommand, searchPath, useInstalledHome } from "../dist/src/kit/install/versions.js";
+import { recoverScript, rollbackUnit, serviceUnit } from "../dist/src/kit/install/systemd.js";
 import {
-  agentPackageName,
   compareVersions,
   detectInstallation,
   newestRelease,
+  updatePackage,
   Updater,
   UPDATE_EXIT_CODE
-} from "../dist/agent/update.js";
+} from "../dist/src/kit/install/updater.js";
 
 const repository = { owner: "fixture-owner", repo: "formicand" };
 const download = (tag, name) => `https://github.com/fixture-owner/formicand/releases/download/${tag}/${name}`;
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+const linuxPackageName = (version) => updatePackage("versions", QUEEN, version, "linux", "x64");
+
+const unix = process.platform !== "win32";
+const queen = { product: QUEEN, env: {}, home: "/srv/owner", platform: "linux" };
+const installed = (root) => ({ root, product: QUEEN });
+
 /** A release as GitHub lists it, with this platform's package and checksum unless told otherwise. */
-function release(version, { name = agentPackageName(version, "linux", "x64"), draft = false, assets } = {}) {
+function release(version, { name = linuxPackageName(version), draft = false, assets } = {}) {
   const tag = `v${version}`;
   return {
     draft,
@@ -54,17 +77,21 @@ test("versions order as release tags do, and each platform's package has one nam
   assert.equal(compareVersions("0.2.0", "0.2.0"), 0);
   assert.equal(compareVersions("0.2.0-beta", "0.2.0-beta.1"), -1);
   assert.equal(compareVersions("next", "0.2.0"), null);
-  assert.equal(agentPackageName("1.0.0", "darwin", "arm64"), "formicand-agent-1.0.0-mac-arm64.zip");
-  assert.equal(agentPackageName("1.0.0", "win32", "x64"), "formicand-agent-1.0.0-win-x64-setup.exe");
-  assert.equal(agentPackageName("1.0.0", "linux", "arm64"), "formicand-agent-1.0.0-linux-arm64.tar.gz");
-  assert.equal(agentPackageName("1.0.0", "darwin", "x64"), undefined);
+  const named = (kind, platform, arch) => updatePackage(kind, QUEEN, "1.0.0", platform, arch);
+  assert.equal(named("mac", "darwin", "arm64"), "formicand-agent-1.0.0-mac-arm64.zip");
+  assert.equal(named("mac", "darwin", "x64"), undefined);
+  assert.equal(named("windows", "win32", "x64"), "formicand-agent-1.0.0-win-x64-setup.exe");
+  // What the install command unpacks, which is another package than the App's.
+  assert.equal(named("versions", "linux", "arm64"), "formicand-agent-1.0.0-linux-arm64.tar.gz");
+  assert.equal(named("versions", "darwin", "arm64"), "formicand-agent-1.0.0-mac-arm64.tar.gz");
+  assert.equal(named("versions", "darwin", "x64"), undefined);
 });
 
 test("the newest release above this one with this platform's package wins, from its own downloads only", () => {
   const options = {
     current: "0.1.0",
     repository,
-    packageName: (version) => agentPackageName(version, "linux", "x64")
+    packageName: (version) => linuxPackageName(version)
   };
   const elsewhere = release("0.4.0", {
     assets: [
@@ -102,52 +129,35 @@ async function linuxInstall(root, version) {
 test("only a copy its supervisor brings back replaces itself", async (t) => {
   const root = await temporary(t);
   const appRoot = await linuxInstall(root, "0.1.0");
-  assert.deepEqual(
-    await detectInstallation({
-      appRoot,
-      platform: "linux",
-      env: {},
-      home: "/srv/owner",
-      cgroup: async () =>
-        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n"
-    }),
-    {
-      kind: "linux",
-      paths: {
-        root,
-        command: "/srv/owner/.local/bin/formicand-agent",
-        unit: "/srv/owner/.config/systemd/user/formicand-agent.service",
-        rollback: "/srv/owner/.config/systemd/user/formicand-agent-rollback.service"
-      }
-    }
-  );
-  assert.equal((await detectInstallation({ appRoot, platform: "linux", env: {} })).kind, "manual");
-  assert.equal(
-    (
-      await detectInstallation({
-        appRoot: root,
-        platform: "linux",
-        env: {},
-        cgroup: async () =>
-          "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n"
-      })
-    ).kind,
-    "manual"
-  );
+  const at = { product: QUEEN, env: {}, home: "/srv/owner" };
+  const cgroup = async () =>
+    "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n";
+  const found = await detectInstallation({ ...at, appRoot, platform: "linux", cgroup });
+  assert.equal(found.kind, "versions");
+  assert.deepEqual(found.paths, {
+    product: QUEEN,
+    platform: "linux",
+    root,
+    command: "/srv/owner/.local/bin/queen",
+    oldCommand: "/srv/owner/.local/bin/formicand-agent"
+  });
+  const linux = async (options) => (await detectInstallation({ ...at, platform: "linux", ...options })).kind;
+  assert.equal(await linux({ appRoot, cgroup: async () => "0::/user.slice/session-1.scope\n" }), "manual");
+  assert.equal(await linux({ appRoot: root, cgroup }), "manual");
   assert.match(
-    (await detectInstallation({ appRoot: "/srv/owner/formicand", platform: "darwin", env: {} })).reason,
-    /Formicand Queen\.app/
+    (await detectInstallation({ ...at, appRoot: "/srv/owner/formicand", platform: "darwin" })).reason,
+    /不是用安装命令/
   );
   const windows = join(root, "win");
   await mkdir(join(windows, "node"), { recursive: true });
   await mkdir(join(windows, "app"));
   await writeFile(join(windows, "node", "node.exe"), "");
   assert.equal(
-    (await detectInstallation({ appRoot: join(windows, "app"), platform: "win32", env: {} })).kind,
+    (await detectInstallation({ ...at, appRoot: join(windows, "app"), platform: "win32" })).kind,
     "manual"
   );
   await writeFile(join(windows, "Uninstall Formicand Agent.exe"), "");
-  assert.deepEqual(await detectInstallation({ appRoot: join(windows, "app"), platform: "win32", env: {} }), {
+  assert.deepEqual(await detectInstallation({ ...at, appRoot: join(windows, "app"), platform: "win32" }), {
     kind: "windows",
     root: windows
   });
@@ -178,20 +188,6 @@ async function linuxPackage(work, version) {
   return readFile(archive);
 }
 
-/** A Linux installation whose command and units live in a user folder beside the install. */
-const linuxInstallation = (root) => {
-  const user = join(root, "..", "user");
-  return {
-    kind: "linux",
-    paths: {
-      root,
-      command: join(user, "bin/formicand-agent"),
-      unit: join(user, "systemd/formicand-agent.service"),
-      rollback: join(user, "systemd/formicand-agent-rollback.service")
-    }
-  };
-};
-
 /** Runs tar and the self-check for real; systemctl calls are only recorded. */
 function linuxExec(systemctl = []) {
   return async (command, args) => {
@@ -201,17 +197,27 @@ function linuxExec(systemctl = []) {
   };
 }
 
+/** A Linux installation whose command and units live in a user folder beside the install. */
+const linuxInstallation = (root, systemctl) => ({
+  kind: "versions",
+  ...installOf(
+    { product: QUEEN, env: {}, home: join(root, "../user"), platform: "linux", exec: linuxExec(systemctl) },
+    join(root, "versions/0/app")
+  )
+});
+
 function linuxUpdater(t, { home, root, github, idle = () => true, version = "0.1.0", systemctl }) {
   const restarts = [];
   const updater = new Updater({
+    product: QUEEN,
     home,
     version,
     repository,
-    installation: linuxInstallation(root),
+    installation: linuxInstallation(root, systemctl),
     platform: "linux",
     arch: "x64",
     fetch: github.fetch,
-    exec: linuxExec(systemctl),
+    exec: linuxExec(),
     idle,
     restart: (code) => restarts.push(code)
   });
@@ -303,6 +309,7 @@ test("an automatic update downloads at once but waits for the brain to be idle; 
 
   // A later start reads the setting.
   const again = new Updater({
+    product: QUEEN,
     home,
     version: "0.2.0",
     repository,
@@ -321,6 +328,7 @@ test("a copy that cannot replace itself only names the release page", async (t) 
   const work = await temporary(t);
   const github = fakeGithub([release("0.2.0")], {});
   const updater = new Updater({
+    product: QUEEN,
     home: work,
     version: "0.1.0",
     repository,
@@ -348,6 +356,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
   });
   const launched = [];
   const windows = new Updater({
+    product: QUEEN,
     home: join(work, "windows"),
     version: "0.1.0",
     repository,
@@ -378,6 +387,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
   const restarts = [];
   const macLaunched = [];
   const updater = new Updater({
+    product: QUEEN,
     home: join(work, "mac"),
     version: "0.1.0",
     repository,
@@ -434,21 +444,24 @@ test("Linux setup installs the command and the login service for this user, and 
   // The install script leaves the new version unpacked; `current` still names the one before it.
   execFileSync("ln", ["-sfn", join("versions", "0.0.9"), join(root, "current")]);
   const commands = [];
-  const run = async (command, args) => {
+  const exec = async (command, args) => {
     commands.push([command, ...args].join(" "));
   };
-  const done = await setupLinux({ appRoot, env, home, run });
+  const target = { product: QUEEN, platform: "linux", env, home, appRoot, exec };
+  const done = await setupInstall(target);
   assert.equal(done.version, "0.1.0");
-  assert.equal(done.service, true);
+  assert.ok(done.supervisor);
   assert.equal(done.onPath, false);
   assert.equal(await readlink(join(root, "current")), join("versions", "0.1.0"));
   assert.deepEqual((await readdir(join(root, "versions"))).sort(), ["0.0.9", "0.1.0"]);
-  const launcher = await readFile(join(home, ".local/bin/formicand-agent"), "utf8");
+  const queen = join(home, ".local/bin/queen");
+  assert.equal(done.command, queen);
+  const launcher = await readFile(queen, "utf8");
   assert.match(
     launcher,
     new RegExp(`exec '${root}/current/node/bin/node' '${root}/current/app/dist/agent/cli\\.js' "\\$@"`)
   );
-  assert.equal((await lstat(join(home, ".local/bin/formicand-agent"))).mode & 0o777, 0o755);
+  assert.equal((await lstat(queen)).mode & 0o777, 0o755);
   const unit = await readFile(join(home, ".config/systemd/user/formicand-agent.service"), "utf8");
   assert.match(
     unit,
@@ -472,23 +485,24 @@ test("Linux setup installs the command and the login service for this user, and 
     "systemctl --user enable formicand-agent.service",
     "systemctl --user restart formicand-agent.service"
   ]);
-  await assert.rejects(setupLinux({ appRoot: work, env, home, run }), /安装脚本解开的版本/);
+  await assert.rejects(setupInstall({ ...target, appRoot: work }), /安装脚本解开的版本/);
 
-  // Without a user manager the files are still written and the owner is told to start it.
-  const quiet = await setupLinux({
-    appRoot,
+  // Without a user manager the owner is told to start it.
+  const quiet = await setupInstall({
+    ...target,
     env: { PATH: join(home, ".local/bin") },
-    home,
-    run: async () => {
+    exec: async () => {
       throw Object.assign(new Error("Failed to connect to bus"), { code: 1 });
     }
   });
-  assert.equal(quiet.service, false);
+  assert.equal(quiet.supervisor, undefined);
   assert.equal(quiet.onPath, true);
 
+  // An install from before the command was called `queen` has it under the old name.
+  await writeFile(join(home, ".local/bin/formicand-agent"), launcher, { mode: 0o755 });
   await mkdir(join(home, ".formicand-agent"));
   commands.length = 0;
-  await uninstallLinux({ env, home, run });
+  await uninstall(target);
   assert.deepEqual(commands, [
     "systemctl --user show-environment",
     "systemctl --user disable --now formicand-agent.service",
@@ -505,6 +519,180 @@ test("Linux setup installs the command and the login service for this user, and 
   ]);
 });
 
+test("work a service leaves behind outlives its restarts, but not its removal", async (t) => {
+  const { SERVER } = await import("../dist/src/server-edition/product.js");
+  assert.match(serviceUnit({ root: "/srv/f", product: SERVER }), /^KillMode=process$/m);
+  assert.doesNotMatch(serviceUnit(installed("/srv/q")), /KillMode/);
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-server"), "0.2.0");
+  const commands = [];
+  const target = {
+    product: SERVER,
+    platform: "linux",
+    env: {},
+    home,
+    appRoot,
+    exec: async (command, args) => {
+      if (args[1] === "show") return { stdout: "7\n", stderr: "" };
+      commands.push(args.slice(1).join(" "));
+      return { stdout: "", stderr: "" };
+    }
+  };
+  await setupInstall(target);
+  commands.length = 0;
+  await uninstall(target);
+  assert.deepEqual(commands, [
+    "show-environment",
+    "kill formicand-server.service",
+    "disable --now formicand-server.service",
+    "daemon-reload"
+  ]);
+});
+
+test("the service and later terminals use the data home and the PATH it was installed with", async (t) => {
+  const home = await temporary(t);
+  const root = join(home, ".local/share/formicand-agent");
+  const appRoot = await linuxInstall(root, "0.2.0");
+  const exec = async () => {};
+  const env = { PATH: "/opt/node/bin:/usr/bin", FORMICAND_AGENT_HOME: join(home, "data") };
+  await setupInstall({ ...queen, home, appRoot, env, exec });
+  const bare = { PATH: "/usr/bin:/bin" };
+  await useInstalledHome(QUEEN, appRoot, bare);
+  assert.equal(bare.FORMICAND_AGENT_HOME, join(home, "data"));
+  assert.equal(await searchPath(root, bare), "/opt/node/bin:/usr/bin:/bin");
+  // What a terminal says goes first.
+  const other = { FORMICAND_AGENT_HOME: "/elsewhere" };
+  await useInstalledHome(QUEEN, appRoot, other);
+  assert.equal(other.FORMICAND_AGENT_HOME, "/elsewhere");
+  // An upgrade from a plain terminal keeps the data home, as the command has it by then.
+  await setupInstall({ ...queen, home, appRoot, env: bare, exec });
+  const later = {};
+  await useInstalledHome(QUEEN, appRoot, later);
+  assert.equal(later.FORMICAND_AGENT_HOME, join(home, "data"));
+});
+
+test("setup asks its questions again where the login cannot have the service", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  const target = { ...queen, home, appRoot, asked: false };
+  const none = async () => {
+    throw Object.assign(new Error("Failed to connect to bus"), { code: 1 });
+  };
+  assert.equal(await toInstall({ ...target, exec: none }), false);
+  assert.equal(await toInstall({ ...target, exec: async () => {} }), true);
+});
+
+test("a service that does not answer is still stopped and restarted by the system", async () => {
+  const calls = [];
+  let answers = false;
+  const service = (kind) => ({
+    label: "Queen",
+    command: "queen",
+    manager: {
+      kind,
+      restart: async (pid) => {
+        calls.push(pid);
+        answers = true;
+      }
+    },
+    running: async () => {
+      if (!answers) throw new NotAnsweringError("没有回应");
+      return { pid: 9 };
+    },
+    print: (text) => calls.push(text)
+  });
+  await assert.rejects(controlService(service("service"), "start"), /没有回应；运行 queen restart/);
+  // One the system does not run is not touched.
+  await assert.rejects(controlService(service("manual"), "restart"), /没有回应$/);
+  await controlService(service("service"), "restart");
+  assert.deepEqual(calls, ["Queen 没有回应，由系统结束它，最多要一分钟。", undefined, "Queen 已重启。"]);
+});
+
+test("removing an install ends what was started from it by hand", { skip: !unix }, async (t) => {
+  const root = await temporary(t);
+  const program = join(root, "node");
+  await copyFile(process.execPath, program, constants.COPYFILE_FICLONE);
+  const wait = ["-e", "setTimeout(() => {}, 60000)"];
+  const [inside, outside] = [program, process.execPath].map((node) => spawn(node, wait, { stdio: "ignore" }));
+  t.after(() => outside.kill());
+  await Promise.all([once(inside, "spawn"), once(outside, "spawn")]);
+  const ended = once(inside, "exit");
+  await endProgramsIn(root, runCommand, process.platform);
+  assert.deepEqual(await ended, [null, "SIGTERM"]);
+  assert.equal(outside.exitCode ?? outside.signalCode, null);
+});
+
+test("the edition with a window keeps its place", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  await mkdir(join(home, "Applications/Formicand Queen.app"), { recursive: true });
+  await assert.rejects(
+    setupInstall({ ...queen, platform: "darwin", home, appRoot, exec: () => assert.fail("nothing runs") }),
+    /已经装了带窗口的 Queen/
+  );
+});
+
+test("the Mac App keeps the command pointing at itself, once it is installed", async (t) => {
+  const home = await temporary(t);
+  const command = join(home, ".local/bin/queen");
+  const installed = join(home, "Applications/Formicand Queen.app");
+  const write = (app) =>
+    writeAppCommand({ ...queen, platform: "darwin", home, appRoot: join(app, "Contents/Resources/app") });
+  // From the disk image, or a copy elsewhere, nothing is written.
+  assert.equal(await write("/Volumes/Formicand/Formicand Queen.app"), undefined);
+  assert.equal(await write(join(home, "Downloads/Formicand Queen.app")), undefined);
+  assert.equal(await write(installed), command);
+  assert.equal(
+    await readFile(command, "utf8"),
+    `#!/bin/sh\nexec '${installed}/Contents/Resources/node/bin/node' '${installed}/Contents/Resources/app/dist/agent/cli.js' "$@"\n`
+  );
+  assert.equal(await write(installed), undefined);
+  // Another program of that name stays.
+  await writeFile(command, "#!/bin/sh\necho other\n");
+  assert.equal(await write(installed), undefined);
+  assert.equal(await readFile(command, "utf8"), "#!/bin/sh\necho other\n");
+});
+
+test("a first install on Linux starts a service systemd has never loaded", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  const commands = [];
+  const fails = (stderr) => async (command, args) => {
+    commands.push(args[1]);
+    if (args[1] === "reset-failed") throw Object.assign(new Error("Command failed"), { code: 1, stderr });
+  };
+  const options = { ...queen, appRoot, home };
+  // What systemctl 252 answers for a unit it has not loaded.
+  await setupInstall({
+    ...options,
+    exec: fails("Failed to reset failed state of unit x: Unit x not loaded.\n")
+  });
+  assert.deepEqual(commands.slice(-3), ["reset-failed", "enable", "restart"]);
+  await assert.rejects(setupInstall({ ...options, exec: fails("Access denied\n") }), /Command failed/);
+});
+
+test("another program called queen is left alone, by setup and by uninstall", async (t) => {
+  const home = await temporary(t);
+  const root = join(home, ".local/share/formicand-agent");
+  const appRoot = await linuxInstall(root, "0.2.0");
+  const theirs = join(home, ".local/bin/queen");
+  await mkdir(join(home, ".local/bin"), { recursive: true });
+  await writeFile(theirs, "#!/bin/sh\necho chess\n", { mode: 0o755 });
+  const options = {
+    ...queen,
+    env: { PATH: join(home, ".local/bin") },
+    home,
+    appRoot,
+    exec: async () => {}
+  };
+  const done = await setupInstall(options);
+  assert.equal(done.command, join(root, "queen"));
+  assert.equal(done.onPath, false);
+  assert.match(await readFile(done.command, "utf8"), /cli\.js' "\$@"/);
+  await uninstall(options);
+  assert.equal(await readFile(theirs, "utf8"), "#!/bin/sh\necho chess\n");
+});
+
 test("one update goes in place once, however many ways it is asked for", async (t) => {
   const work = await temporary(t);
   const exe = "formicand-agent-0.2.0-win-x64-setup.exe";
@@ -514,6 +702,7 @@ test("one update goes in place once, however many ways it is asked for", async (
   });
   const launched = [];
   const updater = new Updater({
+    product: QUEEN,
     home: work,
     version: "0.1.0",
     repository,
@@ -572,6 +761,7 @@ test("the Mac service hands over only while the App that started it still runs",
   });
   await mkdir(join(work, "Formicand Queen.app"));
   const updater = new Updater({
+    product: QUEEN,
     home: join(work, "home"),
     version: "0.1.0",
     repository,
@@ -610,9 +800,10 @@ test("a Linux update keeps the way back until the new version has kept running, 
 
   // The new version keeps failing; systemd starts the rollback with the previous version's program.
   const commands = [];
-  const failed = await rollbackLinux({
+  const failed = await rollBack({
+    ...queen,
     appRoot: join(root, "versions", "0.1.0", "app"),
-    run: async (command, args) => {
+    exec: async (command, args) => {
       commands.push([command, ...args].join(" "));
     }
   });
@@ -624,12 +815,13 @@ test("a Linux update keeps the way back until the new version has kept running, 
     "systemctl --user start formicand-agent.service"
   ]);
   assert.equal(
-    await rollbackLinux({ appRoot: join(root, "versions", "0.1.0", "app"), run: async () => {} }),
+    await rollBack({ ...queen, appRoot: join(root, "versions", "0.1.0", "app"), exec: async () => {} }),
     undefined
   );
 
   // The old version, started again, records the version it went back from.
   const back = new Updater({
+    product: QUEEN,
     home,
     version: "0.1.0",
     repository,
@@ -649,6 +841,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
   await linuxInstall(root, "0.2.0");
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
   const kept = new Updater({
+    product: QUEEN,
     home,
     version: "0.2.0",
     repository,
@@ -674,6 +867,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
   // A way back kept for over a day, or to a version that is gone, is dropped at the next start.
   const startAgain = async () => {
     const again = new Updater({
+      product: QUEEN,
       home,
       version: "0.2.0",
       repository,
@@ -705,9 +899,10 @@ test("a Linux update keeps the way back until the new version has kept running, 
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
   commands.length = 0;
   assert.equal(
-    await rollbackLinux({
+    await rollBack({
+      ...queen,
       appRoot: join(root, "versions", "0.1.0", "app"),
-      run: async (command, args) => {
+      exec: async (command, args) => {
         commands.push([command, ...args].join(" "));
       }
     }),
@@ -727,11 +922,12 @@ test("each start writes the units and scripts this version needs, reloading syst
   const systemctl = [];
   const open = async () => {
     const updater = new Updater({
+      product: QUEEN,
       home: join(work, "home"),
       version: "0.1.0",
       repository,
-      installation: linuxInstallation(root),
-      exec: linuxExec(systemctl),
+      installation: linuxInstallation(root, systemctl),
+      exec: linuxExec(),
       releasesUrl: "",
       idle: () => true,
       restart: () => assert.fail("no restart")
@@ -742,9 +938,10 @@ test("each start writes the units and scripts this version needs, reloading syst
   await open();
   assert.deepEqual(systemctl, ["--user daemon-reload"]);
   const { paths } = linuxInstallation(root);
-  assert.equal(await readFile(paths.unit, "utf8"), serviceUnit(root));
-  assert.equal(await readFile(paths.rollback, "utf8"), rollbackUnit(root));
-  assert.equal(await readFile(join(root, "recover.sh"), "utf8"), recoverScript(root));
+  const units = join(work, "user/.config/systemd/user");
+  assert.equal(await readFile(join(units, "formicand-agent.service"), "utf8"), serviceUnit(paths));
+  assert.equal(await readFile(join(units, "formicand-agent-rollback.service"), "utf8"), rollbackUnit(paths));
+  assert.equal(await readFile(join(root, "recover.sh"), "utf8"), recoverScript(paths));
   await open();
   assert.deepEqual(systemctl, ["--user daemon-reload"]);
   // Written through a rename, nothing half-written is left beside them.
@@ -753,9 +950,12 @@ test("each start writes the units and scripts this version needs, reloading syst
 
 test("a service that keeps failing goes back while an update keeps the previous version, and is retried otherwise", async (t) => {
   // systemd would expand $ and % in a path.
-  assert.match(serviceUnit("/srv/o$x%y"), /^ExecStart="\/srv\/o\$\$x%%y\/current\/node\/bin\/node"/m);
-  assert.match(serviceUnit("/srv/owner"), /^OnFailure=formicand-agent-rollback\.service$/m);
-  assert.match(rollbackUnit("/srv/o$x"), /^ExecStart=\/bin\/sh "\/srv\/o\$\$x\/recover\.sh"$/m);
+  assert.match(
+    serviceUnit(installed("/srv/o$x%y")),
+    /^ExecStart="\/srv\/o\$\$x%%y\/current\/node\/bin\/node"/m
+  );
+  assert.match(serviceUnit(installed("/srv/owner")), /^OnFailure=formicand-agent-rollback\.service$/m);
+  assert.match(rollbackUnit(installed("/srv/o$x")), /^ExecStart=\/bin\/sh "\/srv\/o\$\$x\/recover\.sh"$/m);
   // The script itself, run with stand-ins for the previous version's program and systemctl.
   const work = await temporary(t);
   const root = join(work, "it's here");
@@ -771,7 +971,7 @@ test("a service that keeps failing goes back while an update keeps the previous 
     mode: 0o755
   });
   await writeFile(join(work, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
-  await writeFile(join(root, "recover.sh"), recoverScript(root));
+  await writeFile(join(root, "recover.sh"), recoverScript(installed(root)));
   const env = { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}` };
   const lines = async () => {
     const text = (await readFile(log, "utf8")).trim().split("\n");

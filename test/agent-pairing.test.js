@@ -8,10 +8,10 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { encode } from "uqr";
-import { loadIdentity, IDENTITY_KEY } from "../dist/agent/identity.js";
+import { loadIdentity } from "../dist/agent/identity.js";
 import { PairingCodes } from "../dist/agent/pairing.js";
 import { terminalQr } from "../dist/agent/qr.js";
-import { openSecretStore } from "../dist/agent/secrets.js";
+import { IDENTITY_KEY, openSecretStore } from "../dist/agent/secrets.js";
 import { tailscaleName } from "../dist/agent/tailscale.js";
 import { parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
 

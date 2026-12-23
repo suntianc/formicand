@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { connectBackend } = require("../desktop/backend.cjs");
-const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 async function call(instance, operation, credential = instance.token, headers = {}) {
@@ -52,7 +52,7 @@ test(
     process.env.FORMICAND_DISABLE_SESSION_TITLES = "1";
     process.env.PI_OFFLINE = "1";
     process.env.PI_TELEMETRY = "0";
-    const paths = desktopPaths(root, join(base, "home"), {});
+    const paths = installedPaths(root, join(base, "home"), {});
     let backend;
     t.after(async () => {
       if (backend) await backend.stop();
@@ -61,7 +61,7 @@ test(
       Object.assign(process.env, env);
       await rm(base, { recursive: true, force: true });
     });
-    await prepareDesktopData(paths, "test");
+    await prepareInstalledData(paths, "test");
     await writeFile(paths.configPath, "{}\n");
     backend = await connectBackend(paths, {}, process.execPath);
     assert.equal(typeof backend.computer, "function");
@@ -124,8 +124,8 @@ test(
       await rm(base, { recursive: true, force: true });
     });
     for (const name of ["a", "b"]) {
-      const paths = desktopPaths(root, join(base, name), {});
-      await prepareDesktopData(paths, "test");
+      const paths = installedPaths(root, join(base, name), {});
+      await prepareInstalledData(paths, "test");
       await writeFile(paths.configPath, "{}\n");
       hosts.push(await connectBackend(paths, {}, process.execPath));
     }
@@ -186,8 +186,8 @@ test(
 
 test("backend requires authorization for ordinary API and host operations", { timeout: 90000 }, async (t) => {
   const base = await mkdtemp(join(tmpdir(), "formicand-open-dashboard-"));
-  const paths = desktopPaths(root, join(base, "home"), {});
-  await prepareDesktopData(paths, "test");
+  const paths = installedPaths(root, join(base, "home"), {});
+  await prepareInstalledData(paths, "test");
   await writeFile(paths.configPath, "{}\n");
   const port = await availableLocalHttpPort();
   const env = Object.fromEntries(

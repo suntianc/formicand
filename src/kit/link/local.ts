@@ -17,7 +17,7 @@ export function controlAddress(home: string, platform: NodeJS.Platform = process
   if (platform !== "win32") {
     const address = join(home, "agent.sock");
     // Unix socket paths are capped near 104 bytes and a longer one is silently cut short.
-    if (Buffer.byteLength(address) > 103) throw new Error(`personal Agent 数据目录的路径太长：${home}`);
+    if (Buffer.byteLength(address) > 103) throw new Error(`Queen 数据目录的路径太长：${home}`);
     return address;
   }
   // Windows paths are case-insensitive: one data home must name one pipe.
@@ -54,7 +54,7 @@ function serviceError(body: string): string {
 
 function notRunning(error: Error): Error {
   return code(error) === "ECONNREFUSED" || code(error) === "ENOENT"
-    ? new AgentNotRunningError("personal Agent 没有运行")
+    ? new AgentNotRunningError("Queen 没有运行")
     : error;
 }
 
@@ -104,11 +104,11 @@ export async function controlRequest(
   body?: Record<string, unknown>
 ): Promise<unknown> {
   const { status, text } = await controlExchange(address, path, method, body);
-  if (status !== 200) throw new Error(`personal Agent 返回 ${String(status)}：${serviceError(text)}`);
+  if (status !== 200) throw new Error(`Queen 返回 ${String(status)}：${serviceError(text)}`);
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`personal Agent 返回的不是 JSON：${String(error)}`, { cause: error });
+    throw new Error(`Queen 返回的不是 JSON：${String(error)}`, { cause: error });
   }
 }
 
@@ -121,7 +121,7 @@ export function controlEvents(address: string, path: string, onEvent: (event: un
   const done = new Promise<void>((resolve, reject) => {
     const outgoing = request({ socketPath: address, path }, (response) => {
       if (response.statusCode !== 200) {
-        reject(new Error(`personal Agent 返回 ${String(response.statusCode)}`));
+        reject(new Error(`Queen 返回 ${String(response.statusCode)}`));
         response.resume();
         return;
       }

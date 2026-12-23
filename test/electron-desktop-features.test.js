@@ -607,7 +607,7 @@ test(
     const { createBackendAuthorization } = require("../desktop/backend-authorization.cjs");
     const { createSessionCredentialStore } = require("../desktop/session-credentials.cjs");
     const { createSessionTransport } = require("../desktop/session-transport.cjs");
-    const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+    const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
     const { connectBackend } = require("../desktop/backend.cjs");
     const { mkdtemp, writeFile, rm, readFile } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
@@ -621,8 +621,8 @@ test(
       await rm(root, { recursive: true, force: true });
     });
     for (const name of ["a", "b"]) {
-      const paths = desktopPaths(process.cwd(), join(root, name), {});
-      await prepareDesktopData(paths, "test");
+      const paths = installedPaths(process.cwd(), join(root, name), {});
+      await prepareInstalledData(paths, "test");
       await writeFile(paths.configPath, "{}\n");
       processes.push(await connectBackend(paths, undefined, process.execPath));
     }

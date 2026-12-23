@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { connectBackend, backendEnvironment } = require("../desktop/backend.cjs");
-const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 
 /** A stale client must not stop a new instance that took over the same data root. */
 test(
@@ -19,10 +19,10 @@ test(
     await mkdir(userHome);
     const previousHome = process.env.HOME;
     process.env.HOME = userHome;
-    const paths = desktopPaths(resolve("."), join(root, "data"), {});
+    const paths = installedPaths(resolve("."), join(root, "data"), {});
     let replacement;
     try {
-      await prepareDesktopData(paths, "0.1.0");
+      await prepareInstalledData(paths, "0.1.0");
       await writeFile(paths.configPath, "{}\n");
       const original = await connectBackend(paths, {}, process.execPath);
       assert.equal((await original.stop()).state, "stopped");

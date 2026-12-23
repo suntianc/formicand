@@ -118,6 +118,23 @@ export async function readProcessIdentity(pid: number): Promise<ProcessIdentity 
   return typeof lookup === "object" ? { pid, startedAt: lookup.startedAt } : undefined;
 }
 
+/** Room for start times given in whole seconds and a clock that was set meanwhile. */
+const CLOCK_SLACK_MS = 10_000;
+
+/**
+ * Whether the process a record of that moment names is gone: nothing has its
+ * number, or what has it now began later, as after the machine restarted. An
+ * unreadable start time is no proof.
+ */
+export async function goneSince(pid: number, moment: string): Promise<boolean> {
+  const current = await lookupStartedAt(pid);
+  if (current === undefined) return false;
+  if (typeof current === "string") return true;
+  // ps gives UTC without saying so.
+  const began = Date.parse(process.platform === "win32" ? current.startedAt : `${current.startedAt} UTC`);
+  return began > Date.parse(moment) + CLOCK_SLACK_MS;
+}
+
 const SPAWN_IDENTITY_ATTEMPTS = 3;
 
 /**

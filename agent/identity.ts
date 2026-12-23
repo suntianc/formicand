@@ -1,8 +1,6 @@
 import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { keyFingerprint, rawPublicKey } from "../src/kit/link/noise.js";
-import type { SecretStore } from "./secrets.js";
-
-export const IDENTITY_KEY = "identity-key";
+import { IDENTITY_KEY, type SecretStore } from "./secrets.js";
 
 /**
  * The personal Agent's long-term X25519 key. Devices pin its public key when

@@ -53,6 +53,7 @@ interface SessionDocument {
 }
 
 const SESSION_FILE = "local-sessions.json";
+const LINK_SESSION = "queen-link";
 const MAX_CLIENT_NAME = 120;
 
 function secretHash(secret: string): string {
@@ -107,6 +108,18 @@ export class LocalAccess {
   private readonly runToken: string;
   private readonly runSessionId = `run_${randomBytes(9).toString("hex")}`;
   private persisting: Promise<void> = Promise.resolve();
+
+  private readonly linkToken = `link_${randomBytes(32).toString("hex")}`;
+
+  /**
+   * What the server edition's own link to Queen presents, for the owner at
+   * another computer and for Queen: a session like a window's, held in memory.
+   * Its name never changes, so a command retried after a restart still finds
+   * its receipt.
+   */
+  linkCredential(): string {
+    return this.linkToken;
+  }
 
   /** In-memory business credential for child runs; never a host credential. */
   runCredential(): string {
@@ -280,6 +293,8 @@ export class LocalAccess {
     if (expected && sameSecret(presented, expected)) return HOST_PRINCIPAL;
     if (sameSecret(presented, this.runToken))
       return { kind: "session", principalId: `session:${this.runSessionId}`, sessionId: this.runSessionId };
+    if (sameSecret(presented, this.linkToken))
+      return { kind: "session", principalId: `session:${LINK_SESSION}`, sessionId: LINK_SESSION };
     const record = this.findPresented(presented);
     if (!record) throw new HttpError(401, "本地会话未授权", "unauthorized");
     if (record.revokedAt)

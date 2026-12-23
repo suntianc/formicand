@@ -1,3 +1,4 @@
+import { BRAIN_MARK } from "../environment.js";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { formicandProviderId } from "../../src/kit/model/model-profile.js";
@@ -136,6 +137,7 @@ export function brainLaunch(
     ...process.env,
     PI_CODING_AGENT_DIR: paths.piDirectory,
     PI_OFFLINE: "1",
+    [BRAIN_MARK]: "1",
     [BRAIN_MODEL_ENV]: JSON.stringify(model),
     [BRAIN_KEY_ENV]: key,
     [BRAIN_HOME_ENV]: home,

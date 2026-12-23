@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 const { createAppearanceHost } = createRequire(import.meta.url)("../desktop/appearance.cjs");
-const { desktopPaths, prepareDesktopData } = createRequire(import.meta.url)("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = createRequire(import.meta.url)("../scripts/data-home.cjs");
 
 function nativeAppearance(systemDark = false) {
   let source = "system";
@@ -176,7 +176,7 @@ async function launch(root, version) {
   const { nativeTheme, calls } = nativeAppearance(true);
   const host = createAppearanceHost({ userData: root, nativeTheme });
   await host.load();
-  await prepareDesktopData(desktopPaths("/app", root, {}), version);
+  await prepareInstalledData(installedPaths("/app", root, {}), version);
   return { calls, snapshot: host.snapshot() };
 }
 
@@ -211,7 +211,7 @@ test("an earlier install that never chose an appearance keeps following the syst
   const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-update-"));
   try {
     // A release before the light start recorded its data version and no preference.
-    await prepareDesktopData(desktopPaths("/app", root, {}), "0.1.0");
+    await prepareInstalledData(installedPaths("/app", root, {}), "0.1.0");
     for (const version of ["1.0.0", "1.0.0"]) {
       const { calls, snapshot } = await launch(root, version);
       assert.deepEqual(calls, ["system"]);

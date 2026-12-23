@@ -42,7 +42,8 @@ export const AGENT_FEATURES = [
   "device-resources",
   "computers",
   "jobs",
-  "outputs"
+  "outputs",
+  "servers"
 ] as const;
 
 export type AgentFeature = (typeof AGENT_FEATURES)[number];

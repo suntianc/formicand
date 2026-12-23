@@ -31,13 +31,13 @@
 
 ### Install
 
-Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand/releases). **Formicand** is all you need for project work. Install [Formicand Queen](#formicand-queen) on the computer where you want your personal assistant to run. Upgrading an existing installation? See [updates and backup](#updates-and-data).
+Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand/releases). **Formicand** is all you need for project work. Install [Formicand Queen](#formicand-queen) on the computer where you want your personal assistant to run. A server without a desktop takes the [server edition](#install-on-a-server-without-a-desktop). Upgrading an existing installation? See [updates and backup](#updates-and-data).
 
-| Platform                  | Installation                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS 14+ · Apple Silicon | Open the DMG and drag `Formicand.app` to Applications. To run Queen locally, drag `Formicand Queen.app` there too.                              |
-| Windows 10 / 11 · x64     | Run the installer ending in `-win-x64-setup.exe`. Select **Formicand Agent** to include Queen.                                                  |
-| Linux · x64               | Put the experimental AppImage in a writable folder, mark it executable and open it. Queen uses a [separate installer](#install-queen-on-linux). |
+| Platform                  | Installation                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 14+ · Apple Silicon | Open the DMG and drag `Formicand.app` to Applications. To run Queen locally, drag `Formicand Queen.app` there too.                                 |
+| Windows 10 / 11 · x64     | Run the installer ending in `-win-x64-setup.exe`. Select **Formicand Agent** to include Queen.                                                     |
+| Linux · x64               | Put the experimental AppImage in a writable folder, mark it executable and open it. Queen uses a [install command](#install-queen-with-a-command). |
 
 <details>
 <summary>Prompts on first launch</summary>
@@ -129,23 +129,70 @@ Queen is your personal assistant. Run it on a computer you leave on. Connect fro
 
 ### Connect from another computer
 
-Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `formicand-agent pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
+Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `queen pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
 
 A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
 
 **Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Choosing or dropping a file starts uploading a copy. Each message accepts up to 10 files of up to 20 MiB each. Use `@` to reference items in Queen’s working folder. References to local originals are available only when the desktop verifies that Queen runs on this computer. If you hold `Option` or `Alt` while dropping a file on a remote Queen, the transfer waits for you to click **Upload a copy**.
 
-### Install Queen on Linux
+### Install Queen with a command
 
-Run the [installer](scripts/agent-install.sh) as your regular user on the Linux host. It looks for a published build matching the host architecture (x64 or arm64), verifies the download and registers a `systemd` user service without root access.
+On Linux without a desktop (x64 or arm64), Macs with Apple silicon and Windows (x64), Queen has an install command. Run it as your regular user, no root or administrator needed. It downloads and verifies the package, registers a background service that starts at login, and asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
+
+Linux and Mac ([script](scripts/agent-install.sh)):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-Run `formicand-agent status` to check the service. Without a `systemd` user service, run `formicand-agent serve` and keep the process running.
+Windows, in PowerShell ([script](scripts/agent-install.ps1)):
 
-On a headless host, run `formicand-agent pair` and leave the terminal open to confirm the request. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
+```
+
+Running it again upgrades. A computer with `Formicand Queen.app` or the Windows installer does not need it: both bring the same `queen` command, on a Mac at `~/.local/bin/queen`. A Queen installed this way has no menu bar icon or pairing window and cannot operate windows.
+
+Every Queen setting can be changed in the terminal, and a running Queen picks it up right away:
+
+| Command                                  | Purpose                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `queen model`                            | Enter an endpoint and key, pick a model, test it and save               |
+| `queen search`                           | Choose web search services and enter their keys                         |
+| `queen profile edit`, `queen memory`     | Edit your instructions; view, edit or delete memories                   |
+| `queen pair`, `queen devices`            | Connect a computer (keep the terminal open to confirm); list and remove |
+| `queen config`, `queen doctor`           | List all settings; find what is missing and how to fix it               |
+| `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log                         |
+
+Run `queen` on its own to list all commands. If `queen` is not found, add `~/.local/bin` to `PATH` on Linux and Mac, or open a new terminal on Windows. On Linux without a `systemd` user service, run `queen serve` and keep the process running. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
+
+### Install on a server without a desktop
+
+The server edition of Formicand has no window. Once connected to Queen it takes work from her, and you can switch to it from the sidebar of Formicand on your own computer. It can only be operated; it cannot operate other computers. It runs on Linux (x64 and arm64), Macs with Apple silicon and Windows (x64).
+
+Linux and Mac ([script](scripts/server-install.sh)):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.sh | sh
+```
+
+Windows, in PowerShell ([script](scripts/server-install.ps1)):
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.ps1 | iex
+```
+
+The install command ends by asking for a pairing code. Run `queen pair` on Queen's machine to get one, paste it, then go back there to compare fingerprints and allow it. When Queen runs on the same machine under the same account, it connects without a code. When she is on another machine, both need [Tailscale](https://tailscale.com/download). The server provides Git and the toolchains your projects use.
+
+| Command                                      | Purpose                                                        |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| `formicand status`                           | See whether it is running and connected to Queen               |
+| `formicand pair`, `unpair`                   | Connect to Queen, or end the pairing                           |
+| `formicand start`, `stop`, `restart`, `logs` | Control the background service and read its log                |
+| `formicand update`                           | Upgrade now; otherwise it upgrades itself when idle            |
+| `formicand uninstall`                        | Remove the service, the command and the program; keep the data |
+
+Once connected, switch to it from your own computer to set up models. It shares `~/.formicand` with the desktop app, so install only one of them on a computer.
 
 ## Configuration
 
@@ -267,7 +314,7 @@ Maestro can read and edit files, run commands, inspect and crop images, search c
 - **Finding records.** A compatible extension can search a working tab by row heading or by a named column, such as order number `00120`, and read the selected row’s text and controls. Lists and details page independently. Virtual lists cover only rendered records.
 - **Multi-step interactions.** Maestro can fill several fields, read a named text field or single-select dropdown in the working tab and wait for the next control by full or partial name in a single script. Compatible extensions can wake a pending check when the working page changes. If a filtered view omitted a neighboring control, the script looks again once within the same scope. If the page still shows the old text or the button becomes disabled after a click, the script can refresh the observation once without clicking again.
 - **Text models** can use semantic controls in windows and web pages. Screenshots and coordinate actions require image input.
-- **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
+- **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-with-a-command).
 
 The [built-in capabilities guide](docs/en/README.md#built-in-capabilities) covers [browsers](docs/en/README.md#browser), [native windows and permissions](docs/en/README.md#native-windows), [QuickJS scripts](docs/en/README.md#cua-scripts) and [recovery after interruption](docs/en/README.md#resuming-after-an-interruption).
 

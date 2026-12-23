@@ -23,7 +23,7 @@ import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const { connectBackend } = require("../desktop/backend.cjs");
-const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 const repositoryRoot = resolve(import.meta.dirname, "..");
 const backendEntry = join(repositoryRoot, "dist/src/cli/backend.js");
 
@@ -176,8 +176,8 @@ function hostFetch(credentials, seen) {
 }
 
 async function desktopConnect(root, settings = {}, appRoot = repositoryRoot) {
-  const paths = desktopPaths(appRoot, root.home, {});
-  await prepareDesktopData(paths, "0.1.0");
+  const paths = installedPaths(appRoot, root.home, {});
+  await prepareInstalledData(paths, "0.1.0");
   // The host writes the empty configuration a fresh installation starts with.
   await writeFile(paths.configPath, "{}\n", { flag: "wx" }).catch(() => undefined);
   return connectBackend(paths, settings, process.execPath);
@@ -586,13 +586,13 @@ test(
 import { createRequire } from "node:module";
 const require = createRequire(${JSON.stringify(join(repositoryRoot, "package.json"))});
 const { connectBackend } = require(${JSON.stringify(join(repositoryRoot, "desktop/backend.cjs"))});
-const { desktopPaths, prepareDesktopData } = require(${JSON.stringify(
-        join(repositoryRoot, "desktop/paths.cjs")
+const { installedPaths, prepareInstalledData } = require(${JSON.stringify(
+        join(repositoryRoot, "scripts/data-home.cjs")
       )});
 const { home, project } = JSON.parse(process.argv[2]);
 const settings = JSON.parse(process.argv[3]);
-const paths = desktopPaths(${JSON.stringify(repositoryRoot)}, home, {});
-await prepareDesktopData(paths, "0.1.0");
+const paths = installedPaths(${JSON.stringify(repositoryRoot)}, home, {});
+await prepareInstalledData(paths, "0.1.0");
 const { writeFile } = await import("node:fs/promises");
 await writeFile(paths.configPath, "{}", { flag: "wx" }).catch(() => undefined);
 const backend = await connectBackend(paths, settings, process.execPath);

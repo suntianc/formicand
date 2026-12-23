@@ -26,7 +26,7 @@ function startService(env) {
   });
 }
 
-/** `formicand-agent chat`, with its input piped in. */
+/** `queen chat`, with its input piped in. */
 function chat(env, args, input = "") {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [cli, "chat", ...args], { env }, (error, stdout, stderr) => {
@@ -113,7 +113,7 @@ test("a skill the brain proposes is installed as shown once the owner approves, 
       stdout,
       /申请 #1：安装技能[^]*● demo-skill\n {2}演示用的技能[^]*大脑可能运行的脚本：scripts\/run\.sh/
     );
-    assert.match(stdout, /在终端里运行 formicand-agent chat 答复/);
+    assert.match(stdout, /在终端里运行 queen chat 答复/);
     assert.match(toolResults(setup.model.requests[1].body)[0], /"status":"waiting for the owner"/);
 
     // What is installed is the copy the owner was shown, whatever happens to the folder after.

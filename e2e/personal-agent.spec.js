@@ -17,7 +17,6 @@ import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
-const { createAgentNode } = require("../desktop/agent-node.cjs");
 const cli = resolve("dist/agent/cli.js");
 
 /** Electron's safeStorage, sealed by prefix: the test only needs the round trip. */
@@ -282,10 +281,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     storage,
     hostname: () => "Test Mac",
     agentHome: home,
-    node: createAgentNode({
-      getBackend: () =>
-        backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
-    })
+    getBackend: () =>
+      backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
   });
   // The window's nonce, as the test renderer's preload made it.
   let nonce;
@@ -361,7 +358,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(dialog.getByRole("alert")).toHaveText("请粘贴配对码");
     await dialog.getByLabel("配对码").fill("hello");
     await dialog.getByRole("button", { name: "发起配对" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("不是 personal Agent 的配对码");
+    await expect(dialog.getByRole("alert")).toContainText("不是 Queen 的配对码");
 
     const { stdout } = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
     const code = stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0];

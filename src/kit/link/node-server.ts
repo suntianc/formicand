@@ -1,5 +1,12 @@
-const http = require("node:http");
-const { pipeline } = require("node:stream/promises");
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type OutgoingHttpHeaders,
+  type ServerResponse
+} from "node:http";
+import type { Duplex } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 /** The backend's routes for a paired Queen; what she asks herself reaches nothing outside them. */
 const NODE_ROUTES = "/api/node/";
@@ -24,27 +31,48 @@ const MAX_BODY = 256 * 1024;
 /** Shorter than the time Queen waits, so she hears that the backend did not answer. */
 const BACKEND_MS = 10_000;
 
+/** The backend a computer's requests go to, and the session they use. */
+export interface NodeBackend {
+  url: string;
+  token: string;
+}
+
+export interface NodeServer {
+  /** Takes one stream of the encrypted link. */
+  serve(stream: Duplex): void;
+  close(): void;
+}
+
 /**
  * Answers what comes to this computer over its link to the paired Queen, with
- * this window's session: `/node/…` is Queen asking, and goes to the selected
- * backend's `/api/node/…`; `/window/api/…` is the owner at another of their
- * computers, and goes to the same `/api/…` this window uses. Anything else is
- * refused here.
+ * its own session: `/node/…` is Queen asking, and goes to the backend's
+ * `/api/node/…`; `/window/api/…` is the owner at another of their computers,
+ * and goes to the same `/api/…` this computer's own window would use. Anything
+ * else is refused here.
  */
-function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS }) {
-  const send = (response, status, body) => {
+export function createNodeServer({
+  getBackend,
+  fetchImpl = fetch,
+  timeoutMs = BACKEND_MS
+}: {
+  getBackend: () => NodeBackend | undefined;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): NodeServer {
+  const send = (response: ServerResponse, status: number, body: string) => {
     response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
     response.end(body);
   };
-  const refuse = (response, status, error, code) => send(response, status, JSON.stringify({ error, code }));
+  const refuse = (response: ServerResponse, status: number, error: string, code?: string) =>
+    send(response, status, JSON.stringify({ error, code }));
 
   /** What was sent, or undefined when it is too long. */
-  async function readBody(request) {
+  async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
     // Refused unread: giving up part way would drop the stream the answer goes out on.
     if (Number(request.headers["content-length"]) > MAX_BODY) return undefined;
-    const chunks = [];
+    const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of request) {
+    for await (const chunk of request as AsyncIterable<Buffer>) {
       size += chunk.length;
       if (size > MAX_BODY) return undefined;
       chunks.push(chunk);
@@ -53,19 +81,19 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
   }
 
   /** One request of another computer's window, passed both ways as it arrives. */
-  async function answerWindow(request, response, backend) {
+  async function answerWindow(request: IncomingMessage, response: ServerResponse, backend: NodeBackend) {
     const path = String(request.url).slice(WINDOW.length - 1);
     const { origin } = new URL(backend.url);
     const target = URL.canParse(path, origin) ? new URL(path, origin) : undefined;
     if (target?.origin !== origin || !target.pathname.startsWith("/api/"))
       return refuse(response, 404, "没有这个接口");
-    const headers = { "x-formicand-token": backend.token };
+    const headers: OutgoingHttpHeaders = { "x-formicand-token": backend.token };
     for (const name of REQUEST_HEADERS)
       if (request.headers[name] !== undefined) headers[name] = request.headers[name];
-    const outgoing = http.request(target, { method: request.method, headers });
+    const outgoing = httpRequest(target, { method: request.method, headers });
     // The window that asked has gone, or moved on: the backend need not go on answering.
     response.once("close", () => outgoing.destroy());
-    const reply = await new Promise((resolve, reject) => {
+    const reply = await new Promise<IncomingMessage>((resolve, reject) => {
       outgoing.once("response", resolve);
       outgoing.on("error", reject);
       // A body cut short must not pass for a whole one.
@@ -78,7 +106,7 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
     if (response.destroyed) return;
     if (!reply) return refuse(response, 502, "没能连上这台电脑的 Formicand 后台", "computer_unreachable");
     response.writeHead(
-      reply.statusCode,
+      reply.statusCode ?? 502,
       Object.fromEntries(Object.entries(reply.headers).filter(([name]) => !HOP_HEADERS.has(name)))
     );
     response.flushHeaders();
@@ -86,7 +114,7 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
     await pipeline(reply, response).catch(() => undefined);
   }
 
-  async function answer(request, response) {
+  async function answer(request: IncomingMessage, response: ServerResponse) {
     const path = String(request.url);
     const backend = getBackend();
     if (!backend) return refuse(response, 503, "这台电脑的 Formicand 还没有准备好");
@@ -98,11 +126,11 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
     if (method !== "GET" && method !== "POST") return refuse(response, 405, "没有这个接口");
     const body = method === "POST" ? await readBody(request) : undefined;
     if (method === "POST" && !body) return refuse(response, 413, "内容太长");
-    let reply;
+    let reply: { status: number; body: string };
     try {
       const answered = await fetchImpl(target, {
         method,
-        body,
+        body: body && new Uint8Array(body),
         headers: {
           "x-formicand-token": backend.token,
           ...(body ? { "content-type": "application/json" } : {})
@@ -115,7 +143,7 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
       return refuse(
         response,
         502,
-        error.name === "TimeoutError"
+        (error as Error).name === "TimeoutError"
           ? "这台电脑的 Formicand 没有及时回应"
           : "没能连上这台电脑的 Formicand 后台"
       );
@@ -124,17 +152,17 @@ function createAgentNode({ getBackend, fetchImpl = fetch, timeoutMs = BACKEND_MS
   }
 
   // Never listens: only streams of the encrypted link are handed to it.
-  const server = http.createServer((request, response) => {
-    answer(request, response).catch((error) => {
-      console.warn("回应 Queen 的请求失败", error.message);
+  const server = createServer((request, response) => {
+    answer(request, response).catch((error: unknown) => {
+      console.warn("回应 Queen 的请求失败", (error as Error).message);
       if (response.headersSent) response.destroy();
       else refuse(response, 500, "这台电脑的 Formicand 出错了");
     });
   });
   return {
-    serve: (stream) => server.emit("connection", stream),
+    serve: (stream) => {
+      server.emit("connection", stream);
+    },
     close: () => server.closeAllConnections()
   };
 }
-
-module.exports = { createAgentNode };

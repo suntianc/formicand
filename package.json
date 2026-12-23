@@ -11,7 +11,7 @@
     "build:agent-host": "node scripts/build-agent-host.mjs",
     "agent:package:mac": "node scripts/package-agent-mac.mjs",
     "agent:package:windows": "node scripts/package-windows-setup.mjs",
-    "agent:package:linux": "node scripts/package-agent-linux.mjs",
+    "server:package": "node scripts/package-server.mjs",
     "build:computer-use": "node scripts/build-computer-use.mjs",
     "test": "npm run build:full && node scripts/test.mjs",
     "desktop": "npm run build && node scripts/build-desktop-motion.mjs && node scripts/desktop-dev.mjs",

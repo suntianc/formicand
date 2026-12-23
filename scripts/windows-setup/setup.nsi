@@ -209,6 +209,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${AGENT_NAME}.lnk"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\node"
+  ; The queen command its service put there and added to PATH.
+  RMDir /r "$INSTDIR\bin"
   ; Files still in use stay behind. Keep the uninstaller and its entry so it can run again.
   ${If} ${FileExists} "$INSTDIR\app\*.*"
   ${OrIf} ${FileExists} "$INSTDIR\node\*.*"

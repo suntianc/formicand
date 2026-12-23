@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -321,7 +321,7 @@ test(
       // A code naming another Agent's key gets no answer at all.
       await assert.rejects(
         dial({ port: code.port, agentKey: keyPair().raw, deviceKey: phone.privateKey, hello: { name: "x" } }),
-        /公钥和这台 personal Agent 不符/
+        /公钥和这台 Queen 不符/
       );
 
       // One address cannot hold every handshake slot: its fifth waiting connection is dropped at once.
@@ -377,7 +377,7 @@ test(
       });
       const refused = nextEvent(asking.link, "control");
       await control(home, "/pairing/answer", "POST", { id: request2.request.id, allow: false });
-      assert.deepEqual(await refused, [{ type: "closed", reason: "personal Agent 拒绝了这次配对" }]);
+      assert.deepEqual(await refused, [{ type: "closed", reason: "Queen 拒绝了这次配对" }]);
       assert.equal((await control(home, "/devices")).body.devices.length, 1);
 
       // Removing a device drops its open links at once, and it cannot come back.
@@ -467,6 +467,181 @@ test(
     }
   }
 );
+
+test(
+  "a server is worked in from the owner's computers and reaches neither them nor the Agent",
+  { skip: !unix },
+  async () => {
+    const root = await shortRoot();
+    const home = join(root, "home");
+    const env = {
+      ...process.env,
+      PATH: root,
+      FORMICAND_AGENT_HOME: home,
+      FORMICAND_AGENT_SECRET_STORE: "file",
+      FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+      FORMICAND_AGENT_LINK_PORT: "0"
+    };
+    let service = await startService(env);
+    const links = [];
+    const asked = [];
+    // What each computer answers when it is reached through the Agent.
+    const computer = createHttpServer((incoming, response) => {
+      asked.push(incoming.url);
+      response.setHeader("content-type", "application/json");
+      response.end("{}");
+    });
+    const dial = async (code, key, hello) => {
+      const result = await dialLink({
+        host: "127.0.0.1",
+        port: code.port,
+        agentKey: code.agentKey,
+        deviceKey: key.privateKey,
+        hello: { node: 1, ...hello }
+      });
+      links.push(result.link);
+      result.link.on("stream", (stream) => computer.emit("connection", stream));
+      return result;
+    };
+    const pair = async (key, hello) => {
+      const code = await pairCode(env);
+      const result = await dial(code, key, { ...hello, token: code.token });
+      const { body } = await control(home, "/devices");
+      const paired = nextEvent(result.link, "control");
+      await control(home, "/pairing/answer", "POST", { id: body.request.id, allow: true });
+      await paired;
+      return { ...result, code, request: body.request };
+    };
+    try {
+      const mac = keyPair();
+      const box = keyPair();
+      const macId = keyFingerprint(mac.raw);
+      const boxId = keyFingerprint(box.raw);
+      const laptop = await pair(mac, { name: "Mac" });
+      assert.equal(laptop.request.kind, undefined);
+      assert.equal(laptop.welcome.kind, undefined);
+      const server = await pair(box, { name: "box", kind: "server" });
+      // The owner is told what is asking before letting it in.
+      assert.equal(server.request.kind, "server");
+      assert.equal(server.welcome.kind, "server");
+      const { body: listed } = await control(home, "/devices");
+      assert.deepEqual(
+        listed.devices.map(({ name, kind, controllable }) => [name, kind, controllable]),
+        [
+          ["Mac", undefined, true],
+          ["box", "server", true]
+        ]
+      );
+      const { stdout } = await promisify(execFile)(process.execPath, [cli, "devices"], { env });
+      assert.match(stdout, /^box（服务器）$/m);
+      assert.match(stdout, /^Mac$/m);
+
+      // A computer with a client works in the server.
+      const worked = await linkRequest(laptop.link, { path: `/computers/${boxId}/api/state` });
+      assert.equal(worked.status, 200);
+      assert.deepEqual(asked, ["/window/api/state"]);
+
+      const refusedOn = async (link) => {
+        for (const [method, path, body] of [
+          ["GET", `/computers/${macId}/api/state`],
+          ["GET", `/computers/${boxId}/api/state`],
+          ["GET", "/devices"],
+          ["DELETE", `/devices/${macId}`],
+          ["GET", `/devices/${macId}/resources`],
+          ["GET", "/brain/history"],
+          ["GET", "/brain/events"],
+          ["POST", "/brain/messages", { text: "hi" }],
+          ["GET", "/model"],
+          ["PUT", "/model", { model: "m" }],
+          ["GET", "/memory"],
+          ["GET", "/profile"],
+          ["GET", "/proposals"],
+          ["GET", "/search"],
+          ["POST", "/update/install"],
+          ["POST", "/pairing"],
+          ["GET", "/status?x=1"]
+        ]) {
+          const answer = await linkRequest(link, { method, path, ...(body ? { body } : {}) });
+          assert.equal(answer.status, 404, `${method} ${path}`);
+          assert.equal(JSON.parse(answer.text).error, "没有这个接口", `${method} ${path}`);
+        }
+        assert.equal((await linkRequest(link, { path: "/status" })).status, 200);
+      };
+      await refusedOn(server.link);
+      assert.equal(asked.length, 1);
+
+      // It stays a server whatever it says next time, also after the Agent restarts.
+      service.child.kill("SIGTERM");
+      await service.exited;
+      service = await startService(env);
+      const { port } = await pairCode(env);
+      const back = await dial({ ...server.code, port }, box, { name: "box" });
+      assert.equal(back.welcome.state, "ready");
+      assert.equal(back.welcome.kind, "server");
+      await refusedOn(back.link);
+      // One let in as a computer keeps what it may do as well: the record decides, not the hello.
+      await assert.rejects(dial({ ...laptop.code, port }, mac, { name: "Mac", kind: "server" }), /版本太旧/);
+
+      // It may take its leave.
+      const left = await linkRequest(back.link, { method: "DELETE", path: `/devices/${boxId}` });
+      assert.equal(left.status, 200);
+      assert.deepEqual(
+        (await control(home, "/devices")).body.devices.map(({ name }) => name),
+        ["Mac"]
+      );
+    } finally {
+      for (const link of links) link.close();
+      service.child.kill("SIGKILL");
+      await service.exited;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test("a server does not join an Agent that would take it for a computer with a client", async () => {
+  const pending = { v: 1, state: "pending", expiresAt: new Date().toISOString() };
+  for (const welcome of [pending, { v: 1, state: "ready", version: "0.1.0" }]) {
+    const agent = await agentSide(() => welcome);
+    const dial = (kind) =>
+      dialLink({
+        host: "127.0.0.1",
+        port: agent.port,
+        agentKey: agent.key.raw,
+        deviceKey: keyPair().privateKey,
+        hello: { name: "box", token: "t", ...(kind ? { kind } : {}) }
+      });
+    try {
+      await assert.rejects(dial("server"), /先升级 Queen/);
+      // It hung up, so an owner who is being asked no longer is.
+      await waitFor(() => agent.sockets[0].destroyed);
+      const { link } = await dial();
+      link.close();
+    } finally {
+      agent.close();
+    }
+  }
+});
+
+test("a kind of device this Agent does not know is refused, and a record of one is not read as a computer", async () => {
+  assert.equal(parseHello(Buffer.from(JSON.stringify({ v: 1, name: "a", kind: "server" }))).kind, "server");
+  assert.throws(() => parseHello(Buffer.from(JSON.stringify({ v: 1, name: "a", kind: "phone" }))), LinkError);
+  const root = await shortRoot();
+  try {
+    const devices = new Devices(root);
+    await devices.open();
+    const box = keyPair();
+    await devices.add(box.raw, "box", "server");
+    // Adding it again renames it and leaves it a server.
+    assert.equal((await devices.add(box.raw, "box 2")).kind, "server");
+    const file = join(root, "devices.json");
+    const saved = await readFile(file, "utf8");
+    assert.equal(JSON.parse(saved).devices[0].kind, "server");
+    await writeFile(file, saved.replace('"server"', '"phone"'));
+    await assert.rejects(new Devices(root).open(), /记录损坏/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 /** An Agent side in this process: each connection runs acceptLink with `decide`. */
 async function agentSide(decide, onAccepted = () => {}) {

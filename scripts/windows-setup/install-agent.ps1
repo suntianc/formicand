@@ -26,6 +26,14 @@ function Stop-AgentPrograms {
 
 if ($StopOnly) {
   Stop-AgentPrograms
+  # The folder with the queen command, which the service added to PATH (src/kit/install/setup.ts).
+  $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+  $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  $bin = $Destination.TrimEnd('\') + '\bin'
+  $new = @($old -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $bin }) -join ';'
+  if ($new -ne $old -and ($old -split ';') -contains $bin) {
+    $key.SetValue('Path', $new, 'ExpandString')
+  }
   exit 0
 }
 

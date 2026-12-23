@@ -66,6 +66,7 @@ export default {
   已配对设备: "Paired devices",
   "连上 Queen 后显示。": "Shown once Queen is reachable.",
   当前设备: "This device",
+  服务器: "Server",
   配对于: "Paired",
   模型地址: "Model URL",
   模型名称: "Model name",

@@ -2,7 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findExecutable } from "./executable.js";
+import { findExecutable } from "../src/kit/executable.js";
+import { type Exec, exists, installedVersion, runCommand } from "../src/kit/install/versions.js";
+
+/** The secret every data home has, from the first start on; identity.ts keeps it. */
+export const IDENTITY_KEY = "identity-key";
 
 /** Where the secrets of one data home live; each data home keeps its own. */
 export type SecretStoreKind = "keychain" | "windows" | "secret-tool" | "file";
@@ -24,6 +28,9 @@ export function nativeHostPath(platform: NodeJS.Platform = process.platform): st
     )
   );
 }
+
+/** The app folder this module runs from. */
+const ownRoot = () => fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 function checkName(name: string) {
@@ -174,6 +181,35 @@ function secretToolStore(home: string, command: string): SecretStore {
   };
 }
 
+/** An install by the command has no signed host, and may run while nobody is logged in to open a keychain. */
+const byCommand = (platform: NodeJS.Platform, appRoot = ownRoot()) =>
+  platform !== "linux" && installedVersion(appRoot) !== undefined;
+
+/**
+ * Whether an install by the command follows the edition with a window on this
+ * data home: its secrets are kept where only that edition can read them, and
+ * none have been set anew.
+ */
+export async function secretsLeftWithApp(
+  home: string,
+  options: { platform?: NodeJS.Platform; appRoot?: string; exec?: Exec } = {}
+): Promise<boolean> {
+  const { platform = process.platform, exec = runCommand } = options;
+  const own = join(home, "secrets", IDENTITY_KEY);
+  if (!byCommand(platform, options.appRoot) || (await exists(own))) return false;
+  if (platform === "win32") return exists(`${own}.sealed`);
+  try {
+    // Finds the item without reading it, so the keychain asks nothing.
+    const account = `${IDENTITY_KEY}@${home}`;
+    await exec("/usr/bin/security", ["find-generic-password", "-s", "Formicand Agent", "-a", account]);
+    return true;
+  } catch (error) {
+    // Not there, or no keychain to look in.
+    if (typeof (error as { code?: unknown }).code !== "number") throw error;
+    return false;
+  }
+}
+
 /**
  * The system keychain where there is one: macOS keychain, Windows data
  * protection, a Linux desktop keyring. Containers and machines without a
@@ -182,12 +218,13 @@ function secretToolStore(home: string, command: string): SecretStore {
  */
 export async function openSecretStore(
   home: string,
-  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; host?: string } = {}
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; host?: string; appRoot?: string } = {}
 ): Promise<SecretStore> {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const plain = (data: Buffer) => Promise.resolve(data);
-  if (env.FORMICAND_AGENT_SECRET_STORE === "file") return fileStore("file", home, "", plain, plain);
+  if (byCommand(platform, options.appRoot) || env.FORMICAND_AGENT_SECRET_STORE === "file")
+    return fileStore("file", home, "", plain, plain);
   if (env.FORMICAND_AGENT_SECRET_STORE)
     throw new Error(`FORMICAND_AGENT_SECRET_STORE 只能是 file：${env.FORMICAND_AGENT_SECRET_STORE}`);
   const host = options.host ?? nativeHostPath(platform);

@@ -45,10 +45,9 @@ const { createApplicationUpdateHost } = require("./update-host.cjs");
 const { prepareDesktopChange } = require("./update-lifecycle.cjs");
 const { selectApplicationIcon, refreshDockIcon } = require("./application-icon.cjs");
 const { isDashboardUrl, assertTrustedSender, externalNavigationUrl } = require("./trusted-content.cjs");
-const { desktopPaths, prepareDesktopData } = require("./paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 const { createRetryableStorage } = require("./retryable-storage.cjs");
 const { createSessionCredentialStore } = require("./session-credentials.cjs");
-const { createAgentNode } = require("./agent-node.cjs");
 const { createPersonalAgentHost, personalAgentRoute } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
@@ -541,7 +540,7 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
   if (action === "cancel-pairing") return personalAgent.cancelPairing();
   if (action === "forget") return personalAgent.forget();
   if (action === "reset") return personalAgent.reset();
-  throw new Error("未知的 personal Agent 操作");
+  throw new Error("未知的 Queen 操作");
 });
 ipcMain.handle("formicand:notify", async (event, value) => {
   trust(event);
@@ -777,7 +776,7 @@ if (owner)
         getWindow: () => mainWindow,
         getDashboardUrl: () => selectedBackend?.url || backend?.url
       });
-      // Before prepareDesktopData: a missing data version tells the appearance this is a new install.
+      // Before prepareInstalledData: a missing data version tells the appearance this is a new install.
       await appearance.load();
       appearance.register();
       language = createLanguageHost({
@@ -789,20 +788,18 @@ if (owner)
       });
       await language.load();
       language.register();
-      paths = desktopPaths(profile.appRoot, userData);
-      await prepareDesktopData(paths, app.getVersion());
+      paths = installedPaths(profile.appRoot, userData);
+      await prepareInstalledData(paths, app.getVersion());
       personalAgent = createPersonalAgentHost({
         userData,
         appRoot: paths.appRoot,
         storage: credentialStorage,
         linuxKeyring: process.platform === "linux",
         version: app.getVersion(),
-        node: createAgentNode({
-          getBackend: () => {
-            const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
-            return token ? { url: selectedBackend.url, token } : undefined;
-          }
-        })
+        getBackend: () => {
+          const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
+          return token ? { url: selectedBackend.url, token } : undefined;
+        }
       });
       await installBundledWeb({
         session: session.defaultSession,
@@ -842,12 +839,6 @@ if (owner)
         },
         quit: () => app.quit()
       });
-      // A fresh installation still has a valid empty, non-secret configuration.
-      try {
-        await fs.writeFile(paths.configPath, "{}\n", { flag: "wx", mode: 0o600 });
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
       if (process.platform === "darwin" && !background) {
         await installBrowserHandoff({ home: browserHostHome(), appRoot: paths.appRoot }).catch((error) => {
           console.warn("浏览器扩展宿主注册失败", error.message);

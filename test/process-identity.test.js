@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { createMainRunAdmission } from "../dist/src/dashboard/main-run-admission.js";
 import {
+  goneSince,
   identifySpawnedProcess,
   matchProcessIdentity,
   readProcessIdentity,
@@ -82,6 +83,18 @@ test("startup diagnostics measure the actual OS query without its pid or result"
   } finally {
     timing.unsubscribe(observe);
   }
+});
+
+test("a process that began after a record was written is not the one it names", async (t) => {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  t.after(() => child.kill());
+  await once(child, "spawn");
+  const at = (ms) => new Date(Date.now() + ms).toISOString();
+  assert.equal(await goneSince(child.pid, at(0)), false);
+  assert.equal(await goneSince(child.pid, at(-60_000)), true);
+  child.kill();
+  await once(child, "exit");
+  assert.equal(await goneSince(child.pid, at(0)), true);
 });
 
 test("an unavailable OS query cannot confirm the exit of a live process", async () => {

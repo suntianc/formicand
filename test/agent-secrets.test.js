@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { openSecretStore } from "../dist/agent/secrets.js";
+import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
 const unix = process.platform !== "win32";
 
 async function withRoot(run) {
-  const root = await mkdtemp(join(tmpdir(), "formicand-agent-secrets-"));
+  const root = await mkdtemp(join(tmpdir(), "fas-"));
   try {
     await run(root);
   } finally {
@@ -61,7 +61,7 @@ test("model set keeps the key in the secret store and only the connection in mod
       "sk-first\n"
     );
     assert.equal(set.code, 0, set.stderr);
-    assert.match(set.stdout, /模型连接已保存：m-1 @ https:\/\/models\.example\/v1，Key 存在本机文件/);
+    assert.match(set.stdout, /已保存：m-1 @ https:\/\/models\.example\/v1，Key 存在本机文件/);
     const saved = JSON.parse(await readFile(join(home, "model.json"), "utf8"));
     assert.deepEqual(saved, {
       baseUrl: "https://models.example/v1",
@@ -81,7 +81,7 @@ test("model set keeps the key in the secret store and only the connection in mod
     assert.equal(show.code, 0, show.stderr);
     assert.match(
       show.stdout,
-      /地址：https:\/\/models\.example\/v1\n模型：m-2\n接口格式：anthropic-messages\nKey：已保存在本机文件/
+      /模型：m-2\n地址：https:\/\/models\.example\/v1\n接口格式：Anthropic Messages\nKey：已保存在本机文件/
     );
     assert.ok(!show.stdout.includes("sk-"), show.stdout);
     assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
@@ -112,8 +112,8 @@ test("model set refuses bad settings and an empty key before saving anything", a
     assert.equal(await exists(join(home, "model.json")), false);
     assert.equal(await exists(join(home, "secrets")), false);
     const show = await agent(root, ["model", "show"]);
-    assert.equal(show.code, 1);
-    assert.match(show.stderr, /还没有设置模型连接/);
+    assert.equal(show.code, 0, show.stderr);
+    assert.match(show.stdout, /模型：还没有设置/);
   });
 });
 
@@ -210,6 +210,38 @@ esac`
     const locked = await openSecretStore(join(root, "a"), { platform: "darwin", env: {}, host: broken });
     await assert.rejects(locked.get("model-key"), /钥匙串已锁定/);
   });
+});
+
+test("an install by the command tells when the secrets were left with the edition that has a window", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "fa-left-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "data");
+  await mkdir(join(home, "secrets"), { recursive: true });
+  const appRoot = join(root, "formicand-agent/versions/0.2.0/app");
+  const asked = [];
+  const keychain = (code) => async (command, args) => {
+    asked.push([command, ...args]);
+    if (code) throw Object.assign(new Error("security failed"), { code });
+  };
+  const mac = { platform: "darwin", appRoot };
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(44) }), false);
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(0) }), true);
+  assert.deepEqual(asked[1].slice(1), [
+    "find-generic-password",
+    "-s",
+    "Formicand Agent",
+    "-a",
+    `identity-key@${home}`
+  ]);
+  const windows = { platform: "win32", appRoot };
+  assert.equal(await secretsLeftWithApp(home, windows), false);
+  await writeFile(join(home, "secrets/identity-key.sealed"), "x");
+  assert.equal(await secretsLeftWithApp(home, windows), true);
+  // The edition with a window reads them itself, and once set anew nothing is left to tell.
+  assert.equal(await secretsLeftWithApp(home, { ...windows, appRoot: join(root, "app") }), false);
+  await writeFile(join(home, "secrets/identity-key"), "x");
+  assert.equal(await secretsLeftWithApp(home, windows), false);
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(0) }), false);
 });
 
 test(

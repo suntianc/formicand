@@ -4,7 +4,7 @@ import type { OutgoingHttpHeaders } from "node:http";
 import type { Duplex, Readable } from "node:stream";
 import { NODE_API } from "./api.js";
 import { linkExchange, type LinkResponse } from "./http.js";
-import { dialLink, LinkError, type Control, type Hello, type Link } from "./link.js";
+import { dialLink, LinkError, type Control, type DeviceKind, type Hello, type Link } from "./link.js";
 import type { PairingCode } from "./pairing-code.js";
 
 /** How soon a dropped link is dialed again; each failure doubles the wait. */
@@ -28,10 +28,17 @@ export interface DeviceSelf {
   version?: string;
   /** Answers each stream the Agent opens; a device without it takes no requests. */
   serve?: (stream: Duplex) => void;
+  /** Set by a Formicand without a client, which can then only be worked in. */
+  kind?: DeviceKind;
 }
 
-function helloOf({ name, version, serve }: DeviceSelf): Omit<Hello, "v"> {
-  return { name, ...(version === undefined ? {} : { version }), ...(serve ? { node: NODE_API } : {}) };
+function helloOf({ name, version, serve, kind }: DeviceSelf): Omit<Hello, "v"> {
+  return {
+    name,
+    ...(version === undefined ? {} : { version }),
+    ...(serve ? { node: NODE_API } : {}),
+    ...(kind === undefined ? {} : { kind })
+  };
 }
 
 /** Attached right after the handshake, as the Agent may ask as soon as it knows the device. */
@@ -58,6 +65,8 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
   private wait = REDIAL_MS;
   /** The Agent's version, from the last handshake that said it. */
   version: string | undefined;
+  /** Why the last dial failed, until one succeeds. */
+  failure: string | undefined;
 
   constructor(
     readonly address: AgentAddress,
@@ -75,6 +84,7 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
 
   private adopt(link: Link) {
     this.link = link;
+    this.failure = undefined;
     this.wait = REDIAL_MS;
     clearTimeout(this.redialing);
     link.on("control", (message: Control) => {
@@ -125,6 +135,10 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
         this.version = welcome.version;
         this.adopt(link);
         return link;
+      })
+      .catch((error: unknown) => {
+        this.failure = error instanceof Error ? error.message : String(error);
+        throw error;
       })
       .finally(() => {
         this.dialing = undefined;
@@ -199,6 +213,6 @@ export async function pairDevice(options: {
     });
   }
   const client = new AgentClient(address, options.deviceKey, options.self, link);
-  if (welcome.state === "ready") client.version = welcome.version;
+  client.version = welcome.version;
   return client;
 }

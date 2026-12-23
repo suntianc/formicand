@@ -10,13 +10,13 @@ import { Nodes } from "../dist/agent/nodes.js";
 import { NODE_API } from "../dist/src/kit/link/api.js";
 import { linkRequest } from "../dist/src/kit/link/http.js";
 import { dialLink, MAX_STREAM_BUFFER, parseHello } from "../dist/src/kit/link/link.js";
+import { createNodeServer } from "../dist/src/kit/link/node-server.js";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { fixtureBackend, fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { control, keyPair, queenSide, startQueen, waitFor } from "./fixtures/queen.mjs";
 
 const require = createRequire(import.meta.url);
-const { createAgentNode } = require("../desktop/agent-node.cjs");
 const { createPersonalAgentHost } = require("../desktop/personal-agent.cjs");
 
 const cli = resolve("dist/agent/cli.js");
@@ -53,7 +53,7 @@ test(
         hostname: () => "Work Mac",
         agentHome: home,
         version: "9.8.7",
-        node: createAgentNode({ getBackend: () => backend })
+        getBackend: () => backend
       });
     let host = desktop();
     let queen = await startQueen(env);
@@ -153,7 +153,7 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
   });
   await new Promise((done) => backend.listen(0, "127.0.0.1", done));
   let ready = true;
-  const node = createAgentNode({
+  const node = createNodeServer({
     getBackend: () => (ready ? { url: `http://127.0.0.1:${backend.address().port}`, token: "t" } : undefined),
     timeoutMs: 200
   });

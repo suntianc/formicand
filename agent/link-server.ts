@@ -6,6 +6,7 @@ import {
   acceptLink,
   LINK_VERSION,
   type Arrival,
+  type DeviceKind,
   type Hello,
   type Link,
   type Welcome
@@ -58,7 +59,11 @@ export interface PairingRequest {
   name: string;
   fingerprint: string;
   expiresAt: string;
+  /** What it asks to be let in as. */
+  kind?: DeviceKind;
 }
+
+const kindOf = ({ kind }: { kind?: DeviceKind }) => (kind === undefined ? {} : { kind });
 
 /** What is known of an open link: the device it belongs to and what that said in its hello. */
 interface DeviceLink {
@@ -111,6 +116,11 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   /** The port the listeners share, once the first is bound. */
   get port(): number | undefined {
     return this.boundPort;
+  }
+
+  /** The addresses it listens on now. */
+  get addresses(): string[] {
+    return [...this.servers.keys()];
   }
 
   /** Listen on loopback and these addresses; addresses no longer named are let go. Calls run one at a time. */
@@ -201,22 +211,23 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   private async decide({ remoteStatic, hello }: Arrival): Promise<Welcome> {
     if (hello.v !== LINK_VERSION)
       return this.refuse(
-        `协议版本不一致（设备 ${String(hello.v)}，personal Agent ${String(LINK_VERSION)}），请把两边升级到最新版本`
+        `协议版本不一致（设备 ${String(hello.v)}，Queen ${String(LINK_VERSION)}），请把两边升级到最新版本`
       );
     const known = this.options.devices.byKey(remoteStatic);
     if (known) {
       await this.options.devices.seen(known.id);
-      return { v: LINK_VERSION, state: "ready", version: this.options.version };
+      return { v: LINK_VERSION, state: "ready", version: this.options.version, ...kindOf(known) };
     }
     if (hello.token === undefined) return this.refuse("这台设备没有配对，或已被移除，请用新的配对码重新配对");
     if (this.waiting) return this.refuse("另一台设备正在等待确认，请稍后再试");
     if (!this.options.pairing.accept(hello.token))
-      return this.refuse("配对码不对、已用过或已过期，请在 personal Agent 上生成新的配对码");
+      return this.refuse("配对码不对、已用过或已过期，请在 Queen 上生成新的配对码");
     const request: PairingRequest = {
       id: randomUUID(),
       name: hello.name,
       fingerprint: keyFingerprint(remoteStatic),
-      expiresAt: new Date(Date.now() + APPROVAL_MS).toISOString()
+      expiresAt: new Date(Date.now() + APPROVAL_MS).toISOString(),
+      ...kindOf(hello)
     };
     const timer = setTimeout(
       () => void this.settle(request.id, false, "等待确认超时，请重新配对"),
@@ -224,7 +235,13 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     );
     this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, timer };
     this.emit("request", request);
-    return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt };
+    return {
+      v: LINK_VERSION,
+      state: "pending",
+      expiresAt: request.expiresAt,
+      version: this.options.version,
+      ...kindOf(hello)
+    };
   }
 
   private admit(link: Link, welcome: Welcome, hello: Hello) {
@@ -293,7 +310,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   /** The owner's answer; false when that request is no longer waiting. */
   async answer(id: string, allow: boolean): Promise<boolean> {
     if (this.waiting?.request.id !== id) return false;
-    await this.settle(id, allow, allow ? undefined : "personal Agent 拒绝了这次配对");
+    await this.settle(id, allow, allow ? undefined : "Queen 拒绝了这次配对");
     return true;
   }
 
@@ -308,7 +325,11 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       if (link && !link.closed) link.closeWith(reason ?? "配对没有完成");
       return;
     }
-    const device = await this.options.devices.add(waiting.publicKey, waiting.request.name);
+    const device = await this.options.devices.add(
+      waiting.publicKey,
+      waiting.request.name,
+      waiting.request.kind
+    );
     link.removeAllListeners("stream");
     this.open(link, device, waiting.hello);
     link.control({ type: "paired" });

@@ -33,7 +33,7 @@ function startService(env) {
   });
 }
 
-/** `formicand-agent chat`, with its input piped in. */
+/** `queen chat`, with its input piped in. */
 function chat(env, args, input = "") {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [cli, "chat", ...args], { env }, (error, stdout, stderr) => {

@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { installedEnvironment } = require("../scripts/data-home.cjs");
 const { backendExecutable } = require("./backend-executable.cjs");
 const { desktopBackendEnvironment } = require("./backend-environment.cjs");
 const { createComputerHost } = require("./computer-host.cjs");
@@ -40,6 +41,9 @@ function validInstance(value) {
 function buildName(value) {
   return typeof value === "string" && /^[\w.-]{1,100}$/.test(value);
 }
+
+/** Where the install command puts the server edition's program (src/kit/install/versions.ts); its service starts it again whenever it stops. */
+const SERVER_EDITION = /[\\/]formicand-server[\\/]versions[\\/][^\\/]+[\\/]app$/;
 
 /** The build this App's code came from; undefined when it was compiled without a name. */
 async function appBuild(appRoot) {
@@ -92,12 +96,7 @@ async function backendEnvironment(paths, settings) {
   return {
     ...desktopBackendEnvironment(),
     ELECTRON_RUN_AS_NODE: "1",
-    FORMICAND_HOME: paths.userData,
-    FORMICAND_HARNESS_ROOT: paths.appRoot,
-    FORMICAND_WORKSPACE: paths.workspaceRoot,
-    FORMICAND_GLOBAL_INDEX: paths.globalIndex,
-    PI_CODING_AGENT_DIR: paths.piAgentDir,
-    FORMICAND_CONFIG: paths.configPath,
+    ...installedEnvironment(paths),
     ...legacySettings
   };
 }
@@ -134,6 +133,10 @@ async function connectBackend(paths, settings, executable = process.execPath, tr
     instance.startedAt !== status.startedAt
   )
     throw new Error("本地服务的实例记录与启动结果不一致，请重试");
+  if (SERVER_EDITION.test(instance.codeRoot ?? ""))
+    throw Object.assign(new Error("本地服务来自服务器版 Formicand，桌面版不能和它同时用"), {
+      code: "server_edition"
+    });
   const own = await appBuild(paths.appRoot);
   const outdated = status.state === "running" && own !== undefined && instance.build !== own;
   return {
