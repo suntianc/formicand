@@ -1,3 +1,4 @@
+import { readdir, readlink, realpath } from "node:fs/promises";
 import { sep } from "node:path";
 import { userInfo } from "node:os";
 import { launchd } from "./launchd.js";
@@ -62,13 +63,40 @@ export async function endProcess(pid: number): Promise<boolean> {
   return false;
 }
 
-/** Ask everything of this user's that runs a program inside `root` to end, but not this command itself. */
-export async function endProgramsIn(root: string, exec: Exec): Promise<void> {
+/** Every process of this user that the system names the program of. */
+async function* programs(
+  exec: Exec,
+  platform: NodeJS.Platform
+): AsyncGenerator<[pid: number, program: string]> {
+  if (platform === "linux") {
+    // A small server may have no ps, and the one it has cuts the name short.
+    const names = await readdir("/proc").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    });
+    for (const name of names) {
+      if (!/^\d+$/.test(name)) continue;
+      try {
+        yield [Number(name), await readlink(`/proc/${name}/exe`)];
+      } catch (error) {
+        // Another user's, one of the kernel's, or gone meanwhile.
+        if (!["EACCES", "EPERM", "ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? ""))
+          throw error;
+      }
+    }
+    return;
+  }
   const { stdout } = await exec("ps", ["-U", String(userInfo().uid), "-o", "pid=,comm="]);
   for (const line of stdout.split("\n")) {
     const found = /^\s*(\d+)\s+(.+)$/.exec(line);
-    if (!found?.[2].startsWith(root + sep)) continue;
-    const pid = Number(found[1]);
-    if (pid !== process.pid) await endProcess(pid);
+    if (found) yield [Number(found[1]), found[2]];
   }
+}
+
+/** Ask everything of this user's that runs a program inside `root` to end, but not this command itself. */
+export async function endProgramsIn(root: string, exec: Exec, platform: NodeJS.Platform): Promise<void> {
+  // A link to the folder shows in some of the names and not in others.
+  const inside = [root, await realpath(root)].map((folder) => folder + sep);
+  for await (const [pid, program] of programs(exec, platform))
+    if (pid !== process.pid && inside.some((folder) => program.startsWith(folder))) await endProcess(pid);
 }

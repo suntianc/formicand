@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { findExecutable } from "../executable.js";
 import { RequestInputError } from "../request-input-error.js";
-import { supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
+import { endProgramsIn, supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
   commandFile,
   type Exec,
@@ -10,7 +10,7 @@ import {
   installedVersion,
   installPaths,
   type InstallPaths,
-  keepSearchPath,
+  keepEnvironment,
   launcherScript,
   linkedVersion,
   pointVersion,
@@ -86,6 +86,21 @@ export async function installedSupervisor(
 }
 
 /**
+ * The version this program was unpacked as by the install script. The edition
+ * with a window keeps the same data, so this one is not installed beside it.
+ */
+export async function versionToInstall(target: InstallTarget & { appRoot: string }) {
+  const installed = installedVersion(target.appRoot);
+  if (!installed) throw new Error("setup 只能从安装脚本解开的版本里运行");
+  const app = await installedApp(target);
+  if (app)
+    throw new RequestInputError(
+      `这台机器已经装了${target.product.app.label}（${app}），两个共用一份数据，不能同时装；直接用它就行`
+    );
+  return installed;
+}
+
+/**
  * Makes the version this program runs from the installed one: `current`, the
  * command, the service (started, or restarted onto this version), and drops
  * all but this and the version it replaces. Returns what the owner still has
@@ -106,13 +121,7 @@ export async function setupInstall(
   command: string;
   onPath: boolean;
 }> {
-  const installed = installedVersion(target.appRoot);
-  if (!installed) throw new Error("setup 只能从安装脚本解开的版本里运行");
-  const app = await installedApp(target);
-  if (app)
-    throw new RequestInputError(
-      `这台机器已经装了${target.product.app.label}（${app}），两个共用一份数据，不能同时装；直接用它就行`
-    );
+  const installed = await versionToInstall(target);
   const { paths, supervisor } = installOf(target, target.appRoot);
   const previous = await linkedVersion(paths.root);
   await pointVersion(paths.root, installed.version);
@@ -123,7 +132,7 @@ export async function setupInstall(
     [installed.version, previous].filter((name): name is string => name !== undefined)
   );
   await writeCommand(paths);
-  await keepSearchPath(paths.root, target.env);
+  await keepEnvironment(paths, target.env);
   const runs = supervisor && (await supervisor.available()) ? supervisor : undefined;
   await runs?.write();
   await runs?.enable(target.pid);
@@ -134,7 +143,8 @@ export async function setupInstall(
 
 /**
  * Whether `setup` has a version to put in place: the install script says so,
- * and one from before it did leaves `current` or the service behind.
+ * and one from before it did leaves `current` or the service behind. A login
+ * that cannot have the service is no sign of that.
  */
 export async function toInstall(
   target: InstallTarget & { appRoot: string; asked: boolean }
@@ -142,11 +152,8 @@ export async function toInstall(
   const installed = installedVersion(target.appRoot);
   if (!installed) return false;
   const { supervisor } = installOf(target, target.appRoot);
-  return (
-    target.asked ||
-    (await linkedVersion(installed.root)) !== installed.version ||
-    (await supervisor?.installed()) === false
-  );
+  if (target.asked || (await linkedVersion(installed.root)) !== installed.version) return true;
+  return supervisor !== undefined && (await supervisor.available()) && !(await supervisor.installed());
 }
 
 /** `setupInstall`, telling the owner what came of it. The command is how to run it, as its name may not reach it. */
@@ -196,10 +203,15 @@ export async function rollBack(target: InstallTarget & { appRoot: string }): Pro
   return back ? failed : undefined;
 }
 
-/** Stops and removes the service, the command and every version; the data home stays. */
+/**
+ * Stops and removes the service, the command and every version; the data home
+ * stays. What was started by hand, and what a service leaves at work, ends as
+ * well, as its program is about to go.
+ */
 export async function uninstall(target: InstallTarget & { appRoot: string }): Promise<InstallPaths> {
   const { paths, supervisor } = installOf(target, target.appRoot);
   await supervisor?.remove();
+  await endProgramsIn(paths.root, target.exec ?? runCommand, target.platform ?? process.platform);
   await removeCommand(paths);
   // An update that was being unpacked may still write here for a moment.
   await rm(paths.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

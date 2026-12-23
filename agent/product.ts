@@ -8,6 +8,7 @@ export const QUEEN: Product = {
   label: "Queen",
   description: "Formicand Agent (personal Agent)",
   entry: "dist/agent/cli.js",
+  homeVariable: "FORMICAND_AGENT_HOME",
   app: {
     label: "带窗口的 Queen",
     mac: "Formicand Queen.app",

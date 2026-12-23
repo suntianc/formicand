@@ -6,13 +6,22 @@ import {
   type ManagedService,
   type ServiceManager
 } from "../kit/install/service-commands.js";
-import { installedSupervisor, installHere, type InstallTarget } from "../kit/install/setup.js";
+import {
+  installedSupervisor,
+  installHere,
+  type InstallTarget,
+  versionToInstall
+} from "../kit/install/setup.js";
+import { endProcess } from "../kit/install/supervisor.js";
+import { exists } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import {
+  answeringBackend,
+  busy,
+  desktopBackend,
   linkStatus,
   pairCommand,
   runningBackend,
-  servedByDesktop,
   type ServerCommandContext
 } from "./commands.js";
 import { SERVER } from "./product.js";
@@ -42,13 +51,29 @@ async function missingTools(ctx: ServerCommandContext, env: NodeJS.ProcessEnv) {
     ctx.print("没有找到 Tailscale；Queen 在别的机器上时要靠它连：https://tailscale.com/download");
 }
 
+/** The desktop app's backend keeps running when the app closes, and so does the one of an app that was deleted. */
+async function endDesktopBackend(ctx: ServerCommandContext) {
+  const desktop = await desktopBackend(ctx);
+  if (!desktop) return;
+  const where = `进程 ${String(desktop.pid)}`;
+  if (!desktop.codeRoot || (await exists(desktop.codeRoot)))
+    throw new RequestInputError(
+      `这台机器上正在运行桌面版 Formicand（${where}），两个共用一份数据，不能同时用；直接用桌面版接入 Queen 就行`
+    );
+  if (await busy(desktop))
+    throw new RequestInputError(
+      `删掉的桌面版 Formicand 还有任务在后台进行（${where}），等它做完再运行一次安装命令`
+    );
+  if (!(await endProcess(desktop.pid)))
+    throw new RequestInputError(`没能停下删掉的桌面版 Formicand 留下的后台（${where}）`);
+  ctx.print("已停下删掉的桌面版 Formicand 留下的后台。");
+}
+
 /** Run by the install script: put this version in place, then pair with Queen the first time. */
 export async function setupCommand(ctx: ServerCommandContext, install: ServerInstall) {
-  if (await servedByDesktop(ctx))
-    throw new RequestInputError(
-      "这台机器上正在运行桌面版 Formicand，两个共用一份数据，不能同时用；直接用桌面版接入 Queen 就行"
-    );
-  const before = await runningBackend(ctx.home);
+  await versionToInstall(install);
+  await endDesktopBackend(ctx);
+  const before = await answeringBackend(ctx.home);
   const { command, service } = await installHere({ ...install, pid: before?.pid }, ctx.print);
   await missingTools(ctx, install.env);
   const later = `${command} pair`;

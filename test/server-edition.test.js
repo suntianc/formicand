@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
+import { SERVER } from "../dist/src/server-edition/product.js";
+import { setupCommand } from "../dist/src/server-edition/setup.js";
 import { control, startQueen, waitFor } from "./fixtures/queen.mjs";
 
 const command = resolve("dist/src/cli/server.js");
@@ -311,6 +313,69 @@ test("one data home has one backend, and the desktop's keeps its own link", { sk
   for (const args of [["nonsense"], ["update", "nonsense"], ["logs", "-x"], ["status", "x"]])
     assert.equal((await host.formicand(...args)).code, 2, args.join(" "));
 });
+
+test(
+  "a record left by a machine that lost power does not keep the backend from starting",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    const backend = await host.serve();
+    const record = await instance(host.home);
+    await backend.stop();
+    // Its number now belongs to a process that does not answer as the backend.
+    const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    t.after(() => other.kill());
+    const left = (startedAt) =>
+      writeFile(
+        join(host.home, "runtime/backend-instance.json"),
+        JSON.stringify({ ...record, pid: other.pid, startedAt })
+      );
+    await left(new Date().toISOString());
+    assert.match((await host.formicand("status")).stderr, /无法确认/);
+    await left(new Date(Date.now() - 60_000).toISOString());
+    assert.match((await host.formicand("status")).stderr, /没有运行/);
+    await host.serve();
+    assert.match((await host.formicand("status")).stdout, /正在运行/);
+    assert.equal(other.exitCode ?? other.signalCode, null);
+  }
+);
+
+test(
+  "the backend of a desktop app that was deleted makes way for the install",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    const home = join(host.home, "..");
+    const appRoot = join(home, ".local/share/formicand-server/versions/0.2.0/app");
+    await mkdir(appRoot, { recursive: true });
+    await writeFile(join(appRoot, "package.json"), JSON.stringify({ version: "0.2.0" }));
+    const said = [];
+    const setup = () =>
+      setupCommand(
+        { home: host.home, version: "0.2.0", interactive: false, print: (text) => said.push(text) },
+        {
+          product: SERVER,
+          platform: "linux",
+          env: host.env,
+          home,
+          appRoot,
+          exec: async () => {
+            throw Object.assign(new Error("Failed to connect to bus"), { code: 1 });
+          }
+        }
+      );
+    await host.serve(desktopBackend);
+    await assert.rejects(setup(), /正在运行桌面版 Formicand（进程 \d+）/);
+    const file = join(host.home, "runtime/backend-instance.json");
+    await writeFile(
+      file,
+      JSON.stringify({ ...(await instance(host.home)), codeRoot: join(home, "Trash/Formicand.app") })
+    );
+    await setup();
+    assert.match(said[0], /已停下删掉的桌面版/);
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+  }
+);
 
 test(
   "a copy not installed by the command is run by hand and says where new versions are",

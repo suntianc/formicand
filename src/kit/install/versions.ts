@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 /**
@@ -29,6 +29,8 @@ export interface Product {
   description: string;
   /** Its command line, inside the app folder. */
   entry: string;
+  /** Names its data home, when that is not the usual one. */
+  homeVariable: string;
   /** What it started goes on when it exits, for the next start to take over. */
   leavesWork?: true;
   /** Its edition with a window, which keeps the same data and so is not installed beside it. */
@@ -50,8 +52,8 @@ export const PREVIOUS = "previous";
 export const ROLLED_BACK = "rolled-back";
 /** Beside `current`: when the version an update put in place first started, while `previous` is kept. */
 export const TRIAL = "trial-started";
-/** Beside `current`: the PATH of the terminal it was installed from. */
-const SEARCH_PATH = "path";
+/** Beside `current`: what the service and the command take over from the terminal it was installed from. */
+const ENVIRONMENT = "environment.json";
 
 export function installPaths(product: Product, env: NodeJS.ProcessEnv, home: string): InstallPaths {
   const bin = join(home, ".local/bin");
@@ -199,14 +201,36 @@ export async function unpack(
   await rename(partial, join(versions, version));
 }
 
-/** Keeps where this terminal finds programs, as the system starts the service with little of it. */
-export async function keepSearchPath(root: string, env: NodeJS.ProcessEnv): Promise<void> {
-  if (env.PATH) await replaceFile(join(root, SEARCH_PATH), `${env.PATH}\n`, 0o644);
+/**
+ * Keeps where this terminal finds programs, as the system starts the service
+ * with little of it, and the data home it names, which the service and later
+ * terminals would not know of.
+ */
+export async function keepEnvironment(
+  { root, product: { homeVariable } }: Pick<InstallPaths, "root" | "product">,
+  env: NodeJS.ProcessEnv
+): Promise<void> {
+  const home = env[homeVariable];
+  const kept = { PATH: env.PATH, [homeVariable]: home ? resolve(home) : undefined };
+  await replaceFile(join(root, ENVIRONMENT), `${JSON.stringify(kept, null, 2)}\n`, 0o644);
+}
+
+async function keptEnvironment(root: string): Promise<Partial<Record<string, string>>> {
+  const kept = await readOptional(join(root, ENVIRONMENT));
+  return kept === undefined ? {} : (JSON.parse(kept) as Partial<Record<string, string>>);
+}
+
+/** Points this process at the data home its install keeps, unless the terminal names another. */
+export async function useInstalledHome({ homeVariable }: Product, appRoot: string, env: NodeJS.ProcessEnv) {
+  const root = installedVersion(appRoot)?.root;
+  if (root === undefined || env[homeVariable]) return;
+  const home = (await keptEnvironment(root))[homeVariable];
+  if (home) env[homeVariable] = home;
 }
 
 /** The PATH a service of this install works with: the installing terminal's, then what the system gave it. */
 export async function searchPath(root: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  const kept = (await readOptional(join(root, SEARCH_PATH)))?.trim();
+  const kept = (await keptEnvironment(root)).PATH;
   if (!kept) return env.PATH;
   return [...new Set([...kept.split(":"), ...(env.PATH ?? "").split(":")])].filter(Boolean).join(":");
 }

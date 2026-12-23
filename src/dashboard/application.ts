@@ -785,7 +785,9 @@ export function createDashboardApplication(options: DashboardOptions) {
   const selfUpdate = options.selfUpdate?.(
     async () =>
       !(await anyTurnActive()) &&
-      (await workspaces.globalTaskPayload()).tasks.every(({ status }) => status !== "running")
+      (await workspaces.globalTaskPayload()).tasks.every(({ status }) => status !== "running") &&
+      // Stopping ends a clone, and what it had fetched is lost.
+      (await projectClones.list()).every(({ state }) => state !== "cloning" && state !== "registering")
   );
   routes.selfUpdate = selfUpdate;
   const handleRequest = createDashboardHandler(routes);

@@ -11,7 +11,7 @@ import {
 import { controlService, showLogs } from "../kit/install/service-commands.js";
 import { rollBack, uninstall } from "../kit/install/setup.js";
 import { detectInstallation, githubRepository, Updater } from "../kit/install/updater.js";
-import { installedVersion, searchPath } from "../kit/install/versions.js";
+import { installedVersion, searchPath, useInstalledHome } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { PromptClosedError } from "../kit/terminal.js";
 import {
@@ -95,6 +95,7 @@ async function main(args: string[]) {
     throw new RequestInputError(
       "formicand 是给主人用的命令，在这里干活的 Agent 不能用它启停后台或改配对。要改什么请告诉主人，由主人来改。"
     );
+  await useInstalledHome(SERVER, appRoot, process.env);
   const home = formicandHome(process.env);
   const { version } = await packageJson();
   const install: ServerInstall = { product: SERVER, env: process.env, home: homedir(), appRoot };

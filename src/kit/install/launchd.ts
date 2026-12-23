@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { endProcess, endProgramsIn, type Supervisor, type SupervisorOptions } from "./supervisor.js";
+import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
   exists,
   type InstallPaths,
@@ -151,11 +151,15 @@ export function launchd({ paths, env, home, exec }: SupervisorOptions): Supervis
     },
     async restart(pid) {
       if (pid !== undefined) await endProcess(pid);
+      // One that does not answer is ended by launchd.
+      else if ((await described(service)) !== undefined) {
+        await exec("launchctl", ["kickstart", "-k", service]);
+        return;
+      }
       await start();
     },
     async remove() {
       await unload();
-      if (paths.product.leavesWork) await endProgramsIn(paths.root, exec);
       await rm(plist, { force: true });
     },
     logs: () => ({ file: join(paths.root, LOG) }),

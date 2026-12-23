@@ -20,10 +20,13 @@ export interface ManagedService {
   /** The command's name, for what it tells the owner to run. */
   command: string;
   manager: ServiceManager;
-  /** The process that serves now, or undefined. */
+  /** The process that serves now, or undefined. Throws NotAnsweringError when one is there that says nothing. */
   running(): Promise<{ pid: number } | undefined>;
   print(text: string): void;
 }
+
+/** A service whose process is there but does not answer, so that nothing can be asked of it. */
+export class NotAnsweringError extends RequestInputError {}
 
 /** How long a service may take to answer after starting, or to close its sessions when stopping. */
 const SETTLE_MS = 60_000;
@@ -59,9 +62,10 @@ export async function settled(
   const deadline = Date.now() + SETTLE_MS;
   for (;;) {
     const service = await running().catch((error: unknown) => {
-      // A service that is closing cuts the connections it has.
+      // A service that is closing cuts the connections it has, and one that is starting may be slow to answer.
       const { code } = error as NodeJS.ErrnoException;
-      if (code === "ECONNRESET" || code === "EPIPE") return "closing" as const;
+      if (code === "ECONNRESET" || code === "EPIPE" || error instanceof NotAnsweringError)
+        return "closing" as const;
       throw error;
     });
     if (service !== "closing" && (up ? service && service.pid !== not : !service)) return true;
@@ -72,7 +76,12 @@ export async function settled(
 
 export async function controlService(service: ManagedService, action: "start" | "stop" | "restart") {
   const { label, command, manager, running, print } = service;
-  const before = await running();
+  const before = await running().catch((error: unknown) => {
+    // The system ends what it runs whether that answers or not.
+    if (!(error instanceof NotAnsweringError) || manager.kind !== "service") throw error;
+    if (action === "start") throw new RequestInputError(`${error.message}；运行 ${command} restart 重启它`);
+    return undefined;
+  });
   if (action === "start" && before) {
     print(`${label} 已经在运行。`);
     return;

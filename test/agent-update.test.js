@@ -1,19 +1,35 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import {
+  constants,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  writeFile
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { QUEEN } from "../dist/agent/product.js";
+import { controlService, NotAnsweringError } from "../dist/src/kit/install/service-commands.js";
 import {
   installOf,
   rollBack,
   setupInstall,
+  toInstall,
   uninstall,
   writeAppCommand
 } from "../dist/src/kit/install/setup.js";
+import { endProgramsIn } from "../dist/src/kit/install/supervisor.js";
+import { runCommand, searchPath, useInstalledHome } from "../dist/src/kit/install/versions.js";
 import { recoverScript, rollbackUnit, serviceUnit } from "../dist/src/kit/install/systemd.js";
 import {
   compareVersions,
@@ -30,6 +46,7 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const linuxPackageName = (version) => updatePackage("versions", QUEEN, version, "linux", "x64");
 
+const unix = process.platform !== "win32";
 const queen = { product: QUEEN, env: {}, home: "/srv/owner", platform: "linux" };
 const installed = (root) => ({ root, product: QUEEN });
 
@@ -529,6 +546,79 @@ test("work a service leaves behind outlives its restarts, but not its removal", 
     "disable --now formicand-server.service",
     "daemon-reload"
   ]);
+});
+
+test("the service and later terminals use the data home and the PATH it was installed with", async (t) => {
+  const home = await temporary(t);
+  const root = join(home, ".local/share/formicand-agent");
+  const appRoot = await linuxInstall(root, "0.2.0");
+  const exec = async () => {};
+  const env = { PATH: "/opt/node/bin:/usr/bin", FORMICAND_AGENT_HOME: join(home, "data") };
+  await setupInstall({ ...queen, home, appRoot, env, exec });
+  const bare = { PATH: "/usr/bin:/bin" };
+  await useInstalledHome(QUEEN, appRoot, bare);
+  assert.equal(bare.FORMICAND_AGENT_HOME, join(home, "data"));
+  assert.equal(await searchPath(root, bare), "/opt/node/bin:/usr/bin:/bin");
+  // What a terminal says goes first.
+  const other = { FORMICAND_AGENT_HOME: "/elsewhere" };
+  await useInstalledHome(QUEEN, appRoot, other);
+  assert.equal(other.FORMICAND_AGENT_HOME, "/elsewhere");
+  // An upgrade from a plain terminal keeps the data home, as the command has it by then.
+  await setupInstall({ ...queen, home, appRoot, env: bare, exec });
+  const later = {};
+  await useInstalledHome(QUEEN, appRoot, later);
+  assert.equal(later.FORMICAND_AGENT_HOME, join(home, "data"));
+});
+
+test("setup asks its questions again where the login cannot have the service", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  const target = { ...queen, home, appRoot, asked: false };
+  const none = async () => {
+    throw Object.assign(new Error("Failed to connect to bus"), { code: 1 });
+  };
+  assert.equal(await toInstall({ ...target, exec: none }), false);
+  assert.equal(await toInstall({ ...target, exec: async () => {} }), true);
+});
+
+test("a service that does not answer is still stopped and restarted by the system", async () => {
+  const calls = [];
+  let answers = false;
+  const service = (kind) => ({
+    label: "Queen",
+    command: "queen",
+    manager: {
+      kind,
+      restart: async (pid) => {
+        calls.push(pid);
+        answers = true;
+      }
+    },
+    running: async () => {
+      if (!answers) throw new NotAnsweringError("没有回应");
+      return { pid: 9 };
+    },
+    print: (text) => calls.push(text)
+  });
+  await assert.rejects(controlService(service("service"), "start"), /没有回应；运行 queen restart/);
+  // One the system does not run is not touched.
+  await assert.rejects(controlService(service("manual"), "restart"), /没有回应$/);
+  await controlService(service("service"), "restart");
+  assert.deepEqual(calls, [undefined, "Queen 已重启。"]);
+});
+
+test("removing an install ends what was started from it by hand", { skip: !unix }, async (t) => {
+  const root = await temporary(t);
+  const program = join(root, "node");
+  await copyFile(process.execPath, program, constants.COPYFILE_FICLONE);
+  const wait = ["-e", "setTimeout(() => {}, 60000)"];
+  const [inside, outside] = [program, process.execPath].map((node) => spawn(node, wait, { stdio: "ignore" }));
+  t.after(() => outside.kill());
+  await Promise.all([once(inside, "spawn"), once(outside, "spawn")]);
+  const ended = once(inside, "exit");
+  await endProgramsIn(root, runCommand, process.platform);
+  assert.deepEqual(await ended, [null, "SIGTERM"]);
+  assert.equal(outside.exitCode ?? outside.signalCode, null);
 });
 
 test("the edition with a window keeps its place", async (t) => {

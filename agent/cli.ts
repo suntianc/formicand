@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { rollBack, uninstall as uninstallProduct, writeAppCommand } from "../src/kit/install/setup.js";
-import { installedVersion, searchPath } from "../src/kit/install/versions.js";
+import { installedVersion, searchPath, useInstalledHome } from "../src/kit/install/versions.js";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
@@ -132,6 +132,7 @@ async function main(args: string[]) {
     throw new RequestInputError(
       "queen 是给主人用的命令，大脑不能用它改自己的设置、配对设备或启停服务。要改什么请告诉主人，由主人来改。"
     );
+  await useInstalledHome(QUEEN, appRoot(), process.env);
   const home = agentHome(process.env);
   const [command = "", ...rest] = args;
   if (command === "serve") await serve(home, rest);

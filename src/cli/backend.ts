@@ -22,6 +22,7 @@ import {
   codeRoot,
   ensureBackendIdentity,
   inspectBackend,
+  startupIsAlive,
   probeBackend,
   readBackendInstance,
   readBackendStarting,
@@ -164,7 +165,7 @@ export async function startBackend(
       if (inspection.state === "running") return { kind: "running", instance: inspection.instance };
       if (inspection.state === "conflict") throw new BackendInstanceConflict(inspection.reason);
       const starting = await readBackendStarting(paths);
-      if (starting.value && processIsAlive(starting.value.pid))
+      if (starting.value && (await startupIsAlive(starting.value)))
         return { kind: "waiting", claim: starting.value };
       if (starting.exists) await removeBackendStarting(paths);
       await ensureBackendIdentity(paths);
@@ -346,7 +347,7 @@ export async function stopBackend(
       const inspection = await inspectBackend(paths);
       if (inspection.state === "conflict") throw new BackendInstanceConflict(inspection.reason);
       const starting = await readBackendStarting(paths);
-      const startupAlive = Boolean(starting.value && processIsAlive(starting.value.pid));
+      const startupAlive = await startupIsAlive(starting.value);
       if (inspection.state === "absent") {
         if (startupAlive) throw startupConflict(starting.value!);
         if (expected) throw new BackendInstanceConflict("后端实例已退出或身份已变化，请重新连接");
@@ -412,7 +413,7 @@ export async function backendStatus(env: NodeJS.ProcessEnv = process.env): Promi
   const inspection = await inspectBackend(paths);
   if (inspection.state === "running") return publicStatus(inspection.instance);
   const starting = await readBackendStarting(paths);
-  if (starting.value && processIsAlive(starting.value.pid))
+  if (starting.value && (await startupIsAlive(starting.value)))
     return {
       state: "starting",
       pid: starting.value.pid,
@@ -450,7 +451,7 @@ export async function claimBackendServing(
       if (inspection.state === "running") return { existing: inspection.instance };
       if (inspection.state === "conflict") throw new BackendInstanceConflict(inspection.reason);
       const starting = await readBackendStarting(paths);
-      if (starting.value && processIsAlive(starting.value.pid)) throw startupConflict(starting.value);
+      if (starting.value && (await startupIsAlive(starting.value))) throw startupConflict(starting.value);
       if (starting.exists) await removeBackendStarting(paths);
       await ensureBackendIdentity(paths);
       if (inspection.state === "stale") {

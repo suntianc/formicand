@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { openSecretStore } from "../dist/agent/secrets.js";
+import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
 const unix = process.platform !== "win32";
@@ -210,6 +210,38 @@ esac`
     const locked = await openSecretStore(join(root, "a"), { platform: "darwin", env: {}, host: broken });
     await assert.rejects(locked.get("model-key"), /钥匙串已锁定/);
   });
+});
+
+test("an install by the command tells when the secrets were left with the edition that has a window", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "fa-left-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "data");
+  await mkdir(join(home, "secrets"), { recursive: true });
+  const appRoot = join(root, "formicand-agent/versions/0.2.0/app");
+  const asked = [];
+  const keychain = (code) => async (command, args) => {
+    asked.push([command, ...args]);
+    if (code) throw Object.assign(new Error("security failed"), { code });
+  };
+  const mac = { platform: "darwin", appRoot };
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(44) }), false);
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(0) }), true);
+  assert.deepEqual(asked[1].slice(1), [
+    "find-generic-password",
+    "-s",
+    "Formicand Agent",
+    "-a",
+    `identity-key@${home}`
+  ]);
+  const windows = { platform: "win32", appRoot };
+  assert.equal(await secretsLeftWithApp(home, windows), false);
+  await writeFile(join(home, "secrets/identity-key.sealed"), "x");
+  assert.equal(await secretsLeftWithApp(home, windows), true);
+  // The edition with a window reads them itself, and once set anew nothing is left to tell.
+  assert.equal(await secretsLeftWithApp(home, { ...windows, appRoot: join(root, "app") }), false);
+  await writeFile(join(home, "secrets/identity-key"), "x");
+  assert.equal(await secretsLeftWithApp(home, windows), false);
+  assert.equal(await secretsLeftWithApp(home, { ...mac, exec: keychain(0) }), false);
 });
 
 test(

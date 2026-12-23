@@ -1,5 +1,8 @@
+import { request, type IncomingMessage } from "node:http";
+import { json } from "node:stream/consumers";
 import { backendPaths, inspectBackend, type BackendInstance } from "../dashboard/backend-instance.js";
 import type { QueenLink, QueenLinkPending, QueenLinkStatus } from "../dashboard/queen-link-routes.js";
+import { NotAnsweringError } from "../kit/install/service-commands.js";
 import { updateLines, type UpdateStatus } from "../kit/install/updater.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { Prompter, readHiddenLine } from "../kit/terminal.js";
@@ -22,11 +25,21 @@ export interface ServerCommandContext {
   print(text: string): void;
 }
 
-/** The backend serving the data home, or undefined. */
+/** The backend serving the data home, or undefined. Throws NotAnsweringError when it cannot be asked. */
 export async function runningBackend(home: string): Promise<BackendInstance | undefined> {
   const found = await inspectBackend(backendPaths(home));
-  if (found.state === "conflict") throw new RequestInputError(found.reason);
+  if (found.state === "conflict") throw new NotAnsweringError(found.reason);
   return found.state === "running" ? found.instance : undefined;
+}
+
+/** The same, where one that does not answer is left to the system that runs it. */
+export async function answeringBackend(home: string): Promise<BackendInstance | undefined> {
+  try {
+    return await runningBackend(home);
+  } catch (error) {
+    if (error instanceof NotAnsweringError) return undefined;
+    throw error;
+  }
 }
 
 async function running({ home }: ServerCommandContext): Promise<BackendInstance> {
@@ -35,30 +48,42 @@ async function running({ home }: ServerCommandContext): Promise<BackendInstance>
   return backend;
 }
 
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/** Not with fetch, which gives up after five minutes: an update answers once its package is downloaded. */
+function exchange(
+  { url, token }: BackendInstance,
+  path: string,
+  method: Method,
+  body?: Record<string, unknown>
+): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      "x-formicand-token": token,
+      ...(body ? { "content-type": "application/json" } : {})
+    };
+    request(`${url}${path}`, { method, headers }, resolve)
+      .once("error", reject)
+      .end(body && JSON.stringify(body));
+  });
+}
+
 async function ask(
   backend: BackendInstance,
   path: string,
-  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  method: Method = "GET",
   body?: Record<string, unknown>
-): Promise<Response> {
-  const response = await fetch(`${backend.url}${path}`, {
-    method,
-    headers: {
-      "x-formicand-token": backend.token,
-      ...(body ? { "content-type": "application/json" } : {})
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    redirect: "error"
-  });
-  if (response.ok) return response;
-  const { error, code } = (await response.json()) as { error?: unknown; code?: unknown };
-  if (OF_DESKTOP.has(String(code)) || (response.status === 404 && code === undefined))
+): Promise<IncomingMessage> {
+  const response = await exchange(backend, path, method, body);
+  if (response.statusCode === 200) return response;
+  const { error, code } = (await json(response)) as { error?: unknown; code?: unknown };
+  if (OF_DESKTOP.has(String(code)) || (response.statusCode === 404 && code === undefined))
     throw new RequestInputError("这台机器上运行的是桌面版 Formicand，请在它的窗口里操作");
-  throw new RequestInputError(typeof error === "string" ? error : `后台返回 ${String(response.status)}`);
+  throw new RequestInputError(typeof error === "string" ? error : `后台返回 ${String(response.statusCode)}`);
 }
 
 export const linkStatus = async (backend: BackendInstance) =>
-  (await (await ask(backend, "/api/queen-link")).json()) as QueenLinkStatus;
+  (await json(await ask(backend, "/api/queen-link"))) as QueenLinkStatus;
 
 function queenLines({ queen, problem, localQueen }: QueenLinkStatus): string[] {
   if (problem) return [`Queen：配对用不了了，${problem}`, "运行 formicand pair 重新配对。"];
@@ -88,11 +113,10 @@ export async function statusCommand(ctx: ServerCommandContext) {
 }
 
 /** Each line of an answer as it arrives. */
-async function* answerLines(response: Response): AsyncGenerator<PairingLine> {
-  const decoder = new TextDecoder();
+async function* answerLines(response: IncomingMessage): AsyncGenerator<PairingLine> {
   let rest = "";
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    rest += decoder.decode(chunk, { stream: true });
+  for await (const chunk of response.setEncoding("utf8") as AsyncIterable<string>) {
+    rest += chunk;
     const lines = rest.split("\n");
     rest = lines.pop() ?? "";
     for (const line of lines) yield JSON.parse(line) as PairingLine;
@@ -159,7 +183,7 @@ export async function unpairCommand(ctx: ServerCommandContext) {
     ctx.print("还没有和 Queen 配对。");
     return;
   }
-  const { told } = (await (await ask(backend, "/api/queen-link", "DELETE")).json()) as Awaited<
+  const { told } = (await json(await ask(backend, "/api/queen-link", "DELETE"))) as Awaited<
     ReturnType<QueenLink["unpair"]>
   >;
   ctx.print(
@@ -173,16 +197,21 @@ export async function unpairCommand(ctx: ServerCommandContext) {
   );
 }
 
-/** Whether the backend that serves now is the desktop app's, which keeps the same data. */
-export async function servedByDesktop(ctx: ServerCommandContext): Promise<boolean> {
-  const backend = await runningBackend(ctx.home);
-  if (!backend) return false;
-  const response = await fetch(`${backend.url}/api/self-update`, {
-    headers: { "x-formicand-token": backend.token },
-    redirect: "error"
-  });
-  await response.body?.cancel();
-  return response.status === 404;
+/** The backend that serves now, when it is the desktop app's, which keeps the same data. */
+export async function desktopBackend(ctx: ServerCommandContext): Promise<BackendInstance | undefined> {
+  const backend = await answeringBackend(ctx.home);
+  if (!backend) return undefined;
+  const { statusCode } = (await exchange(backend, "/api/self-update", "GET")).resume();
+  return statusCode === 404 ? backend : undefined;
+}
+
+/** Whether a backend has work under way that stopping it would cut short. */
+export async function busy(backend: BackendInstance): Promise<boolean> {
+  const { tasks, turnActive } = (await json(await ask(backend, "/api/tasks"))) as {
+    tasks: { status: string }[];
+    turnActive?: boolean;
+  };
+  return turnActive === true || tasks.some(({ status }) => status === "running");
 }
 
 export async function updateCommand(ctx: ServerCommandContext, words: string): Promise<boolean> {
@@ -193,7 +222,8 @@ export async function updateCommand(ctx: ServerCommandContext, words: string): P
     "auto off": ["/api/self-update", "PUT", { auto: false }]
   };
   if (!Object.hasOwn(requests, words)) return false;
-  const response = await ask(await running(ctx), ...requests[words]);
-  ctx.print(updateLines((await response.json()) as UpdateStatus).join("\n"));
+  const backend = await running(ctx);
+  if (!words) ctx.print("正在检查并下载新版本…");
+  ctx.print(updateLines((await json(await ask(backend, ...requests[words]))) as UpdateStatus).join("\n"));
   return true;
 }

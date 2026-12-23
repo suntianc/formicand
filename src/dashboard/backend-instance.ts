@@ -4,7 +4,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { id } from "../domain/types.js";
-import { processIsAlive } from "../runtime/process-identity.js";
+import { goneSince, processIsAlive } from "../runtime/process-identity.js";
 
 /**
  * The persistent identity of one backend for one data root.
@@ -212,6 +212,11 @@ export async function ensureBackendIdentity(paths: BackendPaths): Promise<Backen
   }
 }
 
+/** Whether the startup a claim records is still under way. */
+export async function startupIsAlive(claim: BackendStarting | undefined): Promise<boolean> {
+  return claim !== undefined && !(await goneSince(claim.pid, claim.startedAt));
+}
+
 export async function writeBackendInstance(paths: BackendPaths, value: BackendInstance): Promise<void> {
   const endpoint = runBackendEndpointPath(paths.runtimeDir, value.backendId);
   await atomicWrite(endpoint, JSON.stringify({ pid: value.pid, port: value.port }), { mode: 0o600 });
@@ -300,6 +305,8 @@ export async function inspectBackend(paths: BackendPaths): Promise<BackendInspec
       reason: "数据根记录的后端身份与运行实例不一致"
     };
   const probe = await probeBackend(observed);
+  if (!probe.ok && (await goneSince(observed.pid, observed.startedAt)))
+    return { state: "stale", instance: observed, reason: "记录的进程已经退出，它的编号给了别的程序" };
   if (!probe.ok)
     return {
       state: "conflict",

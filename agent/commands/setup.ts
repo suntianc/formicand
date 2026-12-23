@@ -3,6 +3,7 @@ import { settled } from "../../src/kit/install/service-commands.js";
 import { installHere, toInstall } from "../../src/kit/install/setup.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { QUEEN } from "../product.js";
+import { secretsLeftWithApp } from "../secrets.js";
 import type { CommandContext } from "./context.js";
 import { pairDevice } from "./devices.js";
 import { askModel, type ModelStatus } from "./model.js";
@@ -37,12 +38,17 @@ export async function setupCommand(ctx: CommandContext, appRoot: string, args: s
     await walkThrough(ctx, "queen", false);
     return;
   }
+  const left = await secretsLeftWithApp(ctx.home, { appRoot });
   const { command, service } = await installHere(
     { ...target, pid: (await runningService(ctx))?.pid },
     ctx.print
   );
+  if (left)
+    ctx.print(
+      "原来带窗口的 Queen 留下的密钥只有它自己能读：模型和搜索的密钥要重新填，接入过的电脑要重新配对。"
+    );
   // An upgrade finds everything set already.
-  if ((await ctx.settings<ModelStatus>("/model")).model) return;
+  else if ((await ctx.settings<ModelStatus>("/model")).model) return;
   if (!ctx.interactive) {
     ctx.print(`下一步：${command} setup`);
     return;
