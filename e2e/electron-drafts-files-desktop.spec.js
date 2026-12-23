@@ -166,6 +166,7 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     }
     const selection = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "添加文件" }).click();
+    await page.getByRole("menuitem", { name: "上传副本" }).click();
     await (await selection).setFiles([firstFile, secondFile]);
     await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(2);
     const ids = await page
@@ -180,6 +181,7 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     }
     const cancelled = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "添加文件" }).click();
+    await page.getByRole("menuitem", { name: "上传副本" }).click();
     await (await cancelled).setFiles([]);
     await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(2);
     await page.locator("#attachment-strip [data-upload-preview]").first().click();
