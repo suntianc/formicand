@@ -110,12 +110,25 @@ class OneConnection extends Agent {
   }
 }
 
+/**
+ * How long the proof may take. A service that has just started gives it once
+ * its key is written, which a virus scanner can hold up for five seconds; a
+ * program that took the pipe first may never answer.
+ */
+const PROOF_MS = 8_000;
+
 /** A connection to the service that has proved itself; the caller destroys it. */
 async function proven(path: string, keyFile: string, signal?: AbortSignal): Promise<Agent> {
   const agent = new OneConnection();
+  const late = AbortSignal.timeout(PROOF_MS);
   try {
     const nonce = randomBytes(32).toString("hex");
-    const { status, text } = await exchange({ socketPath: path, agent }, `/proof?nonce=${nonce}`, { signal });
+    const { status, text } = await exchange({ socketPath: path, agent }, `/proof?nonce=${nonce}`, {
+      signal: signal ? AbortSignal.any([signal, late]) : late
+    }).catch((error: unknown) => {
+      if (late.aborted && !signal?.aborted) throw new UnprovenAgentError();
+      throw error;
+    });
     // Read after the answer: a service that has just started writes the key before it gives one.
     const key = await readFile(keyFile, "utf8").catch((error: unknown) => {
       if (code(error) === "ENOENT") throw new UnprovenAgentError();

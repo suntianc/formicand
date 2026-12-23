@@ -1,6 +1,7 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -223,6 +224,55 @@ test("a missing referenced connection is reported where it is used and never rep
   assert.equal(roleMain(restored.body).effective.source, "host");
   assert.equal(JSON.stringify(restored.body).includes("{{SECRET_0k3m9d2q}}"), false);
   assert.equal(credentials.modelProviders[providerOf(profileId)], "{{SECRET_0k3m9d2q}}");
+});
+
+test("a saved key does not go to another server that the launch environment names", async (t) => {
+  const asked = [];
+  const other = createServer((message, response) => {
+    asked.push([message.url, message.headers.authorization]);
+    response.setHeader("content-type", "application/json").end('{"data":[{"id":"theirs"}]}');
+  });
+  await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));
+  t.after(() => other.close());
+  const base = `http://127.0.0.1:${other.address().port}/v1`;
+  const start = async (config, key) => {
+    const dashboard = await startDashboard({
+      config: { model: "model-a", apiKey: "saved-key", ...config },
+      env: { FORMICAND_API_BASE: base, FORMICAND_API_KEY: key }
+    });
+    t.after(() => dashboard.stop());
+    return client(dashboard);
+  };
+
+  const request = await start({ baseUrl: "https://a.example.test/v1" }, "");
+  const wanted = /FORMICAND_API_BASE 指向另一台服务器[\s\S]*请同时设置 FORMICAND_API_KEY/;
+  const models = await request("/api/models");
+  assert.deepEqual(asked, [], "listing the models sends nothing there");
+  assert.equal(models.status, 200);
+  assert.equal(models.body.configured, false);
+  const settings = await request("/api/model-settings");
+  assert.equal(settings.body.configured, false);
+  assert.match(settings.body.environmentError, wanted);
+  assert.match(roleMain(settings.body).error, wanted);
+  const task = await request("/api/tasks", { taskId: "elsewhere", goal: "不应启动" });
+  assert.equal(task.status, 201, JSON.stringify(task.body));
+  const refused = await request("/api/tasks/elsewhere/run", { prompt: "继续" });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error, wanted);
+  assert.deepEqual(asked, [], "nor does a message");
+
+  // Its own key goes there, and the saved one to another path of the server it was given for.
+  for (const [config, key, sent] of [
+    [{ baseUrl: "https://a.example.test/v1" }, "launch-key", "launch-key"],
+    [{ baseUrl: base.replace("/v1", "/other") }, "", "saved-key"]
+  ]) {
+    const allowed = await start(config, key);
+    const { body } = await allowed("/api/models");
+    assert.equal(body.configured, true);
+    assert.deepEqual(body.models, ["model-a", "theirs"]);
+    assert.deepEqual(asked.splice(0), [["/v1/models", `Bearer ${sent}`]]);
+    assert.equal("environmentError" in (await allowed("/api/model-settings")).body, false);
+  }
 });
 
 test("resolution prefers an explicit choice, then the host and the active connection", async () => {

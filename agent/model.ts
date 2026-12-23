@@ -140,8 +140,16 @@ export async function saveAgentModel(
 ) {
   const value = await modelKey(home, store, model.baseUrl, key);
   await mkdir(home, { recursive: true, mode: 0o700 });
-  if (key?.trim()) await store.set(MODEL_KEY, value);
-  await writeModel(home, model);
+  if (!key?.trim()) return writeModel(home, model);
+  const before = await store.get(MODEL_KEY);
+  await store.set(MODEL_KEY, value);
+  try {
+    await writeModel(home, model);
+  } catch (error) {
+    // The settings still name the server before, which the new key was not given for.
+    await (before === undefined ? store.delete(MODEL_KEY) : store.set(MODEL_KEY, before));
+    throw error;
+  }
 }
 
 async function writeModel(home: string, model: AgentModel) {

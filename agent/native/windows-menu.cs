@@ -75,27 +75,26 @@ static class Service
 
     /// Whether what answers on the pipe reads this data home. Anyone on the machine may create the
     /// pipe before the service does. Keep in step with controlProof in src/kit/link/local.ts.
-    static bool Proven(Stream pipe)
+    static async Task<bool> Proven(Stream pipe, System.Threading.CancellationToken late)
     {
         var random = new byte[32];
         using (var source = RandomNumberGenerator.Create()) source.GetBytes(random);
         var nonce = Hex(random);
         var request = Encoding.ASCII.GetBytes("GET /proof?nonce=" + nonce + " HTTP/1.1\r\nHost: agent\r\n\r\n");
-        pipe.Write(request, 0, request.Length);
-        pipe.Flush();
+        await pipe.WriteAsync(request, 0, request.Length, late).ConfigureAwait(false);
         var head = new StringBuilder();
+        var next = new byte[1];
         while (head.Length < 16384 && !head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
         {
-            var next = pipe.ReadByte();
-            if (next < 0) return false;
-            head.Append((char)next);
+            if (await pipe.ReadAsync(next, 0, 1, late).ConfigureAwait(false) == 0) return false;
+            head.Append((char)next[0]);
         }
         if (!head.ToString().StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal)) return false;
         // The proof is the whole body, so the next answer starts right after it.
         var answered = new byte[64];
         for (var read = 0; read < answered.Length; )
         {
-            var count = pipe.Read(answered, read, answered.Length - read);
+            var count = await pipe.ReadAsync(answered, read, answered.Length - read, late).ConfigureAwait(false);
             if (count == 0) return false;
             read += count;
         }
@@ -108,11 +107,28 @@ static class Service
             return Hex(hmac.ComputeHash(Encoding.UTF8.GetBytes(nonce))) == Encoding.ASCII.GetString(answered);
     }
 
+    /// The same, within PROOF_MS of src/kit/link/local.ts: what took the pipe first may never answer.
+    static bool ProvenInTime(Stream pipe)
+    {
+        using (var late = new System.Threading.CancellationTokenSource(8000))
+            try { return Proven(pipe, late.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { return false; }
+    }
+
+    /// A stopped service's key would only serve a program that passes for it.
+    public static void DropKey()
+    {
+        try { File.Delete(Path.Combine(Home(), "control-key")); }
+        // A virus scanner looks at it; the next start writes another.
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     /// One HTTP request over the named pipe, once the service has proved itself on that connection;
     /// it closes the connection after answering.
     public static Reply Request(string method, string path, byte[] body)
     {
-        using (var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut))
+        using (var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous))
         {
             try
             {
@@ -122,7 +138,7 @@ static class Service
             {
                 return Reply.Error(503, "personal Agent 没有运行");
             }
-            if (!Proven(pipe))
+            if (!ProvenInTime(pipe))
                 return Reply.Error(502, "应答的程序不能证明它是你的 Queen，没有向它发送内容；请退出 Queen 后重新打开");
             var request = Encoding.ASCII.GetBytes(
                 method + " " + path + " HTTP/1.1\r\nHost: agent\r\nConnection: close\r\n"
@@ -325,6 +341,7 @@ sealed class Keeper
         {
             process.Kill();
             process.WaitForExit(10000);
+            Service.DropKey();
         }
         catch (InvalidOperationException) { /* It stopped on its own meanwhile. */ }
     }

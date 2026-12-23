@@ -276,7 +276,7 @@ export async function extract(
 }
 
 /** A rename that waits for a virus scanner, which on Windows holds what was just written for a moment. */
-async function settledRename(from: string, to: string) {
+export async function settledRename(from: string, to: string) {
   for (let tries = 0; ; tries += 1)
     try {
       await rename(from, to);

@@ -3,7 +3,8 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import fs, { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -330,6 +331,36 @@ test("a saved key is never sent to another server: a changed address needs its o
   assert.deepEqual(sent.at(-1), ["https://second.example.test/v1/models", "Bearer second-key"]);
   await f.settings.saveProvider(moved);
   assert.equal(f.config.apiKey, "second-key");
+  assert.equal(JSON.parse(await readFile(f.credentials, "utf8")).modelProviders[id], "second-key");
+});
+
+test("a new server that cannot be saved leaves the old one with its own key", async (t) => {
+  const f = await fixture(t);
+  const created = await f.settings.saveProvider({
+    name: "原服务",
+    baseUrl: "https://first.example.test/v1",
+    apiKey: "first-key"
+  });
+  const id = created.providers[0].id;
+  const { rename } = fs;
+  const full = t.mock.method(fs, "rename", (from, to) =>
+    to === f.path
+      ? Promise.reject(Object.assign(new Error("disk full"), { code: "ENOSPC" }))
+      : rename(from, to)
+  );
+  syncBuiltinESMExports();
+  const moved = { id, baseUrl: "https://second.example.test/v1", apiKey: "second-key" };
+  try {
+    await assert.rejects(f.settings.saveProvider(moved), { code: "ENOSPC" });
+  } finally {
+    full.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(JSON.parse(await readFile(f.credentials, "utf8")).modelProviders[id], "first-key");
+  // After a restart the old address still goes with the old key.
+  const [provider] = f.reopen().status().providers;
+  assert.equal(provider.baseUrl, "https://first.example.test/v1");
+  await f.settings.saveProvider(moved);
   assert.equal(JSON.parse(await readFile(f.credentials, "utf8")).modelProviders[id], "second-key");
 });
 

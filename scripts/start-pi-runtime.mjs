@@ -13,7 +13,7 @@ import {
 } from "../dist/src/kit/model/model-settings.js";
 import { ensurePiRetryDefaults } from "../dist/src/runtime/model-retry.js";
 import { piShellEnvironment } from "../dist/src/platform/project-shell.js";
-import { resolveModelRole, roleConnectionEnv } from "../dist/src/runtime/role-models.js";
+import { launchKeyProblem, resolveModelRole, roleConnectionEnv } from "../dist/src/runtime/role-models.js";
 import { modelConnections } from "../dist/src/runtime/model-providers.js";
 import { compactAgentOutputLine } from "../dist/src/runtime/agent-output-compaction.js";
 import { installSearchToolAdapters } from "./search-tool-adapter.mjs";
@@ -75,6 +75,8 @@ export async function startPi() {
     try {
       // Host credentials supply the effective model keys.
       launchConfig = readHostFormicandConfig(process.cwd());
+      const problem = launchKeyProblem(launchConfig);
+      if (problem) throw new Error(problem);
     } catch (error) {
       console.error(error.message);
       process.exit(1);

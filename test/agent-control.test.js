@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import fs, { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +14,7 @@ import {
   controlRequest,
   UnprovenAgentError
 } from "../dist/src/kit/link/local.js";
-import { AgentAlreadyRunningError, listenControl } from "../dist/agent/control.js";
+import { AgentAlreadyRunningError, closeControl, listenControl } from "../dist/agent/control.js";
 import { runningService } from "../dist/agent/commands/run.js";
 import { NotAnsweringError } from "../dist/src/kit/install/service-commands.js";
 
@@ -141,4 +144,90 @@ test("the service proves itself, and requests and events go through", async (t) 
   );
   assert.equal(await readFile(address.key, "utf8"), key);
   await controlRequest(address, "/status");
+});
+
+test("a program that takes the channel and says nothing is given up on after some seconds", async (t) => {
+  const address = await channel(t);
+  await writeFile(address.key, "ours");
+  // One never answers; the other begins an answer it never ends.
+  const { sent } = await impostor(t, address, (request, response) => {
+    if (sent.length % 2) response.write("0");
+  });
+  const began = Date.now();
+  await Promise.all([
+    ...secrets.map(([path, method, body]) =>
+      assert.rejects(controlRequest(address, path, method, body), UnprovenAgentError)
+    ),
+    assert.rejects(controlEvents(address, "/brain/events", () => {}).done, UnprovenAgentError)
+  ]);
+  const took = Date.now() - began;
+  // Longer than a virus scanner may keep a starting service from writing its key.
+  assert.ok(took > 5_000 && took < 15_000, `${took} ms`);
+  for (const line of sent) assert.match(line, /^GET \/proof/);
+});
+
+/** Windows refuses to put the key in place for that many tries, as while a virus scanner looks at it. */
+function heldUp(t, times) {
+  const { rename } = fs;
+  const refused = { count: 0 };
+  t.mock.method(fs, "rename", async (from, to) => {
+    if (!String(to).endsWith("control-key") || refused.count >= times) return rename(from, to);
+    refused.count += 1;
+    throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+  });
+  syncBuiltinESMExports();
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  t.after(() => {
+    Object.defineProperty(process, "platform", platform);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  return refused;
+}
+
+test("a key that Windows holds up for a moment is written after all", async (t) => {
+  const address = await channel(t);
+  const refused = heldUp(t, 3);
+  const server = await listenControl(address, (_request, response) => response.end("{}"));
+  t.after(() => closeControl(server, address));
+  assert.equal(refused.count, 3);
+  assert.deepEqual(await controlRequest(address, "/status"), {});
+});
+
+test("a service that cannot write its key lets go of whoever waits for its proof, and can end", async (t) => {
+  const address = await channel(t);
+  heldUp(t, Infinity);
+  const sockets = [];
+  t.after(() => sockets.forEach((socket) => socket.destroy()));
+  const starting = listenControl(address, () => {});
+  const failed = assert.rejects(starting, { code: "EPERM" });
+  const socket = connect(address.path);
+  sockets.push(socket);
+  const closed = new Promise((resolve) => socket.once("close", () => resolve("closed")));
+  socket.on("error", () => {});
+  socket.write(`GET /proof?nonce=${"0".repeat(64)} HTTP/1.1\r\nHost: agent\r\n\r\n`);
+  await failed;
+  const late = new Promise((resolve) => setTimeout(resolve, 2_000, "still open"));
+  assert.equal(await Promise.race([closed, late]), "closed");
+  assert.equal(existsSync(address.key), false);
+  assert.deepEqual(
+    (await readdir(join(address.key, ".."))).filter((name) => name.startsWith("control-key")),
+    []
+  );
+});
+
+test("a service that stops takes its key with it", async (t) => {
+  const address = await channel(t);
+  const server = await listenControl(address, (_request, response) => response.write('{"n":1}\n'));
+  assert.equal(existsSync(address.key), true);
+  // Someone follows its events, which would keep it from ending.
+  let ended;
+  await new Promise((seen) => (ended = controlEvents(address, "/events", seen).done.catch(() => {})));
+  await closeControl(server, address);
+  await ended;
+  assert.equal(existsSync(address.key), false);
+  // Whoever has read it before gets nowhere with it.
+  await impostor(t, address, (_request, response) => response.end("{}"));
+  await assert.rejects(controlRequest(address, "/status"), UnprovenAgentError);
 });

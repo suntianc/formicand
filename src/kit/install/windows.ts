@@ -59,15 +59,24 @@ export const pathScript = (folder: string, present: boolean) =>
     "}"
   ].join("\n");
 
-/** Ends what runs from an install, but for this command itself. */
-export const endAllScript = (root: string) =>
+/** Ends what runs from an install, but for this command itself; `only` narrows it down by a further condition. */
+export const endAllScript = (root: string, only = "$true") =>
   [
     `$inside = ${literal(`${root}\\`)}`,
-    "Get-CimInstance Win32_Process | Where-Object {",
+    "$found = @(Get-CimInstance Win32_Process | Where-Object {",
     `  $_.ProcessId -ne ${String(process.pid)} -and $_.ExecutablePath -and`,
-    "  $_.ExecutablePath.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)",
-    "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    `  $_.ExecutablePath.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase) -and ${only}`,
+    "} | ForEach-Object { $_.ProcessId })",
+    "$found | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }",
+    "$found | ForEach-Object { Wait-Process -Id $_ -Timeout 10 -ErrorAction SilentlyContinue }"
   ].join("\n");
+
+/** Ends the services that run from an install, whoever started them, and leaves its other programs at work. */
+const endServicesScript = ({ root, product }: InstallPaths) =>
+  endAllScript(
+    root,
+    `$_.CommandLine -match ([regex]::Escape(${literal(win32.normalize(product.entry))}) + '.?\\s+serve(\\s|$)')`
+  );
 
 /** Starts the keeper with Windows, before anyone logs in; only an administrator may add that. */
 export function alwaysOnScript(paths: InstallPaths, env: NodeJS.ProcessEnv): string {
@@ -159,7 +168,7 @@ export function keeper({
     if (!(await running())) await launch(program, [win32.normalize(entry)]);
   }
 
-  /** Ends the keeper, then the service it keeps, and one started by hand. */
+  /** Ends the keeper, the service it keeps, and one started by hand. */
   async function stop(pid: number | undefined) {
     // Windows ends it without asking, so it cannot say so itself.
     endTrialRun(paths.root);
@@ -172,6 +181,8 @@ export function keeper({
       if (Date.now() >= deadline) throw new Error(`${id}.exe 没能停下`);
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
+    // One started by hand that says nothing, as one from before `ControlAddress.key`, holds the data home still.
+    if (pid === undefined) await powershell(exec, endServicesScript(paths));
   }
 
   return {

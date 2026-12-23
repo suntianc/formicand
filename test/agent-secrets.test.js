@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from "node:fs/promises";
+import fs, { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { MODEL_KEY, readAgentModel, saveAgentModel } from "../dist/agent/model.js";
 import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
@@ -126,6 +128,35 @@ test("model set refuses bad settings and an empty key before saving anything", a
     const show = await agent(root, ["model", "show"]);
     assert.equal(show.code, 0, show.stderr);
     assert.match(show.stdout, /模型：还没有设置/);
+  });
+});
+
+test("a new server that cannot be saved leaves the old one with its own key", async (t) => {
+  await withRoot(async (root) => {
+    const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const old = { baseUrl: "https://old.example/v1", model: "m-1", api: "openai-completions" };
+    const next = { ...old, baseUrl: "https://new.example/v1" };
+    const { rename } = fs;
+    let full = true;
+    t.mock.method(fs, "rename", (from, to) =>
+      full && String(to).endsWith("model.json")
+        ? Promise.reject(Object.assign(new Error("disk full"), { code: "ENOSPC" }))
+        : rename(from, to)
+    );
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    // Nothing was set before: the key goes again.
+    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    assert.equal(await store.get(MODEL_KEY), undefined);
+    full = false;
+    await saveAgentModel(root, store, old, "sk-old");
+    full = true;
+    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    assert.deepEqual(await readAgentModel(root), old);
+    assert.equal(await store.get(MODEL_KEY), "sk-old");
   });
 });
 

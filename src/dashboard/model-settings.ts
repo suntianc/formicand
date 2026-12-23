@@ -15,7 +15,7 @@ import { NEW_CONNECTION_PROFILE } from "../kit/model/connection-profile.js";
 import { availableModels as catalogModels } from "../kit/model/model-catalog.js";
 import { modelLevels } from "../kit/model/model-levels.js";
 import { modelsDevModel } from "../kit/model/models-dev.js";
-import { publicModelRoles, saveRoleSettings } from "../runtime/role-models.js";
+import { launchKeyProblem, publicModelRoles, saveRoleSettings } from "../runtime/role-models.js";
 import { saveUtilityModel } from "../runtime/utility-model.js";
 import {
   applyHostCredentials,
@@ -57,14 +57,17 @@ export function createModelSettings(
     ENVIRONMENT_KEYS.some((key) => process.env[key] !== undefined && process.env[key] !== "");
   const status = () => {
     const error = store.error;
+    const environmentError = launchKeyProblem(config);
     return {
       ...publicProviders(config),
       model: process.env.FORMICAND_MODEL || config.model || "",
       configured: Boolean(
         (process.env.FORMICAND_API_BASE || config.baseUrl || config.apiBase) &&
-        (process.env.FORMICAND_API_KEY || config.apiKey)
+        (process.env.FORMICAND_API_KEY || config.apiKey) &&
+        !environmentError
       ),
       managedByEnvironment: managed(),
+      ...(environmentError ? { environmentError } : {}),
       ...(error ? { credentialError: error } : {}),
       modelRoles: publicModelRoles(config),
       utilityModel: config.utilityModel?.profileId ?? null
@@ -80,8 +83,16 @@ export function createModelSettings(
     const persisted = structuredClone(next);
     const extracted = takeHostCredentials(persisted);
     const credentials = retainProviderCredentials(mergeHostCredentials(store.value, extracted), persisted);
-    if (hasHostCredentials(credentials) || existsSync(store.path)) await store.write(credentials);
-    await atomicWrite(path, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
+    const before = store.value;
+    const writes = hasHostCredentials(credentials) || existsSync(store.path);
+    if (writes) await store.write(credentials);
+    try {
+      await atomicWrite(path, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
+    } catch (error) {
+      // The file still names the servers before, which a new key was not given for.
+      if (writes) await store.write(before);
+      throw error;
+    }
     for (const key of ["baseUrl", "apiBase", "model", "apiKey", "reasoningLevels", "autoLimits"] as const)
       delete config[key];
     Object.assign(config, persisted);

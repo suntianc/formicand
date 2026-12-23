@@ -39,7 +39,7 @@ import { InputStore } from "../workspace/input-store.js";
 import { readJsonFile } from "./event-stream.js";
 import { readHeartbeat } from "../runtime/main-heartbeat.js";
 import { createModelSettings } from "./model-settings.js";
-import { resolveModelRole } from "../runtime/role-models.js";
+import { launchKeyProblem, resolveModelRole } from "../runtime/role-models.js";
 import { resolveUtilityModel } from "../runtime/utility-model.js";
 import { createSessionTitles } from "./session-titles.js";
 import { publishTask } from "./catalog-publication.js";
@@ -550,7 +550,8 @@ export function createDashboardApplication(options: DashboardOptions) {
   ): string | undefined {
     if (name === "FORMICAND_API_BASE")
       return process.env[name] || runtimeConfig.baseUrl || runtimeConfig.apiBase;
-    if (name === "FORMICAND_API_KEY") return process.env[name] || runtimeConfig.apiKey;
+    if (name === "FORMICAND_API_KEY")
+      return launchKeyProblem(runtimeConfig) ? undefined : process.env[name] || runtimeConfig.apiKey;
     return process.env[name] || runtimeConfig.model || "glm-5.3";
   }
 

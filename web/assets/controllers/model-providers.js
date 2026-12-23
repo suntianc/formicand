@@ -90,7 +90,7 @@ export function installModelProviders({
   const selected = () => providers().find((provider) => provider.id === selectedId);
   const showNotice = () => {
     const message = managed()
-      ? ui("当前模型连接由启动环境管理，请在启动配置中修改。")
+      ? snapshot.environmentError || ui("当前模型连接由启动环境管理，请在启动配置中修改。")
       : snapshot?.credentialError || "";
     notice.textContent = message;
     notice.hidden = !message;

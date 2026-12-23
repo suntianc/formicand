@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
-import { NotAnsweringError, settled } from "../../src/kit/install/service-commands.js";
-import { installHere, toInstall } from "../../src/kit/install/setup.js";
+import { settled } from "../../src/kit/install/service-commands.js";
+import { installHere, installOf, toInstall, versionToInstall } from "../../src/kit/install/setup.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { QUEEN } from "../product.js";
 import { secretsLeftWithApp } from "../secrets.js";
 import type { CommandContext } from "./context.js";
 import { pairDevice } from "./devices.js";
 import { askModel, type ModelStatus } from "./model.js";
-import { runningService } from "./run.js";
+import { runningService, serviceToReplace } from "./run.js";
 import { askSearch } from "./search.js";
 import { UsageError } from "./usage.js";
 
@@ -38,12 +38,9 @@ export async function setupCommand(ctx: CommandContext, appRoot: string, args: s
     await walkThrough(ctx, "queen", false);
     return;
   }
+  await versionToInstall(target);
   const left = await secretsLeftWithApp(ctx.home, { appRoot });
-  const running = await runningService(ctx).catch((error: unknown) => {
-    // One from before services proved themselves; the system that runs it ends it.
-    if (error instanceof NotAnsweringError) return undefined;
-    throw error;
-  });
+  const running = await serviceToReplace(ctx, () => installOf(target, appRoot).supervisor?.stop(undefined));
   const { command, service } = await installHere({ ...target, pid: running?.pid }, ctx.print);
   if (left)
     ctx.print(

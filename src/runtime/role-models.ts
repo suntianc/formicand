@@ -12,6 +12,7 @@ import { runtimeSettingsEnv } from "./runtime-settings.js";
 import {
   configuredSupportsImages,
   normalizeReasoningEffort,
+  sameModelServer,
   type PiThinkingLevel
 } from "../kit/model/model-settings.js";
 
@@ -304,6 +305,34 @@ function connectionFor(
 }
 
 /**
+ * Why the saved key does not go to the address the launch environment names:
+ * that is another server than the one the key was given for, so the
+ * environment has to bring its own.
+ */
+export function launchKeyProblem(
+  config: FormicandConfig,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const forced = env.FORMICAND_API_BASE;
+  return forced &&
+    !env.FORMICAND_API_KEY &&
+    config.apiKey &&
+    !sameModelServer(config.baseUrl || config.apiBase, forced)
+    ? "启动环境里的 FORMICAND_API_BASE 指向另一台服务器，已保存的 API Key 不会发给它；请同时设置 FORMICAND_API_KEY"
+    : undefined;
+}
+
+/** The key for the address in effect: the launch environment's, else the saved one where that may go. */
+export function launchApiKey(
+  config: FormicandConfig,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const problem = launchKeyProblem(config, env);
+  if (problem) throw new RequestInputError(problem);
+  return env.FORMICAND_API_KEY || config.apiKey;
+}
+
+/**
  * Resolve which connection and model a Run starts with.
  *
  * Priority is explicit one-off selection, the host role default, then the existing active connection. A named but
@@ -389,7 +418,7 @@ export function resolveModelRole(
       role,
       source: sourceName("environment"),
       baseUrl: forcedBase,
-      apiKey: env.FORMICAND_API_KEY || config.apiKey || "",
+      apiKey: launchApiKey(config, env) || "",
       model: sourceModel(
         env.FORMICAND_MODEL ||
           (registry.activeId ? config.model : request.taskModel) ||

@@ -5,10 +5,12 @@ import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dropInheritedSettings } from "../dist/agent/environment.js";
+import { serviceToReplace } from "../dist/agent/commands/run.js";
 import { QUEEN } from "../dist/agent/product.js";
 import { rollBack, setupInstall, uninstall, writeAppCommand } from "../dist/src/kit/install/setup.js";
 import { keeper, pathScript } from "../dist/src/kit/install/windows.js";
 import { extract, installPaths } from "../dist/src/kit/install/versions.js";
+import { AgentNotRunningError, UnprovenAgentError } from "../dist/src/kit/link/local.js";
 import { SERVER } from "../dist/src/server-edition/product.js";
 
 /**
@@ -75,7 +77,7 @@ test("Windows setup puts the command on PATH and has the keeper run the service 
     '@(goto) 2>nul & "%~dp0..\\current\\node\\node.exe" "%~dp0..\\current\\app\\dist\\src\\cli\\server.js" %*\r\n'
   );
   assert.equal(await readlink(join(root, "current")), join(root, "versions", "0.2.0"));
-  assert.deepEqual(host.scripts.length, 1);
+  assert.equal(host.scripts.length, 2);
   assert.ok(host.scripts[0].includes(`$folder = '${join(root, "bin")}'`));
   const program = join(root, "formicand-server.exe");
   assert.equal(await readFile(program, "utf8"), "keeper 0.2.0");
@@ -127,6 +129,61 @@ test("the keeper is told to end a service that does not answer, and starts it ag
   dropInheritedSettings(env);
   assert.equal(await by(env), true);
   assert.equal(await by({ SERVICE_KEEPER: "formicand-agent" }), false);
+});
+
+test("a service started by hand that does not answer ends as well, and nothing else of the install", async (t) => {
+  for (const product of [QUEEN, SERVER]) {
+    const host = await windows(t, product);
+    const appRoot = await host.unpacked("0.2.0");
+    const ends = () => host.scripts.splice(0).filter((script) => script.includes("Stop-Process"));
+    const { supervisor } = await setupInstall({ ...host.target, appRoot });
+    const [script, ...more] = ends();
+    assert.deepEqual(more, []);
+    assert.ok(script.includes(`$inside = '${host.root}\\'`));
+    assert.ok(script.includes(`$_.ProcessId -ne ${process.pid} `));
+    assert.ok(!script.includes('"'), "PowerShell gets double quotes as something else");
+    // The brain, a chat in a terminal and the Agents a server left at work run from there too.
+    const [, entry] = /\[regex\]::Escape\('([^']+)'\) \+ '\.\?\\s\+serve\(\\s\|\$\)'/.exec(script);
+    assert.equal(entry, product.entry.replaceAll("/", "\\"));
+    await supervisor.restart(undefined);
+    assert.deepEqual(ends(), [script]);
+    await supervisor.stop(undefined);
+    assert.deepEqual(ends(), [script]);
+    // One that answers is ended by its number.
+    await supervisor.start();
+    await supervisor.stop(7);
+    assert.deepEqual(ends(), []);
+  }
+});
+
+test("an install waits for what holds Queen's place to go, and is not done while it stays", async (t) => {
+  let there = true;
+  const printed = [];
+  const ctx = {
+    print: (text) => printed.push(text),
+    request: () =>
+      Promise.reject(there ? new UnprovenAgentError() : new AgentNotRunningError("Queen 没有运行"))
+  };
+  const stop = async () => setTimeout(() => (there = false), 300);
+  assert.equal(await serviceToReplace(ctx, stop), undefined);
+  assert.equal(there, false);
+  assert.match(printed.join(), /正在结束原来的 Queen/);
+  assert.equal(await serviceToReplace(ctx, () => assert.fail("nothing to end")), undefined);
+
+  // Another user's program, which this one may not end.
+  there = true;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const refused = assert.rejects(
+    serviceToReplace(ctx, async () => {}),
+    /没有安装[\s\S]*queen serve/
+  );
+  let settled = false;
+  void refused.then(() => (settled = true));
+  while (!settled) {
+    t.mock.timers.tick(1_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await refused;
 });
 
 test("a keeper that lost power is not taken for one that runs", async (t) => {

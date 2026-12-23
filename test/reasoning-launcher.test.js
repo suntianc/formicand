@@ -126,6 +126,23 @@ test("Pi launcher rejects misspelled or missing effort before starting the model
   }
 });
 
+test("Pi launcher keeps a saved key from another server that the environment names", async () => {
+  const config = { baseUrl: "https://saved.example.test/v1", apiKey: "saved-key", model: "m" };
+  const base = "https://other.example.test/v1";
+  await assert.rejects(launch({ config, env: { FORMICAND_API_BASE: base } }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /^启动环境里的 FORMICAND_API_BASE 指向另一台服务器/m);
+    assert.equal(error.stdout, "");
+    return true;
+  });
+  for (const env of [
+    { FORMICAND_API_BASE: base, FORMICAND_API_KEY: "launch-key" },
+    { FORMICAND_API_BASE: "https://saved.example.test/v2" },
+    {}
+  ])
+    assert.equal(thinkingArg(await launch({ config, env })), "high");
+});
+
 test("Pi launcher treats --thinking after -- as prompt text", async () => {
   const result = await launch({ args: ["--", "--thinking", "off"] });
   assert.equal(thinkingArg(result), "high");

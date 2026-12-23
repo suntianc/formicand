@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, unlink } from "node:fs/promises";
+import { chmod, rm, unlink } from "node:fs/promises";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect } from "node:net";
 import { controlProof, type ControlAddress } from "../src/kit/link/local.js";
@@ -72,7 +72,30 @@ export async function listenControl(
     keyWritten();
   } catch (error) {
     server.close();
+    // Whoever waits for a proof gets none, and would keep the process from ending.
+    server.closeAllConnections();
     throw error;
   }
   return server;
+}
+
+/** Takes away a stopped service's key, which would only serve a program that passes for it. */
+export async function dropControlKey({ key }: ControlAddress): Promise<void> {
+  if (key === undefined) return;
+  try {
+    // Windows refuses while a virus scanner looks at it.
+    await rm(key, { force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.error("没能删掉本机通道的密钥，下次启动会换新的：", error);
+  }
+}
+
+/** Lets go of the address. The key goes while it is still held, as by then it can only be this service's own. */
+export async function closeControl(server: Server, address: ControlAddress): Promise<void> {
+  await dropControlKey(address);
+  // Open event streams would hold the server open.
+  server.closeAllConnections();
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
 }
