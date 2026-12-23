@@ -23,7 +23,7 @@ import type { Supervisor } from "./supervisor.js";
 import {
   type Exec,
   exists,
-  extraction,
+  extract,
   installedVersion,
   type InstallPaths,
   type Launch,
@@ -839,9 +839,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     const installation = this.options.installation;
     if (installation.kind === "versions") {
       const root = installation.paths.root;
-      await unpack(root, version, (folder) =>
-        this.exec(...extraction(this.platform, process.env, file, folder))
-      );
+      await unpack(root, version, (folder) => extract(this.exec, this.platform, process.env, file, folder));
       const { node, entry } = programOf(installation.paths, join("versions", version));
       await this.selfCheck(node, entry, version);
       const running = basename(await readlink(join(root, "current")));

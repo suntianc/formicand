@@ -1,5 +1,16 @@
 import { execFile, spawn } from "node:child_process";
-import { access, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  writeFile
+} from "node:fs/promises";
 import { basename, dirname, join, resolve, win32 } from "node:path";
 import { promisify } from "node:util";
 
@@ -105,11 +116,12 @@ exec ${shellQuote(node)} ${shellQuote(entry)} "$@"
 /**
  * The command on Windows. It names the program from where it is itself, as a
  * terminal reads the file in its own encoding, which a user's name may not be
- * in; and it is one line that ends itself, as uninstalling removes the file.
+ * in. Uninstalling removes the file while it runs, so it is one line that first
+ * leaves the file, with a goto to nowhere: cmd looks for no more of it after.
  */
 export function commandScript({ entry }: Product, folder = "..\\current"): string {
   const program = `%~dp0${folder}`;
-  return `@"${program}\\node\\node.exe" "${program}\\app\\${win32.normalize(entry)}" %* & exit /b\r\n`;
+  return `@(goto) 2>nul & "${program}\\node\\node.exe" "${program}\\app\\${win32.normalize(entry)}" %*\r\n`;
 }
 
 /** The text of a file, or undefined when there is none. */
@@ -241,16 +253,28 @@ export function versionPackage(
   return undefined;
 }
 
-/** What unpacks a package. Windows brings a tar that reads zip archives; another on PATH may not. */
-export function extraction(
+/**
+ * Unpacks a package into a folder. Windows brings a tar that reads zip archives;
+ * another on PATH may not. That one opens no path with letters the system's
+ * code page lacks, as a user's name may have, so it is given none: it works in
+ * the folder, on a copy there.
+ */
+export async function extract(
+  exec: Exec,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   file: string,
   folder: string
-): [command: string, args: string[]] {
-  return platform === "win32"
-    ? [win32.join(env.SystemRoot ?? "C:\\Windows", "System32\\tar.exe"), ["-xf", file, "-C", folder]]
-    : ["tar", ["-xzf", file, "-C", folder]];
+): Promise<void> {
+  if (platform !== "win32") {
+    await exec("tar", ["-xzf", file, "-C", folder]);
+    return;
+  }
+  const archive = "package.zip";
+  await copyFile(file, join(folder, archive));
+  const tar = win32.join(env.SystemRoot ?? "C:\\Windows", "System32\\tar.exe");
+  await exec(tar, ["-xf", archive], { cwd: folder });
+  await rm(join(folder, archive));
 }
 
 /** A rename that waits for a virus scanner, which on Windows holds what was just written for a moment. */
@@ -335,7 +359,12 @@ export const launchDetached: Launch = (command, args) =>
     child.once("error", reject);
   });
 
-export type Exec = (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
+export type Exec = (
+  command: string,
+  args: string[],
+  options?: { cwd?: string }
+) => Promise<{ stdout: string; stderr: string }>;
 
 const execAsync = promisify(execFile);
-export const runCommand: Exec = (command, args) => execAsync(command, args, { maxBuffer: 4 * 1024 * 1024 });
+export const runCommand: Exec = (command, args, options) =>
+  execAsync(command, args, { ...options, maxBuffer: 4 * 1024 * 1024 });

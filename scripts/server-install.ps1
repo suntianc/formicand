@@ -73,8 +73,12 @@ function Install-FormicandPackage($Product, $Label, $Command, $Entry, $Installin
     }
     if ([IO.Directory]::Exists($partial)) { [IO.Directory]::Delete($partial, $true) }
     [void][IO.Directory]::CreateDirectory($partial)
-    & $tar -xf "$work\$name" -C $partial
+    # This tar opens no path with letters the system's code page lacks, as a user's name may have.
+    [IO.File]::Move("$work\$name", "$partial\package.zip")
+    Push-Location -LiteralPath $partial
+    try { & $tar -xf package.zip } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "解包失败（$LASTEXITCODE）" }
+    [IO.File]::Delete("$partial\package.zip")
   } finally {
     [IO.Directory]::Delete($work, $true)
   }

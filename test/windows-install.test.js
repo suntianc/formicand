@@ -8,7 +8,7 @@ import { dropInheritedSettings } from "../dist/agent/environment.js";
 import { QUEEN } from "../dist/agent/product.js";
 import { rollBack, setupInstall, uninstall, writeAppCommand } from "../dist/src/kit/install/setup.js";
 import { keeper, pathScript } from "../dist/src/kit/install/windows.js";
-import { extraction, installPaths } from "../dist/src/kit/install/versions.js";
+import { extract, installPaths } from "../dist/src/kit/install/versions.js";
 import { SERVER } from "../dist/src/server-edition/product.js";
 
 /**
@@ -72,7 +72,7 @@ test("Windows setup puts the command on PATH and has the keeper run the service 
   assert.equal(done.command, join(root, "bin", "formicand.cmd"));
   assert.equal(
     await readFile(done.command, "utf8"),
-    '@"%~dp0..\\current\\node\\node.exe" "%~dp0..\\current\\app\\dist\\src\\cli\\server.js" %* & exit /b\r\n'
+    '@(goto) 2>nul & "%~dp0..\\current\\node\\node.exe" "%~dp0..\\current\\app\\dist\\src\\cli\\server.js" %*\r\n'
   );
   assert.equal(await readlink(join(root, "current")), join(root, "versions", "0.2.0"));
   assert.deepEqual(host.scripts.length, 1);
@@ -156,9 +156,15 @@ test("Windows uninstall ends what runs from the folder and leaves it to go once 
   assert.equal(existsSync(join(root, "bin", "queen.cmd")), false);
   assert.match(host.scripts[0], /Win32_Process[\s\S]*Stop-Process/);
   assert.doesNotMatch(host.scripts[1], /\+ \$folder/);
-  const [command, ...args] = host.ran.at(-1);
-  assert.equal(command, "powershell.exe");
-  assert.match(args.at(-1), new RegExp(`Wait-Process -Id ${process.pid} `));
+  // PowerShell does nothing without a console, so it is not started as the keeper is.
+  assert.ok(!host.ran.some(([command]) => command === "powershell.exe"));
+  const [, encoded] =
+    /Start-Process powershell\.exe -WindowStyle Hidden .* -EncodedCommand (\S+)'$/.exec(
+      host.scripts.at(-1)
+    ) ?? [];
+  const script = Buffer.from(encoded, "base64").toString("utf16le");
+  assert.match(script, new RegExp(`Wait-Process -Id ${process.pid} `));
+  assert.ok(script.includes(`$root = '${root}'`));
   assert.ok(existsSync(root), "this command still runs from it");
 });
 
@@ -200,17 +206,28 @@ test("the Windows edition with a window keeps the command beside itself, and its
   assert.equal(await writeAppCommand({ ...host.target, appRoot: folder }), command);
   assert.match(
     await readFile(command, "utf8"),
-    /^@"%~dp0\.\.\\node\\node\.exe" "%~dp0\.\.\\app\\dist\\agent\\cli\.js"/
+    /^@\(goto\) 2>nul & "%~dp0\.\.\\node\\node\.exe" "%~dp0\.\.\\app\\dist\\agent\\cli\.js"/
   );
   assert.equal(host.scripts.length, 1);
   assert.equal(await writeAppCommand({ ...host.target, appRoot: folder }), undefined);
 });
 
-test("a folder's name reaches PowerShell whole, and zip packages go to the tar Windows brings", () => {
+test("a folder's name reaches PowerShell whole, and the tar Windows brings gets none", async (t) => {
   assert.match(pathScript("C:\\Users\\O'Neil\\bin", true), /\$folder = 'C:\\Users\\O''Neil\\bin'/);
   assert.doesNotMatch(pathScript("C:\\x", true), /"/);
-  assert.deepEqual(extraction("win32", { SystemRoot: "D:\\Windows" }, "a.zip", "b"), [
-    "D:\\Windows\\System32\\tar.exe",
-    ["-xf", "a.zip", "-C", "b"]
-  ]);
+  const work = await mkdtemp(join(tmpdir(), "formicand 用户-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const folder = join(work, "partial");
+  await mkdir(folder);
+  await writeFile(join(work, "a.zip"), "packed");
+  const exec = async (command, args, options) => {
+    assert.equal(command, "D:\\Windows\\System32\\tar.exe");
+    assert.deepEqual(args, ["-xf", "package.zip"]);
+    assert.deepEqual(options, { cwd: folder });
+    assert.equal(await readFile(join(folder, "package.zip"), "utf8"), "packed");
+    await writeFile(join(folder, "unpacked"), "");
+  };
+  await extract(exec, "win32", { SystemRoot: "D:\\Windows" }, join(work, "a.zip"), folder);
+  assert.deepEqual(await readdir(folder), ["unpacked"]);
+  assert.ok(existsSync(join(work, "a.zip")), "the updater removes it once the version is in place");
 });

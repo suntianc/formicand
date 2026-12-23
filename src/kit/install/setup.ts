@@ -245,7 +245,7 @@ export async function uninstall(
   await removeCommand(paths);
   if (paths.platform === "win32") {
     await powershell(target.exec ?? runCommand, pathScript(dirname(paths.command), false));
-    await removeAfterExit(paths.root, target.launch);
+    await removeAfterExit(paths.root, target.exec ?? runCommand);
   }
   // An update that was being unpacked may still write here for a moment.
   else await rm(paths.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

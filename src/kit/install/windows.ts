@@ -2,14 +2,7 @@ import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from "node:f
 import { uptime } from "node:os";
 import { join, win32 } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
-import {
-  type Exec,
-  exists,
-  type InstallPaths,
-  type Launch,
-  launchDetached,
-  replaceFile
-} from "./versions.js";
+import { type Exec, exists, type InstallPaths, launchDetached, replaceFile } from "./versions.js";
 
 /**
  * On Windows a small program without a window keeps the service running
@@ -34,15 +27,15 @@ const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
  * reach it as something else. A terminal with PowerShell 7 passes on where that
  * keeps its modules, which would hide the ones of Windows PowerShell.
  */
-export const powershell = (exec: Exec, script: string) => exec("powershell.exe", powershellArguments(script));
-const powershellArguments = (script: string) => [
-  "-NoProfile",
-  "-NonInteractive",
-  "-ExecutionPolicy",
-  "Bypass",
-  "-Command",
-  `$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')\n${script}`
-];
+export const powershell = (exec: Exec, script: string) =>
+  exec("powershell.exe", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-Command",
+    `$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')\n${script}`
+  ]);
 
 /**
  * Adds a folder to the user's PATH, or takes it off, for terminals opened from
@@ -87,8 +80,12 @@ Register-ScheduledTask -Force -TaskName ${literal(id)} -Action $action -Settings
 `.replaceAll("\n", "\r\n");
 }
 
-/** Removes an install's folder once this command, which runs from it, has ended. */
-export async function removeAfterExit(root: string, launch: Launch = launchDetached): Promise<void> {
+/**
+ * Removes an install's folder once this command, which runs from it, has ended.
+ * PowerShell does nothing when started without a console, as launchDetached
+ * does, so another one starts it, with a hidden one.
+ */
+export async function removeAfterExit(root: string, exec: Exec): Promise<void> {
   const script = [
     `Wait-Process -Id ${String(process.pid)} -Timeout 60 -ErrorAction SilentlyContinue`,
     `$root = ${literal(root)}`,
@@ -96,7 +93,11 @@ export async function removeAfterExit(root: string, launch: Launch = launchDetac
     "  try { [IO.Directory]::Delete($root, $true) } catch { Start-Sleep -Milliseconds 200 }",
     "}"
   ].join("\n");
-  await launch("powershell.exe", powershellArguments(script));
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  await powershell(
+    exec,
+    `Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand ${encoded}'`
+  );
 }
 
 export function keeper({
