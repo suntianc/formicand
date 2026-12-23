@@ -40,12 +40,18 @@ const save = (ctx: CommandContext, body: { enabled?: boolean; services?: Record<
 /** Turning one on; DeepSeek can search with the model's own key, when the owner lets it. */
 async function turnedOn(ctx: CommandContext, service: SearchServiceStatus): Promise<Change> {
   if (service.hasKey || service.keyless) return { enabled: true };
-  if (service.modelKeyAvailable && (await ctx.prompt.yes(`${service.label} 用模型的 Key 来搜索吗？`, true)))
-    return { enabled: true, reuseModelKey: true };
+  const reuseModelKey =
+    service.modelKeyAvailable === true &&
+    (await ctx.prompt.yes(`${service.label} 用模型的 Key 来搜索吗？`, true));
+  if (reuseModelKey) return { enabled: true, reuseModelKey };
   const apiKey = await ctx.prompt.line(`${service.label} 的 Key（输入时不显示，${service.keyUrl}）：`, {
     hidden: true
   });
-  return { enabled: true, ...(apiKey ? { apiKey } : {}) };
+  return {
+    enabled: true,
+    ...(service.modelKeyAvailable ? { reuseModelKey } : {}),
+    ...(apiKey ? { apiKey } : {})
+  };
 }
 
 /** Show the services and take changes one at a time until the owner is done. */

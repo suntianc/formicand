@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 // Optional host tools can be shared. Model, session and data settings stay private.
 const sharedTools = new Set(["FORMICAND_BROWSER_EXECUTABLE", "FORMICAND_PYTHON", "FORMICAND_WHISPER_MODEL"]);
 
@@ -15,3 +17,18 @@ export function dropInheritedSettings(env: NodeJS.ProcessEnv): void {
     )
       delete env[name];
 }
+
+/** Set for the brain's process, and so for everything its tools run. */
+export const BRAIN_MARK = "FORMICAND_AGENT_BRAIN";
+
+/**
+ * The `queen` command is the owner's: it changes the settings, pairs devices
+ * and stops the service. The brain's tools run as the same user, so it tells
+ * them apart by the environment they inherit.
+ */
+export function startedByBrain(env: NodeJS.ProcessEnv): boolean {
+  return env[BRAIN_MARK] === "1";
+}
+
+/** The model catalog's daily copy, which lives in this application's own data home. */
+export const catalogCopy = (home: string) => join(home, "models-dev.json");

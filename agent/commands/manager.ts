@@ -1,10 +1,14 @@
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import {
   exists,
+  forgetFailures,
   installedVersion,
   linuxPaths,
+  ROLLBACK_NAME,
   runCommand,
   SERVICE_NAME,
   userSystemd,
@@ -23,12 +27,34 @@ export interface ServiceManager {
 
 const systemctl = (run: Run, ...args: string[]) => run("systemctl", ["--user", ...args]);
 
+/** The process systemd runs as the service; 0 when it runs none. */
+async function servicePid(): Promise<number> {
+  const show = ["--user", "show", "--property=MainPID", "--value", SERVICE_NAME];
+  return Number((await promisify(execFile)("systemctl", show)).stdout);
+}
+
+/** Ask a process to end and wait until it has; false when it takes too long. */
+async function endProcess(pid: number): Promise<boolean> {
+  for (let tries = 0; tries < 100; tries += 1) {
+    try {
+      process.kill(pid, tries ? 0 : "SIGTERM");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return false;
+}
+
 export async function serviceManager(options: {
   appRoot: string;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   home?: string;
   run?: Run;
+  /** The systemd service's process, for tests. */
+  servicePid?: () => Promise<number>;
 }): Promise<ServiceManager> {
   const { appRoot, platform = process.platform, env = process.env, home = homedir() } = options;
   const run = options.run ?? runCommand;
@@ -37,17 +63,30 @@ export async function serviceManager(options: {
     installedVersion(appRoot) &&
     (await exists(linuxPaths(env, home).unit)) &&
     (await userSystemd(run))
-  )
+  ) {
+    /** One started by hand holds the data home, and systemd neither stops it nor can start its own beside it. */
+    const endOther = async (pid: number | undefined) => {
+      if (pid !== undefined && pid !== (await (options.servicePid ?? servicePid)())) await endProcess(pid);
+    };
     return {
       kind: "systemd",
-      start: () => systemctl(run, "start", SERVICE_NAME),
-      stop: () => systemctl(run, "stop", SERVICE_NAME),
-      restart: async () => {
-        // A service that failed too often is only started again once that is forgotten.
-        await systemctl(run, "reset-failed", SERVICE_NAME);
+      start: async () => {
+        await forgetFailures(run);
+        await systemctl(run, "start", SERVICE_NAME);
+      },
+      stop: async (pid) => {
+        // After repeated failures the rollback service waits to start this one again, so it goes first.
+        await systemctl(run, "stop", ROLLBACK_NAME);
+        await systemctl(run, "stop", SERVICE_NAME);
+        await endOther(pid);
+      },
+      restart: async (pid) => {
+        await endOther(pid);
+        await forgetFailures(run);
         await systemctl(run, "restart", SERVICE_NAME);
       }
     };
+  }
   const app = platform === "darwin" && appRoot.endsWith(".app/Contents/Resources/app");
   if (app || (platform === "win32" && (await exists(join(appRoot, "..", "Uninstall Formicand Agent.exe")))))
     return {
@@ -74,8 +113,7 @@ export async function serviceManager(options: {
     kind: "none",
     start: byHand,
     stop: async (pid) => {
-      if (pid === undefined) throw new RequestInputError("Queen 没有运行");
-      process.kill(pid, "SIGTERM");
+      if (pid !== undefined) await endProcess(pid);
     },
     restart: byHand
   };

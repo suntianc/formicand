@@ -19,15 +19,11 @@ async function list(ctx: CommandContext) {
 /** The first line is the one-sentence description, the rest after a blank line the memory itself. */
 async function edit(ctx: CommandContext, name: string) {
   const { memory } = await ctx.settings<{ memory: MemoryRecord }>(at(name));
-  const before = `${memory.description}\n\n${memory.body}\n`;
-  const after = await editText(before, ctx.env);
-  if (after.trim() === before.trim()) {
-    ctx.print("没有改动。");
-    return;
-  }
-  const [description = "", ...body] = after.trim().split(/\r?\n/);
-  await ctx.settings(at(name), "PUT", { description, body: body.join("\n") });
-  ctx.print(`已保存 ${name}。`);
+  const changed = await editText(`${memory.description}\n\n${memory.body}\n`, ctx.env, async (text) => {
+    const [description = "", ...body] = text.split(/\r?\n/);
+    await ctx.settings(at(name), "PUT", { description, body: body.join("\n") });
+  });
+  ctx.print(changed ? `已保存 ${name}。` : "没有改动。");
 }
 
 async function remove(ctx: CommandContext, name: string, sure: boolean) {

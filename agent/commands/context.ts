@@ -1,10 +1,13 @@
+import { mkdir } from "node:fs/promises";
 import {
   AgentNotRunningError,
   controlAddress,
   controlExchange,
   controlRequest
 } from "../../src/kit/link/local.js";
+import { keptModelsDev } from "../../src/kit/model/models-dev.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
+import { catalogCopy } from "../environment.js";
 import { openSecretStore } from "../secrets.js";
 import { settingsAnswer, type SettingsAnswer, type SettingsHome } from "../settings.js";
 import { Prompter, readHiddenLine } from "../terminal.js";
@@ -41,6 +44,11 @@ export class CommandContext {
     return this.interactive ? this.prompt.line(question, { hidden: true }) : readHiddenLine(question);
   }
 
+  /** Waits for something slow; Ctrl+C stops the wait, also once questions have been asked. */
+  whileHere<T>(work: Promise<T>): Promise<T> {
+    return this.opened ? this.opened.during(work) : work;
+  }
+
   /** Something only the running service can do. */
   request<T>(path: string, method: Method = "GET", body?: Record<string, unknown>): Promise<T> {
     return controlRequest(this.address, path, method, body) as Promise<T>;
@@ -68,10 +76,7 @@ export class CommandContext {
       answer = { status, body: JSON.parse(text) as unknown };
     } catch (error) {
       if (!(error instanceof AgentNotRunningError)) throw error;
-      this.files ??= openSecretStore(this.home, { env: this.env }).then((store) => ({
-        home: this.home,
-        store
-      }));
+      this.files ??= this.openFiles();
       const request = { method, path, body: () => Promise.resolve(body ?? {}) };
       const settled = await settingsAnswer(await this.files, request);
       if (!settled) throw new Error(`没有这个设置：${method} ${path}`, { cause: error });
@@ -81,6 +86,13 @@ export class CommandContext {
     const said = (answer.body as { error?: unknown }).error;
     const message = typeof said === "string" ? said : `Queen 返回 ${String(answer.status)}`;
     throw answer.status < 500 ? new RequestInputError(message) : new Error(message);
+  }
+
+  /** The data home as the service would have it: there, and with the model catalog it last fetched. */
+  private async openFiles(): Promise<SettingsHome> {
+    await mkdir(this.home, { recursive: true, mode: 0o700 });
+    await keptModelsDev(catalogCopy(this.home));
+    return { home: this.home, store: await openSecretStore(this.home, { env: this.env }) };
   }
 
   close() {

@@ -138,16 +138,9 @@ function current(): ModelsDevTable {
 export async function refreshModelsDev(file: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const url = env.FORMICAND_MODEL_CATALOG_URL ?? "https://models.dev/api.json";
   if (!url || env.PI_OFFLINE === "1") return;
-  const saved = await stat(file).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  });
   // A copy that no longer reads as the catalog is fetched again, whatever its age.
-  const kept = saved ? readTable(await readFile(file, "utf8")) : undefined;
-  if (kept) {
-    table = kept;
-    if (saved && Date.now() - saved.mtimeMs < DAY) return;
-  }
+  const saved = await keptModelsDev(file);
+  if (saved && Date.now() - saved.mtimeMs < DAY) return;
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`models.dev 返回 ${response.status}`);
   const next = trimModelsDev(await response.json());
@@ -157,6 +150,18 @@ export async function refreshModelsDev(file: string, env: NodeJS.ProcessEnv = pr
   await writeFile(temporary, JSON.stringify(next));
   await rename(temporary, file);
   table = next;
+}
+
+/** Use the copy last fetched, however old, and fetch none: for a command that is over before one would arrive. */
+export async function keptModelsDev(file: string): Promise<{ mtimeMs: number } | undefined> {
+  const saved = await stat(file).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  });
+  const kept = saved ? readTable(await readFile(file, "utf8")) : undefined;
+  if (!kept) return undefined;
+  table = kept;
+  return saved;
 }
 
 function readTable(text: string): ModelsDevTable | undefined {

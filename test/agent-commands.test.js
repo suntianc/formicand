@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { serviceManager } from "../dist/agent/commands/manager.js";
-import { SERVICE_NAME } from "../dist/agent/linux-install.js";
+import { ROLLBACK_NAME, SERVICE_NAME } from "../dist/agent/linux-install.js";
 import { controlAddress, controlRequest } from "../dist/src/kit/link/local.js";
 import { startQueen, waitFor } from "./fixtures/queen.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
@@ -130,6 +131,16 @@ test("memories are listed, edited in the owner's editor, and deleted only when t
     const edited = await queen(["memory", "edit", "owner-coffee"]);
     assert.equal(edited.code, 0, edited.stderr);
     assert.equal((await queen(["memory", "show", "owner-coffee"])).stdout, "主人改喝拿铁\n\n加一份糖。\n");
+    // What cannot be saved is not lost.
+    const long = join(root, "long");
+    await writeFile(long, `#!/bin/sh\nprintf "%4200s" x | tr " " y > "$1"\n`);
+    await chmod(long, 0o755);
+    env.VISUAL = `'${long}'`;
+    const refused = await queen(["profile", "edit"]);
+    assert.equal(refused.code, 1);
+    const [, left] = /最多 4000 个字符。没有保存，你写的内容留在 (.+)\n/.exec(refused.stderr);
+    assert.equal((await readFile(left, "utf8")).length, 4200);
+    await rm(dirname(left), { recursive: true });
     env.VISUAL = "false";
     assert.match((await queen(["profile", "edit"])).stderr, /没有正常退出（false），没有改动/);
   }
@@ -215,6 +226,48 @@ test("setup asks for the model, the search and a first computer, and saves only 
   assert.match(again.shown(), /已保存：protocol-fixture/);
 });
 
+test("Ctrl+C stops the wait for a device, and a try under way saves nothing", async (t) => {
+  const { home, env } = await queenHome(t);
+  const slow = createServer(() => {});
+  await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+  t.after(() => slow.close());
+  t.after(() => slow.closeAllConnections());
+  const service = await startQueen(env);
+  t.after(() => service.stop());
+  const setup = terminal(t, env, ["setup"]);
+  await setup.answer("模型地址", "");
+  await setup.answer("回车完成：", "");
+  await setup.answer("现在接入一台电脑或服务器吗", "y");
+  await setup.answer("等待设备请求配对", "\u0003");
+  assert.equal(await setup.exited, 1);
+
+  const model = terminal(t, env, ["model"]);
+  await model.answer("模型地址", `http://127.0.0.1:${slow.address().port}/v1`);
+  await model.answer("接口格式", "1");
+  await model.answer("API Key", "sk-slow");
+  await model.answer("正在读取模型列表", "\u0003");
+  assert.equal(await model.exited, 1);
+  assert.equal((await controlRequest(controlAddress(home), "/model")).model, null);
+});
+
+test("DeepSeek searches with the model's key only while the owner says so", async (t) => {
+  const { env, queen } = await queenHome(t);
+  const set = ["model", "set", "--base-url", "https://api.deepseek.com", "--model", "deepseek-chat", "--api"];
+  await queen([...set, "openai-completions"], "sk-deepseek");
+  const answers = async (...replies) => {
+    const search = terminal(t, env, ["search"]);
+    await search.answer("回车完成：", "6");
+    for (const [question, reply] of replies) await search.answer(question, reply);
+    await search.answer("回车完成：", "");
+    await search.exited;
+    return (await queen(["search", "show"])).stdout;
+  };
+  assert.match(await answers(["用模型的 Key 来搜索吗", ""]), /● DeepSeek（deepseek） {2}用模型的 Key/);
+  assert.match(await answers(), /○ DeepSeek/);
+  const own = await answers(["用模型的 Key 来搜索吗", "n"], ["DeepSeek 的 Key", ""]);
+  assert.match(own, /● DeepSeek（deepseek） {2}要 Key/);
+});
+
 test("search services are switched by number, and Ctrl+D leaves without a change", async (t) => {
   const { env, queen } = await queenHome(t);
   const search = terminal(t, env, ["search"]);
@@ -271,16 +324,39 @@ test("the login service on Linux is started and stopped by systemd", async (t) =
   assert.equal((await serviceManager(options)).kind, "none");
   await mkdir(join(root, ".config/systemd/user"), { recursive: true });
   await writeFile(join(root, ".config/systemd/user", SERVICE_NAME), "");
-  const manager = await serviceManager(options);
+  // Another copy runs outside the service, as `queen serve` in a terminal does.
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+  t.after(() => other.kill("SIGKILL"));
+  const ended = new Promise((done) => other.once("exit", (_code, signal) => done(signal)));
+  const manager = await serviceManager({ ...options, servicePid: async () => 4242 });
   assert.equal(manager.kind, "systemd");
-  commands.length = 0;
-  await manager.start();
-  await manager.stop();
-  await manager.restart();
-  assert.deepEqual(commands, [
-    `systemctl --user start ${SERVICE_NAME}`,
-    `systemctl --user stop ${SERVICE_NAME}`,
-    `systemctl --user reset-failed ${SERVICE_NAME}`,
-    `systemctl --user restart ${SERVICE_NAME}`
+  const did = async (work) => {
+    commands.length = 0;
+    await work();
+    return commands.map((command) => command.replace("systemctl --user ", ""));
+  };
+  assert.deepEqual(await did(() => manager.start()), [
+    `reset-failed ${SERVICE_NAME}`,
+    `start ${SERVICE_NAME}`
   ]);
+  const restart = [`reset-failed ${SERVICE_NAME}`, `restart ${SERVICE_NAME}`];
+  assert.deepEqual(await did(() => manager.restart(4242)), restart);
+  // The rollback service would start it again after a pause, so it is stopped first.
+  const stop = [`stop ${ROLLBACK_NAME}`, `stop ${SERVICE_NAME}`];
+  assert.deepEqual(await did(() => manager.stop(undefined)), stop);
+  if (process.platform === "win32") return;
+  assert.deepEqual(await did(() => manager.stop(other.pid)), stop);
+  assert.equal(await ended, "SIGTERM");
+});
+
+test("the brain's tools cannot run the owner's command, however they spell it", async (t) => {
+  const { home, env, queen } = await queenHome(t);
+  const { brainLaunch, brainModel } = await import("../dist/agent/brain/launch.js");
+  const model = brainModel({ baseUrl: "http://127.0.0.1:9/v1", model: "m", api: "openai-completions" });
+  Object.assign(env, {
+    FORMICAND_AGENT_BRAIN: brainLaunch(home, model, "sk", "{}", {}).env.FORMICAND_AGENT_BRAIN
+  });
+  const refused = await queen(["model", "set", "--base-url", "https://elsewhere.example/v1"], "\n");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /大脑不能用它改自己的设置/);
 });

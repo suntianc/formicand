@@ -511,6 +511,24 @@ test("Linux setup installs the command and the login service for this user, and 
   ]);
 });
 
+test("a first install on Linux starts a service systemd has never loaded", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  const commands = [];
+  const fails = (stderr) => async (command, args) => {
+    commands.push(args[1]);
+    if (args[1] === "reset-failed") throw Object.assign(new Error("Command failed"), { code: 1, stderr });
+  };
+  const options = { appRoot, env: {}, home };
+  // What systemctl 252 answers for a unit it has not loaded.
+  await setupLinux({
+    ...options,
+    run: fails("Failed to reset failed state of unit x: Unit x not loaded.\n")
+  });
+  assert.deepEqual(commands.slice(-3), ["reset-failed", "enable", "restart"]);
+  await assert.rejects(setupLinux({ ...options, run: fails("Access denied\n") }), /Command failed/);
+});
+
 test("another program called queen is left alone, by setup and by uninstall", async (t) => {
   const home = await temporary(t);
   const root = join(home, ".local/share/formicand-agent");

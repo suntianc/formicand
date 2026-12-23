@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
@@ -20,9 +19,10 @@ import { setupCommand } from "./commands/setup.js";
 import { updateCommand } from "./commands/update.js";
 import { USAGE } from "./commands/usage.js";
 import { AgentAlreadyRunningError } from "./control.js";
-import { dropInheritedSettings } from "./environment.js";
+import { catalogCopy, dropInheritedSettings, startedByBrain } from "./environment.js";
 import { rollbackLinux, uninstallLinux } from "./linux-install.js";
 import { startAgentService } from "./service.js";
+import { PromptClosedError } from "./terminal.js";
 
 async function version(): Promise<string> {
   const pkg = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as {
@@ -31,18 +31,13 @@ async function version(): Promise<string> {
   return pkg.version;
 }
 
-/** The model catalog's daily copy lives in this application's own data home. */
-function useOwnCatalog(home: string) {
-  process.env.FORMICAND_MODEL_CATALOG_CACHE = join(home, "models-dev.json");
-  // Another catalog address, or none for offline hosts and tests.
-  const catalog = process.env.FORMICAND_AGENT_MODEL_CATALOG_URL;
-  if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;
-}
-
 async function serve(home: string, args: string[]) {
   const browserHost = args.includes("--browser-host");
   if (args.some((arg) => arg !== "--browser-host")) throw new RequestInputError(USAGE);
-  useOwnCatalog(home);
+  process.env.FORMICAND_MODEL_CATALOG_CACHE = catalogCopy(home);
+  // Another catalog address, or none for offline hosts and tests.
+  const catalog = process.env.FORMICAND_AGENT_MODEL_CATALOG_URL;
+  if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;
   let stopping = false;
   // An update put in place ends the service with the status its supervisor acts on.
   const stop = (code = 0) => {
@@ -120,6 +115,10 @@ const COMMANDS: Record<string, (ctx: CommandContext, args: string[]) => Promise<
 };
 
 async function main(args: string[]) {
+  if (startedByBrain(process.env))
+    throw new RequestInputError(
+      "queen 是给主人用的命令，大脑不能用它改自己的设置、配对设备或启停服务。要改什么请告诉主人，由主人来改。"
+    );
   const home = agentHome(process.env);
   const [command = "", ...rest] = args;
   if (command === "serve") await serve(home, rest);
@@ -130,7 +129,6 @@ async function main(args: string[]) {
   else if (Object.hasOwn(COMMANDS, command)) {
     const ctx = new CommandContext(home);
     try {
-      useOwnCatalog(home);
       await COMMANDS[command](ctx, rest);
     } finally {
       ctx.close();
@@ -151,5 +149,7 @@ main(process.argv.slice(2)).catch((error: unknown) => {
   )
     console.error(error.message);
   else console.error(error);
+  // What the owner turned away from may still be under way.
+  if (error instanceof PromptClosedError) process.exit(1);
   process.exitCode = 1;
 });

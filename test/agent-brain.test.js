@@ -1066,15 +1066,6 @@ test(
       /\.\.\/sessions\/x\.jsonl is the personal Agent's own data/
     );
     assert.match(refused("bash", { command: "formicand-agent model set" }), /own data/);
-    for (const command of [
-      "queen model set",
-      "cd /tmp && queen profile clear",
-      "echo k | ~/.local/bin/queen search key tavily",
-      "FORMICAND_AGENT_HOME=/x queen config",
-      "true\nqueen stop"
-    ])
-      assert.match(refused("bash", { command }), /queen is the personal Agent's own data/, command);
-    assert.equal(refused("bash", { command: "grep queen notes.md && cat queen.md" }), undefined);
     assert.match(refused("bash", { command: "killall node" }), /killall stops every process/);
     assert.equal(refused("write", { path: "notes/today.md", content: "x" }), undefined);
     assert.equal(refused("write", { path: join(work, "a.txt"), content: "x" }), undefined);

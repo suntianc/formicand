@@ -14,13 +14,22 @@ async function editorCommand(env: NodeJS.ProcessEnv): Promise<string> {
   throw new RequestInputError("没有找到文本编辑器，请设置环境变量 EDITOR，或改用 --file 从文件读入");
 }
 
-/** Let the owner edit a text in their editor; what they saved. Only this user can read it meanwhile. */
-export async function editText(text: string, env: NodeJS.ProcessEnv): Promise<string> {
+/**
+ * Let the owner edit a text in their editor and save what they wrote; false
+ * when they changed nothing. Only this user can read the file meanwhile, and
+ * it stays, with its place told, when what is in it cannot be saved.
+ */
+export async function editText(
+  before: string,
+  env: NodeJS.ProcessEnv,
+  save: (text: string) => Promise<void>
+): Promise<boolean> {
   const editor = await editorCommand(env);
   const folder = await mkdtemp(join(tmpdir(), "queen-"));
   const file = join(folder, "queen.md");
+  let keep = false;
   try {
-    await writeFile(file, text, { mode: 0o600 });
+    await writeFile(file, before, { mode: 0o600 });
     await new Promise<void>((resolve, reject) => {
       // The setting may hold arguments, as in "code --wait", so a shell reads it.
       const child = spawn(`${editor} "${file}"`, { shell: true, stdio: "inherit", env });
@@ -30,8 +39,18 @@ export async function editText(text: string, env: NodeJS.ProcessEnv): Promise<st
         else reject(new RequestInputError(`编辑器没有正常退出（${editor}），没有改动`));
       });
     });
-    return await readFile(file, "utf8");
+    const after = (await readFile(file, "utf8")).trim();
+    if (after === before.trim()) return false;
+    keep = true;
+    try {
+      await save(after);
+    } catch (error) {
+      if (!(error instanceof RequestInputError)) throw error;
+      throw new RequestInputError(`${error.message}。没有保存，你写的内容留在 ${file}`);
+    }
+    keep = false;
+    return true;
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    if (!keep) await rm(folder, { recursive: true, force: true });
   }
 }

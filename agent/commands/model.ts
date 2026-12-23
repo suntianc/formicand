@@ -117,13 +117,14 @@ export async function askModel(ctx: CommandContext, skippable = false): Promise<
     const connection = { baseUrl, api: draft.api, ...(apiKey ? { apiKey } : {}) };
     try {
       print("正在读取模型列表…");
-      const { models } = await ctx.settings<{ models: ListedModel[] }>("/model/list", "POST", connection);
+      const { models } = await ctx.whileHere(
+        ctx.settings<{ models: ListedModel[] }>("/model/list", "POST", connection)
+      );
       draft.model = await askName(prompt, print, models, draft.model);
       print("正在试连…");
-      const { durationMs } = await ctx.settings<{ durationMs: number }>("/model/test", "POST", {
-        ...connection,
-        model: draft.model
-      });
+      const { durationMs } = await ctx.whileHere(
+        ctx.settings<{ durationMs: number }>("/model/test", "POST", { ...connection, model: draft.model })
+      );
       print(`连接正常（${String(durationMs)} 毫秒）。`);
     } catch (error) {
       if (!(error instanceof RequestInputError) || prompt.left) throw error;

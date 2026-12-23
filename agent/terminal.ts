@@ -128,6 +128,21 @@ export class Prompter {
     return said.trim() || (options.fallback ?? "");
   }
 
+  /** Waits for work between two questions; leaving meanwhile stops the wait as it would a question. */
+  async during<T>(work: Promise<T>): Promise<T> {
+    let leave = () => {};
+    const left = new Promise<never>((_resolve, reject) => {
+      leave = () => reject(new PromptClosedError("已取消"));
+      if (this.closed) leave();
+      else this.lines.once("close", leave);
+    });
+    try {
+      return await Promise.race([work, left]);
+    } finally {
+      this.lines.off("close", leave);
+    }
+  }
+
   /** The owner has gone, so nothing more can be asked. */
   get left(): boolean {
     return this.closed;

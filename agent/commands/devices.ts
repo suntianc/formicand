@@ -35,7 +35,7 @@ export async function pairDevice(ctx: CommandContext, wait: boolean) {
   let asking: PairingRequest | null = null;
   while (!asking) {
     if (Date.now() >= expires) throw new RequestInputError("配对码已过期，没有设备来请求");
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await ctx.whileHere(new Promise((resolve) => setTimeout(resolve, POLL_MS)));
     asking = (await ctx.request<DeviceList>("/devices")).request;
   }
   const allow = await ctx.prompt.yes(

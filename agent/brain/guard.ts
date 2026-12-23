@@ -25,13 +25,10 @@ import { skillsDirectory } from "./installed.js";
  * - the home spelled absolute or through `~` and `$HOME`;
  * - a `..` path that climbs from the working folder into the home;
  * - this application's name, which is the default home's folder name, the
- *   keychain service and the old name of the command that changes its settings;
- * - a shell line that runs that command, `queen`. The word alone is the
- *   owner's to use, in a file name or a search.
+ *   keychain service and the old name of the command that changes its settings. Under its name now, `queen`, the command itself refuses to run for the
+ *   brain, however the shell came to it (agent/environment.ts).
  */
 const OWN_NAME = "formicand-agent";
-const OWN_COMMAND =
-  /(?:^|[;&|(`\n]|\$\()\s*(?:\w+=\S*\s+)*(?:(?:sudo|exec|nohup|command|env)\s+(?:-\S+\s+)*)?(?:\S*[\\/])?(queen)(?:\.cmd)?(?=\s|$)/;
 
 const RELATIVE_CLIMB = /(?:^|[\s'"`=:;|&<>()])(\.\.(?:[\\/][^\s'"`;|&<>()]*)?)/g;
 
@@ -71,8 +68,5 @@ export function brainToolRefusal(
       if (!allowed(resolve(work, match[1]))) return ownDataReason(match[1], work);
     if ((sep === "\\" ? rest.toLowerCase() : rest).includes(OWN_NAME)) return ownDataReason(OWN_NAME, work);
   }
-  const command =
-    toolName === "bash" || toolName === "powershell" ? (input as { command?: unknown }).command : undefined;
-  if (typeof command === "string" && OWN_COMMAND.test(command)) return ownDataReason("queen", work);
   return processKillRefusal(toolName, input)?.reason;
 }

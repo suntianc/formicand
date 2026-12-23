@@ -31,9 +31,10 @@ export async function profileCommand(ctx: CommandContext, args: string[]) {
     ctx.print(instructions || "还没有写个性化说明，运行 queen profile edit");
   } else if (action === "edit" && option === undefined) {
     const { instructions } = await ctx.settings<AgentProfile>("/profile");
-    const edited = (await editText(instructions ? `${instructions}\n` : "", ctx.env)).trim();
-    if (edited === instructions) ctx.print("没有改动。");
-    else await save(ctx, edited);
+    const changed = await editText(instructions ? `${instructions}\n` : "", ctx.env, (text) =>
+      save(ctx, text)
+    );
+    if (!changed) ctx.print("没有改动。");
   } else if (action === "set" && option === "--file" && path !== undefined && !extra.length)
     await save(ctx, await fileText(path));
   else if (action === "clear" && option === undefined) await save(ctx, "");

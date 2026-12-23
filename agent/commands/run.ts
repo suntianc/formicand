@@ -26,8 +26,13 @@ export async function runningService(ctx: CommandContext): Promise<AgentStatus |
 export async function settled(ctx: CommandContext, up: boolean, not?: number): Promise<boolean> {
   const deadline = Date.now() + SETTLE_MS;
   for (;;) {
-    const service = await runningService(ctx);
-    if (up ? service && service.pid !== not : !service) return true;
+    const service = await runningService(ctx).catch((error: unknown) => {
+      // A service that is closing cuts the connections it has.
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ECONNRESET" || code === "EPIPE") return "closing" as const;
+      throw error;
+    });
+    if (service !== "closing" && (up ? service && service.pid !== not : !service)) return true;
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }

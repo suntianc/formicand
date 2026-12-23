@@ -225,6 +225,19 @@ export async function userSystemd(run: Run): Promise<boolean> {
 }
 
 /**
+ * Lets systemd start the service however often it failed or was started just
+ * before. A unit it has not loaded yet, as on a first install, has nothing to
+ * forget, which systemctl reports as an error.
+ */
+export async function forgetFailures(run: Run): Promise<void> {
+  try {
+    await run("systemctl", ["--user", "reset-failed", SERVICE_NAME]);
+  } catch (error) {
+    if (!(error as { stderr?: string }).stderr?.includes("not loaded")) throw error;
+  }
+}
+
+/**
  * Makes the version this program runs from the installed one: `current`,
  * the command, the user services (the service started, or restarted onto
  * this version), and drops all but this and the version it replaces.
@@ -259,7 +272,7 @@ export async function setupLinux(options: {
   const service = await userSystemd(run);
   if (service) {
     await run("systemctl", ["--user", "daemon-reload"]);
-    await run("systemctl", ["--user", "reset-failed", SERVICE_NAME]);
+    await forgetFailures(run);
     await run("systemctl", ["--user", "enable", SERVICE_NAME]);
     await run("systemctl", ["--user", "restart", SERVICE_NAME]);
   }
@@ -287,7 +300,7 @@ export async function rollbackLinux(options: { appRoot: string; run?: Run }): Pr
   // Already on this version (an update stopped between its two links): only the service needs starting.
   await rm(join(installed.root, PREVIOUS), { force: true });
   await rm(join(installed.root, TRIAL), { force: true });
-  await run("systemctl", ["--user", "reset-failed", SERVICE_NAME]);
+  await forgetFailures(run);
   await run("systemctl", ["--user", "start", SERVICE_NAME]);
   return back ? failed : undefined;
 }
