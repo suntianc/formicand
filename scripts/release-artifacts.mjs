@@ -89,9 +89,13 @@ const agentPackages = {
 };
 
 /** What the install commands and the updates of what they install download: the server edition and Queen. */
-const commandSystems = ["linux-x64", "linux-arm64", "mac-arm64"];
+const commandSystems = ["linux-x64", "linux-arm64", "mac-arm64", "win-x64"];
+/** The Windows packages hold a program that is not Authenticode-signed yet, so only a prerelease carries them. */
+const systemsFor = (prerelease) => commandSystems.filter((system) => prerelease || !system.startsWith("win"));
 const commandPackages = (version, system) =>
-  ["formicand-server", "formicand-agent"].map((product) => `${product}-${version}-${system}.tar.gz`);
+  ["formicand-server", "formicand-agent"].map(
+    (product) => `${product}-${version}-${system}.${system.startsWith("win") ? "zip" : "tar.gz"}`
+  );
 const commandReceipt = (version, system) => `formicand-packages-${version}-${system}.build.json`;
 
 /** Copies this machine's packages for the install commands, with a receipt of the commit they came from. */
@@ -101,9 +105,15 @@ export async function stageCommandPackages({
   platform = process.platform,
   arch = process.arch
 } = {}) {
-  const system = `${platform === "darwin" ? "mac" : platform}-${arch}`;
+  const system = `${{ darwin: "mac", win32: "win" }[platform] ?? platform}-${arch}`;
   if (!commandSystems.includes(system)) throw new Error("No install command packages for " + system);
-  const { version, commit } = await validateRelease(root, tag);
+  const { version, commit, prerelease } = await validateRelease(root, tag);
+  if (!systemsFor(prerelease).includes(system)) {
+    console.warn(
+      "The install command's Windows packages are not signed yet; this stable release leaves them out"
+    );
+    return undefined;
+  }
   const built = join(root, ".tmp", "release");
   const directory = join(root, "release");
   await mkdir(directory, { recursive: true });
@@ -120,9 +130,9 @@ export async function stageCommandPackages({
 }
 
 /** The packages for the install commands in the release folder, checked against their receipts. */
-async function commandArtifacts(directory, { tag, version, commit }, required) {
+async function commandArtifacts(directory, { tag, version, commit, prerelease }, required) {
   const artifacts = [];
-  for (const system of commandSystems) {
+  for (const system of systemsFor(prerelease)) {
     const receiptName = commandReceipt(version, system);
     if (!required && !(await exists(join(directory, receiptName)))) continue;
     const receipt = await fingerprint(directory, receiptName);
@@ -719,7 +729,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     if (process.argv[2] === "--stage-desktop") {
       console.log("Staged native installer: " + (await stageDesktopInstaller()));
     } else if (process.argv[2] === "--stage-packages") {
-      console.log("Staged install command packages: " + (await stageCommandPackages()));
+      const receipt = await stageCommandPackages();
+      if (receipt) console.log("Staged install command packages: " + receipt);
     } else {
       const result = await writeReleaseArtifacts({
         repository: process.env.GITHUB_REPOSITORY,

@@ -88,10 +88,16 @@ Queen 是独立于项目的常驻个人助手。想在多台电脑继续同一�
 
 ## 用命令安装与命令行
 
-没有桌面的 Linux 和 Apple 芯片的 Mac 上，以日常使用的用户执行官方安装脚本，无需 root。它会安装并注册登录后自动启动的后台服务。装了 `Formicand Queen.app` 的 Mac 不用它，App 自带的命令在 `~/.local/bin/queen`。
+没有桌面的 Linux、Apple 芯片的 Mac 和 Windows x64 上，以日常使用的用户执行官方安装脚本，无需 root 或管理员。它会安装并注册登录后自动启动的后台服务。装了 `Formicand Queen.app` 或 Windows 安装程序的电脑不用它，它们自带 `queen` 命令，Mac 上在 `~/.local/bin/queen`。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
+```
+
+Windows 在 PowerShell 里运行：
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
 ```
 
 装好后脚本接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。没有 systemd 用户服务时手动运行 `queen serve`，保持该进程运行。手动方式不支持自动静默更新，升级需重跑安装脚本。

@@ -190,6 +190,7 @@ export function systemd({
       await rm(unit, { force: true });
       await rm(rollbackFile, { force: true });
       if (managed) await systemctl("daemon-reload");
+      return undefined;
     },
     logs: (lines, follow) => ({
       command: "journalctl",

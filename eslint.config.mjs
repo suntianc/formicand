@@ -302,8 +302,10 @@ export default [
       "src/platform/**",
       "src/kit/computer/macos-driver.ts",
       "src/kit/computer/computer-platform.ts",
+      "src/kit/executable.ts",
       "src/kit/install/setup.ts",
       "src/kit/install/updater.ts",
+      "src/kit/install/versions.ts",
       "src/kit/browser/handoff-locations.ts",
       "src/kit/browser/chromium-executable.ts",
       // The personal Agent's local channel: a Unix socket, or a named pipe on Windows.

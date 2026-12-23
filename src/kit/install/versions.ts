@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { access, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, win32 } from "node:path";
 import { promisify } from "node:util";
 
 /**
@@ -39,6 +39,7 @@ export interface Product {
 
 export interface InstallPaths {
   product: Product;
+  platform?: NodeJS.Platform;
   /** Where the versions live. */
   root: string;
   /** The command on PATH. */
@@ -55,10 +56,21 @@ export const TRIAL = "trial-started";
 /** Beside `current`: what the service and the command take over from the terminal it was installed from. */
 const ENVIRONMENT = "environment.json";
 
-export function installPaths(product: Product, env: NodeJS.ProcessEnv, home: string): InstallPaths {
+export function installPaths(
+  product: Product,
+  env: NodeJS.ProcessEnv,
+  home: string,
+  platform: NodeJS.Platform = process.platform
+): InstallPaths {
+  if (platform === "win32") {
+    const root = join(env.LOCALAPPDATA || join(home, "AppData/Local"), product.id);
+    // In a folder of its own, which setup adds to PATH.
+    return { product, platform, root, command: join(root, "bin", `${product.command}.cmd`) };
+  }
   const bin = join(home, ".local/bin");
   return {
     product,
+    platform,
     root: join(env.XDG_DATA_HOME || join(home, ".local/share"), product.id),
     command: join(bin, product.command),
     ...(product.oldCommand === undefined ? {} : { oldCommand: join(bin, product.oldCommand) })
@@ -74,8 +86,12 @@ export function installedVersion(appRoot: string): { root: string; version: stri
 }
 
 /** The Node and the command line of the version a link points at. */
-export function programOf({ root, product }: Pick<InstallPaths, "root" | "product">, link = "current") {
-  return { node: join(root, link, "node/bin/node"), entry: join(root, link, "app", product.entry) };
+export function programOf(
+  { root, product, platform }: Pick<InstallPaths, "root" | "product" | "platform">,
+  link = "current"
+) {
+  const node = platform === "win32" ? "node/node.exe" : "node/bin/node";
+  return { node: join(root, link, node), entry: join(root, link, "app", product.entry) };
 }
 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -84,6 +100,16 @@ export function launcherScript({ node, entry }: { node: string; entry: string })
   return `#!/bin/sh
 exec ${shellQuote(node)} ${shellQuote(entry)} "$@"
 `;
+}
+
+/**
+ * The command on Windows. It names the program from where it is itself, as a
+ * terminal reads the file in its own encoding, which a user's name may not be
+ * in; and it is one line that ends itself, as uninstalling removes the file.
+ */
+export function commandScript({ entry }: Product, folder = "..\\current"): string {
+  const program = `%~dp0${folder}`;
+  return `@"${program}\\node\\node.exe" "${program}\\app\\${win32.normalize(entry)}" %* & exit /b\r\n`;
 }
 
 /** The text of a file, or undefined when there is none. */
@@ -131,17 +157,23 @@ async function isLauncher(path: string, { entry }: Product): Promise<boolean> {
 }
 
 /** Where the command goes: beside the versions when another program already has its place. */
-export async function commandFile({ product, root, command }: InstallPaths): Promise<string> {
+export async function commandFile({ product, platform, root, command }: InstallPaths): Promise<string> {
+  if (platform === "win32") return command;
   const free = (await readOptional(command)) === undefined || (await isLauncher(command, product));
   return free ? command : join(root, product.command);
 }
 
 export async function writeCommand(paths: InstallPaths): Promise<void> {
-  await replaceFile(await commandFile(paths), launcherScript(programOf(paths)), 0o755);
+  const script = paths.platform === "win32" ? commandScript(paths.product) : launcherScript(programOf(paths));
+  await replaceFile(await commandFile(paths), script, 0o755);
 }
 
 /** Removes the command under each of its names, unless another program has the name. */
-export async function removeCommand({ product, command, oldCommand }: InstallPaths): Promise<void> {
+export async function removeCommand({ product, platform, command, oldCommand }: InstallPaths): Promise<void> {
+  if (platform === "win32") {
+    await rm(command, { force: true });
+    return;
+  }
   for (const path of [command, oldCommand])
     if (path && (await isLauncher(path, product))) await rm(path, { force: true });
 }
@@ -156,8 +188,21 @@ export async function linkedVersion(root: string, link = "current"): Promise<str
   }
 }
 
-/** Points `current` (or another link) at a version in one rename, so a start never sees it missing. */
-export async function pointVersion(root: string, version: string, link = "current"): Promise<void> {
+/**
+ * Points `current` (or another link) at a version in one rename, so a start
+ * never sees it missing. Windows has no such rename for the kind of link a
+ * user may make there, a junction; its keeper tries again.
+ */
+export async function pointVersion(
+  { root, platform }: Pick<InstallPaths, "root" | "platform">,
+  version: string,
+  link = "current"
+): Promise<void> {
+  if (platform === "win32") {
+    await rm(join(root, link), { force: true });
+    await symlink(join(root, "versions", version), join(root, link), "junction");
+    return;
+  }
   const next = join(root, `.${link}-${String(process.pid)}`);
   await rm(next, { force: true });
   await symlink(join("versions", version), next);
@@ -165,10 +210,21 @@ export async function pointVersion(root: string, version: string, link = "curren
 }
 
 /** Removes every unpacked version except those named, and unfinished unpacks. */
-export async function pruneVersions(root: string, keep: string[]): Promise<void> {
+export async function pruneVersions(
+  { root, platform }: Pick<InstallPaths, "root" | "platform">,
+  keep: string[]
+): Promise<void> {
   const versions = join(root, "versions");
-  for (const name of await readdir(versions))
-    if (!keep.includes(name)) await rm(join(versions, name), { recursive: true, force: true });
+  for (const name of await readdir(versions)) {
+    if (keep.includes(name)) continue;
+    try {
+      await rm(join(versions, name), { recursive: true, force: true });
+    } catch (error) {
+      // Windows keeps the programs that still run from it; a later update removes the rest.
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (platform !== "win32" || !["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"].includes(code)) throw error;
+    }
+  }
 }
 
 /** The archive of a version's node/ and app/ folders for a system, or undefined where there is none. */
@@ -181,7 +237,34 @@ export function versionPackage(
   if (platform === "linux" && (arch === "x64" || arch === "arm64"))
     return `${id}-${version}-linux-${arch}.tar.gz`;
   if (platform === "darwin" && arch === "arm64") return `${id}-${version}-mac-${arch}.tar.gz`;
+  if (platform === "win32" && arch === "x64") return `${id}-${version}-win-${arch}.zip`;
   return undefined;
+}
+
+/** What unpacks a package. Windows brings a tar that reads zip archives; another on PATH may not. */
+export function extraction(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  file: string,
+  folder: string
+): [command: string, args: string[]] {
+  return platform === "win32"
+    ? [win32.join(env.SystemRoot ?? "C:\\Windows", "System32\\tar.exe"), ["-xf", file, "-C", folder]]
+    : ["tar", ["-xzf", file, "-C", folder]];
+}
+
+/** A rename that waits for a virus scanner, which on Windows holds what was just written for a moment. */
+async function settledRename(from: string, to: string) {
+  for (let tries = 0; ; tries += 1)
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (process.platform !== "win32" || tries >= 25 || !["EBUSY", "EPERM", "EACCES"].includes(code))
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
 }
 
 /** Unpacks a version beside the others, which `extract` puts in an empty folder; it appears whole or not at all. */
@@ -198,7 +281,7 @@ export async function unpack(
   const pkg = JSON.parse(await readFile(join(partial, "app/package.json"), "utf8")) as { version?: unknown };
   if (pkg.version !== version) throw new Error("更新包里的版本不对");
   await rm(join(versions, version), { recursive: true, force: true });
-  await rename(partial, join(versions, version));
+  await settledRename(partial, join(versions, version));
 }
 
 /**
@@ -207,11 +290,15 @@ export async function unpack(
  * terminals would not know of.
  */
 export async function keepEnvironment(
-  { root, product: { homeVariable } }: Pick<InstallPaths, "root" | "product">,
+  { root, platform, product: { homeVariable } }: InstallPaths,
   env: NodeJS.ProcessEnv
 ): Promise<void> {
   const home = env[homeVariable];
-  const kept = { PATH: env.PATH, [homeVariable]: home ? resolve(home) : undefined };
+  const kept = {
+    // What Windows starts at login has all of it.
+    PATH: platform === "win32" ? undefined : env.PATH,
+    [homeVariable]: home ? resolve(home) : undefined
+  };
   await replaceFile(join(root, ENVIRONMENT), `${JSON.stringify(kept, null, 2)}\n`, 0o644);
 }
 
@@ -234,6 +321,19 @@ export async function searchPath(root: string, env: NodeJS.ProcessEnv): Promise<
   if (!kept) return env.PATH;
   return [...new Set([...kept.split(":"), ...(env.PATH ?? "").split(":")])].filter(Boolean).join(":");
 }
+
+/** Starts a program that goes on after this one, and resolves once it runs. */
+export type Launch = (command: string, args: string[]) => Promise<void>;
+
+export const launchDetached: Launch = (command, args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+    child.once("error", reject);
+  });
 
 export type Exec = (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 

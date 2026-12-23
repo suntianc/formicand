@@ -136,6 +136,7 @@ test("only a copy its supervisor brings back replaces itself", async (t) => {
   assert.equal(found.kind, "versions");
   assert.deepEqual(found.paths, {
     product: QUEEN,
+    platform: "linux",
     root,
     command: "/srv/owner/.local/bin/queen",
     oldCommand: "/srv/owner/.local/bin/formicand-agent"

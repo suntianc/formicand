@@ -5,6 +5,7 @@ import { RequestInputError } from "../request-input-error.js";
 import { endProgramsIn, supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
   commandFile,
+  commandScript,
   type Exec,
   exists,
   installedVersion,
@@ -24,6 +25,7 @@ import {
   TRIAL,
   writeCommand
 } from "./versions.js";
+import { pathScript, powershell, removeAfterExit } from "./windows.js";
 
 /** Where and how a product is installed for a user of this system. */
 export interface InstallTarget {
@@ -33,14 +35,16 @@ export interface InstallTarget {
   platform?: NodeJS.Platform;
   exec?: Exec;
   cgroup?: SupervisorOptions["cgroup"];
+  launch?: SupervisorOptions["launch"];
+  end?: SupervisorOptions["end"];
 }
 
 /** The product's install that an app folder belongs to, and what runs its service. */
 export function installOf(target: InstallTarget, appRoot: string) {
-  const { product, env, home, platform = process.platform, exec = runCommand, cgroup } = target;
+  const { product, env, home, platform = process.platform, exec = runCommand, cgroup, launch, end } = target;
   const root = installedVersion(appRoot)?.root;
-  const paths: InstallPaths = { ...installPaths(product, env, home), ...(root ? { root } : {}) };
-  return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup }) };
+  const paths: InstallPaths = { ...installPaths(product, env, home, platform), ...(root ? { root } : {}) };
+  return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup, launch, end }) };
 }
 
 /** Where this product's edition with a window is installed on this system. */
@@ -55,13 +59,24 @@ async function installedApp(target: InstallTarget): Promise<string | undefined> 
 }
 
 /**
- * The Mac App brings the same command: once it is where Apps belong, each start points ~/.local/bin at the App's own program, unless
- * another program has the name. Returns the file when it was written.
+ * The edition with a window brings the same command. Each start of the Mac App
+ * that is where Apps belong points ~/.local/bin at its own program, unless
+ * another program has the name; what the Windows setup program installed has
+ * the command in a folder beside it, added to PATH. Returns the file when it
+ * was written.
  */
 export async function writeAppCommand(
   target: InstallTarget & { appRoot: string }
 ): Promise<string | undefined> {
-  const { product, env, home, appRoot } = target;
+  const { product, env, home, appRoot, platform = process.platform, exec = runCommand } = target;
+  if (platform === "win32") {
+    const root = dirname(appRoot);
+    if (!(await exists(join(root, win32.basename(product.app.windows))))) return undefined;
+    const file = join(root, "bin", `${product.command}.cmd`);
+    if (!(await replaceFile(file, commandScript(product, ".."), 0o755))) return undefined;
+    await powershell(exec, pathScript(dirname(file), true));
+    return file;
+  }
   const app = appPlaces(target).find((place) => appRoot === join(place, "Contents/Resources/app"));
   if (app === undefined) return undefined;
   const paths = installPaths(product, env, home);
@@ -124,20 +139,28 @@ export async function setupInstall(
   const installed = await versionToInstall(target);
   const { paths, supervisor } = installOf(target, target.appRoot);
   const previous = await linkedVersion(paths.root);
-  await pointVersion(paths.root, installed.version);
+  await pointVersion(paths, installed.version);
   // An install by hand settles any update in progress.
   for (const name of [PREVIOUS, ROLLED_BACK, TRIAL]) await rm(join(paths.root, name), { force: true });
   await pruneVersions(
-    paths.root,
+    paths,
     [installed.version, previous].filter((name): name is string => name !== undefined)
   );
   await writeCommand(paths);
+  // What Windows starts at login has the whole PATH, which the command joins.
+  if (paths.platform === "win32")
+    await powershell(target.exec ?? runCommand, pathScript(dirname(paths.command), true));
   await keepEnvironment(paths, target.env);
   const runs = supervisor && (await supervisor.available()) ? supervisor : undefined;
   await runs?.write();
   await runs?.enable(target.pid);
   const command = await commandFile(paths);
-  const onPath = (await findExecutable(paths.product.command, target.env)) === command;
+  // Setup has just added its folder on Windows; the install script does so for the terminal it runs in.
+  const env =
+    paths.platform === "win32"
+      ? { PATH: `${target.env.PATH ?? target.env.Path ?? ""};${dirname(command)}` }
+      : target.env;
+  const onPath = (await findExecutable(paths.product.command, env)) === command;
   return { version: installed.version, paths, supervisor: runs, command, onPath };
 }
 
@@ -194,7 +217,7 @@ export async function rollBack(target: InstallTarget & { appRoot: string }): Pro
   const back = failed !== undefined && failed !== installed.version;
   if (back) {
     await writeFile(join(installed.root, ROLLED_BACK), `${failed}\n`);
-    await pointVersion(installed.root, installed.version);
+    await pointVersion({ ...target, root: installed.root }, installed.version);
   }
   // Already on this version (an update stopped between its two links): only the service needs starting.
   await rm(join(installed.root, PREVIOUS), { force: true });
@@ -206,14 +229,21 @@ export async function rollBack(target: InstallTarget & { appRoot: string }): Pro
 /**
  * Stops and removes the service, the command and every version; the data home
  * stays. What was started by hand, and what a service leaves at work, ends as
- * well, as its program is about to go.
+ * well, as its program is about to go. Returns where they were, and what only
+ * the owner can delete.
  */
-export async function uninstall(target: InstallTarget & { appRoot: string }): Promise<InstallPaths> {
+export async function uninstall(
+  target: InstallTarget & { appRoot: string }
+): Promise<{ root: string; left?: string }> {
   const { paths, supervisor } = installOf(target, target.appRoot);
-  await supervisor?.remove();
+  const left = await supervisor?.remove();
   await endProgramsIn(paths.root, target.exec ?? runCommand, target.platform ?? process.platform);
   await removeCommand(paths);
+  if (paths.platform === "win32") {
+    await powershell(target.exec ?? runCommand, pathScript(dirname(paths.command), false));
+    await removeAfterExit(paths.root, target.launch);
+  }
   // An update that was being unpacked may still write here for a moment.
-  await rm(paths.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  return paths;
+  else await rm(paths.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  return { root: paths.root, ...(left ? { left } : {}) };
 }

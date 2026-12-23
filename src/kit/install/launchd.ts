@@ -161,6 +161,7 @@ export function launchd({ paths, env, home, exec }: SupervisorOptions): Supervis
     async remove() {
       await unload();
       await rm(plist, { force: true });
+      return undefined;
     },
     logs: () => ({ file: join(paths.root, LOG) }),
     async unattended() {

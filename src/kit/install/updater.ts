@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -24,8 +23,11 @@ import type { Supervisor } from "./supervisor.js";
 import {
   type Exec,
   exists,
+  extraction,
   installedVersion,
   type InstallPaths,
+  type Launch,
+  launchDetached,
   pointVersion,
   PREVIOUS,
   type Product,
@@ -347,7 +349,7 @@ export interface UpdaterOptions {
   /** Ends the service with this exit status; its supervisor takes over from there. */
   restart: (code: number) => void;
   /** Starts a program detached and resolves once it is running; replaced in tests. */
-  launch?: (command: string, args: string[]) => Promise<void>;
+  launch?: Launch;
   /** How long a new version runs before the one it replaced may go. */
   confirmMs?: number;
 }
@@ -367,17 +369,6 @@ async function sha256File(path: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
   return hash.digest("hex");
-}
-
-function launchDetached(command: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
-    child.once("error", reject);
-  });
 }
 
 /** Updates for this service; "change" carries the status each time it moves, for the devices following it. */
@@ -401,7 +392,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
   private readonly arch: string;
   private readonly fetch: typeof fetch;
   private readonly exec: Exec;
-  private readonly launch: (command: string, args: string[]) => Promise<void>;
+  private readonly launch: Launch;
   private readonly releasesUrl: string;
   private closed = false;
   private progressSaidAt = 0;
@@ -531,7 +522,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       // Unfinished unpacks only; the version this one replaced stays for going back.
       const versions = await readdir(join(installation.paths.root, "versions"));
       await pruneVersions(
-        installation.paths.root,
+        installation.paths,
         versions.filter((name) => !name.startsWith("."))
       );
     } else if (installation.kind === "mac") {
@@ -848,17 +839,19 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     const installation = this.options.installation;
     if (installation.kind === "versions") {
       const root = installation.paths.root;
-      await unpack(root, version, (folder) => this.exec("tar", ["-xzf", file, "-C", folder]));
+      await unpack(root, version, (folder) =>
+        this.exec(...extraction(this.platform, process.env, file, folder))
+      );
       const { node, entry } = programOf(installation.paths, join("versions", version));
       await this.selfCheck(node, entry, version);
       const running = basename(await readlink(join(root, "current")));
       await this.recordAttempt(version);
       // The way back if the new version keeps failing to start; see versions.ts.
       await rm(join(root, TRIAL), { force: true });
-      await pointVersion(root, running, PREVIOUS);
-      await pointVersion(root, version);
+      await pointVersion(installation.paths, running, PREVIOUS);
+      await pointVersion(installation.paths, version);
       // The new version and the one it replaces; older ones go.
-      await pruneVersions(root, [version, running]);
+      await pruneVersions(installation.paths, [version, running]);
       await rm(file, { force: true });
       console.log(`[update] 已换上 ${version}，服务重启`);
       this.options.restart(0);

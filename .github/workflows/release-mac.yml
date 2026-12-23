@@ -66,12 +66,19 @@ jobs:
         env:
           # Without a Windows certificate a prerelease (any version before 1.0) ships unsigned; a stable tag still fails.
           FORMICAND_WINDOWS_UNSIGNED: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK == '' && '1' || '0' }}
+      # What the install commands download on Windows; command-packages builds the ones for Linux.
+      - if: runner.os == 'Windows'
+        run: npm run server:package
+      - if: runner.os == 'Windows'
+        run: node scripts/release-artifacts.mjs --stage-packages
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-installer-${{ matrix.target }}
           path: |
             release/Formicand-*
             release/formicand-agent-*
+            release/formicand-server-*
+            release/formicand-packages-*
             release/latest*.yml
           if-no-files-found: error
   # What the install commands download: the server edition and Queen, each built on the system it is for.

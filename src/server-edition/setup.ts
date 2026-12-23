@@ -52,7 +52,7 @@ async function missingTools(ctx: ServerCommandContext, env: NodeJS.ProcessEnv) {
 }
 
 /** The desktop app's backend keeps running when the app closes, and so does the one of an app that was deleted. */
-async function endDesktopBackend(ctx: ServerCommandContext) {
+async function endDesktopBackend(ctx: ServerCommandContext, { end = endProcess }: ServerInstall) {
   const desktop = await desktopBackend(ctx);
   if (!desktop) return;
   const where = `进程 ${String(desktop.pid)}`;
@@ -64,7 +64,8 @@ async function endDesktopBackend(ctx: ServerCommandContext) {
     throw new RequestInputError(
       `删掉的桌面版 Formicand 还有任务在后台进行（${where}），等它做完再运行一次安装命令`
     );
-  if (!(await endProcess(desktop.pid)))
+  await end(desktop.pid);
+  if (await answeringBackend(ctx.home))
     throw new RequestInputError(`没能停下删掉的桌面版 Formicand 留下的后台（${where}）`);
   ctx.print("已停下删掉的桌面版 Formicand 留下的后台。");
 }
@@ -72,7 +73,7 @@ async function endDesktopBackend(ctx: ServerCommandContext) {
 /** Run by the install script: put this version in place, then pair with Queen the first time. */
 export async function setupCommand(ctx: ServerCommandContext, install: ServerInstall) {
   await versionToInstall(install);
-  await endDesktopBackend(ctx);
+  await endDesktopBackend(ctx, install);
   const before = await answeringBackend(ctx.home);
   const { command, service } = await installHere({ ...install, pid: before?.pid }, ctx.print);
   await missingTools(ctx, install.env);

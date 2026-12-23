@@ -125,9 +125,11 @@ async function stageEveryCommandPackage(f) {
   for (const [platform, arch, system] of [
     ["linux", "x64", "linux-x64"],
     ["linux", "arm64", "linux-arm64"],
-    ["darwin", "arm64", "mac-arm64"]
+    ["darwin", "arm64", "mac-arm64"],
+    ["win32", "x64", "win-x64"]
   ]) {
-    const names = ["server", "agent"].map((kind) => `formicand-${kind}-${version}-${system}.tar.gz`);
+    const end = platform === "win32" ? "zip" : "tar.gz";
+    const names = ["server", "agent"].map((kind) => `formicand-${kind}-${version}-${system}.${end}`);
     for (const [index, name] of names.entries()) {
       // Both or none leave a machine.
       if (index) await assert.rejects(stageCommandPackages({ ...f.options, platform, arch }), /ENOENT/);
@@ -830,6 +832,8 @@ test("a stable release leaves the Agent's unsigned Windows setup programs out an
   const receipt = join(f.root, "release", installer + ".build.json");
   const record = JSON.parse(await readFile(receipt, "utf8"));
   assert.equal(record.agentFiles, undefined);
+  // The install command's packages hold an unsigned program too.
+  assert.equal(await stageCommandPackages({ ...f.options, platform: "win32", arch: "x64" }), undefined);
   const manifest = await writeReleaseArtifacts(f.options);
   assert.ok(!manifest.artifacts.some(({ name }) => name.endsWith("setup.exe")));
   const notes = await readFile(manifest.notesPath, "utf8");

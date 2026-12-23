@@ -59,20 +59,19 @@ async function serve(home: string, args: string[]) {
   const service = await startAgentService({ home, version: await version(), restart: stop });
   console.log(`Queen ${service.status.version} 已启动：${home}`);
   // The installed Mac App asks for the browser extension's host, which only Formicand's App registered before.
-  if (browserHost && process.platform === "darwin") {
+  if (browserHost && process.platform === "darwin")
     ensureBrowserHost(homedir()).then(
       (wrote) => {
         if (wrote) console.log("已登记浏览器扩展的本机通信程序");
       },
       (error: unknown) => console.error("登记浏览器扩展的本机通信程序失败：", error)
     );
-    writeAppCommand(target()).then(
-      (file) => {
-        if (file) console.log(`已放好 queen 命令：${file}`);
-      },
-      (error: unknown) => console.error("放 queen 命令失败：", error)
-    );
-  }
+  writeAppCommand(target()).then(
+    (file) => {
+      if (file) console.log(`已放好 queen 命令：${file}`);
+    },
+    (error: unknown) => console.error("放 queen 命令失败：", error)
+  );
   process.once("SIGINT", () => {
     stop();
   });
@@ -97,10 +96,11 @@ async function uninstall() {
     throw new RequestInputError(
       "uninstall 只用于用安装命令装的 Queen；Mac 把 App 拖进废纸篓，Windows 在“已安装的应用”里卸载"
     );
-  const paths = await uninstallProduct(target());
+  const { root, left } = await uninstallProduct(target());
   console.log(
-    `已删除服务、命令和程序（${paths.root}）。数据目录 ${agentHome(process.env)} 保留，不要了可以自己删掉。`
+    `已删除服务、命令和程序（${root}）。数据目录 ${agentHome(process.env)} 保留，不要了可以自己删掉。`
   );
+  if (left) console.log(left);
 }
 
 const manager = () => serviceManager({ appRoot: appRoot() });

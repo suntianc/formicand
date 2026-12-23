@@ -24,7 +24,7 @@ import {
 import { SERVER } from "../server-edition/product.js";
 import { createQueenLink } from "../server-edition/queen-link.js";
 import { serverService, setupCommand, type ServerInstall } from "../server-edition/setup.js";
-import { serveBackend } from "./backend.js";
+import { serveBackend, stopBackend } from "./backend.js";
 
 /**
  * The `formicand` command of the server edition: the desktop app's backend
@@ -98,7 +98,13 @@ async function main(args: string[]) {
   await useInstalledHome(SERVER, appRoot, process.env);
   const home = formicandHome(process.env);
   const { version } = await packageJson();
-  const install: ServerInstall = { product: SERVER, env: process.env, home: homedir(), appRoot };
+  const install: ServerInstall = {
+    product: SERVER,
+    env: process.env,
+    home: homedir(),
+    appRoot,
+    end: () => stopBackend()
+  };
   const ctx: ServerCommandContext = {
     home,
     version,
@@ -120,8 +126,9 @@ async function main(args: string[]) {
   else if (command === "update" && (await updateCommand(ctx, rest.join(" ")))) return;
   else if (command === "uninstall" && alone) {
     if (!installedVersion(appRoot)) throw new RequestInputError("这个 Formicand 不是用安装命令装的");
-    const { root } = await uninstall(install);
+    const { root, left } = await uninstall(install);
     console.log(`已删除服务、命令和程序（${root}）。数据目录 ${home} 保留，不要了可以自己删掉。`);
+    if (left) console.log(left);
   } else if (command === "setup" && alone) await setupCommand(ctx, install);
   else if (command === "rollback" && alone) {
     const failed = await rollBack(install);

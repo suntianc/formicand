@@ -137,13 +137,21 @@ Queen 是你的常驻个人助手。让它在一台常开的电脑上运行，�
 
 ### 用命令安装 Queen
 
-没有桌面的 Linux（x64、arm64）和 Apple 芯片的 Mac 可以用[安装命令](scripts/agent-install.sh)安装 Queen。用日常账户运行，不需要 root。它会下载并校验安装包、注册登录后自动启动的后台服务，再问模型、联网搜索和要接入的第一台电脑。问题可以跳过，以后运行 `queen setup` 再设置。
+没有桌面的 Linux（x64、arm64）、Apple 芯片的 Mac 和 Windows（x64）可以用安装命令安装 Queen。用日常账户运行，不需要 root 或管理员。它会下载并校验安装包、注册登录后自动启动的后台服务，再问模型、联网搜索和要接入的第一台电脑。问题可以跳过，以后运行 `queen setup` 再设置。
+
+Linux 和 Mac（[脚本](scripts/agent-install.sh)）：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-重复运行就是升级。装了 `Formicand Queen.app` 的 Mac 不要再用命令安装，它自带同一套 `queen` 命令，位置是 `~/.local/bin/queen`。用命令安装的 Queen 没有菜单栏图标和配对窗口，也不能操作窗口。
+Windows 在 PowerShell 里运行（[脚本](scripts/agent-install.ps1)）：
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
+```
+
+重复运行就是升级。装了 `Formicand Queen.app` 或 Windows 安装程序的电脑不要再用命令安装，它们自带同一套 `queen` 命令，Mac 上的位置是 `~/.local/bin/queen`。用命令安装的 Queen 没有菜单栏图标和配对窗口，也不能操作窗口。
 
 Queen 的设置都能在终端里改，正在运行的 Queen 直接用上：
 
@@ -156,17 +164,25 @@ Queen 的设置都能在终端里改，正在运行的 Queen 直接用上：
 | `queen config`、`queen doctor`           | 列出全部设置；检查哪里没配好、怎么修     |
 | `queen start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志                   |
 
-不带参数运行 `queen` 列出全部命令。提示找不到 `queen` 时，把 `~/.local/bin` 加进 `PATH`。Linux 没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
+不带参数运行 `queen` 列出全部命令。提示找不到 `queen` 时，Linux 和 Mac 把 `~/.local/bin` 加进 `PATH`，Windows 重开一个终端。Linux 没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
 
 ### 安装到没有桌面的服务器
 
-服务器版 Formicand 没有界面，接入 Queen 后由她派活，也可以在自己电脑的 Formicand 侧栏切过去操作。它只能被操作，不能操作别的电脑。支持 Linux（x64、arm64）和 Apple 芯片的 Mac：
+服务器版 Formicand 没有界面，接入 Queen 后由她派活，也可以在自己电脑的 Formicand 侧栏切过去操作。它只能被操作，不能操作别的电脑。支持 Linux（x64、arm64）、Apple 芯片的 Mac 和 Windows（x64）。
+
+Linux 和 Mac（[脚本](scripts/server-install.sh)）：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.sh | sh
 ```
 
-[安装命令](scripts/server-install.sh)最后会问配对码。在 Queen 那台机器上运行 `queen pair` 取码，粘贴后回到那里核对指纹并允许。Queen 在同一台机器、同一账户下时直接接入，不用配对码。Queen 在别的机器上时，两边都要装 [Tailscale](https://tailscale.com/download)。项目开发要用的 Git 和工具链由服务器提供。
+Windows 在 PowerShell 里运行（[脚本](scripts/server-install.ps1)）：
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.ps1 | iex
+```
+
+安装命令最后会问配对码。在 Queen 那台机器上运行 `queen pair` 取码，粘贴后回到那里核对指纹并允许。Queen 在同一台机器、同一账户下时直接接入，不用配对码。Queen 在别的机器上时，两边都要装 [Tailscale](https://tailscale.com/download)。项目开发要用的 Git 和工具链由服务器提供。
 
 | 命令                                         | 用途                           |
 | -------------------------------------------- | ------------------------------ |

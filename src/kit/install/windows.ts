@@ -1,0 +1,194 @@
+import { copyFile, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join, win32 } from "node:path";
+import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
+import {
+  type Exec,
+  exists,
+  type InstallPaths,
+  type Launch,
+  launchDetached,
+  replaceFile
+} from "./versions.js";
+
+/**
+ * On Windows a small program without a window keeps the service running
+ * (native/windows-keeper.cs): the user's Run entry starts it at login, and it
+ * goes back from a version that keeps failing. It is copied out of the version
+ * that brings it, as Windows lets nobody replace or remove a running program.
+ * What it is told goes through files beside it: keeper.pid is there while it
+ * runs, and `stop` asks it to end.
+ */
+
+/** The keeper inside a version's app folder; scripts/package-server.mjs builds it. */
+export const KEEPER = "formicand-keeper.exe";
+const RUN = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const ALWAYS_ON = "always-on.ps1";
+/** Longer than the keeper itself waits for the service. */
+const STOP_MS = 90_000;
+
+const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+/**
+ * Runs a script in Windows PowerShell; it must do without double quotes, which
+ * reach it as something else. A terminal with PowerShell 7 passes on where that
+ * keeps its modules, which would hide the ones of Windows PowerShell.
+ */
+export const powershell = (exec: Exec, script: string) => exec("powershell.exe", powershellArguments(script));
+const powershellArguments = (script: string) => [
+  "-NoProfile",
+  "-NonInteractive",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+  `$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')\n${script}`
+];
+
+/**
+ * Adds a folder to the user's PATH, or takes it off, for terminals opened from
+ * then on. The value is read unexpanded, so entries such as %USERPROFILE%\bin
+ * stay as they are, and clearing a variable that is not there announces the
+ * change.
+ */
+export const pathScript = (folder: string, present: boolean) =>
+  [
+    "$ErrorActionPreference = 'Stop'",
+    "$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')",
+    "$old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    `$folder = ${literal(folder)}`,
+    "$others = @($old -split ';' | Where-Object { $_ -and $_.TrimEnd('\\') -ne $folder })",
+    `$new = ($others ${present ? "+ $folder " : ""}) -join ';'`,
+    "if ($new -ne $old) {",
+    "  $key.SetValue('Path', $new, 'ExpandString')",
+    "  [Environment]::SetEnvironmentVariable('FORMICAND_PATH_CHANGED', $null, 'User')",
+    "}"
+  ].join("\n");
+
+/** Ends what runs from an install, but for this command itself. */
+export const endAllScript = (root: string) =>
+  [
+    `$inside = ${literal(`${root}\\`)}`,
+    "Get-CimInstance Win32_Process | Where-Object {",
+    `  $_.ProcessId -ne ${String(process.pid)} -and $_.ExecutablePath -and`,
+    "  $_.ExecutablePath.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)",
+    "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+  ].join("\n");
+
+/** Starts the keeper with Windows, before anyone logs in; only an administrator may add that. */
+export function alwaysOnScript(paths: InstallPaths, env: NodeJS.ProcessEnv): string {
+  const { id, entry } = paths.product;
+  const user = `${env.USERDOMAIN ?? "."}\\${env.USERNAME ?? ""}`;
+  // PowerShell 5 reads a script as UTF-8 only when it starts with this mark.
+  return `\uFEFF$ErrorActionPreference = 'Stop'
+$action = New-ScheduledTaskAction -Execute ${literal(win32.join(paths.root, `${id}.exe`))} -Argument ${literal(win32.normalize(entry))}
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$principal = New-ScheduledTaskPrincipal -UserId ${literal(user)} -LogonType S4U -RunLevel Limited
+Register-ScheduledTask -Force -TaskName ${literal(id)} -Action $action -Settings $settings -Principal $principal -Trigger (New-ScheduledTaskTrigger -AtStartup) | Out-Null
+`.replaceAll("\n", "\r\n");
+}
+
+/** Removes an install's folder once this command, which runs from it, has ended. */
+export async function removeAfterExit(root: string, launch: Launch = launchDetached): Promise<void> {
+  const script = [
+    `Wait-Process -Id ${String(process.pid)} -Timeout 60 -ErrorAction SilentlyContinue`,
+    `$root = ${literal(root)}`,
+    "for ($tries = 0; $tries -lt 50 -and [IO.Directory]::Exists($root); $tries++) {",
+    "  try { [IO.Directory]::Delete($root, $true) } catch { Start-Sleep -Milliseconds 200 }",
+    "}"
+  ].join("\n");
+  await launch("powershell.exe", powershellArguments(script));
+}
+
+export function keeper({
+  paths,
+  env,
+  exec,
+  launch = launchDetached,
+  end = endProcess
+}: SupervisorOptions): Supervisor {
+  const { id, entry } = paths.product;
+  const program = join(paths.root, `${id}.exe`);
+  const stopFile = join(paths.root, "stop");
+  const running = () => exists(join(paths.root, "keeper.pid"));
+
+  /** Whether a system command finds what it is asked for; it fails when it does not. */
+  async function finds(command: string, ...args: string[]): Promise<boolean> {
+    try {
+      await exec(command, args);
+      return true;
+    } catch (error) {
+      if (typeof (error as { code?: unknown }).code !== "number") throw error;
+      return false;
+    }
+  }
+  const atLogin = () => finds("reg.exe", "query", RUN, "/v", id);
+  const atStartup = () => finds("schtasks.exe", "/query", "/tn", id);
+
+  async function start() {
+    await rm(stopFile, { force: true });
+    if (!(await running())) await launch(program, [win32.normalize(entry)]);
+  }
+
+  /** Ends the keeper, then the service it keeps, and one started by hand. */
+  async function stop(pid: number | undefined) {
+    const kept = await running();
+    // Before the service ends, so that it is not started again.
+    if (kept) await writeFile(stopFile, pid === undefined ? "now" : "wait");
+    if (pid !== undefined) await end(pid);
+    const deadline = Date.now() + STOP_MS;
+    while (await running()) {
+      if (Date.now() >= deadline) throw new Error(`${id}.exe 没能停下`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
+  return {
+    available: () => exists(join(paths.root, "current/app", KEEPER)),
+    installed: atLogin,
+    async write() {
+      const source = join(paths.root, "current/app", KEEPER);
+      if (!(await exists(program)) || !(await readFile(program)).equals(await readFile(source))) {
+        // A running program can be moved aside but not written over.
+        const aside = `${program}.old`;
+        await rm(aside, { force: true });
+        if (await exists(program)) await rename(program, aside);
+        await copyFile(source, program);
+      }
+      await replaceFile(join(paths.root, ALWAYS_ON), alwaysOnScript(paths, env), 0o644);
+      if (!(await atLogin()))
+        await exec("reg.exe", [
+          "add",
+          RUN,
+          "/v",
+          id,
+          "/t",
+          "REG_SZ",
+          "/d",
+          `"${program}" ${win32.normalize(entry)}`,
+          "/f"
+        ]);
+    },
+    startedThis: () => Promise.resolve(env.FORMICAND_KEEPER === id),
+    async enable(pid) {
+      await stop(pid);
+      await start();
+    },
+    start,
+    stop,
+    async restart(pid) {
+      if (pid !== undefined) await end(pid);
+      // One that does not answer is ended by the keeper, which would go on with it.
+      else await stop(undefined);
+      await start();
+    },
+    async remove() {
+      await stop(undefined);
+      if (await atLogin()) await exec("reg.exe", ["delete", RUN, "/v", id, "/f"]);
+      if ((await atStartup()) && !(await finds("schtasks.exe", "/delete", "/tn", id, "/f")))
+        return `开机启动的计划任务要用管理员身份删除：schtasks /delete /tn ${id} /f`;
+      return undefined;
+    },
+    logs: () => ({ file: join(paths.root, "service.log") }),
+    unattended: atStartup,
+    allowUnattended: `以管理员身份打开 PowerShell，执行 powershell -ExecutionPolicy Bypass -File "${win32.join(paths.root, ALWAYS_ON)}"`
+  };
+}

@@ -137,13 +137,21 @@ A code expires after five minutes and works once. The connection is end-to-end e
 
 ### Install Queen with a command
 
-On Linux without a desktop (x64 or arm64) and on Macs with Apple silicon, Queen has an [install command](scripts/agent-install.sh). Run it as your regular user, no root needed. It downloads and verifies the package, registers a background service that starts at login, and asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
+On Linux without a desktop (x64 or arm64), Macs with Apple silicon and Windows (x64), Queen has an install command. Run it as your regular user, no root or administrator needed. It downloads and verifies the package, registers a background service that starts at login, and asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
+
+Linux and Mac ([script](scripts/agent-install.sh)):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-Running it again upgrades. A Mac with `Formicand Queen.app` does not need it: the app brings the same `queen` command, at `~/.local/bin/queen`. A Queen installed this way has no menu bar icon or pairing window and cannot operate windows.
+Windows, in PowerShell ([script](scripts/agent-install.ps1)):
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
+```
+
+Running it again upgrades. A computer with `Formicand Queen.app` or the Windows installer does not need it: both bring the same `queen` command, on a Mac at `~/.local/bin/queen`. A Queen installed this way has no menu bar icon or pairing window and cannot operate windows.
 
 Every Queen setting can be changed in the terminal, and a running Queen picks it up right away:
 
@@ -156,17 +164,25 @@ Every Queen setting can be changed in the terminal, and a running Queen picks it
 | `queen config`, `queen doctor`           | List all settings; find what is missing and how to fix it               |
 | `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log                         |
 
-Run `queen` on its own to list all commands. If `queen` is not found, add `~/.local/bin` to `PATH`. On Linux without a `systemd` user service, run `queen serve` and keep the process running. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
+Run `queen` on its own to list all commands. If `queen` is not found, add `~/.local/bin` to `PATH` on Linux and Mac, or open a new terminal on Windows. On Linux without a `systemd` user service, run `queen serve` and keep the process running. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
 
 ### Install on a server without a desktop
 
-The server edition of Formicand has no window. Once connected to Queen it takes work from her, and you can switch to it from the sidebar of Formicand on your own computer. It can only be operated; it cannot operate other computers. It runs on Linux (x64 and arm64) and on Macs with Apple silicon:
+The server edition of Formicand has no window. Once connected to Queen it takes work from her, and you can switch to it from the sidebar of Formicand on your own computer. It can only be operated; it cannot operate other computers. It runs on Linux (x64 and arm64), Macs with Apple silicon and Windows (x64).
+
+Linux and Mac ([script](scripts/server-install.sh)):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.sh | sh
 ```
 
-The [install command](scripts/server-install.sh) ends by asking for a pairing code. Run `queen pair` on Queen's machine to get one, paste it, then go back there to compare fingerprints and allow it. When Queen runs on the same machine under the same account, it connects without a code. When she is on another machine, both need [Tailscale](https://tailscale.com/download). The server provides Git and the toolchains your projects use.
+Windows, in PowerShell ([script](scripts/server-install.ps1)):
+
+```powershell
+irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.ps1 | iex
+```
+
+The install command ends by asking for a pairing code. Run `queen pair` on Queen's machine to get one, paste it, then go back there to compare fingerprints and allow it. When Queen runs on the same machine under the same account, it connects without a code. When she is on another machine, both need [Tailscale](https://tailscale.com/download). The server provides Git and the toolchains your projects use.
 
 | Command                                      | Purpose                                                        |
 | -------------------------------------------- | -------------------------------------------------------------- |

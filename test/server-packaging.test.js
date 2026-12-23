@@ -31,7 +31,9 @@ test("a package has the name its install command and its updates look for", () =
       ["linux", "x64"],
       ["linux", "arm64"],
       ["darwin", "arm64"],
-      ["darwin", "x64"]
+      ["darwin", "x64"],
+      ["win32", "x64"],
+      ["win32", "arm64"]
     ])
       assert.equal(
         serverPackageName(product.id, "0.2.0", platform, arch),
@@ -54,6 +56,25 @@ test("both install scripts are one script for two products", async () => {
     assert.equal(value("label"), product.label);
     assert.equal(value("entry"), product.entry);
     bodies.push(text.slice(text.indexOf("# Everything runs from main")));
+  }
+  assert.equal(bodies[0], bodies[1]);
+});
+
+test("both PowerShell install scripts are one script for two products", async () => {
+  const bodies = [];
+  for (const { product, file, prefix } of [
+    { product: SERVER, file: "scripts/server-install.ps1", prefix: "FORMICAND" },
+    { product: QUEEN, file: "scripts/agent-install.ps1", prefix: "FORMICAND_AGENT" }
+  ]) {
+    const text = await readFile(file, "utf8");
+    const value = (name) => new RegExp(`^  ${name} = (.*)$`, "m").exec(text)?.[1];
+    assert.equal(value("Product"), `'${product.id}'`);
+    assert.equal(value("Command"), `'${product.command}'`);
+    assert.equal(value("Label"), `'${product.label}'`);
+    assert.equal(value("Entry"), `'${product.entry.replaceAll("/", "\\")}'`);
+    assert.equal(value("Installing"), `'${prefix}_INSTALLING'`);
+    assert.equal(value("Version"), `$env:${prefix}_VERSION`);
+    bodies.push(text.slice(text.indexOf("function Install-FormicandPackage")));
   }
   assert.equal(bodies[0], bodies[1]);
 });
