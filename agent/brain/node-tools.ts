@@ -28,7 +28,7 @@ export function registerNodeTools(pi: ExtensionAPI, home: string) {
       "Send work to a project on one of the owner's online computers. Maestro there starts at once, or as soon as that computer has room for new work (`queued`, with its `position` in line). `sending` means the computer has not confirmed it yet; the program keeps trying for ten minutes, so do not send it again.",
     parameters: Type.Object({
       computer: Type.String({ description: "The computer's id from list_nodes." }),
-      project: Type.String({ description: "The project's id from list_nodes." }),
+      project: Type.String({ description: "The id from list_nodes of the project the owner named." }),
       title: Type.String({ description: "A short name for the job, in the owner's language." }),
       message: Type.String({
         description:
