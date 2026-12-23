@@ -235,11 +235,20 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", DEVICE_RESOURCES],
   // Sending, answering and stopping are the brain's; the owner does these in the conversation itself.
   ["GET", /^\/jobs\/[^/?]+\/reply$/],
-  // Every paired device is the owner's, so any of them may remove any other, as on this machine.
+  // Every computer with a client is the owner's, so any of them may remove any other, as on this machine.
   ["DELETE", DEVICE]
 ];
 
-function deviceMay(request: IncomingMessage): boolean {
+/**
+ * Whether a paired device may ask this. A server is worked in and given work;
+ * all it may ask is whether the versions match, and to be removed itself.
+ */
+function deviceMay(device: Device, request: IncomingMessage): boolean {
+  if (device.kind === "server")
+    return (
+      (request.method === "GET" && request.url === "/status") ||
+      (request.method === "DELETE" && request.url === `/devices/${device.id}`)
+    );
   if (isComputerRequest(request.url)) return true;
   return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
 }
@@ -369,7 +378,7 @@ export async function startAgentService(options: {
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const device = link.deviceOf(request.socket);
-    if (device && !deviceMay(request)) {
+    if (device && !deviceMay(device, request)) {
       json(response, 404, { error: "没有这个接口" });
       return;
     }

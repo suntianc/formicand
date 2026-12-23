@@ -253,7 +253,7 @@ export function installPersonalAgentSettings({
     const counted = new Set(askable().map(({ id }) => id));
     const rows = listed.map((device) => {
       const mine = device.id === self;
-      const meta = `${mine ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}`;
+      const meta = `${mine ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}${device.kind === "server" ? `${ui("服务器")} · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}`;
       const revoke = mine
         ? ""
         : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`;

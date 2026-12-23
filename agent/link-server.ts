@@ -6,6 +6,7 @@ import {
   acceptLink,
   LINK_VERSION,
   type Arrival,
+  type DeviceKind,
   type Hello,
   type Link,
   type Welcome
@@ -58,7 +59,11 @@ export interface PairingRequest {
   name: string;
   fingerprint: string;
   expiresAt: string;
+  /** What it asks to be let in as. */
+  kind?: DeviceKind;
 }
+
+const kindOf = ({ kind }: { kind?: DeviceKind }) => (kind === undefined ? {} : { kind });
 
 /** What is known of an open link: the device it belongs to and what that said in its hello. */
 interface DeviceLink {
@@ -206,7 +211,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     const known = this.options.devices.byKey(remoteStatic);
     if (known) {
       await this.options.devices.seen(known.id);
-      return { v: LINK_VERSION, state: "ready", version: this.options.version };
+      return { v: LINK_VERSION, state: "ready", version: this.options.version, ...kindOf(known) };
     }
     if (hello.token === undefined) return this.refuse("这台设备没有配对，或已被移除，请用新的配对码重新配对");
     if (this.waiting) return this.refuse("另一台设备正在等待确认，请稍后再试");
@@ -216,7 +221,8 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       id: randomUUID(),
       name: hello.name,
       fingerprint: keyFingerprint(remoteStatic),
-      expiresAt: new Date(Date.now() + APPROVAL_MS).toISOString()
+      expiresAt: new Date(Date.now() + APPROVAL_MS).toISOString(),
+      ...kindOf(hello)
     };
     const timer = setTimeout(
       () => void this.settle(request.id, false, "等待确认超时，请重新配对"),
@@ -224,7 +230,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     );
     this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, timer };
     this.emit("request", request);
-    return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt };
+    return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt, ...kindOf(hello) };
   }
 
   private admit(link: Link, welcome: Welcome, hello: Hello) {
@@ -308,7 +314,11 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       if (link && !link.closed) link.closeWith(reason ?? "配对没有完成");
       return;
     }
-    const device = await this.options.devices.add(waiting.publicKey, waiting.request.name);
+    const device = await this.options.devices.add(
+      waiting.publicKey,
+      waiting.request.name,
+      waiting.request.kind
+    );
     link.removeAllListeners("stream");
     this.open(link, device, waiting.hello);
     link.control({ type: "paired" });

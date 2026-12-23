@@ -163,7 +163,7 @@ ${"name" in offer.host ? `地址：${offer.address === offer.host.name ? offer.h
   let reply: string;
   try {
     reply = await prompt.question(
-      `${asking.name} 请求配对\n设备指纹：${asking.fingerprint}（和设备上显示的核对一致再允许）\n允许配对？[y/N] `
+      `${asking.name} 请求配对${asking.kind === "server" ? "（服务器，只能被操作，不能操作别的电脑）" : ""}\n设备指纹：${asking.fingerprint}（和设备上显示的核对一致再允许）\n允许配对？[y/N] `
     );
   } finally {
     prompt.close();
@@ -191,7 +191,7 @@ async function devices(home: string, args: string[]) {
     }
     for (const device of list)
       console.log(
-        `${device.name}\n  指纹 ${device.id}  配对于 ${shortTime(device.pairedAt)}  ${device.online ? "在线" : `最后在线 ${shortTime(device.lastSeenAt)}`}`
+        `${device.name}${device.kind === "server" ? "（服务器）" : ""}\n  指纹 ${device.id}  配对于 ${shortTime(device.pairedAt)}  ${device.online ? "在线" : `最后在线 ${shortTime(device.lastSeenAt)}`}`
       );
     return;
   }

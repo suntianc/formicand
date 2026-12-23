@@ -564,7 +564,11 @@ function deviceRow(device) {
   badge.append(icon(deviceIcon(device.name)));
   text.append(
     element("span", "device-name", device.name),
-    element("span", "device-meta", `${day(device.pairedAt)}  ·  ${presence(device)}`)
+    element(
+      "span",
+      "device-meta",
+      `${device.kind === "server" ? "服务器  ·  " : ""}${day(device.pairedAt)}  ·  ${presence(device)}`
+    )
   );
   const remove = button("remove", "移除", () => {
     removing = device.id;
@@ -637,6 +641,7 @@ function showRequest(asking) {
   shownRequest = asking.id;
   $("unpair").close();
   $("request-device").textContent = asking.name;
+  $("request-kind").hidden = asking.kind !== "server";
   $("request-close").disabled = false;
   $("request-fingerprint").textContent = asking.fingerprint;
   $("request-icon").setAttribute("href", `#i-${deviceIcon(asking.name)}`);

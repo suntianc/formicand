@@ -68,6 +68,13 @@ export class LinkRefusedError extends LinkError {
   }
 }
 
+/**
+ * A device without a client of its own, as a Formicand installed on a server:
+ * the owner's other computers work in it and the Agent sends it work, while it
+ * may reach neither them nor the Agent. Any other device has no kind.
+ */
+export type DeviceKind = "server";
+
 /** What a device says in the first handshake message. */
 export interface Hello {
   v: number;
@@ -81,12 +88,14 @@ export interface Hello {
   node?: number;
   /** It keeps to stream windows and answers pings; the link uses them when both sides say so. */
   flow?: true;
+  /** Set by a server, which the Agent then holds to what a server may do. */
+  kind?: DeviceKind;
 }
 
-/** The Agent's answer in the second handshake message. */
+/** The Agent's answer in the second handshake message; `kind` is what it holds the device to. */
 export type Welcome =
-  | { v: number; state: "ready"; version: string; flow?: true }
-  | { v: number; state: "pending"; expiresAt: string; flow?: true }
+  | { v: number; state: "ready"; version: string; flow?: true; kind?: DeviceKind }
+  | { v: number; state: "pending"; expiresAt: string; flow?: true; kind?: DeviceKind }
   | { v: number; state: "refused"; reason: string };
 
 /** Messages on the link itself rather than in a stream. */
@@ -135,13 +144,17 @@ export function parseHello(data: Buffer): Hello {
     throw new LinkError("设备的版本号格式不对");
   if (value.node !== undefined && !Number.isSafeInteger(value.node))
     throw new LinkError("设备的节点接口版本格式不对");
+  // A kind this Agent does not know may have to be held to something it does not know either.
+  if (value.kind !== undefined && value.kind !== "server")
+    throw new LinkError("personal Agent 不认识这种设备，请先升级它");
   return {
     v: value.v,
     name,
     ...(value.token === undefined ? {} : { token: value.token }),
     ...(value.version === undefined ? {} : { version: value.version }),
     ...(value.node === undefined ? {} : { node: value.node as number }),
-    ...(value.flow === true ? { flow: true } : {})
+    ...(value.flow === true ? { flow: true } : {}),
+    ...(value.kind === undefined ? {} : { kind: value.kind })
   };
 }
 
@@ -154,11 +167,14 @@ export function deviceName(raw: string, fallback = "Formicand"): string {
 export function parseWelcome(data: Buffer): Welcome {
   const value = parseJson(data, "personal Agent 的回复");
   if (typeof value.v !== "number") throw new LinkError("personal Agent 没有说协议版本");
-  const flow = value.flow === true ? { flow: true as const } : {};
+  const said = {
+    ...(value.flow === true ? { flow: true as const } : {}),
+    ...(value.kind === "server" ? { kind: "server" as const } : {})
+  };
   if (value.state === "ready" && typeof value.version === "string")
-    return { v: value.v, state: "ready", version: value.version, ...flow };
+    return { v: value.v, state: "ready", version: value.version, ...said };
   if (value.state === "pending" && typeof value.expiresAt === "string")
-    return { v: value.v, state: "pending", expiresAt: value.expiresAt, ...flow };
+    return { v: value.v, state: "pending", expiresAt: value.expiresAt, ...said };
   if (value.state === "refused" && typeof value.reason === "string")
     return { v: value.v, state: "refused", reason: value.reason };
   throw new LinkError("personal Agent 的回复格式不对");
@@ -661,6 +677,9 @@ export async function dialLink(options: {
     const { payload, transport } = initiator.readSecond(answer.message);
     const welcome = parseWelcome(payload);
     if (welcome.state === "refused") throw new LinkRefusedError(welcome.reason, welcome.v);
+    // An Agent from before servers would take this one for a computer that may work in all the others.
+    if (options.hello.kind !== undefined && welcome.kind !== options.hello.kind)
+      throw new LinkError("这个 Queen 的版本太旧，还不能接入服务器，请先升级 Queen");
     const link = new Link(socket, transport, true, reader, answer.rest, welcome.flow === true);
     if (link.closed) throw new LinkError("连接在握手刚完成时断开了");
     return { link, welcome };

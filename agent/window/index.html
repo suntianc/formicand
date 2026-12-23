@@ -147,7 +147,7 @@
       id="request"
       class="request"
       aria-labelledby="request-title"
-      aria-describedby="request-device request-fingerprint"
+      aria-describedby="request-device request-kind request-fingerprint"
     >
       <div class="request-title">
         <span class="request-icon"
@@ -162,6 +162,7 @@
         <svg class="icon"><use id="request-icon" href="#i-laptop" /></svg
         ><strong id="request-device"></strong>
       </div>
+      <p id="request-kind" class="request-kind" hidden>服务器，只能被操作，不能操作别的电脑</p>
       <p class="request-fingerprint">
         <span>请核对两台设备上显示的指纹</span><span id="request-fingerprint" class="mono"></span>
       </p>

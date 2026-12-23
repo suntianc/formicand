@@ -4,7 +4,7 @@ import type { OutgoingHttpHeaders } from "node:http";
 import type { Duplex, Readable } from "node:stream";
 import { NODE_API } from "./api.js";
 import { linkExchange, type LinkResponse } from "./http.js";
-import { dialLink, LinkError, type Control, type Hello, type Link } from "./link.js";
+import { dialLink, LinkError, type Control, type DeviceKind, type Hello, type Link } from "./link.js";
 import type { PairingCode } from "./pairing-code.js";
 
 /** How soon a dropped link is dialed again; each failure doubles the wait. */
@@ -28,10 +28,17 @@ export interface DeviceSelf {
   version?: string;
   /** Answers each stream the Agent opens; a device without it takes no requests. */
   serve?: (stream: Duplex) => void;
+  /** Set by a Formicand without a client, which can then only be worked in. */
+  kind?: DeviceKind;
 }
 
-function helloOf({ name, version, serve }: DeviceSelf): Omit<Hello, "v"> {
-  return { name, ...(version === undefined ? {} : { version }), ...(serve ? { node: NODE_API } : {}) };
+function helloOf({ name, version, serve, kind }: DeviceSelf): Omit<Hello, "v"> {
+  return {
+    name,
+    ...(version === undefined ? {} : { version }),
+    ...(serve ? { node: NODE_API } : {}),
+    ...(kind === undefined ? {} : { kind })
+  };
 }
 
 /** Attached right after the handshake, as the Agent may ask as soon as it knows the device. */
