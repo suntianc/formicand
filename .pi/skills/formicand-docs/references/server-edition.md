@@ -52,7 +52,7 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 | 开关自动更新                   | `formicand update auto on`、`formicand update auto off`  |
 | 卸载并保留数据                 | `formicand uninstall`                                    |
 
-默认在空闲时自动更新。新版本启动不了会自动退回上一个版本。卸载会保留 `~/.formicand`。
+默认在空闲时自动更新。新版本启动不了，或连续几次运行不到两分钟就退出，会自动退回上一个版本。卸载会保留 `~/.formicand`。
 
 ## 常见问题
 

@@ -106,7 +106,7 @@ Windows 在 PowerShell 里运行：
 irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
 ```
 
-装好后脚本接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。没有 systemd 用户服务时手动运行 `queen serve`，保持该进程运行。手动方式不支持自动静默更新，升级需重跑安装脚本。
+装好后脚本接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。没有 systemd 用户服务时手动运行 `queen serve`，保持该进程运行。手动方式不支持自动静默更新，升级需重跑安装脚本。由后台服务运行时，自动更新后的新版本启动不了，或连续几次运行不到两分钟就退出，会自动退回上一个版本，并不再自动装那个版本。
 
 0.1.0 及更早的版本命令叫 `formicand-agent`，只有 `model set`、`model show`、`pair`、`devices`、`chat`、`status`、`serve`、`update` 和 `uninstall`。升级后旧名字仍可用。
 

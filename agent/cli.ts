@@ -1,7 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { rollBack, uninstall as uninstallProduct, writeAppCommand } from "../src/kit/install/setup.js";
+import {
+  abandonTrial,
+  rollBack,
+  uninstall as uninstallProduct,
+  writeAppCommand
+} from "../src/kit/install/setup.js";
 import { installedVersion, searchPath, useInstalledHome } from "../src/kit/install/versions.js";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
@@ -36,6 +41,7 @@ async function version(): Promise<string> {
 async function serve(home: string, args: string[]) {
   const browserHost = args.includes("--browser-host");
   if (args.some((arg) => arg !== "--browser-host")) throw new RequestInputError(USAGE);
+  if (await abandonTrial(target())) return;
   process.env.FORMICAND_MODEL_CATALOG_CACHE = catalogCopy(home);
   const installed = installedVersion(appRoot());
   // The system starts a service with little of the PATH that the brain's commands need.

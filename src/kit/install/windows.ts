@@ -2,6 +2,7 @@ import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from "node:f
 import { uptime } from "node:os";
 import { join, win32 } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
+import { endTrialRun } from "./trial.js";
 import { type Exec, exists, type InstallPaths, launchDetached, replaceFile } from "./versions.js";
 
 /**
@@ -160,6 +161,8 @@ export function keeper({
 
   /** Ends the keeper, then the service it keeps, and one started by hand. */
   async function stop(pid: number | undefined) {
+    // Windows ends it without asking, so it cannot say so itself.
+    endTrialRun(paths.root);
     const kept = await running();
     // Before the service ends, so that it is not started again.
     if (kept) await writeFile(stopFile, pid === undefined ? "now" : "wait");
@@ -200,7 +203,10 @@ export function keeper({
     start,
     stop,
     async restart(pid) {
-      if (pid !== undefined) await end(pid);
+      if (pid !== undefined) {
+        endTrialRun(paths.root);
+        await end(pid);
+      }
       // One that does not answer is ended by the keeper, which would go on with it.
       else await stop(undefined);
       await start();

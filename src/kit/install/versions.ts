@@ -20,8 +20,8 @@ import { promisify } from "node:util";
  * use and its command in ~/.local/bin, with a service that starts it at login
  * (supervisor.ts). It replaces itself by unpacking the next version beside the
  * others and pointing `current` at it, with `previous` naming the version it
- * replaced (updater.ts). A new version that keeps failing to start is gone
- * back from: `current` goes back and the failed version is written to
+ * replaced (updater.ts). A new version that keeps failing is gone back from
+ * (trial.ts): `current` goes back and the failed version is written to
  * `rolled-back` for the service to record. One that has run for two minutes
  * removes `previous`, and each start rewrites the command and the service's
  * files when a version changes them.
@@ -62,8 +62,6 @@ export interface InstallPaths {
 export const PREVIOUS = "previous";
 /** Beside `current`: the version the rollback went back from, for the service to record as failed. */
 export const ROLLED_BACK = "rolled-back";
-/** Beside `current`: when the version an update put in place first started, while `previous` is kept. */
-export const TRIAL = "trial-started";
 /** Beside `current`: what the service and the command take over from the terminal it was installed from. */
 const ENVIRONMENT = "environment.json";
 

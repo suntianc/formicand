@@ -35,11 +35,11 @@ import {
   readOptional,
   ROLLED_BACK,
   runCommand,
-  TRIAL,
   unpack,
   versionPackage,
   writeCommand
 } from "./versions.js";
+import { clearTrial, CONFIRM_MS, endTrialRun } from "./trial.js";
 
 /**
  * An installed service keeps itself current from the GitHub releases: it looks
@@ -354,8 +354,6 @@ export interface UpdaterOptions {
 }
 
 const PREFERENCES = "update.json";
-const CONFIRM_MS = 2 * 60_000;
-const STALE_TRIAL_MS = 24 * 60 * 60_000;
 const PROGRESS_EVERY_MS = 500;
 /** A Windows setup that has not replaced this service by then did not work. */
 const SETUP_MS = 10 * 60_000;
@@ -424,6 +422,19 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     this.timers.add(timer);
   }
 
+  /** Runs `run` after `ms` awake: a single timer may come due the moment the machine wakes from sleep. */
+  private afterRunning(run: () => void, ms: number) {
+    let left = 12;
+    const step = () => {
+      if (left === 0) run();
+      else {
+        left -= 1;
+        this.later(step, ms / 12);
+      }
+    };
+    step();
+  }
+
   private get updates() {
     return join(this.options.home, "updates");
   }
@@ -490,16 +501,14 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     if (!(await linked(previous))) return;
     const confirm = async () => {
       await rm(previous, { force: true });
-      await rm(join(root, TRIAL), { force: true });
+      clearTrial(root);
     };
-    const since = Date.parse((await readOptional(join(root, TRIAL)))?.trim() ?? "");
-    if (Number.isNaN(since)) await writeFile(join(root, TRIAL), `${new Date().toISOString()}\n`);
-    // A way back to a version that is gone, or one kept for a day, is no way back.
-    if (!(await exists(previous)) || Date.now() - since > STALE_TRIAL_MS) {
+    // A way back to a version that is gone is no way back.
+    if (!(await exists(previous))) {
       await confirm();
       return;
     }
-    this.later(() => {
+    this.afterRunning(() => {
       confirm().catch((error: unknown) => {
         console.error(`[update] 清除退回记录失败：${errorText(error)}`);
       });
@@ -847,8 +856,8 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       // Not where `current` points: an install by hand may have moved that to a version that never ran.
       const running = this.options.version;
       await this.recordAttempt(version);
-      // The way back if the new version keeps failing to start; see versions.ts.
-      await rm(join(root, TRIAL), { force: true });
+      // The way back if the new version keeps failing; see trial.ts.
+      clearTrial(root);
       await pointVersion(installation.paths, running, PREVIOUS);
       await pointVersion(installation.paths, version);
       // The new version and the one it replaces; older ones go.
@@ -915,6 +924,13 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
 
   close() {
     this.closed = true;
+    const { installation } = this.options;
+    if (installation.kind === "versions")
+      try {
+        endTrialRun(installation.paths.root);
+      } catch (error) {
+        console.error(`[update] 没能记下服务是正常停止的：${errorText(error)}`);
+      }
     clearTimeout(this.timer);
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();

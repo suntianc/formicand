@@ -949,7 +949,6 @@ test("a Linux update keeps the way back until the new version has kept running, 
   });
   t.after(() => kept.close());
   await kept.open();
-  assert.ok(Date.parse((await readFile(join(root, "trial-started"), "utf8")).trim()) <= Date.now());
   await until(() => {
     try {
       execFileSync("test", ["-L", join(root, "previous")]);
@@ -959,7 +958,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
     }
   });
 
-  // A way back kept for over a day, or to a version that is gone, is dropped at the next start.
+  // A way back is kept until then however long ago the update was, unless its version is gone.
   const startAgain = async () => {
     const again = new Updater({
       product: QUEEN,
@@ -977,17 +976,13 @@ test("a Linux update keeps the way back until the new version has kept running, 
     await again.open();
   };
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
-  await writeFile(join(root, "trial-started"), new Date(Date.now() - 90_000).toISOString());
-  await startAgain();
-  // Short runs do not add up to a confirmation.
-  assert.equal(await readlink(join(root, "previous")), join("versions", "0.1.0"));
   await writeFile(join(root, "trial-started"), new Date(Date.now() - 2 * 86_400_000).toISOString());
   await startAgain();
-  await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
-  await assert.rejects(lstat(join(root, "trial-started")), { code: "ENOENT" });
+  assert.equal(await readlink(join(root, "previous")), join("versions", "0.1.0"));
   execFileSync("ln", ["-sfn", join("versions", "0.0.1"), join(root, "previous")]);
   await startAgain();
   await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
+  await assert.rejects(lstat(join(root, "trial-started")), { code: "ENOENT" });
 
   // A rollback that finds this version already current only starts the service again.
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "current")]);

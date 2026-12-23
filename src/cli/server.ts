@@ -9,7 +9,7 @@ import {
   prepareInstalledData
 } from "../../scripts/data-home.cjs";
 import { controlService, showLogs } from "../kit/install/service-commands.js";
-import { rollBack, uninstall } from "../kit/install/setup.js";
+import { abandonTrial, rollBack, uninstall } from "../kit/install/setup.js";
 import { detectInstallation, githubRepository, Updater } from "../kit/install/updater.js";
 import { installedVersion, searchPath, useInstalledHome } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
@@ -56,6 +56,7 @@ async function packageJson() {
 }
 
 async function serve(home: string, install: ServerInstall) {
+  if (await abandonTrial(install)) return;
   const pkg = await packageJson();
   const paths = installedPaths(appRoot, home);
   await prepareInstalledData(paths, pkg.version);
