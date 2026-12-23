@@ -30,6 +30,7 @@ import { createComputerTabs } from "./assets/controllers/computer-tabs.js";
 import { setRemoteComputer } from "./assets/ui/remote-computer.js";
 import { createBackendConnection } from "./assets/controllers/backend-connection.js";
 import { createProjectController } from "./assets/controllers/project-controller.js";
+import { createBrowserSessions } from "./assets/controllers/browser-sessions.js";
 import { createConversationMenu } from "./assets/controllers/conversation-menu.js";
 import { createConversationOperations } from "./assets/controllers/conversation-operations.js";
 import { createConversationReadState, conversationTaskId } from "./assets/conversation-actions.js";
@@ -484,7 +485,14 @@ const projectClones = createProjectClones({
   // A finished clone stays where it is; its project just joins the list.
   onCompleted: () => refresh()
 });
+const browserSessions = createBrowserSessions({
+  $,
+  state,
+  local: () => computers.shown().id === LOCAL,
+  showToast
+});
 const projectController = createProjectController({
+  beginBrowserConversation: browserSessions.begin,
   clones: projectClones,
   openAddProject: () => addProjectController.open(),
   state,
@@ -669,12 +677,17 @@ const sessionAction = createConversationOperations({
   api,
   refresh,
   getNavigation: () => ({ taskId: state.selected, token: composerSession.currentToken }),
+  onMoved: (task) => {
+    projectController.selectTask(task, { reveal: true });
+    workView.renderAll();
+  },
   openNewConversation: () => beginNewConversation(),
   stop: (taskId) => delivery.stopTask(taskId),
   showToast
 });
 const sessionMenu = createConversationMenu({
   panel: $("#session-menu"),
+  getProjects: () => state.projects || [],
   getTask: (taskId) => state.tasks.find((task) => task.taskId === taskId),
   getContext: () => JSON.stringify([state.selected]),
   isTaskActive: (taskId, task) =>
@@ -682,7 +695,7 @@ const sessionMenu = createConversationMenu({
     (state.detail?.task?.taskId === taskId && state.detail?.runtime?.active),
   isTaskStopping: (taskId) => delivery.isTaskStopping(taskId),
   isUnread: (taskId) => conversationReadState.isUnread(taskId),
-  onAction: (action, taskId, task) => void sessionAction(action, taskId, task)
+  onAction: (action, taskId, task, projectId) => void sessionAction(action, taskId, task, projectId)
 });
 
 window.addEventListener("storage", (event) => {
@@ -778,6 +791,7 @@ function updateSendButton() {
 }
 
 const workView = createWorkView({
+  browserSessions,
   $,
   state,
   trustPrompt,
@@ -844,6 +858,7 @@ const updateScrollback = bindConversationScrollback(
   () => catalog.loadEarlier()
 );
 const delivery = createConversationDelivery({
+  browserSessions,
   $,
   state,
   api,
@@ -1003,8 +1018,9 @@ computers.onChange(() => {
 computers.refresh();
 window.formicandDesktop?.onPrepareClose(prepareInterfaceClose);
 // A clicked system notification leaves settings for the conversation it named.
-window.formicandDesktop?.onOpenTask?.((taskId, computer = LOCAL) => {
-  if (computer === computers.shown().id && !state.tasks.some((task) => task.taskId === taskId)) return;
+window.formicandDesktop?.onOpenTask?.(async (taskId, computer = LOCAL) => {
+  if (computer === computers.shown().id && !state.tasks.some((task) => task.taskId === taskId))
+    await refresh({ afterMutation: true });
   observation.settingsPages.close({ restoreFocus: false });
   void openOnComputer(computer, taskId);
 });

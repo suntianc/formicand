@@ -5,6 +5,7 @@ import { animateLayout, reducedMotion } from "../ui/motion.js";
 import { conversationTitle, truncate } from "./work-title.js";
 
 export function createWorkView({
+  browserSessions,
   $,
   state,
   trustPrompt,
@@ -149,6 +150,7 @@ export function createWorkView({
       ? state.detail?.task || state.tasks.find((entry) => entry.taskId === state.selected)
       : null;
     const projectId = task?.projectId ?? (state.selected ? null : state.selectedProjectId);
+    browserSessions?.paint(task);
     const project = projectId ? state.projects.find((entry) => entry.projectId === projectId) : null;
     $("#topbar-project").hidden = !project;
     $("[data-topbar-project-name]").textContent = project?.projectName ?? "";

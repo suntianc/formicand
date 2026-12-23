@@ -27,6 +27,7 @@ import { MainRequestConflictError } from "../runtime/main-request-retry.js";
 import { MainRequestSnapshotError } from "../storage/main-request-store.js";
 import { InputStore } from "../workspace/input-store.js";
 import { handleUploadRequest } from "./upload-routes.js";
+import { handleBrowserSidebarRequest } from "./browser-sidebar-routes.js";
 import { handleComputerRequest } from "./computer-routes.js";
 import type { ComputerUse } from "../kit/computer/computer-use.js";
 
@@ -123,6 +124,7 @@ export interface DashboardRoutePorts {
   resolveWorkspacePath(value: unknown): Promise<string>;
   directDrafts?: ReturnType<typeof import("./direct-drafts.js").createDirectDrafts>;
   createProject: WorkspaceDirectory["createProject"];
+  moveBrowserTask(taskId: string, projectId: string): ReturnType<WorkspaceDirectory["moveBrowserTask"]>;
   updateProject(
     projectId: string,
     input: { projectName?: unknown; projectDirectory?: unknown }
@@ -390,6 +392,7 @@ export function createDashboardHandler(
       if (await handleNodeRequest(request, response, url, ports)) return;
       if (await handleQueenLinkRequest(request, response, url, ports.queenLink, principal)) return;
       if (await handleSelfUpdateRequest(request, response, url, ports.selfUpdate, principal)) return;
+      if (await handleBrowserSidebarRequest(request, response, url, ports, principal)) return;
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;
       if (await handleTaskConversationRequest(request, response, url, ports, principal)) return;

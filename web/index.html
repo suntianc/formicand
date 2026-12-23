@@ -867,6 +867,11 @@
               ><span data-topbar-project-name></span
               ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
             ></span>
+            <span class="titlebar-project" id="topbar-browser" hidden>
+              <img src="/assets/brand/browser-extension.png" width="17" height="17" alt="" />
+              <span>浏览器</span>
+              <svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+            </span>
             <button
               type="button"
               class="titlebar-project pa-topbar"
@@ -892,6 +897,17 @@
             ></button>
           </div>
           <div class="titlebar-actions" data-entry-panel="work">
+            <button
+              class="session-header-button"
+              id="browser-continue"
+              type="button"
+              title="在浏览器中继续"
+              aria-label="在浏览器中继续"
+              hidden
+            >
+              <span>在浏览器中继续</span
+              ><svg class="ui-icon" aria-hidden="true"><use href="#i-arrow-up-right" /></svg>
+            </button>
             <button
               class="session-header-button"
               id="output-pane-toggle"
@@ -1035,6 +1051,12 @@
                   <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
                 </button>
                 <div class="sidebar-projects" id="sidebar-projects">
+                  <section
+                    class="browser-section"
+                    id="browser-section"
+                    aria-label="浏览器会话"
+                    hidden
+                  ></section>
                   <div class="sidebar-section-label">
                     <span class="sidebar-section-title"
                       >项目 <span id="conversation-count" hidden>0</span></span
@@ -1170,6 +1192,7 @@
                   </section>
                   <div id="queued-messages" class="queued-messages" aria-label="排队消息" hidden></div>
                 </div>
+                <div id="browser-context" hidden></div>
                 <section
                   id="human-questions"
                   class="human-questions"
@@ -1218,6 +1241,17 @@
                     <div class="composer-left">
                       <button class="attach-button" title="添加附件 · 支持拖放或粘贴" aria-label="添加文件">
                         <svg class="ui-icon"><use href="#i-plus" /></svg>
+                      </button>
+                      <button
+                        type="button"
+                        id="browser-restore"
+                        class="composer-project"
+                        title="恢复网页引用"
+                        aria-label="恢复网页引用"
+                        hidden
+                      >
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-book-open" /></svg>
+                        <span class="composer-project-name">引用网页</span>
                       </button>
                       <button
                         class="composer-project"

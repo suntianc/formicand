@@ -3,6 +3,7 @@ import { fingerprint } from "./fingerprint.js";
 import { escapeHtml as esc } from "./html.js";
 import { icon } from "./icons.js";
 import { letterMark } from "./letter-mark.js";
+import { browserMark } from "./browser-session.js";
 import { ui } from "./language.js";
 import { createMenu } from "./menu.js";
 
@@ -50,8 +51,9 @@ if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
   );
 }
 
-function sourceMark({ url, host }, index = 0) {
+function sourceMark({ url, host, page }, index = 0) {
   const fade = index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : "";
+  if (page) return '<span class="reply-source-mark' + fade + '">' + browserMark(page) + "</span>";
   return `<formicand-source-mark class="reply-source-mark${fade}" data-url="${esc(url)}" aria-hidden="true">${letterMark(host)}</formicand-source-mark>`;
 }
 
@@ -81,8 +83,17 @@ export function prefetchSourceIcons(visits) {
 }
 
 /** List successful reads in visit order. Each page counts once, including long pages read in parts. */
-export function replySources(events, key) {
+export function replySources(events, key, pages = [], original) {
   const sources = turnSources(events);
+  for (const page of pages) {
+    if (sources.some((source) => source.url === page.url)) continue;
+    sources.push({
+      url: page.url,
+      title: page.title,
+      host: URL.parse(page.url).hostname,
+      page: page.url === original?.url ? original : page
+    });
+  }
   if (!sources.length) return "";
   const marks = sources.slice(0, STACK_SIZE).map(sourceMark).reverse().join("");
   const rows = sources

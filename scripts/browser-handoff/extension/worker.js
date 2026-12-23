@@ -2,6 +2,7 @@ import { createBrowserGrant } from "./browser-grant.js";
 import { readVisiblePage } from "./source-read.js";
 import { identity, pageResult } from "./page-identity.js";
 import { connectConversations } from "./browser-connection.js";
+import { connectSidebars } from "./sidebar-worker.js";
 import {
   attachInput,
   captureViewport,
@@ -80,6 +81,13 @@ const platformReady = chrome.runtime.getPlatformInfo().then(({ os }) => {
   macOS = os === "mac";
 });
 const connections = connectConversations({
+  sidebars: connectSidebars({
+    reconnect: () => connections.reconnect(),
+    host,
+    version,
+    recordsReady,
+    isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId)
+  }),
   platformReady,
   host,
   version,

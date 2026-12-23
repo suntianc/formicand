@@ -1,0 +1,185 @@
+import { focusOriginal } from "./sidebar-pages.js";
+
+export function connectSidebars({ host, version, isCopy, recordsReady, reconnect }) {
+  const panels = new Map();
+  const connections = new Map();
+  const requests = new Map();
+  let available = new Set();
+  let warning = "";
+  const profile = chrome.storage.local.get("sidebarProfile").then(async ({ sidebarProfile }) => {
+    if (sidebarProfile) return sidebarProfile;
+    const value = crypto.randomUUID();
+    await chrome.storage.local.set({ sidebarProfile: value });
+    return value;
+  });
+  const panelUrl = chrome.runtime.getURL("sidebar.html");
+  const pendingKey = (windowId) => "sidebarTarget:" + windowId;
+  function clients(port) {
+    const known = new Map();
+    for (const entry of connections.values()) if (entry.backendId) known.set(entry.backendId, entry.name);
+    const clients = [...known].map(([id, name]) => ({
+      id,
+      name: known.size > 1 ? name + " · " + id.slice(-5) : name
+    }));
+    port.postMessage({ type: "clients", clients, warning });
+  }
+  function broadcast() {
+    for (const port of panels.keys()) clients(port);
+  }
+  function complete(requestId, message) {
+    const item = requests.get(requestId);
+    if (!item) return;
+    requests.delete(requestId);
+    clearTimeout(item.timer);
+    if (panels.has(item.port)) item.port.postMessage({ ...message, requestId: item.clientId });
+  }
+  async function navigate(id, message) {
+    await recordsReady;
+    const locate = message.action === "locate";
+    const target = message.source
+      ? await focusOriginal(message.source, isCopy, locate)
+      : await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    if (locate) return target.status;
+    const windowId = target.windowId ?? target.id;
+    if (!Number.isInteger(windowId)) return "unavailable";
+    if (!message.source) await chrome.windows.update(windowId, { focused: true });
+    const next = { type: "continue", id, taskId: message.action === "new" ? undefined : message.taskId };
+    for (const [port, window] of panels) {
+      if (window === windowId) {
+        port.postMessage(next);
+        return "continued";
+      }
+    }
+    // A native message has no Chrome user gesture. Remember the exact target
+    // until the toolbar action opens the side panel in this browser window.
+    await chrome.storage.session.set({ [pendingKey(windowId)]: next });
+    return "panelClosed";
+  }
+  function start(id) {
+    if (!available.has(id) || connections.has(id)) return;
+    const port = chrome.runtime.connectNative(host);
+    const entry = { port, name: "" };
+    connections.set(id, entry);
+    port.onMessage.addListener((message) => {
+      if (connections.get(id) !== entry) return;
+      if (message.type === "ready") {
+        entry.name = message.name;
+        entry.backendId = message.backendId;
+        broadcast();
+      } else if (message.type === "response" && requests.get(message.requestId)?.entry === entry) {
+        complete(message.requestId, message);
+      } else if (message.type === "navigate") {
+        const answer = (status) => {
+          if (connections.get(id) === entry)
+            port.postMessage({ type: "result", requestId: message.requestId, status });
+        };
+        navigate(entry.backendId, message).then(answer, () => answer("unavailable"));
+      }
+    });
+    function disconnect() {
+      if (connections.get(id) !== entry) return;
+      connections.delete(id);
+      for (const [requestId, item] of requests)
+        if (item.entry === entry)
+          complete(requestId, { type: "response", error: chrome.i18n.getMessage("host_disconnected") });
+      broadcast();
+    }
+    entry.close = () => {
+      disconnect();
+      port.disconnect();
+    };
+    port.onDisconnect.addListener(() => {
+      const error = chrome.runtime.lastError;
+      disconnect();
+      if (available.has(id)) setTimeout(() => start(id), error ? 5000 : 1500);
+    });
+    port.postMessage({ type: "sidebar", id, version });
+    profile
+      .then((value) => {
+        if (connections.get(id) === entry) port.postMessage({ type: "hello", profile: value });
+      })
+      .catch(() => entry.close());
+  }
+  chrome.runtime.onConnect.addListener((port) => {
+    if (
+      port.name !== "formicand-sidebar" ||
+      port.sender?.id !== chrome.runtime.id ||
+      port.sender.url !== panelUrl
+    )
+      return;
+    panels.set(port, undefined);
+    port.onDisconnect.addListener(() => {
+      panels.delete(port);
+      for (const [key, item] of requests)
+        if (item.port === port) {
+          clearTimeout(item.timer);
+          requests.delete(key);
+        }
+    });
+    port.onMessage.addListener((msg) => {
+      if (msg.type === "register" && Number.isInteger(msg.windowId)) {
+        panels.set(port, msg.windowId);
+        clients(port);
+        if (!connections.size) void reconnect().catch((error) => console.warn(error.message));
+        const key = pendingKey(msg.windowId);
+        chrome.storage.session.get(key).then((value) => {
+          if (value[key] && panels.get(port) === msg.windowId) {
+            port.postMessage(value[key]);
+            return chrome.storage.session.remove(key);
+          }
+        });
+        return;
+      }
+      if (msg.type === "locate") {
+        const report = (status) => {
+          if (panels.has(port))
+            port.postMessage({ type: "response", requestId: msg.requestId, data: { status } });
+        };
+        recordsReady
+          .then(() => focusOriginal(msg.source, isCopy, true))
+          .then(
+            ({ status }) => report(status),
+            () => report("unavailable")
+          );
+        return;
+      }
+      if (msg.type !== "request") return;
+      const entry = [...connections.values()].find((entry) => entry.backendId === msg.id);
+      if (!entry?.name) {
+        port.postMessage({
+          type: "response",
+          requestId: msg.requestId,
+          error: chrome.i18n.getMessage("host_disconnected")
+        });
+        return;
+      }
+      const requestId = crypto.randomUUID();
+      const timer = setTimeout(
+        () =>
+          complete(requestId, { type: "response", error: chrome.i18n.getMessage("session_unresponsive") }),
+        50000
+      );
+      requests.set(requestId, { entry, port, clientId: msg.requestId, timer });
+      entry.port.postMessage({ type: "request", requestId, payload: msg.payload });
+    });
+  });
+  chrome.windows.onRemoved.addListener(
+    (id) => void chrome.storage.session.remove([pendingKey(id), "sidebarConversation:" + id])
+  );
+  if (chrome.sidePanel?.setPanelBehavior) {
+    chrome.sidePanel
+      .setPanelBehavior({ openPanelOnActionClick: true })
+      .catch((error) => console.warn(error.message));
+  } else {
+    chrome.action.onClicked.addListener(() => void chrome.tabs.create({ url: panelUrl }));
+  }
+  return (ids, reason = "") => {
+    if (warning !== reason) {
+      warning = reason;
+      broadcast();
+    }
+    available = new Set(ids);
+    for (const [id, entry] of connections) if (!available.has(id)) entry.close();
+    for (const id of available) start(id);
+  };
+}

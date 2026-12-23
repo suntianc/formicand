@@ -31,7 +31,7 @@ async function refresh() {
   $("connections").replaceChildren(...state.connections.map(row));
   $("notice").textContent = "";
   if (state.automatic) {
-    if (!state.live) $("notice").textContent = state.reason || message("popup_connecting");
+    if (state.reason || !state.live) $("notice").textContent = state.reason || message("popup_connecting");
     else if (!state.connections.length) $("notice").textContent = message("popup_waiting");
   }
 }

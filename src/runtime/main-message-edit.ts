@@ -593,6 +593,7 @@ export async function latestEditableMessage(root: string, taskId: string, runId?
   if (!entry) return;
   const target = await editableTarget(root, taskId, source, entry.id, session.getSessionId());
   return {
+    original: source.latest.text,
     target,
     entry,
     session,

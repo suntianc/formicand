@@ -7,9 +7,10 @@ import { z } from "zod";
 import { processIsAlive } from "../process-alive.js";
 import { extensionOrigins, readMessages, receiverSchema, writeMessage } from "./browser-handoff-wire.js";
 
-async function receiver(directory: string, id: string) {
+async function receiver(directory: string, id: string, sidebar = false) {
   if (!z.uuid().safeParse(id).success) throw Error("无效的浏览器会话");
-  const record = receiverSchema.parse(JSON.parse(await readFile(join(directory, id + ".json"), "utf8")));
+  const name = (sidebar ? "sidebar-" : "") + id + ".json";
+  const record = receiverSchema.parse(JSON.parse(await readFile(join(directory, name), "utf8")));
   if (record.id !== id || !processIsAlive(record.pid)) throw Error("浏览器会话已结束");
   return record;
 }
@@ -27,16 +28,29 @@ export async function runNativeHost(directory: string) {
     async function publish() {
       const current = ++version;
       const names = await readdir(directory);
+      const files = names.filter((name) => name.endsWith(".json"));
       const rows = await Promise.allSettled(
-        names.filter((name) => name.endsWith(".json")).map((name) => receiver(directory, name.slice(0, -5)))
+        files
+          .filter((name) => !name.startsWith("sidebar-"))
+          .map((name) => receiver(directory, name.slice(0, -5)))
       );
+      const panels =
+        hello.sidebars === true
+          ? await Promise.allSettled(
+              files
+                .filter((name) => name.startsWith("sidebar-"))
+                .map((name) => receiver(directory, name.slice(8, -5), true))
+            )
+          : [];
+      const sidebars = panels.flatMap((r) => (r.status === "fulfilled" ? [r.value.id] : [])).sort();
       const tasks = rows.flatMap((r) =>
         r.status === "fulfilled" ? [{ id: r.value.id, label: r.value.label, taskKey: r.value.taskKey }] : []
       );
       tasks.sort((a, b) => a.id.localeCompare(b.id));
-      const signature = JSON.stringify(tasks);
+      const update = { type: "receivers", tasks, ...(hello.sidebars === true ? { sidebars } : {}) };
+      const signature = JSON.stringify(update);
       if (current === version && signature !== prior) {
-        writeMessage(process.stdout, { type: "receivers", tasks });
+        writeMessage(process.stdout, update);
         prior = signature;
       }
     }
@@ -55,8 +69,9 @@ export async function runNativeHost(directory: string) {
     }
     return;
   }
-  if (hello.type !== "connect" || typeof hello.id !== "string") throw Error("无效的浏览器握手");
-  const task = await receiver(directory, hello.id);
+  if ((hello.type !== "connect" && hello.type !== "sidebar") || typeof hello.id !== "string")
+    throw Error("无效的浏览器握手");
+  const task = await receiver(directory, hello.id, hello.type === "sidebar");
   const socket = createConnection({ host: "127.0.0.1", port: task.port });
   socket.on("error", (error) => process.stdin.destroy(error));
   socket.once("close", () => process.stdin.destroy());

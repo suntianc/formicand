@@ -12,6 +12,7 @@ export function createConversationOperations({
   api,
   refresh,
   getNavigation,
+  onMoved,
   openNewConversation,
   stop,
   showToast,
@@ -100,10 +101,25 @@ export function createConversationOperations({
     panel.querySelector("input").select();
   }
 
-  return async (action, taskId, task) => {
+  return async (action, taskId, task, projectId) => {
     if (!task || task.taskId !== taskId) return;
     try {
       if (action === "rename") return renameConversation(task);
+      if (action === "move" && task.browserSession && task.temporaryWorkspaceRoot && projectId) {
+        const { token } = getNavigation();
+        const moved = await (api.command ?? api)(
+          "/api/tasks/" + encodeURIComponent(taskId) + "/browser-project",
+          {
+            method: "POST",
+            body: { projectId }
+          }
+        );
+        await refresh({ afterMutation: true });
+        const current = getNavigation();
+        if (current.taskId === taskId && current.token === token) onMoved?.(moved);
+        showToast(ui("已移入项目"), { tone: "success" });
+        return;
+      }
       if (action === "stop") return await stop(taskId);
       if (action === "delete") {
         if (!(await (confirmDelete ?? askDelete)(task))) return;

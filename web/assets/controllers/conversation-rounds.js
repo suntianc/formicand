@@ -2,6 +2,7 @@ import { sentAttachments } from "../ui/attachment-cards.js";
 import { userText } from "./conversation-user-text.js";
 import { criteriaReceipt } from "./requirement-sections.js";
 import { mainAuthor } from "../ui/reply-author.js";
+import { browserQuotes, browserReads, pageLinks } from "../ui/browser-session.js";
 import { ui } from "../ui/language.js";
 import { splitUploadedFiles } from "../uploaded-files.js";
 import { markReferences, splitReferences } from "../references.js";
@@ -210,13 +211,13 @@ export function createConversationRounds({
         ? `<div class="markdown-body">${typed.body}</div>${editor}${messageEdit.actions?.(task.taskId, message.id) || ""}`
         : typed.body && `<div class="markdown-body">${typed.body}</div>`;
       const cls = `chat-message user${editor ? " is-editing" : ""}${extraClass ? ` ${extraClass}` : ""}`;
-      return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
+      return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${editor ? "" : browserQuotes(message.browserSources?.filter((page) => page.selection))}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
     };
 
     const renderFinalBubble = (message, active, round, receipt = "") => {
       const text = visibleText(message.content);
       if (!text.trim()) return "";
-      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}<div class="markdown-body">${markdown(text)}</div>${receipt}${active ? "" : replyActions(message, round)}</div></article>`;
+      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}${task.browserSession ? pageLinks(browserReads(round)) : ""}<div class="markdown-body">${markdown(text)}</div>${browserQuotes(message.browserSources)}${receipt}${active ? "" : replyActions(message, round)}</div></article>`;
     };
 
     const parts = rounds.map((round, roundIndex) => {

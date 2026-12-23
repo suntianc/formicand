@@ -78,7 +78,13 @@ export function createTaskConversationService({
   ) {
     const source = await locateTask(sourceTaskId);
     const goal = input.goal ?? (source.task.goal ? stripReferencesBlock(source.task.goal) : source.task.goal);
-    const metadata = { goal, ...(input.dispatchedBy ? { dispatchedBy: input.dispatchedBy } : {}) };
+    const metadata = {
+      goal,
+      ...(input.dispatchedBy ? { dispatchedBy: input.dispatchedBy } : {}),
+      ...(source.task.browserSession && !input.dispatchedBy
+        ? { browserSession: source.task.browserSession }
+        : {})
+    };
     const temporaryRoot = source.task.temporaryWorkspaceRoot;
     if (temporaryRoot) await workspaces.createTemporaryTask(input.taskId, metadata, temporaryRoot);
     else await workspaces.createProjectTask(input.taskId, source.projectId, metadata);

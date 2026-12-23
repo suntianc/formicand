@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Formicand</title>
+    <link rel="stylesheet" href="sidebar.css" />
+    <link rel="stylesheet" href="sidebar-messages.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <button id="brand" data-label="device" aria-haspopup="true">
+        <img src="icon-48.png" width="27" height="27" alt="" /><strong>Formicand</strong
+        ><span data-icon="down"></span>
+      </button>
+      <button id="history" data-label="history" data-icon="history"></button>
+      <button id="new" data-label="new_chat" data-icon="edit"></button>
+      <button id="more" data-label="more" data-icon="more" aria-haspopup="true"></button>
+    </header>
+    <main>
+      <section id="home">
+        <img class="hero" alt="" src="overview.webp" draggable="false" width="176" height="176" />
+        <div id="suggestions"></div>
+        <div id="recents" hidden>
+          <button id="recent-title"><span data-text="recent"></span><span data-icon="next"></span></button>
+          <div id="recent-list"></div>
+        </div>
+      </section>
+      <section id="conversation" hidden>
+        <button id="earlier" data-text="load_more" hidden></button>
+        <div id="messages"></div>
+        <div id="progress" role="status"></div>
+      </section>
+      <section id="history-view" hidden>
+        <div class="search">
+          <span data-icon="search"></span
+          ><input id="search-history" data-placeholder="search_history" type="search" /><button
+            id="close-history"
+            data-icon="x"
+            data-label="close"
+          ></button>
+        </div>
+        <div id="history-list"></div>
+      </section>
+    </main>
+    <section id="dock">
+      <div id="notice" role="status" hidden></div>
+      <div id="chips" hidden></div>
+      <div id="context" hidden>
+        <button id="pick" data-label="choose_tabs" aria-haspopup="dialog">
+          <span id="page-title"></span><span data-icon="down"></span>
+        </button>
+        <button id="remove" data-label="remove" data-icon="x"></button>
+      </div>
+      <form id="composer">
+        <textarea id="prompt" data-placeholder="ask" maxlength="32000" rows="1"></textarea>
+        <div class="controls">
+          <button type="button" id="add" data-label="attach" data-icon="plus"></button>
+          <input id="files" type="file" hidden multiple />
+          <button type="button" id="select" data-label="select_title">
+            <span data-icon="select"></span><span data-text="select"></span>
+          </button>
+          <button type="button" id="model" data-label="models" aria-haspopup="true">
+            <span id="model-name"></span><span data-icon="down"></span>
+          </button>
+          <button type="submit" id="submit" data-label="send" data-icon="send"></button>
+        </div>
+      </form>
+      <footer>
+        <button id="connection" data-label="device" aria-haspopup="true">
+          <i id="dot"></i><span id="device-name" data-text="offline"></span><span data-icon="down"></span>
+        </button>
+        <button id="desktop"><span data-text="open_desktop"></span><span data-icon="external"></span></button>
+      </footer>
+      <div id="menu" hidden></div>
+      <section id="picker" role="dialog" data-label="choose_tabs" hidden>
+        <div class="search">
+          <span data-icon="search"></span
+          ><input id="search" type="search" data-placeholder="search_tabs" /><button
+            id="dismiss"
+            data-label="close"
+          >
+            esc
+          </button>
+        </div>
+        <div id="tabs"></div>
+        <div class="picker-footer">
+          <span data-icon="tabs"></span><span id="count"></span><button id="done" data-text="done"></button>
+        </div>
+      </section>
+    </section>
+    <script type="module" src="sidebar.js"></script>
+  </body>
+</html>

@@ -145,8 +145,12 @@ export function createConversationActivityView({
       )
       .join("")}</div>`;
   }
-  const renderStreamingAnswerBody = (text) =>
-    markdown(completeMarkdown(text), { streaming: true, openTailFence: hasOpenFence(text) });
+  const renderStreamingAnswerBody = (text) => {
+    const shown = activityContext().detail?.task?.browserSession
+      ? text.replace(/\[\[web:[a-zA-Z0-9_-]{0,64}(?:\]\]|\]?$)/g, "")
+      : text;
+    return markdown(completeMarkdown(shown), { streaming: true, openTailFence: hasOpenFence(shown) });
+  };
 
   function renderLiveActivity(
     events,

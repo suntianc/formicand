@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { PNG } from "pngjs";
+import { launchHandoffBrowser } from "./fixtures/macos-browser-host.mjs";
+import { registerTestBrowserHost } from "./fixtures/windows-browser-host.mjs";
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
+import { startDashboard } from "./dashboard-fixture.mjs";
+import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
+import sidebar from "../desktop/browser-sidebar.cjs";
+
+const extension = "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/";
+const quote = "回调地址必须与控制台登记的地址完全一致，包括协议、端口、路径和末尾的斜杠。";
+const question = "接入前有哪些待办？哪些细节容易漏？";
+const windows = process.platform === "win32";
+test(
+  "installed sidebar sends chosen pages through the native host and locates a saved passage without an open panel",
+  { skip: !windows && process.platform !== "darwin", timeout: 90000 },
+  async (t) => {
+    const home = await mkdtemp(join(tmpdir(), "formicand-sidebar-"));
+    let site, provider, dashboard, bridge, context, registration;
+    t.after(async () => {
+      try {
+        await context?.close();
+      } finally {
+        registration?.unregister();
+      }
+      await bridge?.close();
+      await dashboard?.stop();
+      await provider?.close();
+      if (site) {
+        site.closeAllConnections();
+        await new Promise((done) => site.close(done));
+      }
+      await rm(home, { recursive: true, force: true, maxRetries: 5 });
+    });
+    site = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html;charset=utf-8" });
+      res.end(
+        req.url === "/other"
+          ? "<title>应用管理</title><p>申请应用，记录 Client ID</p>"
+          : "<title>单点登录接入指南</title><input value='private-form'><div contenteditable>editable-secret</div><span hidden>hidden-secret</span><div data-private>marked-private</div><div style='height:1500px'></div><p id='target'>" +
+              quote.replace("回调地址", "<b>回调地址</b>") +
+              "</p><div style='height:1400px'></div>"
+      );
+    });
+    site.listen(0, "127.0.0.1");
+    await once(site, "listening");
+    const origin = "http://127.0.0.1:" + site.address().port;
+    provider = await modelProtocolFixture("openai-completions", (body) => {
+      const text = JSON.stringify(body.messages.filter((m) => m.role === "user").at(-1));
+      const id = text.match(/[a-f0-9]{12}-\d+/)?.[0];
+      return {
+        text:
+          "最容易漏掉的是回调地址末尾的斜杠。哪怕只差这一个字符，校验也会失败。[[web:" +
+          id +
+          "]]\n\n### 接入前检查\n- [ ] 申请应用，记录 Client ID\n- [ ] 分别登记测试和生产环境的回调地址 [[web:" +
+          id +
+          "]]\n- [ ] 准备有权限和无权限的联调账号"
+      };
+    });
+    dashboard = await startDashboard({
+      modelEndpoint: provider.baseUrl,
+      model: "fixture",
+      env: { HOME: home, CFFIXED_USER_HOME: home }
+    });
+    const opened = Promise.withResolvers();
+    const startBridge = (backendId = "fixture") =>
+      sidebar.connectBrowserSidebar({
+        appRoot: resolve("."),
+        directory: join(
+          home,
+          windows ? "sessions" : "Library/Application Support/Formicand/BrowserHandoff/receivers"
+        ),
+        getBackend: () => ({
+          url: dashboard.base,
+          backendId,
+          token: dashboard.env.FORMICAND_API_TOKEN
+        }),
+        open: (_backendId, target) => opened.resolve(target)
+      });
+    bridge = await startBridge();
+    const profile = join(home, "profile");
+    const layout = { viewport: { width: 400, height: 824 }, locale: "zh-CN" };
+    if (windows) {
+      registration = await registerTestBrowserHost(home, "Chrome");
+      const { executablePath, env, ext, id } = registration;
+      context = await chromium.launchPersistentContext(profile, {
+        ...layout,
+        executablePath,
+        env,
+        headless: true,
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: ["--enable-unsafe-extension-debugging", "--lang=zh-CN"]
+      });
+      const pipe = await context.browser().newBrowserCDPSession();
+      assert.equal((await pipe.send("Extensions.loadUnpacked", { path: ext })).id, id);
+    } else {
+      context = await launchHandoffBrowser(home, profile, layout);
+    }
+    const original = context.pages()[0];
+    await original.goto(origin + "/login");
+    const other = await context.newPage();
+    await other.goto(origin + "/other");
+    const panel = await context.newPage();
+    const errors = [];
+    panel.on("pageerror", (error) => errors.push(error.message));
+    panel.setDefaultTimeout(12000);
+    await panel.goto(extension + "sidebar.html");
+    await panel.locator("#dot.online").waitFor();
+    const toolbar = await panel.evaluate(() => chrome.sidePanel.getPanelBehavior());
+    assert.equal(toolbar.openPanelOnActionClick, true);
+    await panel.locator("#add").click();
+    await panel.locator("#menu button").nth(1).click();
+    await panel.locator("#tabs label").filter({ hasText: "单点登录接入指南" }).click();
+    await panel.locator("#tabs label").filter({ hasText: "应用管理" }).click();
+    assert.equal(await panel.locator("#tabs :checked").count(), 2);
+    await panel.locator("#done").click();
+    await panel.locator("#files").setInputFiles({
+      name: "review.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Review the checklist")
+    });
+    await panel.locator("#prompt").fill(question);
+    await panel.locator("#submit").click();
+    await panel.locator(".source-quote").waitFor({ timeout: 30000 });
+    assert.equal(await panel.locator(".quote-text").innerText(), quote);
+    assert.ok((await panel.locator(".user").innerText()).startsWith(question));
+    assert.equal(await panel.locator(".message-file").innerText(), "review.txt");
+    assert.doesNotMatch(
+      await panel.locator("#messages").innerText(),
+      /formicand_uploaded_files|\/inputs\/|upload-[a-f0-9]{8}/
+    );
+    assert.equal(await panel.locator(".entry").count(), 3);
+    await panel.locator(".entry input").first().check();
+    assert.match(await panel.locator(".list-title").innerText(), /1 \/ 3/);
+    const prompt = JSON.stringify(provider.requests[0].body.messages.filter((m) => m.role === "user"));
+    assert.match(prompt, /申请应用，记录 Client ID/);
+    assert.ok(prompt.includes(quote));
+    assert.doesNotMatch(prompt, /private-form|editable-secret|hidden-secret|marked-private/);
+    const catalog = await (await fixtureFetch(dashboard.base + "/api/tasks")).json();
+    const task = catalog.tasks.find((task) => task.browserSession);
+    const source = { ...task.browserSession.page, quote };
+    await panel.locator("#desktop").click();
+    assert.deepEqual(await opened.promise, { taskId: task.taskId });
+    const target = { profile: task.browserSession.profile, taskId: task.taskId, action: "locate", source };
+    assert.equal(await bridge.navigate(target), "located");
+    assert.ok(await original.evaluate(() => window.scrollY > 500));
+    assert.ok(await original.evaluate(() => CSS.highlights.has("formicand-source")));
+    // Chromium can resolve the highlight's computed style without painting it.
+    // The fixture paragraph is otherwise black text on a white background.
+    const { data } = PNG.sync.read(await original.locator("#target").screenshot());
+    let tinted = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 240 && data[i + 1] > 180 && data[i + 1] < 225 && data[i + 2] < 145) tinted++;
+    }
+    assert.ok(tinted > 250, "the located passage must have a visible amber background");
+    assert.equal(await original.locator("input").inputValue(), "private-form");
+    await panel.bringToFront();
+    await panel.locator("#new").click();
+    await panel.locator("#home").waitFor();
+    await panel.locator("#prompt").fill("本机草稿");
+    await panel
+      .locator("#files")
+      .setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("draft") });
+    await panel.locator("#add").click();
+    await panel.locator("#menu button").nth(1).click();
+    await panel.locator("#tabs label").filter({ hasText: "应用管理" }).click();
+    await panel.locator("#done").click();
+    const sibling = await startBridge("other");
+    try {
+      await panel.locator("#device-name").filter({ hasText: "xture" }).waitFor();
+      await panel.locator("#connection").click();
+      await panel.locator('#menu button[aria-pressed="false"]').click();
+      assert.equal(await panel.locator("#prompt").inputValue(), "");
+      assert.equal(await panel.locator("#chips").isHidden(), true);
+      assert.equal(await panel.locator("#context").isHidden(), true);
+      await panel.locator("#connection").click();
+      await panel.locator('#menu button[aria-pressed="false"]').click();
+      assert.equal(await panel.locator("#prompt").inputValue(), "本机草稿");
+      assert.match(await panel.locator("#chips").innerText(), /draft.txt/);
+      assert.equal(await panel.locator("#page-title").innerText(), "应用管理");
+    } finally {
+      await sibling.close();
+    }
+    // A navigation after tab selection must leave the draft and attachment intact.
+    await other.goto(origin + "/changed");
+    await panel.locator("#submit").click();
+    const updated = await panel.evaluate(() => chrome.i18n.getMessage("updated_page"));
+    await panel.locator("#notice:not([hidden])").filter({ hasText: updated }).waitFor();
+    assert.equal(await panel.locator("#prompt").inputValue(), "本机草稿");
+    assert.match(await panel.locator("#chips").innerText(), /draft.txt/);
+    assert.equal(provider.requests.length, 1);
+    await other.goto(origin + "/other");
+    await panel.close();
+    await original.evaluate(() => document.body.append(document.getElementById("target").cloneNode(true)));
+    assert.equal(await bridge.navigate(target), "changed", "a duplicate must not jump");
+    await original.close();
+    const reopened = context.waitForEvent("page");
+    assert.equal(await bridge.navigate(target), "located");
+    const replacement = await reopened;
+    assert.equal(replacement.url(), source.url);
+    assert.ok(await replacement.evaluate(() => window.scrollY > 500));
+    assert.equal(await bridge.navigate({ ...target, action: "continue" }), "panelClosed");
+    await bridge.close();
+    bridge = await startBridge();
+    // Chromium exposes its real side panel as an extension view, outside pages().
+    // Use the extension's own options tab for a user activation and inspection.
+    const options = await context.newPage();
+    await options.goto(extension + "popup.html");
+    await options.evaluate(async () => {
+      const current = await chrome.windows.getCurrent();
+      const open = document.createElement("button");
+      open.id = "test-open-panel";
+      open.textContent = "Open";
+      open.onclick = () => chrome.sidePanel.open({ windowId: current.id });
+      document.body.prepend(open);
+      window.panelDocument = () =>
+        chrome.extension.getViews().find((view) => view.location.pathname === "/sidebar.html")?.document;
+    });
+    await options.locator("#test-open-panel").click();
+    await replacement.bringToFront();
+    const waitPanel = async (selector, text) =>
+      options.waitForFunction(
+        ([sel, expected]) => window.panelDocument()?.querySelector(sel)?.textContent.includes(expected),
+        [selector, text],
+        { polling: 100, timeout: 15000 }
+      );
+    await waitPanel(".quote-text", quote);
+    await waitPanel("#page-title", "单点登录接入指南");
+    await other.bringToFront();
+    await waitPanel("#page-title", "应用管理");
+    await other.evaluate(() => {
+      const node = document.querySelector("p").firstChild;
+      window.getSelection().setBaseAndExtent(node, 0, node, 4);
+    });
+    await options.evaluate(() => window.panelDocument().querySelector("#select").click());
+    await waitPanel("#page-title", "申请应用");
+    await replacement.bringToFront();
+    await options.evaluate(() => {
+      const panel = window.panelDocument();
+      panel.querySelector("#prompt").value = "只解释我选中的这几个字";
+      panel.querySelector("#submit").click();
+    });
+    await waitPanel("#messages", "只解释我选中的这几个字");
+    await options.waitForFunction(
+      () => window.panelDocument()?.querySelectorAll(".answer").length >= 2,
+      null,
+      { polling: 100, timeout: 30000 }
+    );
+    const chosen = JSON.stringify(
+      provider.requests
+        .at(-1)
+        .body.messages.filter((m) => m.role === "user")
+        .at(-1)
+    );
+    assert.match(chosen, /申请应用/);
+    assert.doesNotMatch(chosen, /Client ID|末尾的斜杠/);
+    // Archiving the open task on the desktop must clear the extension's
+    // saved chat and stop polling for it.
+    const archive = await fixtureFetch(dashboard.base + "/api/tasks/" + task.taskId, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ archived: true })
+    });
+    assert.equal(archive.status, 200);
+    await options.waitForFunction(
+      () => {
+        const panel = window.panelDocument();
+        return (
+          panel &&
+          !panel.getElementById("home").hidden &&
+          !panel.getElementById("messages").textContent &&
+          !panel.getElementById("submit").disabled &&
+          panel.getElementById("notice").textContent === chrome.i18n.getMessage("chat_removed")
+        );
+      },
+      null,
+      { polling: 100, timeout: 15000 }
+    );
+    assert.equal(
+      await options.evaluate(async () => {
+        const { id } = await chrome.windows.getCurrent();
+        const key = "sidebarConversation:" + id;
+        return (await chrome.storage.session.get(key))[key]?.taskId;
+      }),
+      undefined
+    );
+    assert.deepEqual(errors, []);
+  }
+);

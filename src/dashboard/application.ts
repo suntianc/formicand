@@ -714,6 +714,10 @@ export function createDashboardApplication(options: DashboardOptions) {
     availableModels,
     resolveWorkspacePath,
     createProject: workspaces.createProject,
+    moveBrowserTask: (taskId, projectId) =>
+      workspaces.moveBrowserTask(taskId, projectId, (ids, action) =>
+        runs.withIdleProjectTasks(ids, action, "移动浏览器会话")
+      ),
     updateProject: (projectId, input) =>
       workspaces.updateProject(projectId, input, runs.withIdleProjectTasks),
     async archiveProject(projectId) {
