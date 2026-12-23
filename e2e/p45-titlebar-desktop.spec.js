@@ -638,6 +638,10 @@ test("settings keeps a usable return control in overlay, fullscreen and native c
       const activeOverlay = titleBar === "overlay" && !fullscreen;
       if (activeOverlay) {
         expect(await frame(content)).toEqual(settingsFrame);
+        // The title keeps clear of the window's top edge and ends where the title row does.
+        const { y, height } = await back.boundingBox();
+        expect(y).toBeGreaterThanOrEqual(8);
+        expect(y + height).toBe(44);
         await page.locator('[data-settings-section="models"]').click();
         expect(await frame(content)).toEqual(settingsFrame);
         await page.locator('[data-settings-section="general"]').click();

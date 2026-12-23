@@ -76,12 +76,17 @@ html[data-titlebar-layout="leading-nav"]:not([data-desktop-fullscreen="true"]) {
     gap: 0 10px;
     padding: 0 10px 10px 0;
   }
+  /* Within the title row, but at its foot: the page's own title size crowds the window's edge. */
   & .settings-back {
-    align-self: center;
+    align-self: end;
     justify-self: start;
     margin: 0 0 0 calc(env(titlebar-area-x, 0px) + 12px);
     max-width: calc(env(titlebar-area-width, 100%) - 24px);
     -webkit-app-region: no-drag;
+    @media (min-width: 640px) {
+      font-size: 17px;
+      line-height: 24px;
+    }
   }
   & .settings-nav {
     padding: 12px;
