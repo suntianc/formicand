@@ -29,6 +29,8 @@ interface LockOwner {
   pid: number;
   host?: string;
   acquiredAt?: string;
+  /** When its process began, by the clock of that moment. */
+  startedAt?: string;
 }
 async function readOwner(path: string): Promise<{ owner?: LockOwner; raw?: string }> {
   try {
@@ -47,7 +49,8 @@ async function readOwner(path: string): Promise<{ owner?: LockOwner; raw?: strin
       !Number.isInteger(value.pid) ||
       (value.pid ?? 0) <= 0 ||
       (value.host !== undefined && typeof value.host !== "string") ||
-      (value.acquiredAt !== undefined && typeof value.acquiredAt !== "string")
+      (value.acquiredAt !== undefined && typeof value.acquiredAt !== "string") ||
+      (value.startedAt !== undefined && typeof value.startedAt !== "string")
     )
       return { raw };
     return { owner: value as LockOwner, raw };
@@ -64,6 +67,8 @@ function pidIsAlive(pid: number): boolean {
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
+/** When this process began, as an owner writes it down. */
+const STARTED_AT = new Date(performance.timeOrigin).toISOString();
 /** How long a caller waits for the same owner before it asks the system who has that number now. */
 const DOUBT_MS = 2_000;
 
@@ -72,18 +77,23 @@ const DOUBT_MS = 2_000;
  * alone does not: after the machine lost power it may belong to another
  * program, which would hold the lock for as long as that runs. Asking when the
  * process began starts a program, so it is asked only of an owner that keeps
- * the caller waiting, and seldom.
+ * the caller waiting, and seldom. An owner is gone only when that number's
+ * process began after both times it wrote down: a clock set back since would
+ * put the later one, when it took the lock, before its own beginning.
  */
 type OwnerAlive = (owner: LockOwner) => Promise<boolean>;
 function ownerWatch(): OwnerAlive {
   const doubted = new Map<string, { next: number; gone: boolean }>();
-  return async ({ token, pid, acquiredAt }) => {
+  return async ({ token, pid, acquiredAt, startedAt }) => {
     if (!pidIsAlive(pid)) return false;
     const at = performance.now();
     const doubt = doubted.get(token);
     if (!doubt) doubted.set(token, { next: at + DOUBT_MS, gone: false });
-    else if (!doubt.gone && at >= doubt.next && acquiredAt !== undefined) {
-      doubt.gone = await goneSince(pid, acquiredAt);
+    else if (!doubt.gone && at >= doubt.next && acquiredAt !== undefined && startedAt !== undefined) {
+      doubt.gone = await goneSince(
+        pid,
+        Date.parse(startedAt) > Date.parse(acquiredAt) ? startedAt : acquiredAt
+      );
       doubt.next = performance.now() + 5 * DOUBT_MS;
     }
     return !doubt?.gone;
@@ -161,7 +171,8 @@ async function recoverAbandonedLock(
         token: claimToken,
         pid: process.pid,
         host: hostname(),
-        acquiredAt: new Date().toISOString()
+        acquiredAt: new Date().toISOString(),
+        startedAt: STARTED_AT
       }) + "\n",
       { flag: "wx" }
     );
@@ -237,7 +248,8 @@ export async function withFileLock<T>(
           token,
           pid: process.pid,
           ...(recoverDeadOwner ? { host: hostname() } : {}),
-          acquiredAt: new Date().toISOString()
+          acquiredAt: new Date().toISOString(),
+          startedAt: STARTED_AT
         }) + "\n",
         { encoding: "utf8", flag: recoverDeadOwner ? "wx" : "w" }
       );

@@ -152,6 +152,7 @@ export function createProjectClones({
       await onCompleted(
         finished.filter((clone) => clone.state === "completed").map((clone) => clone.project)
       );
+    if (getBackendId() !== asked) return;
     clones = listed.filter((clone) => clone.state !== "completed");
     const next = clones.map(row).join("");
     if (next !== markup) {

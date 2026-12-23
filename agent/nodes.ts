@@ -67,8 +67,8 @@ export interface NodeJobAnswer {
   /** Its place in line while that computer runs as many as it may. */
   position?: number;
   error?: string;
-  /** When it last changed there. */
-  updatedAt?: string;
+  /** The id of what was last said in it there. */
+  messageId?: string;
   questions?: NodeJobQuestion[];
   /** What Maestro last said, where one job was asked for. */
   reply?: string;
@@ -95,7 +95,7 @@ function isJobAnswer(value: unknown): value is NodeJobAnswer {
   return (
     typeof job.id === "string" &&
     JOB_STATES.some((state) => state === job.state) &&
-    ["title", "taskId", "error", "updatedAt", "reply"].every(
+    ["title", "taskId", "error", "messageId", "reply"].every(
       (field) => job[field] === undefined || typeof job[field] === "string"
     ) &&
     (job.position === undefined || Number.isSafeInteger(job.position)) &&

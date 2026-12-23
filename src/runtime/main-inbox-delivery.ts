@@ -679,7 +679,7 @@ function runtimeEventReference(
   return candidate ? { summary: `id: ${candidate}` } : undefined;
 }
 
-function isHumanAnswerMessage(message: InboxMessage): boolean {
+export function isHumanAnswerMessage(message: InboxMessage): boolean {
   const payload = message.payload as { type?: unknown } | undefined;
   return message.kind === "human_command" && payload?.type === "human.answer";
 }

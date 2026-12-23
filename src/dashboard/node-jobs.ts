@@ -69,6 +69,8 @@ export interface NodeJob {
   /** Its place in line, from 1, while it is `queued`. */
   position?: number;
   updatedAt: string;
+  /** The id of what was last said in it, once something was. */
+  messageId?: string;
   error?: string;
   questions?: NodeJobQuestion[];
 }
@@ -255,7 +257,7 @@ export function createNodeJobs(
 
   async function view(id: string, { record, waiting: inLine, location }: FoundJob): Promise<NodeJob> {
     const { projectId, title, taskId, ended } = record;
-    const job = { id, projectId, title, taskId };
+    const job = { id, projectId, title, taskId, messageId: record.said };
     if (ended) return { ...job, state: "done", updatedAt: ended.at };
     if (record.dropped) return { ...job, state: "stopped", updatedAt: record.at };
     const task: TaskRecord | undefined = location?.task;
@@ -617,6 +619,7 @@ export function createNodeJobs(
           if (waiting) throw new HttpError(409, "这件活还在排队，等它开始后才能补充", "job_queued");
           const location = await resumed(id, kept, job);
           requireNotPaused(location);
+          kept.jobs.get(id)!.said = input.messageId as string;
           await save();
           const { taskId } = location.task;
           // The turn may end while this is on its way to it; then it starts the next one.

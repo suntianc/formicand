@@ -114,7 +114,7 @@ export function createDashboardRunService({
       onRunExit,
       mainCapacity,
       humanWakeups,
-      resumeHumanAnswers: (taskId) => resumeHumanAnswers(taskId),
+      resumeHumanAnswers: (taskId, options) => resumeHumanAnswers(taskId, options),
       subagents,
       onRunSettled,
       onTurnSettled

@@ -702,6 +702,15 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     cancelProject: (projectId: string) => leave({ projectId }),
     cancelRequest: (requestId: string) => leave({ requestId }),
 
+    /** Take a Task's turn out of line that would only go on with what is in its Inbox. */
+    async cancelWake(taskId: string): Promise<boolean> {
+      const { queue } = await ledger.state();
+      const wake = queue.find(
+        (entry) => entry.taskId === taskId && entry.resume && entry.prompt === MAIN_CONTINUATION_COMMAND
+      );
+      return wake !== undefined && leave({ requestId: wake.requestId });
+    },
+
     attachStarter(start: (entry: MainCapacityQueueEntry) => Promise<void>) {
       starter = start;
     },

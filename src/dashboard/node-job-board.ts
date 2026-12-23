@@ -12,6 +12,8 @@ export interface JobRecord {
   ended?: { messageId: string; at: string; goal?: string };
   /** Taken out of line before it began. */
   dropped?: true;
+  /** The id of what was last said in it, by which Queen knows that it arrived. */
+  said?: string;
 }
 
 /** A conversation that takes up one new job after another, and the job it took last. */

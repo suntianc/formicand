@@ -7,6 +7,7 @@ import { listJobs } from "../tools/jobs.js";
 import { basename, join } from "node:path";
 import { mainContextUsagePath, type SessionContextUsage } from "../runtime/session-context-usage.js";
 import { readSleep, clearSleep } from "../runtime/main-sleep.js";
+import { isHumanAnswerMessage, isStopRecord } from "../runtime/main-inbox-delivery.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
@@ -295,14 +296,18 @@ export function createTaskRunControl({
       const inbox = new InboxStore(
         join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
       );
-      // An answer whose turn was still in line would otherwise start it again by itself.
-      await inbox.holdAnswers();
       if (
         !turnActive &&
         !coordination.pending.length &&
-        !(await human.list(taskId, "pending")).some((request) => request.runId === runId)
+        !(await human.list(taskId, "pending")).some((request) => request.runId === runId) &&
+        !(await inbox.list("main")).some(
+          (message) => message.state === "ready" && isHumanAnswerMessage(message) && !isStopRecord(message)
+        )
       )
         return { refused: "no_active_turn" as const };
+      // An answer not read yet, or its turn that is still in line, would start the work again by itself.
+      await inbox.holdAnswers();
+      await mainCapacity?.cancelWake(taskId);
       releaseTaskWindows(taskId);
       // A pause still waiting for its boundary would otherwise be recorded
       // when the aborted turn settles.

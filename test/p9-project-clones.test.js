@@ -13,7 +13,7 @@ const view = (cloneId, state, extra = {}) => ({
   ...extra
 });
 
-function fixture(t, { focused = true, notify, backend = () => "backend-a", hold } = {}) {
+function fixture(t, { focused = true, notify, backend = () => "backend-a", hold, listing } = {}) {
   const { window, document } = parseHTML('<html><body><div id="project-list"></div></body></html>');
   const previous = {
     window: globalThis.window,
@@ -55,6 +55,7 @@ function fixture(t, { focused = true, notify, backend = () => "backend-a", hold 
     },
     onCompleted: async (projects) => {
       completed.push(...projects);
+      await listing?.();
     }
   });
   const root = document.querySelector("#project-list");
@@ -267,4 +268,21 @@ test("clones of the computer that was left are not listed on the next one", asyn
   gate = undefined;
   await reading;
   assert.equal(f.clones.markup(), "");
+});
+
+test("a clone that ends as its computer is left is not told of on the next one", async (t) => {
+  let at = "backend-a";
+  const listed = Promise.withResolvers();
+  const f = fixture(t, { backend: () => at, listing: () => listed.promise });
+  f.list([view("done", "cloning"), view("still", "cloning")]);
+  await f.clones.refresh();
+  f.list([view("done", "completed", { project: { projectId: "p" } }), view("still", "cloning")]);
+  const reading = f.clones.refresh();
+  await new Promise((done) => setTimeout(done, 10));
+  f.clones.reset();
+  at = "backend-b";
+  listed.resolve();
+  await reading;
+  assert.equal(f.clones.markup(), "");
+  assert.deepEqual(f.toasts, []);
 });

@@ -61,21 +61,16 @@ export interface Job {
   taskId?: string;
   /** When it was last taken up: after its sending, its wait in line or an earlier end. */
   since?: string;
-  /** When its computer last changed it, by that computer's clock. */
-  changedThere?: string;
   /**
-   * When a message that may not have arrived was sent to a job that had ended. Any change there
-   * since shows it was taken up, even where the job has come to the same end again.
+   * A message that may not have arrived in a job that had ended. The computer says what it was
+   * last told, which shows it did, even where the job has come to the same end again.
    */
-  unsureSince?: string;
+  unsure?: { messageId: string; at: string };
   steps: JobStep[];
 }
 
 /** A job as the owner's page shows it. */
-export type JobCard = Omit<
-  Job,
-  "message" | "open" | "told" | "toldQuestions" | "changedThere" | "unsureSince"
->;
+export type JobCard = Omit<Job, "message" | "open" | "told" | "toldQuestions" | "unsure">;
 
 /** A job as the brain's tools show it. */
 export type JobView = Omit<JobCard, "taskId" | "since" | "steps"> & { online: boolean };
@@ -262,8 +257,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       open: _open,
       told: _told,
       toldQuestions: _questions,
-      changedThere: _changed,
-      unsureSince: _unsure,
+      unsure: _unsure,
       ...card
     } = job;
     return card;
@@ -298,9 +292,8 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
 
   /** Take what the computer says of a job. */
   private apply(job: Job, answer: NodeJobAnswer): void {
-    const { state, position, error, questions, title, taskId, updatedAt } = answer;
+    const { state, position, error, questions, title, taskId, messageId } = answer;
     const before = job.state;
-    const moved = job.changedThere !== undefined && updatedAt !== undefined && updatedAt !== job.changedThere;
     const asked = new Set(job.questions?.map((question) => question.id));
     // One whose start was cut short begins only once it is sent again.
     if (state !== "starting") delete job.message;
@@ -310,7 +303,6 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
     job.position = position;
     job.error = error;
     job.questions = questions;
-    job.changedThere = updatedAt;
     if (before !== state) {
       this.changed(job);
       job.note = before === "queued" && state === "done" ? UNSEEN_START : undefined;
@@ -333,19 +325,19 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       // Under way, here or because someone went on with it there: its next end is news again.
       job.open = true;
       delete job.told;
-      delete job.unsureSince;
-    } else if (job.unsureSince !== undefined) {
-      if (before !== state || moved) {
+      delete job.unsure;
+    } else if (job.unsure) {
+      if (messageId === job.unsure.messageId) {
         delete job.told;
-        delete job.unsureSince;
+        delete job.unsure;
         if (before === state && state !== "starting") {
           this.changed(job);
           job.updatedAt = new Date(this.now()).toISOString();
           this.step(job, state, error);
         }
-      } else if (this.now() - Date.parse(job.unsureSince) > DELIVER_MS) {
+      } else if (this.now() - Date.parse(job.unsure.at) > DELIVER_MS) {
         // It never got there, so the end that was told still stands.
-        delete job.unsureSince;
+        delete job.unsure;
         if (job.told === state && FINAL.has(state)) job.open = false;
       }
     }
@@ -356,6 +348,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
     job.state = state;
     job.updatedAt = new Date(this.now()).toISOString();
     delete job.message;
+    delete job.unsure;
     job.position = undefined;
     job.questions = undefined;
     job.note = undefined;
@@ -368,7 +361,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
     job.toldQuestions = [...new Set([...job.toldQuestions, ...questions])];
     if (!ENDS.has(state) || job.state !== state) return;
     job.told = state;
-    if (FINAL.has(state) && job.unsureSince === undefined) job.open = false;
+    if (FINAL.has(state) && !job.unsure) job.open = false;
   }
 
   private turn(job: Job): number {
@@ -491,7 +484,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       if (error instanceof RequestInputError && error.cause instanceof NodeUnsureError) {
         // It may have arrived, so what comes of it is worth hearing.
         job.open = true;
-        if (ENDS.has(job.state)) job.unsureSince = new Date(this.now()).toISOString();
+        if (ENDS.has(job.state)) job.unsure = { messageId, at: new Date(this.now()).toISOString() };
         await this.save();
       } else this.unsure.delete(id);
       throw error;
@@ -525,7 +518,7 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
     this.apply(job, answer);
     job.open = true;
     delete job.told;
-    delete job.unsureSince;
+    delete job.unsure;
     await this.save();
     return this.view(job);
   }

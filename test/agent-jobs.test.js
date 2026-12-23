@@ -502,13 +502,13 @@ test("a message that may not have arrived is heard of when the job comes to the 
   const side = await jobsSide(t);
   const job = await side.send("修一下");
   const entry = side.has.get(job.id);
-  Object.assign(entry, { state: "done", reply: "修好了", updatedAt: "2026-12-22T00:01:00.000Z" });
+  Object.assign(entry, { state: "done", reply: "修好了" });
   await side.until(() => side.told.length === 1, "its end");
   let arrives = true;
-  side.answerWith(({ path }, reply) => {
+  side.answerWith(({ path, body }, reply) => {
     if (!path.endsWith("/message")) return false;
     // Done again before anyone looked.
-    if (arrives) Object.assign(entry, { reply: "又修好了", updatedAt: "2026-12-22T00:02:00.000Z" });
+    if (arrives) Object.assign(entry, { reply: "又修好了", messageId: body.messageId });
     reply(502, { error: "没有及时回应" });
     return true;
   });
@@ -526,6 +526,15 @@ test("a message that may not have arrived is heard of when the job comes to the 
     JSON.parse(await readFile(join(side.home, "jobs.json"), "utf8")).jobs.some(({ open }) => open);
   await side.until(async () => !(await followed()), "no longer followed");
   assert.equal(side.told.length, 2);
+
+  // Its computer is removed before that could be told: over once, not anew with every look.
+  const last = await side.send("另一件");
+  Object.assign(side.has.get(last.id), { state: "done", reply: "好了" });
+  await side.until(() => side.told.length === 3, "its end");
+  await assert.rejects(side.jobs.message(last.id, { message: "再来" }), /不确定它有没有收到/);
+  await side.devices.remove(side.computer);
+  await side.until(async () => !(await followed()), "over");
+  assert.equal(side.jobs.list().find(({ id }) => id === last.id).state, "unpaired");
 });
 
 test("questions are passed on once, and what Queen already knows is not reported", async (t) => {

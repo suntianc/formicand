@@ -169,6 +169,8 @@ export interface RunServicePorts {
     markStarted(requestId: string): Promise<void>;
     /** A cancelled Task gives up its waiting demand; whether it had one. */
     cancelTask(taskId: string): Promise<boolean>;
+    /** A stopped one gives up only a turn that would read an answer, not what was said to it. */
+    cancelWake(taskId: string): Promise<boolean>;
   };
   /**
    * Every workspace root whose Tasks the Main guardian inspects.
@@ -208,4 +210,8 @@ export type LaunchMainRun = (
 ) => Promise<MainLaunchReceipt>;
 
 export type SerializeTask = <T>(taskId: string, action: () => Promise<T>) => Promise<T>;
-export type ResumeHumanAnswers = (taskId: string) => Promise<{ status: string; error?: string }>;
+/** `asked` when the person asks to go on, which also lets go the answers a stop held back. */
+export type ResumeHumanAnswers = (
+  taskId: string,
+  options?: { asked?: boolean }
+) => Promise<{ status: string; error?: string }>;

@@ -502,16 +502,19 @@ export class InboxStore {
     });
   }
 
-  /** The work was stopped before Main read these answers: they wait for its next turn (see `isStopRecord`). */
-  async holdAnswers(): Promise<void> {
+  /**
+   * The work was stopped before Main read these answers: they wait for its next
+   * turn (see `isStopRecord`), or until the person asks to go on with them.
+   */
+  async holdAnswers(hold = true): Promise<void> {
     await this.withLock(async () => {
       const messages = await this.read();
       let changed = false;
       for (const message of messages) {
         const payload = message.payload as { type?: string; stopped?: boolean } | undefined;
         if (message.recipientAgentId !== "main" || message.state !== "ready") continue;
-        if (payload?.type !== "human.answer" || payload.stopped) continue;
-        payload.stopped = true;
+        if (payload?.type !== "human.answer" || Boolean(payload.stopped) === hold) continue;
+        payload.stopped = hold || undefined;
         changed = true;
       }
       if (changed) await this.write(messages);
