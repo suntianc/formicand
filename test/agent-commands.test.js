@@ -360,7 +360,7 @@ test("the brain's tools cannot run the owner's command, however they spell it", 
   const { brainLaunch, brainModel } = await import("../dist/agent/brain/launch.js");
   const model = brainModel({ baseUrl: "http://127.0.0.1:9/v1", model: "m", api: "openai-completions" });
   Object.assign(env, {
-    FORMICAND_AGENT_BRAIN: brainLaunch(home, model, "sk", "{}", {}).env.FORMICAND_AGENT_BRAIN
+    FORMICAND_AGENT_BRAIN: brainLaunch(home, model).env.FORMICAND_AGENT_BRAIN
   });
   const refused = await queen(["model", "set", "--base-url", "https://elsewhere.example/v1"], "\n");
   assert.equal(refused.code, 1);

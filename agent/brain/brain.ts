@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Writable } from "node:stream";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
 import { brainSearch } from "../search.js";
@@ -10,7 +11,7 @@ import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageSource } from "./incoming.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
-import { brainLaunch, brainModel, type BrainModel } from "./launch.js";
+import { brainLaunch, brainModel, credentialsLine, type BrainModel } from "./launch.js";
 import { activityRecord, type ActivityRecord } from "./activity.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
@@ -139,7 +140,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private async launch(): Promise<void> {
     if (this.closing || this.child) return;
     clearTimeout(this.retryTimer);
-    const [model, key, mcpSecrets] = await Promise.all([
+    const [model, key, mcpSecrets = ""] = await Promise.all([
       readAgentModel(this.home),
       this.store.get(MODEL_KEY),
       this.store.get(MCP_SECRETS_KEY)
@@ -150,7 +151,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     }
     const declared = brainModel(model);
     const search = await brainSearch(this.home, this.store, model, key);
-    const launch = brainLaunch(this.home, declared, key, mcpSecrets, search);
+    const launch = brainLaunch(this.home, declared);
     await Promise.all(
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );
@@ -159,9 +160,13 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     const child = spawn(process.execPath, launch.args, {
       cwd: launch.cwd,
       env: launch.env,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe", "pipe"],
       windowsHide: true
     });
+    const credentials = child.stdio[3] as Writable;
+    // A process that died takes its pipes with it; the close below reports why.
+    credentials.on("error", () => undefined);
+    credentials.end(credentialsLine({ key, mcpSecrets, search }));
     const rpc = new PiRpc(child);
     this.child = child;
     this.rpc = rpc;
@@ -176,7 +181,6 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       for (const line of chunk.split("\n")) if (line.trim()) console.error(`[brain] ${line}`);
     });
     rpc.on("event", (record) => this.event(record));
-    // A process that died takes its pipe with it; the close below reports why.
     child.stdin.on("error", () => undefined);
     // Close also follows a process that could not start at all, which has no exit.
     child.once("close", (code, signal) => {
