@@ -64,7 +64,10 @@ function Install-FormicandPackage($Product, $Label, $Command, $Entry, $Installin
     Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile "$work\$name"
     Invoke-WebRequest -UseBasicParsing "$base/$name.sha256" -OutFile "$work\$name.sha256"
     $expected = ([IO.File]::ReadAllText("$work\$name.sha256") -split '\s')[0]
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath "$work\$name").Hash -ne $expected) {
+    # Not with Get-FileHash, which Windows PowerShell does not find when started from PowerShell 7.
+    $file = [IO.File]::OpenRead("$work\$name")
+    try { $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($file)) -replace '-' } finally { $file.Dispose() }
+    if ($actual -ne $expected) {
       throw '下载的文件和发布页的 SHA-256 不一致，已停止安装'
     }
     if ([IO.Directory]::Exists($partial)) { [IO.Directory]::Delete($partial, $true) }
