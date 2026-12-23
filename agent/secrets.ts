@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,9 +109,15 @@ function keychainStore(home: string, host: string): SecretStore {
 
 /** Write a file only this user can read, replacing any older one in one step. */
 export async function writePrivate(file: string, data: Buffer) {
-  const staged = `${file}.${String(process.pid)}.tmp`;
-  await writeFile(staged, data, { mode: 0o600 });
-  await rename(staged, file);
+  // Two writes at once must not take each other's file away.
+  const staged = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(staged, data, { mode: 0o600 });
+    await rename(staged, file);
+  } catch (error) {
+    await rm(staged, { force: true });
+    throw error;
+  }
 }
 
 async function readOptional(file: string): Promise<Buffer | undefined> {

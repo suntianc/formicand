@@ -45,15 +45,15 @@ export const MAIN_CONTROL_TYPES = ["main.interrupt", "main.resume", "main.pause"
 export type MainControlType = (typeof MAIN_CONTROL_TYPES)[number];
 
 /**
- * What a stop leaves behind: the callback of a Subagent call it cancelled, or
- * the report of a background job it ended. Main reads it with its next turn;
- * it never starts one.
+ * What a stop leaves behind: the callback of a Subagent call it cancelled, the
+ * report of a background job it ended, or an answer Main had not read yet. Main
+ * reads it with its next turn; it never starts one.
  */
 export function isStopRecord(message: Pick<InboxMessage, "kind" | "payload">): boolean {
   const payload = message.payload as { type?: unknown; status?: unknown; stopped?: unknown } | undefined;
   return (
     (message.kind === "callback" && payload?.status === "cancelled") ||
-    (payload?.type === "job.finished" && payload.stopped === true)
+    ((payload?.type === "job.finished" || payload?.type === "human.answer") && payload.stopped === true)
   );
 }
 
@@ -679,7 +679,7 @@ function runtimeEventReference(
   return candidate ? { summary: `id: ${candidate}` } : undefined;
 }
 
-function isHumanAnswerMessage(message: InboxMessage): boolean {
+export function isHumanAnswerMessage(message: InboxMessage): boolean {
   const payload = message.payload as { type?: unknown } | undefined;
   return message.kind === "human_command" && payload?.type === "human.answer";
 }

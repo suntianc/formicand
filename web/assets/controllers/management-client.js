@@ -174,6 +174,12 @@ export function createManagementClient({
       { code: "network", network: true }
     );
 
+  /** Nothing that began for the backend before a switch may act on the one after it. */
+  function requireEpoch(at) {
+    if (at !== epoch)
+      throw new ManagementClientError("已切换后端，旧请求已作废", { code: "stale_client", stale: true });
+  }
+
   function abortInflight() {
     for (const controller of inflight) controller.abort();
     inflight.clear();
@@ -345,8 +351,7 @@ export function createManagementClient({
     if (signal?.aborted) abort();
     inflight.add(controller);
     const assertCurrent = () => {
-      if (at !== epoch)
-        throw new ManagementClientError("已切换后端，旧请求已作废", { code: "stale_client", stale: true });
+      requireEpoch(at);
       if (controller.signal.aborted) throw new DOMException("请求已取消", "AbortError");
     };
     try {
@@ -444,8 +449,8 @@ export function createManagementClient({
       missingCapabilities: [],
       error: null
     });
+    const at = epoch;
     try {
-      const at = epoch;
       const result = authorizeSession
         ? await authorizeSession({
             clientName,
@@ -457,8 +462,7 @@ export function createManagementClient({
             method: "POST",
             json: { clientName, protocolVersion }
           });
-      if (at !== epoch)
-        throw new ManagementClientError("已切换后端，旧请求已作废", { code: "stale_client", stale: true });
+      requireEpoch(at);
       const session = result?.session;
       if (hostManagedSession ? !session?.sessionId : !session?.token || typeof session.token !== "string")
         throw new ManagementClientError("后端未返回有效的本地会话", { code: "session_invalid" });
@@ -475,7 +479,8 @@ export function createManagementClient({
       }
       return bind(session, result.backend, result.protocol);
     } catch (error) {
-      if (error?.stale) return publicState();
+      // The host's own request is not aborted by a switch, so it can fail long after one.
+      if (error?.stale || at !== epoch) return publicState();
       token = undefined;
       if (error?.status === 409 || error?.code === "protocol_required") {
         stopEvents();
@@ -523,6 +528,7 @@ export function createManagementClient({
       missingCapabilities: [],
       error: null
     });
+    const at = epoch;
     try {
       const current = await send("/api/session");
       if (current?.current?.sessionId && current.current.sessionId !== stored.sessionId)
@@ -536,7 +542,7 @@ export function createManagementClient({
       }
       return bind({ sessionId: stored.sessionId }, backend, backend?.protocol);
     } catch (error) {
-      if (error?.stale) return publicState();
+      if (error?.stale || at !== epoch) return publicState();
       if (error?.status === 401 || error?.status === 403) {
         forgetSession(target);
         token = undefined;
@@ -586,25 +592,29 @@ export function createManagementClient({
   async function command(path, { method = "POST", body = {}, operationId: given } = {}) {
     const id = given || body.operationId || operationId();
     const content = { ...body, operationId: id };
+    const at = epoch;
     try {
       return await send(path, { method, json: content });
     } catch (error) {
       if (error?.stale || !error?.network) throw error;
-      const receipt = await readReceipt(id);
+      const receipt = await readReceipt(id, at);
       if (receipt) return receipt.body;
       return send(path, { method, json: content });
     }
   }
 
-  async function readReceipt(id, attempts = 3) {
+  /** The receipt from the backend the command went to; a switch meanwhile ends the command. */
+  async function readReceipt(id, at, attempts = 3) {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
         return await send(`/api/operations/${encodeURIComponent(id)}`);
       } catch (error) {
+        requireEpoch(at);
         if (error?.code === "operation_unknown") return undefined;
         if (!error?.network && error?.status < 500) return undefined;
         if (attempt === attempts - 1) return undefined;
         await new Promise((done) => setTimeout(done, 150 * (attempt + 1)));
+        requireEpoch(at);
       }
     }
     return undefined;

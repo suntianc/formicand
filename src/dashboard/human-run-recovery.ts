@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { HumanRequestStore, missingAnswerMessages, type HumanRequest } from "../runtime/human.js";
+import { isStopRecord } from "../runtime/main-inbox-delivery.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import {
   type RunServicePorts,
@@ -66,9 +67,13 @@ export function createHumanRunRecovery({
     return [...pending, ...missing.map(({ message }) => message)];
   }
 
-  function resumeHumanAnswers(taskId: string): Promise<{ status: string; error?: string }> {
+  function resumeHumanAnswers(
+    taskId: string,
+    { asked = false } = {}
+  ): Promise<{ status: string; error?: string }> {
     const existing = humanResumes.get(taskId);
-    if (existing) return existing;
+    // One under way by itself passes over what a stop held back.
+    if (existing) return asked ? existing.then(() => resumeHumanAnswers(taskId, { asked })) : existing;
     const operation = (async () => {
       const location = await locateTask(taskId);
       const runId = location.task.activeRunId;
@@ -82,11 +87,8 @@ export function createHumanRunRecovery({
         humanWakeups.delete(taskId);
         return { status: "waiting" };
       }
-      const {
-        inbox,
-        pending: answers,
-        missing
-      } = await answerState(location.workspaceRoot, taskId, runId, requests);
+      const { inbox, pending, missing } = await answerState(location.workspaceRoot, taskId, runId, requests);
+      const answers = asked ? pending : pending.filter((message) => !isStopRecord(message));
       // If a process exited between the decision write and enqueue, repair
       // only the receipt. In particular, never rerun a confirmed operation.
       for (const { request } of missing) {
@@ -103,23 +105,33 @@ export function createHumanRunRecovery({
       // resident process is never the reason a full budget is bypassed.
       // Paused work remains paused until the person explicitly resumes it.
       if (location.task.pause || location.task.status === "paused") return { status: "paused" };
-      if (
+      const live =
         ["running", "waiting"].includes(location.task.status) &&
-        ((await adoptResidentMain(taskId, location)) || activeRuns.has(taskId))
-      ) {
+        (Boolean(await adoptResidentMain(taskId, location)) || activeRuns.has(taskId));
+      // A Main that stayed has already taken what a stop cut off or held back, and starts no turn for it.
+      const readOnly =
+        asked &&
+        live &&
+        answers.every((message) => message.state === "leased" || isStopRecord(message)) &&
+        !(await taskTurnActive(taskId));
+      if (live && !readOnly) {
         humanWakeups.add(taskId);
         return { status: "resuming" };
       }
       humanWakeups.delete(taskId);
-      // The prior Dashboard process has stopped. Its unacknowledged answer
-      // leases must be available to the resumed session immediately.
-      for (const message of answers) if (message.state === "leased") await inbox.release(message.messageId);
+      if (!readOnly) {
+        // The prior Dashboard process has stopped. Its unacknowledged answer
+        // leases must be available to the resumed session immediately.
+        for (const message of answers) if (message.state === "leased") await inbox.release(message.messageId);
+        if (asked) await inbox.holdAnswers(false);
+      }
       // Only the wake is queued. Keep every answer, including old blocking
       // questions, in the Inbox until a saved Pi turn acknowledges its ID.
       // Consuming it on admission lets the resident exit while waiting for
       // a slot and leaves a second, undeliverable copy of the same input.
       const resumed = await startMainRun(taskId, "", runId, true, undefined, undefined, {
-        source: "human",
+        // No answer is left to open the turn where all were read: it is asked for as such.
+        source: readOnly ? "composer" : "human",
         origin: "internal",
         queueWhenFull: true
       });

@@ -114,7 +114,7 @@ export function createDashboardRunService({
       onRunExit,
       mainCapacity,
       humanWakeups,
-      resumeHumanAnswers: (taskId) => resumeHumanAnswers(taskId),
+      resumeHumanAnswers: (taskId, options) => resumeHumanAnswers(taskId, options),
       subagents,
       onRunSettled,
       onTurnSettled
@@ -200,7 +200,12 @@ export function createDashboardRunService({
     if (stopping) throw new Error("Runtime is shutting down");
     // A dispatched demand already owns its slot; keep that identity so the
     // process record and the release below address the same claim.
-    if (submission?.admittedRequestId) admission.requestId = submission.admittedRequestId;
+    if (submission?.admittedRequestId) {
+      admission.requestId = submission.admittedRequestId;
+      // Its start waited for its turn on this Task, and a stop may have come first.
+      if (mainCapacity && !(await mainCapacity.waitingFor(admission.requestId)))
+        throw new RequestInputError("这一轮在开始前已经停止");
+    }
     const location = await locateTask(taskId);
     const task = location.task;
     // An answer can be queued while an edit replaces its Run. Validate before

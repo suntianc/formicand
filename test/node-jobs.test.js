@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { FileCommandRunner } from "../dist/src/dashboard/management-commands.js";
 import { createNodeJobs } from "../dist/src/dashboard/node-jobs.js";
 import { handleNodeRequest } from "../dist/src/dashboard/node-routes.js";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
@@ -153,7 +154,11 @@ const mainDirectory = (task, root = dashboard.workspaceRoot) =>
   join(root, task.taskId, "runs", task.activeRunId, "agents", "main");
 /** Ends the conversation's Main process, as an idle one ends by itself. */
 async function endMain(task) {
-  await killFixtureMain(JSON.parse(await readFile(join(mainDirectory(task), "process.json"), "utf8")));
+  const record = JSON.parse(await readFile(join(mainDirectory(task), "process.json"), "utf8"));
+  // One that only waited for an answer may just have left.
+  await killFixtureMain(record).catch((error) => {
+    if (error.code !== "ESRCH") throw error;
+  });
   await until(async () => !(await call(`/api/tasks/${task.taskId}`)).body.runtime.mainRunning);
 }
 const conversations = async () =>
@@ -283,8 +288,10 @@ test("stopping also ends background commands and a set wake, and nothing wakes i
 });
 
 test("what was added just before a stop waits for the next message", async () => {
+  const before = model.requests.length;
   const { id } = await started("慢慢来");
-  await reaches(id, "working");
+  // Added any earlier, it would be part of what is asked first, and answered at once.
+  await until(() => model.requests.length > before);
   await node(`/${id}/message`, { messageId: randomUUID(), message: "顺便改标题" });
   const inbox = new InboxStore(join(mainDirectory(await conversation(id)), "inbox-store.json"));
   await until(async () => (await inbox.list("main")).at(-1).state === "leased");
@@ -490,6 +497,38 @@ test("a stop cleans up only once the turn has ended, and lets go of its windows"
   assert.equal((await jobs.stop("stop-test")).state, "stopped");
   assert.equal(await readSleep(root, task.taskId), undefined);
   assert.deepEqual(released, [task.taskId]);
+});
+
+test("a message counts as there only once it has started something", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-node-jobs-said-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const task = { taskId: "queen-said", activeRunId: "run", dispatchedBy: "queen", status: "completed" };
+  const id = randomUUID();
+  let starts;
+  const jobs = await jobsOf(root, id, {
+    task,
+    commands: new FileCommandRunner(join(root, "operations")),
+    listProjects: () => Promise.resolve([{ projectId: "p" }]),
+    mainTurnActive: () => Promise.resolve(false),
+    mainProcessRunning: () => false,
+    launchMainRun: () => starts(),
+    events: { task: () => {} },
+    taskListItem: () => Promise.resolve({ taskId: task.taskId, projectId: "p" })
+  });
+  const heard = async () => (await jobs.read(id)).messageId;
+  const send = (messageId) => jobs.message(id, { messageId, message: "再改一点" });
+  starts = () => Promise.reject(new Error("起不来"));
+  await assert.rejects(send(randomUUID()), /起不来/);
+  assert.equal(await heard(), undefined);
+
+  const messageId = randomUUID();
+  let before = "not asked";
+  starts = async () => {
+    before = await heard();
+  };
+  await send(messageId);
+  assert.equal(before, undefined);
+  assert.equal(await heard(), messageId);
 });
 
 test("a message during a turn joins it", async () => {

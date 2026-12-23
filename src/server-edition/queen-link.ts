@@ -52,6 +52,9 @@ export function createQueenLink(options: { home: string; version: string; agentH
       }
     }
 
+    /** One pairing at a time: a second would set aside the record the first is putting back or replacing. */
+    let pairing = false;
+
     return {
       start: () => device.start(),
       async status() {
@@ -72,12 +75,15 @@ export function createQueenLink(options: { home: string; version: string; agentH
         };
       },
       async pair(code, onPending, signal) {
-        // What can no longer be used is set aside, and comes back when nothing takes its place: the
-        // desktop app can still use the pairing it made.
-        const putBack = (await problem()) ? await device.setAside() : undefined;
+        if (pairing) throw new Error("正在配对，请等这一次完成或先取消");
+        pairing = true;
+        let putBack: (() => Promise<void>) | undefined;
         const stop = () => device.cancelPairing();
         signal.addEventListener("abort", stop, { once: true });
         try {
+          // What can no longer be used is set aside, and comes back when nothing takes its place: the
+          // desktop app can still use the pairing it made.
+          putBack = (await problem()) ? await device.setAside() : undefined;
           const { fingerprint: own } = await device.identity();
           signal.throwIfAborted();
           const paired =
@@ -92,6 +98,7 @@ export function createQueenLink(options: { home: string; version: string; agentH
           throw error;
         } finally {
           signal.removeEventListener("abort", stop);
+          pairing = false;
         }
       },
       async unpair() {

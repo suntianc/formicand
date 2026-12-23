@@ -155,7 +155,8 @@ export function createResidentMainRegistry({
     };
     // The place this Run still owns belongs to the adopted process too: the
     // next message must use it instead of admitting a second claim for it.
-    if (mainCapacity?.enabled()) {
+    // Queen's work holds one whether or not the budget is on for the rest.
+    if (mainCapacity) {
       // eslint-disable-next-line no-restricted-syntax -- 只读查询：读不到时按“没有名额”处理，下一条消息会重新准入
       const owned = await mainCapacity.requestFor(taskId, record.runId).catch(() => undefined);
       resident.requestId = owned;

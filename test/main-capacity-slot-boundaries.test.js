@@ -33,7 +33,10 @@ async function waitFor(check, label, timeout = 20_000) {
  * The capacity sweeper's `slotIdle`: a paused Run with delegated work keeps its
  * place; one with nothing left releases it.
  */
-async function capacityFixture(t, { unfinished }) {
+async function capacityFixture(
+  t,
+  { unfinished, task = { status: "paused" }, settings = SLOT_SETTINGS, persistSettings = async () => {} }
+) {
   const root = await mkdtemp(join(tmpdir(), "p46-slot-idle-"));
   const store = new MainCapacityStore(join(root, "main-capacity", "state.json"));
   await store.update((state) => {
@@ -53,11 +56,11 @@ async function capacityFixture(t, { unfinished }) {
   const service = createMainCapacityService({
     store,
     backendId: "backend-slot-test",
-    settings: () => SLOT_SETTINGS,
-    persistSettings: async () => {},
+    settings: () => settings,
+    persistSettings,
     projects: async () => [],
     sessions: async () => [],
-    taskState: async () => ({ status: "paused", activeRunId: RUN_ID }),
+    taskState: async () => ({ ...task, activeRunId: RUN_ID }),
     heartbeat: async () => ({
       pid: process.pid,
       host: hostname(),
@@ -88,6 +91,33 @@ test("a paused slot with no delegated work left is released", async (t) => {
   const f = await capacityFixture(t, { unfinished: false });
   await f.service.recover();
   assert.equal((await f.store.read()).slots.length, 0, "the turn ended and nothing is left to run");
+});
+
+test("a stopped conversation gives its slot back, one that waits for an answer keeps it", async (t) => {
+  for (const [stopped, slots] of [
+    [true, 0],
+    [false, 1]
+  ]) {
+    const f = await capacityFixture(t, { unfinished: false, task: { status: "waiting", stopped } });
+    await f.service.recover();
+    assert.equal((await f.store.read()).slots.length, slots);
+  }
+});
+
+test("the first numbers set here are not below what already runs", async (t) => {
+  const kept = [];
+  const f = await capacityFixture(t, {
+    unfinished: true,
+    settings: null,
+    persistSettings: async (next) => kept.push(next)
+  });
+  await f.store.update((state) => {
+    state.slots.push({ ...state.slots[0], requestId: "request-second", taskId: "task-2", runId: "run-2" });
+  });
+  await assert.rejects(f.service.configure({ resident: 1, continuation: 0 }), /正在运行 2 个/);
+  assert.deepEqual(kept, []);
+  await f.service.configure({ resident: 2, continuation: 0 });
+  assert.deepEqual(kept, [{ resident: 2, continuation: 0 }]);
 });
 
 /**
@@ -187,6 +217,7 @@ async function runFixture(t, { unfinished, holdUnfinished = false }) {
   return {
     service,
     store,
+    capacity,
     capacityStore,
     unfinishedCalls,
     releases,
@@ -217,6 +248,50 @@ test("a paused turn with no delegated work left releases its slot", async (t) =>
   await f.settle();
   await waitFor(async () => (await f.slots()).length === 0, "the boundary to release the place");
   assert.equal(f.releases.length, 1, "the release names the claim of that boundary");
+});
+
+test("a turn stopped while its start waits for its Task never begins", async (t) => {
+  const f = await runFixture(t, { unfinished: false });
+  await f.store.transitionTask(TASK_ID, "running", { runId: RUN_ID });
+  const demand = (taskId, prompt) => ({
+    projectId: "project-1",
+    sessionId: taskId,
+    taskId,
+    runId: RUN_ID,
+    kind: "regular",
+    prompt,
+    resume: !prompt,
+    origin: "internal",
+    queueWhenFull: true
+  });
+  const others = [];
+  for (const each of Array.from({ length: SLOT_SETTINGS.resident }, (_, index) => `other-${index}`))
+    others.push(await f.capacity.admit(demand(each, "其他会话")));
+  assert.equal((await f.capacity.admit(demand(TASK_ID, ""))).state, "queued");
+  const reached = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const outcome = Promise.withResolvers();
+  f.capacity.attachStarter(async ({ requestId, prompt, runId, resume }) => {
+    reached.resolve();
+    await gate.promise;
+    const start = f.service.startMainRun(TASK_ID, prompt, runId, resume, undefined, undefined, {
+      source: "human",
+      origin: "internal",
+      admittedRequestId: requestId
+    });
+    outcome.resolve(start.catch((error) => error.message));
+    await start;
+  });
+  await f.capacity.release(others[0].requestId);
+  await reached.promise;
+  assert.equal(await f.capacity.cancelWake(TASK_ID), true);
+  gate.resolve();
+  assert.match(String(await outcome.promise), /已经停止/);
+  await waitFor(
+    async () => !(await f.slots()).some(({ taskId }) => taskId === TASK_ID),
+    "the slot it was given to be free again"
+  );
+  assert.deepEqual((await f.capacityStore.read()).queue, []);
 });
 
 test("an admission between the boundary and its release keeps the newer claim", async (t) => {

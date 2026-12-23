@@ -65,3 +65,25 @@ test("read-only requests stay on the selected origin", async () => {
   ]);
   port.dispose();
 });
+
+test("a slow read of the requirements does not undo a later one", async () => {
+  const reads = [];
+  const port = createObserveData({
+    local: {
+      ...localProvider({ projects: [project("pl", "本机项目")], tasks: [] }),
+      request: () => new Promise((done) => reads.push(done))
+    }
+  });
+  port.start();
+  port.localChanged();
+  const again = port.refreshRequirements();
+  assert.equal(reads.length, 2);
+  const requirement = (title) => ({ requirements: [{ requirementId: "r1", title, status: "open" }] });
+  reads[1](requirement("新的"));
+  await again;
+  reads[0](requirement("旧的"));
+  await new Promise((done) => setImmediate(done));
+  assert.match(JSON.stringify(port.scoped().requirements), /新的/);
+  assert.doesNotMatch(JSON.stringify(port.scoped().requirements), /旧的/);
+  port.dispose();
+});

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { HumanRequestStore } from "../runtime/human.js";
 import { readSleep } from "../runtime/main-sleep.js";
 import { countOwedNotices } from "../runtime/owed-notices.js";
 import { InboxStore } from "../runtime/scheduler.js";
@@ -37,4 +38,16 @@ export async function awaitsWork(
     (await hasUnreadTurn(main.inbox, task.completion?.signal !== "interrupted")) ||
     ((await subagents?.unfinishedWork?.({ taskId, runId: main.runId })) ?? false)
   );
+}
+
+/**
+ * Whether a conversation's last turn was stopped or cut short, and neither an
+ * answer nor anything else is to come that would start another. Work handed to
+ * Subagents is for the caller to ask about.
+ */
+export async function restsAfterStop(location: TaskLocation): Promise<boolean> {
+  const { task, workspaceRoot } = location;
+  if (task.status !== "waiting" || task.completion?.signal !== "interrupted" || task.pause) return false;
+  const open = await new HumanRequestStore(workspaceRoot).list(task.taskId, "pending", task.activeRunId);
+  return !open.length && !(await awaitsWork(location, undefined));
 }

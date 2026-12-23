@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isWindowsSharingError } from "../kit/replace-open-file.js";
+import { goneSince } from "../runtime/process-identity.js";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 
@@ -27,6 +28,9 @@ interface LockOwner {
   token: string;
   pid: number;
   host?: string;
+  acquiredAt?: string;
+  /** When its process began, by the clock of that moment. */
+  startedAt?: string;
 }
 async function readOwner(path: string): Promise<{ owner?: LockOwner; raw?: string }> {
   try {
@@ -44,7 +48,9 @@ async function readOwner(path: string): Promise<{ owner?: LockOwner; raw?: strin
       !value.token ||
       !Number.isInteger(value.pid) ||
       (value.pid ?? 0) <= 0 ||
-      (value.host !== undefined && typeof value.host !== "string")
+      (value.host !== undefined && typeof value.host !== "string") ||
+      (value.acquiredAt !== undefined && typeof value.acquiredAt !== "string") ||
+      (value.startedAt !== undefined && typeof value.startedAt !== "string")
     )
       return { raw };
     return { owner: value as LockOwner, raw };
@@ -60,6 +66,38 @@ function pidIsAlive(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
+}
+/** When this process began, as an owner writes it down. */
+const STARTED_AT = new Date(performance.timeOrigin).toISOString();
+/** How long a caller waits for the same owner before it asks the system who has that number now. */
+const DOUBT_MS = 2_000;
+
+/**
+ * Tells one caller whether the process that took a lock still runs. A number
+ * alone does not: after the machine lost power it may belong to another
+ * program, which would hold the lock for as long as that runs. Asking when the
+ * process began starts a program, so it is asked only of an owner that keeps
+ * the caller waiting, and seldom. An owner is gone only when that number's
+ * process began after both times it wrote down: a clock set back since would
+ * put the later one, when it took the lock, before its own beginning.
+ */
+type OwnerAlive = (owner: LockOwner) => Promise<boolean>;
+function ownerWatch(): OwnerAlive {
+  const doubted = new Map<string, { next: number; gone: boolean }>();
+  return async ({ token, pid, acquiredAt, startedAt }) => {
+    if (!pidIsAlive(pid)) return false;
+    const at = performance.now();
+    const doubt = doubted.get(token);
+    if (!doubt) doubted.set(token, { next: at + DOUBT_MS, gone: false });
+    else if (!doubt.gone && at >= doubt.next && acquiredAt !== undefined && startedAt !== undefined) {
+      doubt.gone = await goneSince(
+        pid,
+        Date.parse(startedAt) > Date.parse(acquiredAt) ? startedAt : acquiredAt
+      );
+      doubt.next = performance.now() + 5 * DOUBT_MS;
+    }
+    return !doubt?.gone;
+  };
 }
 function cancellationPath(lockPath: string, token: string): string {
   return `${lockPath}/.cancelled-owner-${createHash("sha256").update(token).digest("hex")}`;
@@ -85,23 +123,22 @@ async function ownerWasCancelled(lockPath: string, owner: LockOwner): Promise<bo
 const OWNERLESS_GRACE_MS = 3_000;
 
 /** Only the successful claimant can remove an abandoned directory generation. */
-async function recoverAbandonedLock(lockPath: string, ownerPath: string, staleMs: number): Promise<void> {
+async function recoverAbandonedLock(
+  lockPath: string,
+  ownerPath: string,
+  staleMs: number,
+  isAlive: OwnerAlive
+): Promise<void> {
   const observed = await readOwner(ownerPath);
   // A legacy owner records no host. Its pid can only be judged on this host, so
   // treat a missing host as local for the dead-pid check; a live pid still
   // holds the lock in either form, and another host's owner is left for the TTL.
   const local = !observed.owner?.host || observed.owner.host === hostname();
   const cancelled = observed.owner && (await ownerWasCancelled(lockPath, observed.owner));
-  // Legacy owners without a host still cannot be removed while their PID lives.
-  if (
-    observed.owner &&
-    (local || observed.owner.host === undefined) &&
-    pidIsAlive(observed.owner.pid) &&
-    !cancelled
-  )
-    return;
+  const alive = local && observed.owner !== undefined && (await isAlive(observed.owner));
+  if (alive && !cancelled) return;
   const observedStat = await stat(lockPath);
-  const abandoned = local && observed.owner !== undefined && (!pidIsAlive(observed.owner.pid) || cancelled);
+  const abandoned = local && observed.owner !== undefined;
   const ownerless = observed.owner === undefined && Date.now() - observedStat.mtimeMs >= OWNERLESS_GRACE_MS;
   if (!abandoned && !ownerless && Date.now() - observedStat.mtimeMs < staleMs) return;
   const claimPath = join(lockPath, ".dead-owner-recovery");
@@ -113,7 +150,7 @@ async function recoverAbandonedLock(lockPath: string, ownerPath: string, staleMs
       // Recovery can itself be interrupted. Reclaim its abandoned claim using
       // the same ownership check and atomic claim, rather than deleting a claim
       // another live recoverer still owns. A missing/corrupt owner waits for TTL.
-      await recoverAbandonedLock(claimPath, join(claimPath, "owner.json"), staleMs);
+      await recoverAbandonedLock(claimPath, join(claimPath, "owner.json"), staleMs, isAlive);
       return;
     }
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -130,7 +167,13 @@ async function recoverAbandonedLock(lockPath: string, ownerPath: string, staleMs
     await writeFile(marker, claimToken, { flag: "wx" });
     await writeFile(
       claimOwnerPath,
-      JSON.stringify({ token: claimToken, pid: process.pid, host: hostname() }) + "\n",
+      JSON.stringify({
+        token: claimToken,
+        pid: process.pid,
+        host: hostname(),
+        acquiredAt: new Date().toISOString(),
+        startedAt: STARTED_AT
+      }) + "\n",
       { flag: "wx" }
     );
     publishedClaim = true;
@@ -144,7 +187,7 @@ async function recoverAbandonedLock(lockPath: string, ownerPath: string, staleMs
         current.owner.token !== observed.owner!.token ||
         current.owner.pid !== observed.owner!.pid ||
         current.owner.host !== observed.owner!.host ||
-        (pidIsAlive(current.owner.pid) && !(await ownerWasCancelled(lockPath, current.owner)))
+        ((await isAlive(current.owner)) && !(await ownerWasCancelled(lockPath, current.owner)))
       )
         return;
     } else {
@@ -189,6 +232,7 @@ export async function withFileLock<T>(
   const recoverDeadOwner = options.recoverDeadOwner ?? true;
   const started = Date.now();
   const token = randomUUID();
+  const isAlive = ownerWatch();
   const ownsPublishedLock = async (): Promise<boolean> => {
     const current = (await readOwner(ownerPath)).owner;
     return current?.token === token && current.pid === process.pid && current.host === hostname();
@@ -204,7 +248,8 @@ export async function withFileLock<T>(
           token,
           pid: process.pid,
           ...(recoverDeadOwner ? { host: hostname() } : {}),
-          acquiredAt: new Date().toISOString()
+          acquiredAt: new Date().toISOString(),
+          startedAt: STARTED_AT
         }) + "\n",
         { encoding: "utf8", flag: recoverDeadOwner ? "wx" : "w" }
       );
@@ -246,7 +291,7 @@ export async function withFileLock<T>(
       if (err.code !== "EEXIST") throw error;
       if (Date.now() - started >= timeoutMs) throw new Error(`timed out acquiring file lock: ${targetPath}`);
       try {
-        if (recoverDeadOwner) await recoverAbandonedLock(lockPath, ownerPath, staleMs);
+        if (recoverDeadOwner) await recoverAbandonedLock(lockPath, ownerPath, staleMs, isAlive);
         else {
           const details = await stat(lockPath);
           if (Date.now() - details.mtimeMs >= staleMs) await rm(lockPath, { recursive: true, force: true });

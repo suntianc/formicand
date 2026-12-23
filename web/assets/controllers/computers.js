@@ -220,9 +220,14 @@ export function createComputers({
 
   /* ---------------------------------------------------------------- moving */
 
-  async function move(id, taskId) {
+  function move(id, taskId) {
     const attempt = { id };
     moving = attempt;
+    attempt.arrival = arrive(attempt, taskId);
+    return attempt.arrival;
+  }
+  async function arrive(attempt, taskId) {
+    const { id } = attempt;
     const leaving = current();
     if (leaving)
       catalogs.set(shown, { ...leaving, projects: [...leaving.projects], tasks: [...leaving.tasks] });
@@ -245,7 +250,12 @@ export function createComputers({
 
   /** Work in another computer, or go back to this one; `taskId` names the session to open there. */
   async function show(id, { taskId } = {}) {
-    if (id === shown) return true;
+    if (id === shown) {
+      // Already on the way there: whoever asks again waits for the same arrival.
+      if (moving) return moving.arrival;
+      // One the page never got into is tried again.
+      if (id === LOCAL || current()) return true;
+    }
     const target = find(id);
     if (!target) return false;
     if (!target.online) {

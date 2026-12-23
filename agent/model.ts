@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NEW_CONNECTION_PROFILE } from "../src/kit/model/connection-profile.js";
 import { ALL_LEVELS } from "../src/kit/model/model-levels.js";
@@ -7,6 +7,7 @@ import {
   type FormicandModelApi,
   type PiThinkingLevel
 } from "../src/kit/model/model-settings.js";
+import { replaceFile } from "../src/kit/replace-file.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import type { SecretStore } from "./secrets.js";
 
@@ -135,9 +136,7 @@ export async function saveAgentModel(
 }
 
 async function writeModel(home: string, model: AgentModel) {
-  const staged = `${modelFile(home)}.${String(process.pid)}.tmp`;
-  await writeFile(staged, JSON.stringify(model, null, 2) + "\n", { mode: 0o600 });
-  await rename(staged, modelFile(home));
+  await replaceFile(modelFile(home), JSON.stringify(model, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** Keep the owner's thinking level with the saved model; undefined goes back to the model's own. */

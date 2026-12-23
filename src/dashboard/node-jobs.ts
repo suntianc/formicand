@@ -69,6 +69,8 @@ export interface NodeJob {
   /** Its place in line, from 1, while it is `queued`. */
   position?: number;
   updatedAt: string;
+  /** The id of what was last said in it, once something was. */
+  messageId?: string;
   error?: string;
   questions?: NodeJobQuestion[];
 }
@@ -255,7 +257,7 @@ export function createNodeJobs(
 
   async function view(id: string, { record, waiting: inLine, location }: FoundJob): Promise<NodeJob> {
     const { projectId, title, taskId, ended } = record;
-    const job = { id, projectId, title, taskId };
+    const job = { id, projectId, title, taskId, messageId: record.said };
     if (ended) return { ...job, state: "done", updatedAt: ended.at };
     if (record.dropped) return { ...job, state: "stopped", updatedAt: record.at };
     const task: TaskRecord | undefined = location?.task;
@@ -627,6 +629,8 @@ export function createNodeJobs(
               // Main was on its way up, too early to be reached; by now it is.
               if (!(await interject(taskId, said))) return { taskId, failure: { error } };
             }
+          // Not before it is there: its id beside the end that came before would pass that for its own.
+          kept.jobs.get(id)!.said = input.messageId as string;
           return { taskId };
         });
         if (failure) throw failure.error;

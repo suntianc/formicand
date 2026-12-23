@@ -1,11 +1,12 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   type MainCapacityExternalTask,
   type MainCapacityQueueEntry,
   type MainCapacitySlot,
   type MainCapacityState
 } from "../domain/main-capacity.js";
+import { atomicWrite } from "./atomic-file.js";
 import { withFileLock } from "./file-lock.js";
 
 /** Local execution facts live beside the backend identity, not in shared project data. */
@@ -203,10 +204,7 @@ export class MainCapacityStore {
         const state = await this.load();
         const result = await change(state);
         state.updatedAt = new Date().toISOString();
-        await mkdir(dirname(this.path), { recursive: true });
-        const temporary = `${this.path}.tmp-${process.pid}-${Date.now()}`;
-        await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-        await rename(temporary, this.path);
+        await atomicWrite(this.path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
         return result;
       },
       { recoverDeadOwner: true, timeoutMs: 10_000 }

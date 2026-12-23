@@ -395,3 +395,37 @@ test("each computer's limits are read and changed on the devices page", async ({
     await side.stop();
   }
 });
+
+test("a memory that cannot be read late does not close the one opened since", async ({ page }) => {
+  const side = await withQueen(page);
+  const entry = (name, description) => ({ name, description, updatedAt: "2026-12-20T08:00:00.000Z" });
+  const gate = Promise.withResolvers();
+  try {
+    await page.route("**/personal-agent/memory", (route) =>
+      route.fulfill({ json: { limit: 80, memories: [entry("first", "第一条"), entry("second", "第二条")] } })
+    );
+    await page.route("**/personal-agent/memory/first", async (route) => {
+      await gate.promise;
+      await route.fulfill({ status: 500, json: { error: "读不出来" } });
+    });
+    await page.route("**/personal-agent/memory/second", (route) =>
+      route.fulfill({ json: { memory: { ...entry("second", "第二条"), body: "第二条的正文" } } })
+    );
+    await page.goto(side.here.base);
+    await page.locator("[data-pa-open]").hover();
+    await page.locator("[data-pa-settings]").click();
+    await page.locator('[data-pa-section="memory"]').click();
+    await page.locator('[data-pa-memory="second"]').click();
+    const body = page.locator("[data-pa-memory-body]");
+    await expect(body).toHaveValue("第二条的正文");
+    const late = page.waitForResponse((response) => response.url().endsWith("/memory/first"));
+    gate.resolve();
+    await late;
+    // Long enough for the answer to have been taken up.
+    await page.waitForTimeout(300);
+    await expect(body).toHaveValue("第二条的正文");
+  } finally {
+    gate.resolve();
+    await side.stop();
+  }
+});

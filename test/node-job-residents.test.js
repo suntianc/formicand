@@ -129,9 +129,11 @@ test("a computer runs three new jobs and two that go on, unless it says otherwis
 });
 
 test("one conversation takes one job after another, and each keeps its own end", async (t) => {
-  const { send, becomes, read, conversations, place, say } = await computer(t);
+  const { send, becomes, read, conversations, place, say, capacity, until } = await computer(t);
   const first = await send("甲");
   await becomes(first.id, "done");
+  // Its slot is given back a moment after its end shows.
+  await until(async () => (await capacity()).running.length === 0);
   const second = await send("乙");
   assert.equal((await becomes(second.id, "done")).reply, "做完：乙");
   assert.equal((await place(first.id)).taskId, (await place(second.id)).taskId);
@@ -193,6 +195,148 @@ test("a job that asks gives up its slot, and goes on from its own copy once answ
   const last = await send("丁");
   await becomes(last.id, "done");
   assert.equal((await place(last.id)).taskId, (await place(next.id)).taskId);
+});
+
+test("an answer in line when its job is stopped waits for what is said next", async (t) => {
+  const { send, call, say, read, becomes, rests, until, place } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const asking = await send("问停活");
+  const question = (await becomes(asking.id, "asking")).questions[0].id;
+  await rests(asking.id);
+  const other = await send("戊");
+  await becomes(other.id, "done");
+  await say(other.id, "等占着接续");
+  await until(() => held.has("等占着接续"));
+  await call(`/api/node/jobs/${asking.id}/answer/${question}`, { answers: ["红色"] });
+  await call(`/api/node/jobs/${asking.id}/stop`, {});
+  const asked = model.requests.length;
+  letGo("等占着接续");
+  await becomes(other.id, "done");
+  await delay(1_500);
+  assert.equal((await read(asking.id)).state, "stopped");
+  assert.doesNotMatch(JSON.stringify(model.requests.slice(asked).map(({ body }) => body.messages)), /问停活/);
+
+  // It has not been lost.
+  assert.equal((await call(`/api/tasks/${(await place(asking.id)).taskId}`)).humanResumePending, true);
+  await say(asking.id, "接着做停活");
+  assert.equal((await becomes(asking.id, "done")).reply, "做完：接着做停活");
+  assert.match(JSON.stringify(requestWith("接着做停活")), /红色/);
+});
+
+/** What was stopped stays so, and its page offers to go on with the answer. */
+async function staysStopped(call, taskId, asked) {
+  await delay(1_000);
+  for (const { body } of model.requests.slice(asked))
+    assert.doesNotMatch(body.messages.map(said).findLast(Boolean), /human\.answer/);
+  assert.equal((await call(`/api/tasks/${taskId}`)).humanResumePending, true);
+}
+
+test("stopping at the computer takes an answer's turn out of line, until the person goes on with it", async (t) => {
+  const { send, call, say, becomes, rests, until, place, capacity } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const waiting = await send("问在排队");
+  const question = (await becomes(waiting.id, "asking")).questions[0].id;
+  await rests(waiting.id);
+  const other = await send("庚");
+  await becomes(other.id, "done");
+  await say(other.id, "等占着这一位");
+  await until(() => held.has("等占着这一位"));
+  await call(`/api/node/jobs/${waiting.id}/answer/${question}`, { answers: ["红色"] });
+  assert.equal((await capacity()).queued.length, 1);
+  const { taskId } = await place(waiting.id);
+  const asked = model.requests.length;
+  await call(`/api/tasks/${taskId}/action`, { action: "stop" });
+  assert.deepEqual((await capacity()).queued, []);
+  letGo("等占着这一位");
+  await becomes(other.id, "done");
+  await staysStopped(call, taskId, asked);
+  await call(`/api/tasks/${taskId}/human/resume`, {});
+  assert.equal((await becomes(waiting.id, "done")).reply, "按答复做完：红色");
+});
+
+test("a turn stopped as it takes an answer goes on in the same Main once the person says so", async (t) => {
+  const { dashboard, send, call, say, becomes, rests, until, place, capacity } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const busy = await send("问先后");
+  const question = (await becomes(busy.id, "asking")).questions[0].id;
+  await rests(busy.id);
+  // Something else is under way as the question is answered.
+  await say(busy.id, "等着别的事");
+  await until(() => held.has("等着别的事"));
+  const { taskId } = await place(busy.id);
+  await call(`/api/node/jobs/${busy.id}/answer/${question}`, { answers: ["红色"] });
+  // Its Main has taken the answer, for the step that the stop then keeps from coming.
+  const { task } = await call(`/api/tasks/${taskId}`);
+  const inbox = join(
+    dashboard.workspaceRoot,
+    taskId,
+    "runs",
+    task.activeRunId,
+    "agents/main/inbox-store.json"
+  );
+  await until(async () =>
+    JSON.parse(await readFile(inbox, "utf8")).some(
+      ({ payload, state }) => payload.type === "human.answer" && state === "leased"
+    )
+  );
+  const asked = model.requests.length;
+  await call(`/api/tasks/${taskId}/action`, { action: "stop" });
+  await becomes(busy.id, "stopped");
+  letGo("等着别的事");
+  await staysStopped(call, taskId, asked);
+
+  // Gone on with while the slot is taken, it waits, and can be stopped there as well.
+  const other = await send("辛");
+  await becomes(other.id, "done");
+  await say(other.id, "等占着接续");
+  await until(() => held.has("等占着接续"));
+  await call(`/api/tasks/${taskId}/human/resume`, {});
+  assert.equal((await capacity()).queued.length, 1);
+  await call(`/api/tasks/${taskId}/action`, { action: "stop" });
+  assert.deepEqual((await capacity()).queued, []);
+  letGo("等占着接续");
+  await becomes(other.id, "done");
+  await staysStopped(call, taskId, asked);
+
+  await call(`/api/tasks/${taskId}/human/resume`, {});
+  assert.equal((await becomes(busy.id, "done")).reply, "按答复做完：红色");
+});
+
+test("a turn stops even where the slots cannot be read", async (t) => {
+  const { dashboard, send, call, becomes, until, place } = await computer(t);
+  const { id } = await send("等坏掉的名额");
+  await until(() => held.has("等坏掉的名额"));
+  const { taskId } = await place(id);
+  const path = join(dashboard.root, "main-capacity", "state.json");
+  const saved = await readFile(path, "utf8");
+  await writeFile(path, "{");
+  await call(`/api/tasks/${taskId}/action`, { action: "stop" });
+  await writeFile(path, saved);
+  await becomes(id, "stopped");
+  letGo("等坏掉的名额");
+});
+
+test("a message that needs another process gets one, though the idle one gave its slot back", async (t) => {
+  const { send, call, read, becomes, capacity, place, until } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const first = await send("己");
+  await becomes(first.id, "done");
+  await until(async () => (await capacity()).running.length === 0);
+  const { taskId } = await place(first.id);
+  await call(`/api/tasks/${taskId}/run`, {
+    prompt: "换个档位",
+    model: "protocol-fixture-2"
+  });
+  await until(async () => (await read(first.id)).reply === "做完：换个档位");
+  await until(async () => (await capacity()).running.length === 0);
 });
 
 test("new jobs and follow-ups wait in separate lines", async (t) => {

@@ -7,6 +7,7 @@ import { listJobs } from "../tools/jobs.js";
 import { basename, join } from "node:path";
 import { mainContextUsagePath, type SessionContextUsage } from "../runtime/session-context-usage.js";
 import { readSleep, clearSleep } from "../runtime/main-sleep.js";
+import { isHumanAnswerMessage, isStopRecord } from "../runtime/main-inbox-delivery.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
@@ -292,12 +293,27 @@ export function createTaskRunControl({
         timeoutMs: 0
       });
       const human = new HumanRequestStore(location.workspaceRoot);
+      const inbox = new InboxStore(
+        join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
+      );
+      // A turn in line that would only read an answer is stopped by leaving it.
+      const leftLine = await mainCapacity?.cancelWake(taskId).catch((error: unknown) => {
+        console.error(
+          `[formicand] taking ${taskId} out of line failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
       if (
+        !leftLine &&
         !turnActive &&
         !coordination.pending.length &&
-        !(await human.list(taskId, "pending")).some((request) => request.runId === runId)
+        !(await human.list(taskId, "pending")).some((request) => request.runId === runId) &&
+        !(await inbox.list("main")).some(
+          (message) => message.state === "ready" && isHumanAnswerMessage(message) && !isStopRecord(message)
+        )
       )
         return { refused: "no_active_turn" as const };
+      // An answer not read yet would start the work again by itself.
+      await inbox.holdAnswers();
       releaseTaskWindows(taskId);
       // A pause still waiting for its boundary would otherwise be recorded
       // when the aborted turn settles.
@@ -318,9 +334,7 @@ export function createTaskRunControl({
       }
       if (turnActive) {
         const messageId = `main-interrupt-${randomUUID()}`;
-        await new InboxStore(
-          join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
-        ).enqueue({
+        await inbox.enqueue({
           messageId,
           recipientAgentId: "main",
           kind: "human_command",

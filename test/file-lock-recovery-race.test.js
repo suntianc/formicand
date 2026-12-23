@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/p
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { withFileLock } from "../dist/src/storage/file-lock.js";
 
 function waitForMessage(child, type) {
@@ -604,3 +605,36 @@ test(
     await assert.rejects(readFile(`${lockPath}/owner.json`), { code: "ENOENT" });
   }
 );
+
+test("a lock is taken over once its owner's number belongs to a later process, not when the clock was set back", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-lock-reused-pid-"));
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  t.after(async () => {
+    const closed = once(other, "close");
+    other.kill("SIGKILL");
+    await closed;
+    await rm(root, { recursive: true, force: true });
+  });
+  await once(other, "spawn");
+  const take = async (name, acquiredAt, startedAt, timeoutMs) => {
+    const target = join(root, name);
+    await mkdir(`${target}.lock`);
+    await writeFile(
+      join(`${target}.lock`, "owner.json"),
+      JSON.stringify({ token: randomUUID(), pid: other.pid, host: hostname(), acquiredAt, startedAt })
+    );
+    return withFileLock(target, async () => "taken", { timeoutMs });
+  };
+  await delay(50);
+  const now = new Date().toISOString();
+  const earlier = new Date(Date.now() - 3_600_000).toISOString();
+  const [reused, live, setBack] = await Promise.allSettled([
+    // As left by a machine that lost power an hour ago.
+    take("reused", earlier, earlier, 15_000),
+    take("live", now, now, 4_000),
+    // It began before the clock went back, and took the lock after.
+    take("set-back", earlier, now, 4_000)
+  ]);
+  assert.equal(reused.value, "taken", String(reused.reason));
+  for (const { reason } of [live, setBack]) assert.match(String(reason), /timed out acquiring file lock/);
+});

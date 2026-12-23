@@ -420,7 +420,11 @@ export async function handleTaskConversationRequest(
   }
   const humanResumeMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/human\/resume$/);
   if (request.method === "POST" && humanResumeMatch) {
-    sendJson(response, 200, await resumeHumanAnswers(decodeURIComponent(humanResumeMatch[1])));
+    sendJson(
+      response,
+      200,
+      await resumeHumanAnswers(decodeURIComponent(humanResumeMatch[1]), { asked: true })
+    );
     return true;
   }
   const eventMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/events$/);

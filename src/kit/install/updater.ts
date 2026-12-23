@@ -9,7 +9,6 @@ import {
   mkdtemp,
   readFile,
   readdir,
-  readlink,
   rename,
   rm,
   writeFile
@@ -645,6 +644,9 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     await this.lookupOnce();
     const latest = this.latest;
     if (!latest) return this.status();
+    // It may have started going in place on its own meanwhile; its package must stay as it is.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- an automatic update can set it during the lookup awaited above
+    if (this.applying) return this.status();
     const installation = this.options.installation;
     if (installation.kind === "manual")
       throw new RequestInputError(
@@ -842,7 +844,8 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       await unpack(root, version, (folder) => extract(this.exec, this.platform, process.env, file, folder));
       const { node, entry } = programOf(installation.paths, join("versions", version));
       await this.selfCheck(node, entry, version);
-      const running = basename(await readlink(join(root, "current")));
+      // Not where `current` points: an install by hand may have moved that to a version that never ran.
+      const running = this.options.version;
       await this.recordAttempt(version);
       // The way back if the new version keeps failing to start; see versions.ts.
       await rm(join(root, TRIAL), { force: true });

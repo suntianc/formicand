@@ -183,6 +183,10 @@ test(
     });
     await code.asking();
     await waiting;
+    // A second one meanwhile is turned away, and the first is still being asked about.
+    const second = await (await ask("/api/queen-link/pair", token, { method: "POST", body: "{}" })).text();
+    assert.match(second, /"state":"failed".*正在配对/);
+    assert.ok((await control(host.queenHome, "/devices")).request);
     leaving.abort();
     await waitFor(async () => !(await control(host.queenHome, "/devices")).request, "the request to go");
     assert.deepEqual((await control(host.queenHome, "/devices")).devices, []);

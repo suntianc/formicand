@@ -10,7 +10,9 @@ import { promisify } from "node:util";
 import { deviceName, LinkError } from "../dist/src/kit/link/link.js";
 import { keyFingerprint } from "../dist/src/kit/link/noise.js";
 import { formatPairingCode, parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
+import { createPairedDevice } from "../dist/src/kit/link/paired-device.js";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
+import { keyPair, queenSide } from "./fixtures/queen.mjs";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
@@ -535,6 +537,59 @@ test(
     }
   }
 );
+
+test("a link asked for while the key store is slow is not made once the device closed", async (t) => {
+  const queen = await queenSide(t);
+  const device = keyPair();
+  const { id } = await queen.devices.add(device.raw, "Mac");
+  const root = await shortRoot();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "personal-agent.json");
+  const text = (raw) => Buffer.from(raw).toString("base64url");
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 1,
+      device: { publicKey: text(device.raw), fingerprint: keyFingerprint(device.raw), ciphertext: "sealed" },
+      agent: {
+        publicKey: text(queen.key.raw),
+        fingerprint: keyFingerprint(queen.key.raw),
+        host: "127.0.0.1",
+        port: queen.links.port,
+        pairedAt: "2026-12-01T00:00:00.000Z"
+      }
+    })
+  );
+  const raw = device.privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32);
+  const asked = Promise.withResolvers();
+  const unlocked = Promise.withResolvers();
+  const make = () =>
+    createPairedDevice({
+      file,
+      key: {
+        seal: async (secret) => secret,
+        open: async () => {
+          asked.resolve();
+          await unlocked.promise;
+          return text(raw);
+        }
+      },
+      agentHome: join(root, "agent")
+    });
+  const paired = make();
+  const starting = Promise.resolve(paired.start()).catch(() => {});
+  await asked.promise;
+  paired.close();
+  unlocked.resolve();
+  await starting;
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(queen.links.linkOf(id), undefined);
+  // The same record does link while the device stays open.
+  const open = make();
+  t.after(() => open.close());
+  await open.start();
+  await waitFor(() => queen.links.linkOf(id));
+});
 
 test("a device key is not made without a working system key store", async () => {
   const root = await shortRoot();

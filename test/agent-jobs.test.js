@@ -235,6 +235,26 @@ test("a job whose start was cut short there is sent again until it begins", asyn
   assert.deepEqual(posts()[1].body, posts()[0].body);
 });
 
+test("a job being written down is not sent by a look meanwhile as well", async (t) => {
+  const side = await jobsSide(t);
+  await side.send("先有一件");
+  const written = Promise.withResolvers();
+  const save = side.jobs.save.bind(side.jobs);
+  side.jobs.save = async () => {
+    await written.promise;
+    return save();
+  };
+  const sending = side.send("修一下");
+  const posts = () =>
+    side.requests.filter(({ method, body }) => method === "POST" && body.message.startsWith("修一下"));
+  await looks(side);
+  assert.equal(posts().length, 0);
+  written.resolve();
+  await sending;
+  await looks(side);
+  assert.equal(posts().length, 1);
+});
+
 test("a list from before a job arrived does not say it was deleted, and one that dropped off stays to be sent", async (t) => {
   const side = await jobsSide(t);
   const gates = { 一: Promise.withResolvers(), 二: Promise.withResolvers() };
@@ -476,6 +496,66 @@ test("words that may not have arrived are the same message when said again", asy
   const ids = side.requests.filter(({ path }) => path.endsWith("/message")).map(({ body }) => body.messageId);
   assert.equal(ids[0], ids[1]);
   assert.notEqual(ids[1], ids[2]);
+});
+
+test("a message that may not have arrived is heard of when the job comes to the same end again", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const entry = side.has.get(job.id);
+  Object.assign(entry, { state: "done", reply: "修好了" });
+  await side.until(() => side.told.length === 1, "its end");
+  let arrives = true;
+  side.answerWith(({ path, body }, reply) => {
+    if (!path.endsWith("/message")) return false;
+    // Done again before anyone looked.
+    if (arrives) Object.assign(entry, { reply: "又修好了", messageId: body.messageId });
+    reply(502, { error: "没有及时回应" });
+    return true;
+  });
+  await assert.rejects(side.jobs.message(job.id, { message: "再改一点" }), /不确定它有没有收到/);
+  await side.until(() => side.told.length === 2, "its end anew");
+  assert.match(side.told[1], /又修好了/);
+
+  // One that never got there leaves the end that was told, and is not followed for ever.
+  arrives = false;
+  await assert.rejects(side.jobs.message(job.id, { message: "还有一点" }), /不确定它有没有收到/);
+  await looks(side);
+  assert.equal(side.told.length, 2);
+  side.pass(11 * MINUTE);
+  const followed = async () =>
+    JSON.parse(await readFile(join(side.home, "jobs.json"), "utf8")).jobs.some(({ open }) => open);
+  await side.until(async () => !(await followed()), "no longer followed");
+  assert.equal(side.told.length, 2);
+
+  // Of two in doubt, the first is there: what came of it is heard, and the other is let go in time.
+  const twice = await side.send("两句话");
+  const other = side.has.get(twice.id);
+  Object.assign(other, { state: "done", reply: "头一遍" });
+  await side.until(() => side.told.length === 3, "its end");
+  const sent = [];
+  side.answerWith(({ path, body }, reply) => {
+    if (!path.endsWith("/message")) return false;
+    sent.push(body.messageId);
+    reply(502, { error: "没有及时回应" });
+    return true;
+  });
+  await assert.rejects(side.jobs.message(twice.id, { message: "第一句" }), /不确定它有没有收到/);
+  await assert.rejects(side.jobs.message(twice.id, { message: "第二句" }), /不确定它有没有收到/);
+  Object.assign(other, { reply: "照第一句改了", messageId: sent[0] });
+  await side.until(() => side.told.length === 4, "what came of the first");
+  assert.match(side.told[3], /照第一句改了/);
+  side.pass(11 * MINUTE);
+  await side.until(async () => !(await followed()), "no longer followed");
+  assert.equal(side.told.length, 4);
+
+  // Its computer is removed before that could be told: over once, not anew with every look.
+  const last = await side.send("另一件");
+  Object.assign(side.has.get(last.id), { state: "done", reply: "好了" });
+  await side.until(() => side.told.length === 5, "its end");
+  await assert.rejects(side.jobs.message(last.id, { message: "再来" }), /不确定它有没有收到/);
+  await side.devices.remove(side.computer);
+  await side.until(async () => !(await followed()), "over");
+  assert.equal(side.jobs.list().find(({ id }) => id === last.id).state, "unpaired");
 });
 
 test("questions are passed on once, and what Queen already knows is not reported", async (t) => {

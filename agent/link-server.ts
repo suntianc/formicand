@@ -24,6 +24,8 @@ export const APPROVAL_MS = 2 * 60_000;
 const MAX_HANDSHAKES = 16;
 const MAX_HANDSHAKES_PER_PEER = 4;
 const MAX_LINKS = 32;
+/** One device needs a single link, and has another for a moment while it reconnects or takes its leave. */
+const MAX_LINKS_PER_DEVICE = 4;
 
 /** The port from FORMICAND_AGENT_LINK_PORT, for tests and a machine where the usual one is taken. */
 export function linkPort(env: NodeJS.ProcessEnv): number {
@@ -273,6 +275,13 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
 
   private open(link: Link, device: Device, hello: Hello) {
     if (link.closed) return;
+    if (this.closing) {
+      link.close();
+      return;
+    }
+    const others = [...this.links].filter(([, open]) => open.device === device.id).map(([open]) => open);
+    // Oldest first; those that dropped off the network without a word are among them.
+    for (const old of others.slice(0, Math.max(0, others.length + 1 - MAX_LINKS_PER_DEVICE))) old.close();
     this.links.set(link, { device: device.id, hello });
     link.on("stream", (stream) => {
       this.socketDevices.set(stream, device);

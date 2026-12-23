@@ -30,7 +30,7 @@ import {
 } from "../dist/src/kit/install/setup.js";
 import { endProgramsIn } from "../dist/src/kit/install/supervisor.js";
 import { runCommand, searchPath, useInstalledHome } from "../dist/src/kit/install/versions.js";
-import { recoverScript, rollbackUnit, serviceUnit } from "../dist/src/kit/install/systemd.js";
+import { recoverScript, rollbackUnit, serviceUnit, systemd } from "../dist/src/kit/install/systemd.js";
 import {
   compareVersions,
   detectInstallation,
@@ -724,6 +724,101 @@ test("one update goes in place once, however many ways it is asked for", async (
   assert.equal(launched.length, 1);
   assert.equal((await updater.install()).state, "installing");
   assert.equal(launched.length, 1);
+});
+
+test("a release that comes out while one goes in place does not take its package away", async (t) => {
+  const work = await temporary(t);
+  const exe = (version) => `formicand-agent-${version}-win-x64-setup.exe`;
+  const files = Object.fromEntries(
+    ["0.2.0", "0.3.0"].flatMap((version) => [
+      [download(`v${version}`, exe(version)), `setup ${version}`],
+      [download(`v${version}`, `${exe(version)}.sha256`), `${sha256(`setup ${version}`)}  ${exe(version)}\n`]
+    ])
+  );
+  const releases = [release("0.2.0", { name: exe("0.2.0") })];
+  const github = fakeGithub(releases, files);
+  let held;
+  let idle = false;
+  const launched = [];
+  const updater = new Updater({
+    product: QUEEN,
+    home: work,
+    version: "0.1.0",
+    repository,
+    installation: { kind: "windows", root: join(work, "install") },
+    platform: "win32",
+    arch: "x64",
+    fetch: async (url) => {
+      if (url.startsWith("https://api.github.com/")) await held?.promise;
+      return github.fetch(url);
+    },
+    idle: () => idle,
+    restart: () => assert.fail("no restart on Windows"),
+    launch: async (command) => {
+      launched.push(command);
+    }
+  });
+  t.after(() => updater.close());
+  await updater.check();
+  await until(() => updater.status().state === "ready");
+  held = Promise.withResolvers();
+  const asked = updater.install();
+  idle = true;
+  await updater.setAuto(true);
+  await until(() => updater.status().state === "installing");
+  releases.unshift(release("0.3.0", { name: exe("0.3.0") }));
+  held.resolve();
+  assert.equal((await asked).state, "installing");
+  await until(() => launched.length === 1);
+  assert.match(launched[0], /0\.2\.0/);
+  assert.equal(await readFile(launched[0], "utf8"), "setup 0.2.0");
+  assert.deepEqual(
+    github.requests.filter((url) => url.includes("v0.3.0")),
+    []
+  );
+});
+
+test("the way back leads to the version that runs, not to one installed by hand since", async (t) => {
+  const work = await temporary(t);
+  const root = join(work, "install");
+  await linuxInstall(root, "0.1.0");
+  const bytes = await linuxPackage(work, "0.2.0");
+  const name = linuxPackageName("0.2.0");
+  const github = fakeGithub([release("0.2.0")], {
+    [download("v0.2.0", name)]: bytes,
+    [download("v0.2.0", `${name}.sha256`)]: `${sha256(bytes)}  ${name}\n`
+  });
+  const { updater, restarts } = linuxUpdater(t, { home: join(work, "home"), root, github });
+  await linuxInstall(root, "0.1.5");
+  assert.equal(await readlink(join(root, "current")), join("versions", "0.1.5"));
+  await updater.install();
+  await until(() => restarts.length === 1);
+  assert.equal(await readlink(join(root, "previous")), join("versions", "0.1.0"));
+});
+
+test("stopping a service leaves alone whoever has its number afterwards", { skip: !unix }, async (t) => {
+  // Stands in for the program that is given the number once the service has ended.
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  t.after(() => other.kill("SIGKILL"));
+  await once(other, "spawn");
+  let runs = true;
+  const calls = [];
+  const service = systemd({
+    paths: { root: "/srv/install", product: QUEEN },
+    env: {},
+    home: "/srv/owner",
+    platform: "linux",
+    exec: async (_command, [, action, unit]) => {
+      calls.push(`${action} ${unit}`);
+      if (action === "stop" && unit === "formicand-agent.service") runs = false;
+      return { stdout: action === "show" ? `${runs ? other.pid : 0}\n` : "", stderr: "" };
+    }
+  });
+  await service.stop(other.pid);
+  assert.equal(calls[0], "stop formicand-agent-rollback.service");
+  assert.equal(calls.at(-1), "stop formicand-agent.service");
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(other.exitCode ?? other.signalCode, null);
 });
 
 test("a start below the version it was updating to records that version as failed", async (t) => {

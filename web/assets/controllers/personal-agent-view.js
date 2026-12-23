@@ -872,6 +872,8 @@ export function createPersonalAgentView({
    * loss, try again with backoff.
    */
   async function follow() {
+    // A status read can get here before the retry does, which would then cut this off.
+    clearTimeout(retryTimer);
     const controller = new AbortController();
     following = controller;
     const early = [];
