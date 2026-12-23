@@ -171,6 +171,8 @@ export interface RunServicePorts {
     cancelTask(taskId: string): Promise<boolean>;
     /** A stopped one gives up only a turn that would read an answer, not what was said to it. */
     cancelWake(taskId: string): Promise<boolean>;
+    /** One demand while it waits or is being started, until it has left the line. */
+    waitingFor(requestId: string): Promise<unknown>;
   };
   /**
    * Every workspace root whose Tasks the Main guardian inspects.

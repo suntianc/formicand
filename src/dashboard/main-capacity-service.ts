@@ -708,7 +708,8 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
       const wake = queue.find(
         (entry) => entry.taskId === taskId && entry.resume && entry.prompt === MAIN_CONTINUATION_COMMAND
       );
-      return wake !== undefined && leave({ requestId: wake.requestId });
+      // With its Task named it goes even as it is being started: its launch looks for it once more.
+      return wake !== undefined && leave({ taskId, requestId: wake.requestId });
     },
 
     attachStarter(start: (entry: MainCapacityQueueEntry) => Promise<void>) {

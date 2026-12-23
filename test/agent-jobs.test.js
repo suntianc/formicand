@@ -527,10 +527,31 @@ test("a message that may not have arrived is heard of when the job comes to the 
   await side.until(async () => !(await followed()), "no longer followed");
   assert.equal(side.told.length, 2);
 
+  // Of two in doubt, the first is there: what came of it is heard, and the other is let go in time.
+  const twice = await side.send("两句话");
+  const other = side.has.get(twice.id);
+  Object.assign(other, { state: "done", reply: "头一遍" });
+  await side.until(() => side.told.length === 3, "its end");
+  const sent = [];
+  side.answerWith(({ path, body }, reply) => {
+    if (!path.endsWith("/message")) return false;
+    sent.push(body.messageId);
+    reply(502, { error: "没有及时回应" });
+    return true;
+  });
+  await assert.rejects(side.jobs.message(twice.id, { message: "第一句" }), /不确定它有没有收到/);
+  await assert.rejects(side.jobs.message(twice.id, { message: "第二句" }), /不确定它有没有收到/);
+  Object.assign(other, { reply: "照第一句改了", messageId: sent[0] });
+  await side.until(() => side.told.length === 4, "what came of the first");
+  assert.match(side.told[3], /照第一句改了/);
+  side.pass(11 * MINUTE);
+  await side.until(async () => !(await followed()), "no longer followed");
+  assert.equal(side.told.length, 4);
+
   // Its computer is removed before that could be told: over once, not anew with every look.
   const last = await side.send("另一件");
   Object.assign(side.has.get(last.id), { state: "done", reply: "好了" });
-  await side.until(() => side.told.length === 3, "its end");
+  await side.until(() => side.told.length === 5, "its end");
   await assert.rejects(side.jobs.message(last.id, { message: "再来" }), /不确定它有没有收到/);
   await side.devices.remove(side.computer);
   await side.until(async () => !(await followed()), "over");

@@ -619,7 +619,6 @@ export function createNodeJobs(
           if (waiting) throw new HttpError(409, "这件活还在排队，等它开始后才能补充", "job_queued");
           const location = await resumed(id, kept, job);
           requireNotPaused(location);
-          kept.jobs.get(id)!.said = input.messageId as string;
           await save();
           const { taskId } = location.task;
           // The turn may end while this is on its way to it; then it starts the next one.
@@ -630,6 +629,8 @@ export function createNodeJobs(
               // Main was on its way up, too early to be reached; by now it is.
               if (!(await interject(taskId, said))) return { taskId, failure: { error } };
             }
+          // Not before it is there: its id beside the end that came before would pass that for its own.
+          kept.jobs.get(id)!.said = input.messageId as string;
           return { taskId };
         });
         if (failure) throw failure.error;

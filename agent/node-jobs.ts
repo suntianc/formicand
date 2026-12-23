@@ -62,10 +62,10 @@ export interface Job {
   /** When it was last taken up: after its sending, its wait in line or an earlier end. */
   since?: string;
   /**
-   * A message that may not have arrived in a job that had ended. The computer says what it was
-   * last told, which shows it did, even where the job has come to the same end again.
+   * Messages that may not have arrived in a job that had ended, oldest first. The computer says
+   * what it was last told, which shows one did, even where the job has come to the same end again.
    */
-  unsure?: { messageId: string; at: string };
+  unsure?: { messageIds: string[]; at: string };
   steps: JobStep[];
 }
 
@@ -327,9 +327,13 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       delete job.told;
       delete job.unsure;
     } else if (job.unsure) {
-      if (messageId === job.unsure.messageId) {
+      const { messageIds } = job.unsure;
+      const arrived = messageId === undefined ? -1 : messageIds.indexOf(messageId);
+      if (arrived >= 0) {
         delete job.told;
-        delete job.unsure;
+        // One sent after it may yet turn out to be there.
+        job.unsure.messageIds = messageIds.slice(arrived + 1);
+        if (!job.unsure.messageIds.length) delete job.unsure;
         if (before === state && state !== "starting") {
           this.changed(job);
           job.updatedAt = new Date(this.now()).toISOString();
@@ -484,7 +488,10 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       if (error instanceof RequestInputError && error.cause instanceof NodeUnsureError) {
         // It may have arrived, so what comes of it is worth hearing.
         job.open = true;
-        if (ENDS.has(job.state)) job.unsure = { messageId, at: new Date(this.now()).toISOString() };
+        if (ENDS.has(job.state)) {
+          const earlier = job.unsure?.messageIds.filter((each) => each !== messageId) ?? [];
+          job.unsure = { messageIds: [...earlier, messageId], at: new Date(this.now()).toISOString() };
+        }
         await this.save();
       } else this.unsure.delete(id);
       throw error;

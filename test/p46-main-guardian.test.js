@@ -301,6 +301,7 @@ test("the guardian implementation imports no retired monitoring modules", async 
 function capacityFixture(limit) {
   const slots = new Map();
   const queue = [];
+  let starting;
   let sequence = 0;
   const service = {
     starter: undefined,
@@ -328,12 +329,16 @@ function capacityFixture(limit) {
       bindProcess: async () => true,
       markStarted: async () => {},
       cancelTask: async () => {},
+      waitingFor: async (requestId) => [starting, ...queue].find((entry) => entry?.requestId === requestId),
       release: async (requestId) => {
         slots.delete(requestId);
         if (slots.size >= limit || !queue.length) return;
         const next = queue.shift();
         slots.set(next.requestId, { requestId: next.requestId, taskId: next.taskId });
+        // It stays in line until it has started.
+        starting = next;
         await service.starter?.(next);
+        starting = undefined;
       }
     }
   };

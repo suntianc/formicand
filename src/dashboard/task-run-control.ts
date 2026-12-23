@@ -296,7 +296,14 @@ export function createTaskRunControl({
       const inbox = new InboxStore(
         join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
       );
+      // A turn in line that would only read an answer is stopped by leaving it.
+      const leftLine = await mainCapacity?.cancelWake(taskId).catch((error: unknown) => {
+        console.error(
+          `[formicand] taking ${taskId} out of line failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
       if (
+        !leftLine &&
         !turnActive &&
         !coordination.pending.length &&
         !(await human.list(taskId, "pending")).some((request) => request.runId === runId) &&
@@ -305,9 +312,8 @@ export function createTaskRunControl({
         )
       )
         return { refused: "no_active_turn" as const };
-      // An answer not read yet, or its turn that is still in line, would start the work again by itself.
+      // An answer not read yet would start the work again by itself.
       await inbox.holdAnswers();
-      await mainCapacity?.cancelWake(taskId);
       releaseTaskWindows(taskId);
       // A pause still waiting for its boundary would otherwise be recorded
       // when the aborted turn settles.

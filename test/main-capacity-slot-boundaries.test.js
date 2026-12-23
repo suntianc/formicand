@@ -217,6 +217,7 @@ async function runFixture(t, { unfinished, holdUnfinished = false }) {
   return {
     service,
     store,
+    capacity,
     capacityStore,
     unfinishedCalls,
     releases,
@@ -247,6 +248,50 @@ test("a paused turn with no delegated work left releases its slot", async (t) =>
   await f.settle();
   await waitFor(async () => (await f.slots()).length === 0, "the boundary to release the place");
   assert.equal(f.releases.length, 1, "the release names the claim of that boundary");
+});
+
+test("a turn stopped while its start waits for its Task never begins", async (t) => {
+  const f = await runFixture(t, { unfinished: false });
+  await f.store.transitionTask(TASK_ID, "running", { runId: RUN_ID });
+  const demand = (taskId, prompt) => ({
+    projectId: "project-1",
+    sessionId: taskId,
+    taskId,
+    runId: RUN_ID,
+    kind: "regular",
+    prompt,
+    resume: !prompt,
+    origin: "internal",
+    queueWhenFull: true
+  });
+  const others = [];
+  for (const each of Array.from({ length: SLOT_SETTINGS.resident }, (_, index) => `other-${index}`))
+    others.push(await f.capacity.admit(demand(each, "其他会话")));
+  assert.equal((await f.capacity.admit(demand(TASK_ID, ""))).state, "queued");
+  const reached = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const outcome = Promise.withResolvers();
+  f.capacity.attachStarter(async ({ requestId, prompt, runId, resume }) => {
+    reached.resolve();
+    await gate.promise;
+    const start = f.service.startMainRun(TASK_ID, prompt, runId, resume, undefined, undefined, {
+      source: "human",
+      origin: "internal",
+      admittedRequestId: requestId
+    });
+    outcome.resolve(start.catch((error) => error.message));
+    await start;
+  });
+  await f.capacity.release(others[0].requestId);
+  await reached.promise;
+  assert.equal(await f.capacity.cancelWake(TASK_ID), true);
+  gate.resolve();
+  assert.match(String(await outcome.promise), /已经停止/);
+  await waitFor(
+    async () => !(await f.slots()).some(({ taskId }) => taskId === TASK_ID),
+    "the slot it was given to be free again"
+  );
+  assert.deepEqual((await f.capacityStore.read()).queue, []);
 });
 
 test("an admission between the boundary and its release keeps the newer claim", async (t) => {
