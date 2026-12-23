@@ -1,22 +1,25 @@
 import { join } from "node:path";
 import {
   controlService,
+  NotAnsweringError,
   showLogs,
   type ManagedService,
   type ServiceManager
 } from "../../src/kit/install/service-commands.js";
-import { AgentNotRunningError } from "../../src/kit/link/local.js";
+import { AgentNotRunningError, UnprovenAgentError } from "../../src/kit/link/local.js";
 import { QUEEN } from "../product.js";
 import type { AgentStatus } from "../service.js";
 import type { CommandContext } from "./context.js";
 import { UsageError } from "./usage.js";
 
-/** The running service, or undefined. */
+/** The running service, or undefined. Throws NotAnsweringError when what answers is not known to be it. */
 export async function runningService(ctx: CommandContext): Promise<AgentStatus | undefined> {
   try {
     return await ctx.request<AgentStatus>("/status");
   } catch (error) {
     if (error instanceof AgentNotRunningError) return undefined;
+    if (error instanceof UnprovenAgentError)
+      throw new NotAnsweringError("应答的程序不能证明它是你的 Queen", { cause: error });
     throw error;
   }
 }

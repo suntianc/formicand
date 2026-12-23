@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { settled } from "../../src/kit/install/service-commands.js";
+import { NotAnsweringError, settled } from "../../src/kit/install/service-commands.js";
 import { installHere, toInstall } from "../../src/kit/install/setup.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { QUEEN } from "../product.js";
@@ -39,10 +39,12 @@ export async function setupCommand(ctx: CommandContext, appRoot: string, args: s
     return;
   }
   const left = await secretsLeftWithApp(ctx.home, { appRoot });
-  const { command, service } = await installHere(
-    { ...target, pid: (await runningService(ctx))?.pid },
-    ctx.print
-  );
+  const running = await runningService(ctx).catch((error: unknown) => {
+    // One from before services proved themselves; the system that runs it ends it.
+    if (error instanceof NotAnsweringError) return undefined;
+    throw error;
+  });
+  const { command, service } = await installHere({ ...target, pid: running?.pid }, ctx.print);
   if (left)
     ctx.print(
       "原来带窗口的 Queen 留下的密钥只有它自己能读：模型和搜索的密钥要重新填，接入过的电脑要重新配对。"

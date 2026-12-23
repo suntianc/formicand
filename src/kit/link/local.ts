@@ -1,41 +1,70 @@
-import { createHash } from "node:crypto";
-import { request } from "node:http";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { Agent, request, type ClientRequestArgs } from "node:http";
+import { Socket } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Duplex } from "node:stream";
+import { RequestInputError } from "../request-input-error.js";
 
 /** The personal Agent keeps its own data home and never reads or writes Formicand's. */
 export function agentHome(env: NodeJS.ProcessEnv, home = homedir()): string {
   return resolve(env.FORMICAND_AGENT_HOME || join(home, ".formicand-agent"));
 }
 
+/** Where the service on this machine answers. */
+export interface ControlAddress {
+  /** The Unix socket, or the named pipe on Windows. */
+  path: string;
+  /**
+   * The file the service leaves its key in, on Windows: anyone on the machine
+   * may create a named pipe first, so what answers one proves that it reads
+   * this data home before anything is sent to it.
+   */
+  key?: string;
+}
+
 /**
  * Local commands reach the running service through a Unix socket in its data
- * home, or a named pipe on Windows. Only the owning user can open either, so
- * this channel needs no token; nothing on it is reachable over the network.
+ * home, where only the owning user can put one, or a named pipe on Windows.
+ * Only that user can write to either, so what comes in needs no token;
+ * nothing on this channel is reachable over the network.
  */
-export function controlAddress(home: string, platform: NodeJS.Platform = process.platform): string {
+export function controlAddress(home: string, platform: NodeJS.Platform = process.platform): ControlAddress {
   if (platform !== "win32") {
-    const address = join(home, "agent.sock");
+    const path = join(home, "agent.sock");
     // Unix socket paths are capped near 104 bytes and a longer one is silently cut short.
-    if (Buffer.byteLength(address) > 103) throw new Error(`Queen 数据目录的路径太长：${home}`);
-    return address;
+    if (Buffer.byteLength(path) > 103) throw new Error(`Queen 数据目录的路径太长：${home}`);
+    return { path };
   }
   // Windows paths are case-insensitive: one data home must name one pipe.
   const id = createHash("sha256").update(home.toLowerCase()).digest("hex").slice(0, 24);
-  return `\\\\.\\pipe\\formicand-agent-${id}`;
+  return { path: `\\\\.\\pipe\\formicand-agent-${id}`, key: join(home, "control-key") };
 }
+
+/** What a service that holds the key answers to a client's nonce. */
+export const controlProof = (key: string, nonce: string) =>
+  createHmac("sha256", key).update(nonce).digest("hex");
 
 /**
  * Where the Agent writes its key and device port when it adds this machine's
  * desktop. A data home is the user's own, so a desktop that reads the same here
  * as the channel answered knows it is not another user's server on a named
- * pipe, which anyone on Windows may create first.
+ * pipe. It asks this way, sending nothing secret, as an Agent from before
+ * `ControlAddress.key` has no other proof to give.
  */
 export function localJoinFile(home: string): string {
   return join(home, "local-join.json");
 }
 
 export class AgentNotRunningError extends Error {}
+
+/** Something answers in the service's place, or a version from before it could prove itself. */
+export class UnprovenAgentError extends RequestInputError {
+  constructor() {
+    super("应答的程序不能证明它是你的 Queen，没有向它发送内容；请运行 queen restart 后再试");
+  }
+}
 
 function code(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
@@ -58,19 +87,78 @@ function notRunning(error: Error): Error {
     : error;
 }
 
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/** A single connection, never opened again: what is sent over it reaches whoever gave the proof. */
+class OneConnection extends Agent {
+  private opened = false;
+
+  constructor() {
+    super({ keepAlive: true, maxSockets: 1 });
+  }
+
+  override createConnection(
+    options: ClientRequestArgs,
+    callback?: (error: Error | null, stream: Duplex) => void
+  ): Duplex | null | undefined {
+    if (this.opened) {
+      callback?.(new Error("和 Queen 的连接断开了"), new Socket());
+      return undefined;
+    }
+    this.opened = true;
+    return super.createConnection(options, callback);
+  }
+}
+
+/** A connection to the service that has proved itself; the caller destroys it. */
+async function proven(path: string, keyFile: string, signal?: AbortSignal): Promise<Agent> {
+  const agent = new OneConnection();
+  try {
+    const nonce = randomBytes(32).toString("hex");
+    const { status, text } = await exchange({ socketPath: path, agent }, `/proof?nonce=${nonce}`, { signal });
+    // Read after the answer: a service that has just started writes the key before it gives one.
+    const key = await readFile(keyFile, "utf8").catch((error: unknown) => {
+      if (code(error) === "ENOENT") throw new UnprovenAgentError();
+      throw error;
+    });
+    const expected = Buffer.from(controlProof(key, nonce));
+    const answered = Buffer.from(text);
+    if (status !== 200 || answered.length !== expected.length || !timingSafeEqual(answered, expected))
+      throw new UnprovenAgentError();
+    return agent;
+  } catch (error) {
+    agent.destroy();
+    throw error;
+  }
+}
+
 /** One request to the service: its status and the text it answered. Aborting drops the connection. */
-export function controlExchange(
-  address: string,
+export async function controlExchange(
+  { path: socketPath, key }: ControlAddress,
   path: string,
-  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  method: Method = "GET",
   body?: Record<string, unknown>,
   signal?: AbortSignal
+): Promise<{ status: number; text: string }> {
+  if (key === undefined) return exchange({ socketPath }, path, { method, body, signal });
+  const agent = await proven(socketPath, key, signal);
+  try {
+    return await exchange({ socketPath, agent }, path, { method, body, signal });
+  } finally {
+    agent.destroy();
+  }
+}
+
+function exchange(
+  over: { socketPath: string; agent?: Agent },
+  path: string,
+  { method, body, signal }: { method?: Method; body?: Record<string, unknown>; signal?: AbortSignal }
 ): Promise<{ status: number; text: string }> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = request(
       {
-        socketPath: address,
+        ...over,
         path,
         method,
         signal,
@@ -98,9 +186,9 @@ export function controlExchange(
 
 /** A request the service must answer with 200 and JSON; anything else is an error naming why. */
 export async function controlRequest(
-  address: string,
+  address: ControlAddress,
   path: string,
-  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  method: Method = "GET",
   body?: Record<string, unknown>
 ): Promise<unknown> {
   const { status, text } = await controlExchange(address, path, method, body);
@@ -116,10 +204,32 @@ export async function controlRequest(
  * Follow a stream of JSON lines from the service. `done` settles when the
  * service ends the stream or `close` is called.
  */
-export function controlEvents(address: string, path: string, onEvent: (event: unknown) => void) {
-  let close = () => {};
-  const done = new Promise<void>((resolve, reject) => {
-    const outgoing = request({ socketPath: address, path }, (response) => {
+export function controlEvents(address: ControlAddress, path: string, onEvent: (event: unknown) => void) {
+  const { path: socketPath, key } = address;
+  const closing = new AbortController();
+  const follow = async () => {
+    if (key === undefined) return events({ socketPath }, path, onEvent, closing.signal);
+    const agent = await proven(socketPath, key, closing.signal);
+    try {
+      await events({ socketPath, agent }, path, onEvent, closing.signal);
+    } finally {
+      agent.destroy();
+    }
+  };
+  const done = follow().catch((error: unknown) => {
+    if (!closing.signal.aborted) throw error;
+  });
+  return { done, close: () => closing.abort() };
+}
+
+function events(
+  over: { socketPath: string; agent?: Agent },
+  path: string,
+  onEvent: (event: unknown) => void,
+  signal: AbortSignal
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const outgoing = request({ ...over, path, signal }, (response) => {
       if (response.statusCode !== 200) {
         reject(new Error(`Queen 返回 ${String(response.statusCode)}`));
         response.resume();
@@ -141,10 +251,5 @@ export function controlEvents(address: string, path: string, onEvent: (event: un
     });
     outgoing.once("error", (error) => reject(notRunning(error)));
     outgoing.end();
-    close = () => {
-      outgoing.destroy();
-      resolve();
-    };
   });
-  return { done, close: () => close() };
 }

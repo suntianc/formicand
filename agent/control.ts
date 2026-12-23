@@ -1,6 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { chmod, unlink } from "node:fs/promises";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect } from "node:net";
+import { controlProof, type ControlAddress } from "../src/kit/link/local.js";
+import { writePrivate } from "./secrets.js";
 
 export class AgentAlreadyRunningError extends Error {}
 
@@ -33,12 +36,25 @@ function answers(address: string): Promise<boolean> {
   });
 }
 
+const PROOF = /^\/proof\?nonce=([0-9a-f]{64})$/;
+
 /**
  * Holding the control address is what makes a service the only one for its
- * data home: the address stays taken while its owner lives.
+ * data home: the address stays taken while its owner lives. Where the address
+ * has a key, the service proves to each client that it can write there.
  */
-export async function listenControl(address: string, handler: RequestListener): Promise<Server> {
-  const server = createServer(handler);
+export async function listenControl(
+  { path: address, key: keyFile }: ControlAddress,
+  handler: RequestListener
+): Promise<Server> {
+  const key = randomBytes(32).toString("hex");
+  let keyWritten = () => {};
+  const written = new Promise<void>((resolve) => (keyWritten = resolve));
+  const server = createServer((request, response) => {
+    const nonce = keyFile === undefined ? undefined : PROOF.exec(request.url ?? "")?.[1];
+    if (nonce === undefined) handler(request, response);
+    else void written.then(() => response.end(controlProof(key, nonce)));
+  });
   try {
     await listen(server, address);
   } catch (error) {
@@ -51,6 +67,9 @@ export async function listenControl(address: string, handler: RequestListener): 
   try {
     // The data home may already exist with wider permissions; the socket itself stays the owner's.
     if (!address.startsWith("\\\\.\\pipe\\")) await chmod(address, 0o600);
+    // Only once the address is held, so that a second service starting does not replace the first one's key.
+    if (keyFile !== undefined) await writePrivate(keyFile, Buffer.from(key));
+    keyWritten();
   } catch (error) {
     server.close();
     throw error;

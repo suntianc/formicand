@@ -132,7 +132,7 @@ async function control(home, method, path, body) {
   return new Promise((resolve, reject) => {
     const sent = request(
       {
-        socketPath: controlAddress(home),
+        socketPath: controlAddress(home).path,
         method,
         path,
         headers: { "content-type": "application/json", "content-length": Buffer.byteLength(text) }

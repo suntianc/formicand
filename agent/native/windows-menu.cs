@@ -64,12 +64,52 @@ static class Service
         using (var sha = SHA256.Create())
         {
             var digest = sha.ComputeHash(Encoding.UTF8.GetBytes(Home().ToLowerInvariant()));
-            var hex = BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant();
-            return "formicand-agent-" + hex.Substring(0, 24);
+            return "formicand-agent-" + Hex(digest).Substring(0, 24);
         }
     }
 
-    /// One HTTP request over the named pipe; the service closes the connection after answering.
+    static string Hex(byte[] bytes)
+    {
+        return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+    }
+
+    /// Whether what answers on the pipe reads this data home. Anyone on the machine may create the
+    /// pipe before the service does. Keep in step with controlProof in src/kit/link/local.ts.
+    static bool Proven(Stream pipe)
+    {
+        var random = new byte[32];
+        using (var source = RandomNumberGenerator.Create()) source.GetBytes(random);
+        var nonce = Hex(random);
+        var request = Encoding.ASCII.GetBytes("GET /proof?nonce=" + nonce + " HTTP/1.1\r\nHost: agent\r\n\r\n");
+        pipe.Write(request, 0, request.Length);
+        pipe.Flush();
+        var head = new StringBuilder();
+        while (head.Length < 16384 && !head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            var next = pipe.ReadByte();
+            if (next < 0) return false;
+            head.Append((char)next);
+        }
+        if (!head.ToString().StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal)) return false;
+        // The proof is the whole body, so the next answer starts right after it.
+        var answered = new byte[64];
+        for (var read = 0; read < answered.Length; )
+        {
+            var count = pipe.Read(answered, read, answered.Length - read);
+            if (count == 0) return false;
+            read += count;
+        }
+        string key;
+        // Read after the answer: a service that has just started writes the key before it gives one.
+        try { key = File.ReadAllText(Path.Combine(Home(), "control-key")); }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        using (var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(key)))
+            return Hex(hmac.ComputeHash(Encoding.UTF8.GetBytes(nonce))) == Encoding.ASCII.GetString(answered);
+    }
+
+    /// One HTTP request over the named pipe, once the service has proved itself on that connection;
+    /// it closes the connection after answering.
     public static Reply Request(string method, string path, byte[] body)
     {
         using (var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut))
@@ -82,6 +122,8 @@ static class Service
             {
                 return Reply.Error(503, "personal Agent 没有运行");
             }
+            if (!Proven(pipe))
+                return Reply.Error(502, "应答的程序不能证明它是你的 Queen，没有向它发送内容；请退出 Queen 后重新打开");
             var request = Encoding.ASCII.GetBytes(
                 method + " " + path + " HTTP/1.1\r\nHost: agent\r\nConnection: close\r\n"
                 + "Content-Type: application/json\r\nContent-Length: " + body.Length + "\r\n\r\n");
