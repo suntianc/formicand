@@ -1,10 +1,16 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findExecutable } from "../src/kit/executable.js";
-import { type Exec, exists, installedVersion, runCommand } from "../src/kit/install/versions.js";
+import {
+  type Exec,
+  exists,
+  installedVersion,
+  runCommand,
+  settledRename
+} from "../src/kit/install/versions.js";
 
 /** The secret every data home has, from the first start on; identity.ts keeps it. */
 export const IDENTITY_KEY = "identity-key";
@@ -113,7 +119,7 @@ export async function writePrivate(file: string, data: Buffer) {
   const staged = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(staged, data, { mode: 0o600 });
-    await rename(staged, file);
+    await settledRename(staged, file);
   } catch (error) {
     await rm(staged, { force: true });
     throw error;

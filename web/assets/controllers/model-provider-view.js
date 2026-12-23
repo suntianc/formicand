@@ -3,7 +3,13 @@ import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { PROVIDER_PRESETS } from "../model-provider-presets.js";
-import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
+import {
+  API_LABELS,
+  keyPlaceholder,
+  movesServer,
+  providerLogo,
+  requestPreview
+} from "./model-provider-display.js";
 
 export const providerState = (provider) =>
   !provider.enabled ? "off" : !provider.configured ? "warn" : provider.models.length ? "ok" : "idle";
@@ -92,7 +98,7 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
       <label class="provider-field">
         <span class="provider-field-label">API Key<small>${ui("保存在执行主机的私有配置中")}</small></span>
         <span class="provider-input-row">
-          <span class="provider-input"><input type="password" data-field="apiKey" autocomplete="off" spellcheck="false" value="${esc(draft.apiKey || "")}" placeholder="${esc(provider.configured ? ui("已保存，留空保留原密钥") : ui("填写 API Key"))}"${locked ? " disabled" : ""}><button type="button" class="provider-input-icon" data-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
+          <span class="provider-input"><input type="password" data-field="apiKey" autocomplete="off" spellcheck="false" value="${esc(draft.apiKey || "")}" placeholder="${esc(keyPlaceholder(provider.configured && !movesServer(provider.baseUrl, baseUrl)))}"${locked ? " disabled" : ""}><button type="button" class="provider-input-icon" data-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
           <button type="button" class="app-button is-secondary" data-provider-check${locked ? " disabled" : ""}>${icon("plug")}<span>${ui("检查")}</span></button>
         </span>
       </label>

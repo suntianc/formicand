@@ -1,4 +1,5 @@
 import { BRAIN_MARK } from "../environment.js";
+import { closeSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { formicandProviderId } from "../../src/kit/model/model-profile.js";
@@ -12,14 +13,41 @@ import type { AgentModel } from "../model.js";
 export const BRAIN_CONNECTION = "personal-agent-brain";
 /** The model the extension registers, handed over in the environment. */
 export const BRAIN_MODEL_ENV = "FORMICAND_AGENT_BRAIN_MODEL";
-/** The key, read and removed by the extension before any tool can see it. */
-export const BRAIN_KEY_ENV = "FORMICAND_AGENT_BRAIN_KEY";
 /** The data home, which the extension keeps the brain's tools out of. */
 export const BRAIN_HOME_ENV = "FORMICAND_AGENT_BRAIN_HOME";
-/** The secrets of the installed MCP servers, as stored; the extension fills them in and drops the variable. */
-export const BRAIN_MCP_SECRETS_ENV = "FORMICAND_AGENT_BRAIN_MCP_SECRETS";
-/** The search services and their keys, as JSON (null when search is off); read and removed like the key. */
-export const BRAIN_SEARCH_ENV = "FORMICAND_AGENT_BRAIN_SEARCH";
+/** The pipe, next to stdin, stdout and stderr, that brings the brain its credentials. */
+const CREDENTIALS_FD = 3;
+
+/**
+ * What the brain needs to sign in elsewhere. It travels through a pipe only
+ * the brain reads: a process's arguments and starting environment stay
+ * readable to every command its tools run, even after it deletes them.
+ */
+export interface BrainCredentials {
+  /** The model's key. */
+  key: string;
+  /** The secrets of the installed MCP servers, as stored; empty when there are none. */
+  mcpSecrets: string;
+  /** The search services and their keys, or null when search is off. */
+  search: WebToolOptions | null;
+}
+
+/** The line the service writes to that pipe. */
+export const credentialsLine = (credentials: BrainCredentials) => `${JSON.stringify(credentials)}\n`;
+
+/** Read the credentials the service sent and close the pipe, before any tool can run. */
+export function takeCredentials(): BrainCredentials {
+  const chunks: Buffer[] = [];
+  const chunk = Buffer.alloc(16_384);
+  // Up to the line's end rather than the pipe's: the two systems report a closed pipe differently.
+  while (chunks.at(-1)?.at(-1) !== 0x0a) {
+    const read = readSync(CREDENTIALS_FD, chunk);
+    if (read === 0) throw new Error("没有收到服务交来的模型 Key");
+    chunks.push(Buffer.from(chunk.subarray(0, read)));
+  }
+  closeSync(CREDENTIALS_FD);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as BrainCredentials;
+}
 
 /** What the extension needs to declare the brain's model to Pi. */
 export interface BrainModel extends AgentModel {
@@ -95,13 +123,7 @@ const sourceFile = (relative: string) => fileURLToPath(new URL(relative, import.
  * working folder adds nothing, and its Pi directory is in the data home, out
  * of the tools' reach. Commands and relative paths start in the working folder.
  */
-export function brainLaunch(
-  home: string,
-  model: BrainModel,
-  key: string,
-  mcpSecrets = "",
-  search: WebToolOptions | null = null
-) {
+export function brainLaunch(home: string, model: BrainModel) {
   const paths = brainPaths(home);
   const args = [
     piEntry(),
@@ -139,10 +161,7 @@ export function brainLaunch(
     PI_OFFLINE: "1",
     [BRAIN_MARK]: "1",
     [BRAIN_MODEL_ENV]: JSON.stringify(model),
-    [BRAIN_KEY_ENV]: key,
-    [BRAIN_HOME_ENV]: home,
-    [BRAIN_MCP_SECRETS_ENV]: mcpSecrets,
-    [BRAIN_SEARCH_ENV]: JSON.stringify(search)
+    [BRAIN_HOME_ENV]: home
   };
   return { args, env, cwd: paths.work, paths };
 }

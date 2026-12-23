@@ -56,9 +56,9 @@ const ok = (body: unknown): SettingsAnswer => ({ status: 200, body });
 
 /**
  * The model fields of a request, and the key if one was typed. A device that
- * points the model at another address must bring the key for it: the saved key
- * is never sent somewhere a paired device chose, so a lost device cannot walk
- * off with it.
+ * points the model at another address, even on the same server, must bring the
+ * key for it: the saved key is never sent somewhere a paired device chose, so
+ * a lost device cannot walk off with it.
  */
 async function modelRequest({ home }: SettingsHome, request: SettingsRequest) {
   const body = await request.body();
@@ -113,7 +113,7 @@ const ROUTES: Record<string, Answer> = {
   },
   "POST /model/test": async (at, request) => {
     const { changes, key } = await modelRequest(at, request);
-    return ok(await testAgentModel(at.store, await changedAgentModel(at.home, changes), key));
+    return ok(await testAgentModel(at.home, at.store, await changedAgentModel(at.home, changes), key));
   },
   "GET /search": searchStatus,
   "PUT /search": async (at, request) => {

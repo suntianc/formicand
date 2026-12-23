@@ -1,4 +1,5 @@
 import { icon } from "../ui/icons.js";
+import { ui } from "../ui/language.js";
 import { presetById } from "../model-provider-presets.js";
 
 export const API_LABELS = {
@@ -23,6 +24,15 @@ export function requestPreview(baseUrl, api) {
   const root = api === "anthropic-messages" || (path !== "/" && path !== "") ? base : `${base}/v1`;
   return `${root}${API_PATHS[api] || API_PATHS["openai-completions"]}`;
 }
+
+/** Whether a typed address is on another server than the saved one, whose key is never sent there. */
+export function movesServer(saved, typed) {
+  if (!URL.canParse(typed)) return false;
+  return !URL.canParse(saved) || new URL(typed).origin !== new URL(saved).origin;
+}
+
+/** What the key field says while it is empty. */
+export const keyPlaceholder = (kept) => (kept ? ui("已保存，留空保留原密钥") : ui("填写 API Key"));
 
 /** Model families a custom provider's model ids are recognized by. */
 const MODEL_FAMILIES = [

@@ -11,7 +11,6 @@ import { shellTools } from "../../src/kit/shell-tools.js";
 import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
 import { WEB_RESEARCH_GUIDANCE, webToolGuidance } from "../../src/kit/web/web-guidance.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
-import type { WebToolOptions } from "../../src/kit/web/web-tools.js";
 import { ISOLATED_BROWSER_TOOLS, registerIsolatedBrowser } from "../../src/kit/browser/browser-tools.js";
 import { registerFileSearch } from "./file-search.js";
 import { isNodeMessage } from "./incoming.js";
@@ -20,11 +19,9 @@ import { brainToolRefusal } from "./guard.js";
 import {
   BRAIN_CONNECTION,
   BRAIN_HOME_ENV,
-  BRAIN_KEY_ENV,
-  BRAIN_MCP_SECRETS_ENV,
   BRAIN_MODEL_ENV,
-  BRAIN_SEARCH_ENV,
   brainPaths,
+  takeCredentials,
   type BrainModel
 } from "./launch.js";
 import { mcpSecretValues, parseMcpSecrets } from "./installed.js";
@@ -80,18 +77,12 @@ const HANDOFF_INTRO =
  */
 export default async function brainExtension(pi: ExtensionAPI) {
   const saved = process.env[BRAIN_MODEL_ENV];
-  const apiKey = process.env[BRAIN_KEY_ENV];
   const home = process.env[BRAIN_HOME_ENV];
-  const mcpSecrets = process.env[BRAIN_MCP_SECRETS_ENV] ?? "";
-  const search = JSON.parse(process.env[BRAIN_SEARCH_ENV] ?? "null") as WebToolOptions | null;
-  if (!saved || !apiKey || !home) throw new Error("personal Agent 的大脑只能由它的服务启动");
-  // Commands the brain runs inherit this environment: the keys stay with the
-  // provider and the MCP servers, and nothing points them at the data home.
+  if (!saved || !home) throw new Error("personal Agent 的大脑只能由它的服务启动");
+  const { key: apiKey, mcpSecrets, search } = takeCredentials();
+  // Commands the brain runs inherit this environment: nothing points them at the data home.
   delete process.env[BRAIN_MODEL_ENV];
-  delete process.env[BRAIN_KEY_ENV];
   delete process.env[BRAIN_HOME_ENV];
-  delete process.env[BRAIN_MCP_SECRETS_ENV];
-  delete process.env[BRAIN_SEARCH_ENV];
   delete process.env.FORMICAND_AGENT_HOME;
   const { work } = brainPaths(home);
   const settings = JSON.parse(saved) as BrainModel;

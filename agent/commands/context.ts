@@ -3,7 +3,8 @@ import {
   AgentNotRunningError,
   controlAddress,
   controlExchange,
-  controlRequest
+  controlRequest,
+  type ControlAddress
 } from "../../src/kit/link/local.js";
 import { keptModelsDev } from "../../src/kit/model/models-dev.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
@@ -16,7 +17,7 @@ type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 /** What every command works with: the data home, the service that may be running, and the owner. */
 export class CommandContext {
-  readonly address: string;
+  readonly address: ControlAddress;
   /** Someone sits at this terminal and can be asked. */
   readonly interactive = process.stdin.isTTY;
   private opened: Prompter | undefined;

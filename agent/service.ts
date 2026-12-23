@@ -11,7 +11,7 @@ import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./bra
 import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { controllable, isComputerRequest, passToComputer } from "./computers.js";
-import { listenControl } from "./control.js";
+import { closeControl, listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
 import { Devices, type Device } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
@@ -51,6 +51,7 @@ export interface AgentStatus {
 
 export interface AgentService {
   status: AgentStatus;
+  /** Ends the service because it was asked to. */
   close(): Promise<void>;
 }
 
@@ -564,16 +565,12 @@ export async function startAgentService(options: {
       clearInterval(addressTimer);
       link.close();
       remote.closeAllConnections();
-      // Open event streams would hold the server open.
-      server.closeAllConnections();
-      updater.close();
+      updater.close({ asked: true });
       computer.releaseSessions();
       await Promise.all([
         jobs.close(),
         brain.close().then(() => outputs.close()),
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-        })
+        closeControl(server, address)
       ]);
     }
   };

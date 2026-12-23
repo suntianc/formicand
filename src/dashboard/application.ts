@@ -39,7 +39,7 @@ import { InputStore } from "../workspace/input-store.js";
 import { readJsonFile } from "./event-stream.js";
 import { readHeartbeat } from "../runtime/main-heartbeat.js";
 import { createModelSettings } from "./model-settings.js";
-import { resolveModelRole } from "../runtime/role-models.js";
+import { launchKeyProblem, resolveModelRole } from "../runtime/role-models.js";
 import { resolveUtilityModel } from "../runtime/utility-model.js";
 import { createSessionTitles } from "./session-titles.js";
 import { publishTask } from "./catalog-publication.js";
@@ -550,7 +550,8 @@ export function createDashboardApplication(options: DashboardOptions) {
   ): string | undefined {
     if (name === "FORMICAND_API_BASE")
       return process.env[name] || runtimeConfig.baseUrl || runtimeConfig.apiBase;
-    if (name === "FORMICAND_API_KEY") return process.env[name] || runtimeConfig.apiKey;
+    if (name === "FORMICAND_API_KEY")
+      return launchKeyProblem(runtimeConfig) ? undefined : process.env[name] || runtimeConfig.apiKey;
     return process.env[name] || runtimeConfig.model || "glm-5.3";
   }
 
@@ -830,8 +831,11 @@ export function createDashboardApplication(options: DashboardOptions) {
     ready: projectData.ready.then(() =>
       workspaces.projectCatalog.recoverBindings(catalogEvents.previousProjectDirectories)
     ),
-    /** Resolves with how long each step took, so a slow restart names the step that held it. */
-    async stop(): Promise<Record<string, number>> {
+    /**
+     * Resolves with how long each step took, so a slow restart names the step that held it.
+     * `asked` is false when the backend gives up on its own instead of being told to stop.
+     */
+    async stop({ asked = true } = {}): Promise<Record<string, number>> {
       const steps: Record<string, number> = {};
       const step = async (name: string, work: () => unknown) => {
         const started = performance.now();
@@ -840,7 +844,7 @@ export function createDashboardApplication(options: DashboardOptions) {
       };
       // Queen sees this computer go before what it could still be asked for is gone.
       queenLink?.close();
-      selfUpdate?.close();
+      selfUpdate?.close({ asked });
       await step("subagents", () => subagents.stop());
       await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
       await step("developmentSites", () => developments.developmentSitesIdle());

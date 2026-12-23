@@ -590,7 +590,7 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
       name: "bash",
       arguments: {
         command:
-          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none} mcp=${FORMICAND_AGENT_BRAIN_MCP_SECRETS-none} search=${FORMICAND_AGENT_BRAIN_SEARCH-none}"'
+          'pwd && printf 你好 > note.txt && echo "home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none}"; env | grep -c brain-secret'
       }
     },
     { name: "read", arguments: { path: "../../model.json" } },
@@ -623,13 +623,51 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
 
     const results = toolResults(model.requests.at(-1).body);
     assert.equal(results.length, 4);
-    // Commands start in the working folder, and their environment carries neither the key nor the home.
+    // Commands start in the working folder, and their environment carries neither a key nor the home.
     assert.match(results[0], /\/home\/brain\/work\n/);
-    assert.match(results[0], /key=none home=none\/none model=none mcp=none search=none/);
+    assert.match(results[0], /home=none\/none model=none\n0\n/);
     assert.equal(await readFile(join(home, "brain", "work", "note.txt"), "utf8"), "你好");
     assert.match(results[1], /\.\.\/\.\.\/model\.json is the personal Agent's own data/);
     assert.match(results[2], /secrets is the personal Agent's own data/);
     assert.match(results[3], /pkill stops every process with that name/);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("no key shows in the brain's arguments or starting environment, which any command of the user can read", async (t) => {
+  if (process.platform === "win32") return t.skip("read with ps");
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const model = await modelProtocolFixture("openai-completions", () => ({ text: "在" }));
+  await mkdir(join(home, "secrets"), { recursive: true });
+  await writeFile(join(home, "secrets", "mcp-secrets"), '{"notes":{"0":"mcp-brain-secret"}}');
+  await writeFile(join(home, "secrets", "search-tavily-key"), "tv-brain-secret");
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain-secret"
+    });
+    const { pid } = await brainWhen(home, (status) => status.pid !== undefined);
+    // Read while it starts: on macOS ps loses sight of the environment once the brain names its process.
+    const { stdout } = await promisify(execFile)("ps", ["eww", "-o", "command=", "-p", String(pid)]);
+    assert.match(stdout, /FORMICAND_AGENT_BRAIN_MODEL=/);
+    assert.deepEqual(stdout.match(/\w+-brain-secret/g), null);
+    // The brain still has its key.
+    assert.equal((await chat(env, ["在吗"])).stdout, "在\n");
+    assert.equal(model.requests.at(-1).authorization, "Bearer sk-brain-secret");
   } finally {
     child.kill("SIGKILL");
     await exited;

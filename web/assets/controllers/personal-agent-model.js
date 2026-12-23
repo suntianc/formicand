@@ -3,7 +3,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
-import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
+import { API_LABELS, keyPlaceholder, providerLogo, requestPreview } from "./model-provider-display.js";
 import { capabilityTags } from "./model-provider-view.js";
 
 const STORE_NAMES = {
@@ -81,7 +81,7 @@ export function modelGroupMarkup(model, { canList = false, head }) {
     </div>
     <div class="provider-field" data-pa-field="apiKey">
       <label class="provider-field-label" for="pa-api-key">API Key<small>${esc(model.hasKey ? ui`已保存在 Queen 的${store}` : ui`将存于 Queen 的${store}`)}</small></label>
-      <span class="provider-input"><input id="pa-api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(model.hasKey ? ui("已保存，留空保留原密钥") : ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-pa-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
+      <span class="provider-input"><input id="pa-api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(keyPlaceholder(model.hasKey))}"><button type="button" class="provider-input-icon" data-pa-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
       <small class="pa-field-error" hidden></small>
     </div>
     <div class="provider-field" data-pa-field="baseUrl">
@@ -135,7 +135,12 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     return key ? { ...result, apiKey: key } : result;
   }
 
-  /** The mark, name and request address follow what is typed. */
+  /** Whether Queen uses her saved key: only for the saved address (the field's default) when a device asks. */
+  const keepsKey = (current) =>
+    "paHasKey" in current.dataset &&
+    current.elements.baseUrl.value.trim() === current.elements.baseUrl.defaultValue;
+
+  /** The mark, name, request address and key hint follow what is typed. */
   function paintHead(current) {
     const { api, baseUrl, model } = values(current);
     const preset = presetFor(baseUrl);
@@ -143,6 +148,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     current.querySelector("[data-pa-preset]").value = preset?.id ?? "";
     const preview = requestPreview(baseUrl, api);
     current.querySelector("[data-pa-preview]").textContent = preview ? ui`请求地址：${preview}` : "";
+    current.elements.apiKey.placeholder = keyPlaceholder(keepsKey(current));
   }
 
   function editConnection(current, open) {
@@ -215,11 +221,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     query = "";
     current.querySelector("[data-list-search]").value = "";
     const { model: _model, ...endpoint } = values(current);
-    if (
-      !("paCanList" in current.dataset) ||
-      !endpoint.baseUrl ||
-      (!endpoint.apiKey && !("paHasKey" in current.dataset))
-    ) {
+    if (!("paCanList" in current.dataset) || !endpoint.baseUrl || (!endpoint.apiKey && !keepsKey(current))) {
       listed = null;
       paintList(current);
       return;

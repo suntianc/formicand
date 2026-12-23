@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
 import { settled } from "../../src/kit/install/service-commands.js";
-import { installHere, toInstall } from "../../src/kit/install/setup.js";
+import { installHere, installOf, toInstall, versionToInstall } from "../../src/kit/install/setup.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { QUEEN } from "../product.js";
 import { secretsLeftWithApp } from "../secrets.js";
 import type { CommandContext } from "./context.js";
 import { pairDevice } from "./devices.js";
 import { askModel, type ModelStatus } from "./model.js";
-import { runningService } from "./run.js";
+import { runningService, serviceToReplace } from "./run.js";
 import { askSearch } from "./search.js";
 import { UsageError } from "./usage.js";
 
@@ -38,11 +38,10 @@ export async function setupCommand(ctx: CommandContext, appRoot: string, args: s
     await walkThrough(ctx, "queen", false);
     return;
   }
+  await versionToInstall(target);
   const left = await secretsLeftWithApp(ctx.home, { appRoot });
-  const { command, service } = await installHere(
-    { ...target, pid: (await runningService(ctx))?.pid },
-    ctx.print
-  );
+  const running = await serviceToReplace(ctx, () => installOf(target, appRoot).supervisor?.stop(undefined));
+  const { command, service } = await installHere({ ...target, pid: running?.pid }, ctx.print);
   if (left)
     ctx.print(
       "原来带窗口的 Queen 留下的密钥只有它自己能读：模型和搜索的密钥要重新填，接入过的电脑要重新配对。"

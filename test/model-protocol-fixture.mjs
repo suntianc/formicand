@@ -37,7 +37,12 @@ export async function modelProtocolFixture(
     let raw = "";
     for await (const chunk of req.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw);
-    record({ path: req.url, userAgent: req.headers["user-agent"], body });
+    record({
+      path: req.url,
+      userAgent: req.headers["user-agent"],
+      authorization: req.headers.authorization,
+      body
+    });
     const responses = api === "openai-responses";
     if (
       req.url !== (responses ? "/v1/responses" : "/v1/chat/completions") ||

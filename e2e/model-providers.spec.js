@@ -332,6 +332,45 @@ test("a refused key fails the check with a plain message", async ({ page }) => {
   }
 });
 
+test("an address on another server asks for its own key and gets nothing without one", async ({ page }) => {
+  const dashboard = await startDashboard();
+  const provider = await modelProtocolFixture("openai-completions", undefined, { models: [{ id: "m" }] });
+  const reached = [];
+  const other = createServer((req, res) => {
+    reached.push(req.headers.authorization);
+    res.writeHead(401).end("{}");
+  });
+  await new Promise((done) => other.listen(0, "127.0.0.1", done));
+  try {
+    await page.goto(dashboard.base);
+    await page.locator('[data-first-use="model"]').click();
+    await addProviderThroughUi(page, { baseUrl: provider.baseUrl, model: "m", apiKey: "private-first-key" });
+    const panel = await openModelSettings(page);
+    const editor = panel.locator('[data-edit-provider][aria-expanded="false"]');
+    if (await editor.isVisible()) await editor.click();
+    const address = panel.locator('[data-field="baseUrl"]');
+    const key = panel.locator('[data-field="apiKey"]');
+    await expect(key).toHaveAttribute("placeholder", "已保存，留空保留原密钥");
+    await address.fill(provider.baseUrl.replace(/\/v1$/, "/v2"));
+    await expect(key).toHaveAttribute("placeholder", "已保存，留空保留原密钥");
+    await address.fill(`http://127.0.0.1:${other.address().port}/v1`);
+    await expect(key).toHaveAttribute("placeholder", "填写 API Key");
+    await expect(await checkProvider(page)).toContainText("请重新填写 API Key");
+    await panel.locator("[data-provider-save]").click();
+    await expect(page.locator("#toast")).toContainText("请重新填写 API Key");
+    // The edit stays on the page to be completed.
+    await expect(address).toHaveValue(`http://127.0.0.1:${other.address().port}/v1`);
+    await expect(key).toHaveAttribute("placeholder", "填写 API Key");
+    expect(reached).toEqual([]);
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
+    expect(status.providers[0].baseUrl).toBe(provider.baseUrl);
+  } finally {
+    await dashboard.stop();
+    await provider.close();
+    await new Promise((done) => other.close(done));
+  }
+});
+
 test("a provider edit during a run saves at once and leaves that turn alone", async ({ page }) => {
   test.setTimeout(90_000);
   let release;

@@ -269,6 +269,13 @@ function presetFor(baseUrl) {
   return address ? PRESETS.find((preset) => trimmed(preset.baseUrl) === address) : undefined;
 }
 
+/** Whether the saved key goes with the address typed; it is never sent to another server. */
+function keepsKey() {
+  const typed = $("base-url").value.trim();
+  if (!saved.hasKey || !URL.canParse(typed)) return saved.hasKey;
+  return Boolean(saved.model) && new URL(typed).origin === new URL(saved.model.baseUrl).origin;
+}
+
 function fillPresets() {
   const custom = new Option("自定义", "");
   $("preset").replaceChildren(custom, ...PRESETS.map((preset) => new Option(preset.name, preset.id)));
@@ -416,14 +423,15 @@ function restingBanner() {
 function keyStoreBadge() {
   const typed = $("api-key").value.trim() !== "";
   const name = STORE_NAMES[saved.keyStore] ?? saved.keyStore;
-  $("key-store").className = saved.hasKey && !typed ? "key-store saved" : "key-store";
-  $("key-store").lastElementChild.textContent = saved.hasKey ? name : `将存于${name}`;
-  $("api-key").placeholder = saved.hasKey ? "已保存，输入新 Key 替换" : "sk-...";
+  const kept = keepsKey();
+  $("key-store").className = kept && !typed ? "key-store saved" : "key-store";
+  $("key-store").lastElementChild.textContent = kept ? name : `将存于${name}`;
+  $("api-key").placeholder = kept ? "已保存，输入新 Key 替换" : "sk-...";
 }
 
 function updateButtons() {
   const values = formValues();
-  const keyed = saved.hasKey || values.apiKey !== undefined;
+  const keyed = keepsKey() || values.apiKey !== undefined;
   const complete = values.baseUrl !== "" && values.model !== "" && keyed;
   $("list").disabled = busy || values.baseUrl === "" || !keyed;
   $("test").disabled = busy || !complete;

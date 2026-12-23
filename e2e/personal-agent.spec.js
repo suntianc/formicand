@@ -951,7 +951,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const address = detail.getByLabel("API 地址", { exact: true });
     await address.fill("");
     await expect(listed).toBeHidden();
-    await detail.getByRole("textbox", { name: /^API Key/ }).fill("sk-agent");
+    // The saved key goes with the saved address only; another asks for its own.
+    const key = detail.getByRole("textbox", { name: /^API Key/ });
+    await address.fill(other.baseUrl);
+    await expect(key).toHaveAttribute("placeholder", "已保存，留空保留原密钥");
+    await address.fill(model.baseUrl);
+    await expect(key).toHaveAttribute("placeholder", "填写 API Key");
+    await detail.getByRole("button", { name: "保存" }).click();
+    await expect(detail.locator('[data-pa-field="apiKey"] .pa-field-error')).toContainText("填写 API Key");
+    await address.fill("");
+    await key.fill("sk-agent");
     await address.fill(model.baseUrl);
     await modelName.focus();
     await expect(listed.getByRole("option")).toHaveCount(2);

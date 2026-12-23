@@ -257,8 +257,8 @@ export function createPairedDevice({
   }
 
   /**
-   * One request to the Agent on this machine through its local channel, which
-   * only this user can open; undefined when no Agent answers there.
+   * One request to the Agent on this machine through its local channel;
+   * undefined when no Agent answers there.
    */
   async function localRequest(
     path: string,
@@ -266,10 +266,11 @@ export function createPairedDevice({
     method: "GET" | "POST" = "GET",
     body?: Record<string, unknown>
   ): Promise<unknown> {
-    const address = controlAddress(localHome());
+    // What is sent is no secret, and `matchesLocalJoin` tells whose Agent answered.
+    const { path: channel } = controlAddress(localHome());
     let answer: { status: number; text: string };
     try {
-      answer = await controlExchange(address, path, method, body, signal);
+      answer = await controlExchange({ path: channel }, path, method, body, signal);
     } catch (error) {
       // Not running, or a channel this user may not open (another user's Agent).
       if (error instanceof AgentNotRunningError || denied(error)) return undefined;

@@ -57,6 +57,21 @@ function installedEnvironment(paths) {
   };
 }
 
+const versionMarker = (userData) => join(userData, "data-version.json");
+
+/**
+ * Which format the data home is in and who made it, or undefined before its first use.
+ * @param {string} userData
+ */
+async function dataHomeVersion(userData) {
+  try {
+    return JSON.parse(await fs.readFile(versionMarker(userData), "utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error("用户数据版本记录损坏，请从备份恢复");
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
 /**
  * Make the data home ready for this version, or refuse one made by a version it cannot read.
  * @param {InstalledPaths} paths
@@ -66,14 +81,8 @@ async function prepareInstalledData(paths, version) {
   await fs.mkdir(paths.userData, { recursive: true, mode: 0o700 });
   for (const directory of [paths.workspaceRoot, paths.logs, paths.piAgentDir])
     await fs.mkdir(directory, { recursive: true });
-  const marker = join(paths.userData, "data-version.json");
-  let state;
-  try {
-    state = JSON.parse(await fs.readFile(marker, "utf8"));
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new Error("用户数据版本记录损坏，请从备份恢复");
-    if (error.code !== "ENOENT") throw error;
-  }
+  const marker = versionMarker(paths.userData);
+  const state = await dataHomeVersion(paths.userData);
   if (state && state.formatVersion !== 1) throw new Error("该数据由不兼容的版本创建，请使用对应版本打开");
   const next = { formatVersion: 1, createdWith: state?.createdWith || version, lastOpenedWith: version };
   const temporary = `${marker}.tmp-${randomUUID()}`;
@@ -92,5 +101,6 @@ module.exports = {
   formicandDataPaths,
   installedPaths,
   installedEnvironment,
+  dataHomeVersion,
   prepareInstalledData
 };

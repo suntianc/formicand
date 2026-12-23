@@ -22,10 +22,11 @@ import {
   readOptional,
   replaceFile,
   ROLLED_BACK,
+  programOf,
   runCommand,
-  TRIAL,
   writeCommand
 } from "./versions.js";
+import { beginTrialRun, clearTrial } from "./trial.js";
 import { pathScript, powershell, removeAfterExit } from "./windows.js";
 
 /** Where and how a product is installed for a user of this system. */
@@ -38,6 +39,11 @@ export interface InstallTarget {
   cgroup?: SupervisorOptions["cgroup"];
   launch?: SupervisorOptions["launch"];
   end?: SupervisorOptions["end"];
+  /**
+   * The format of the stored data, for a product whose older versions refuse
+   * what a newer one has changed: any text that differs once it was changed.
+   */
+  dataFormat?: () => Promise<string>;
 }
 
 /** The product's install that an app folder belongs to, and what runs its service. */
@@ -145,7 +151,8 @@ export async function setupInstall(
   const previous = await linkedVersion(paths.root);
   await pointVersion(paths, installed.version);
   // An install by hand settles any update in progress.
-  for (const name of [PREVIOUS, ROLLED_BACK, TRIAL]) await rm(join(paths.root, name), { force: true });
+  for (const name of [PREVIOUS, ROLLED_BACK]) await rm(join(paths.root, name), { force: true });
+  clearTrial(paths.root);
   await pruneVersions(
     paths,
     [installed.version, previous].filter((name): name is string => name !== undefined)
@@ -208,24 +215,69 @@ export async function installHere(
   return { command, service: supervisor !== undefined };
 }
 
+/** Points `current` back at a version and records the one that failed, which it returns; undefined when there was none. */
+async function goBack(paths: InstallPaths, version: string): Promise<string | undefined> {
+  const linked = await linkedVersion(paths.root);
+  // On this version already when an update stopped before it moved `current`, and on none when Windows was
+  // stopped while it did: the version it was going to is recorded by the next start.
+  const failed = linked === version ? undefined : linked;
+  if (failed !== undefined) await writeFile(join(paths.root, ROLLED_BACK), `${failed}\n`);
+  if (linked !== version) await pointVersion(paths, version);
+  await rm(join(paths.root, PREVIOUS), { force: true });
+  clearTrial(paths.root);
+  return failed;
+}
+
+/** The start at which a version on trial is gone back from, the same as in systemd.ts, launchd.ts and the Windows keeper. */
+const LAST_START = 5;
+
 /**
- * Run with the previous version's own program when a new one keeps failing:
- * points `current` back at it, records the version that failed and starts the
- * service again. Returns that version, or undefined when there was nothing to
- * go back from.
+ * A service calls this before anything else it does: whether its version,
+ * which an update put in place, keeps breaking off and has been gone back
+ * from. The service then only has to end, and the system starts the previous
+ * version. Once this version has changed the format of the data, the one before
+ * it could not start at all, so the way back goes, for the system's own count
+ * as well.
+ */
+export async function abandonTrial(target: InstallTarget & { appRoot: string }): Promise<boolean> {
+  const installed = installedVersion(target.appRoot);
+  if (!installed) return false;
+  try {
+    const { paths, supervisor } = installOf(target, target.appRoot);
+    const previous = await linkedVersion(paths.root, PREVIOUS);
+    if (previous === undefined || previous === installed.version) return false;
+    // One run by hand is not started again, and ends when its terminal does.
+    if (!(await supervisor?.startedThis()) || !(await exists(programOf(paths, PREVIOUS).entry))) return false;
+    const { failures, dataChanged } = beginTrialRun(paths.root, await target.dataFormat?.());
+    if (dataChanged) {
+      await rm(join(paths.root, PREVIOUS), { force: true });
+      clearTrial(paths.root);
+      console.error(
+        `[update] ${installed.version} 已经升级了数据格式，${previous} 读不了，以后不再自动退回，继续运行 ${installed.version}`
+      );
+      return false;
+    }
+    if (failures + 1 < LAST_START) return false;
+    await goBack(paths, previous);
+    console.error(`[update] 新版本 ${installed.version} 总是运行不久就退出，退回 ${previous}`);
+    return true;
+  } catch (error) {
+    // An update problem must not keep the service from running; the log keeps it.
+    console.error("[update] 没能检查新版本是否运行正常：", error);
+    return false;
+  }
+}
+
+/**
+ * Run with the previous version's own program when a new one keeps failing to
+ * start: goes back to it and starts the service again. Returns the version that
+ * failed, or undefined when there was nothing to go back from.
  */
 export async function rollBack(target: InstallTarget & { appRoot: string }): Promise<string | undefined> {
   const installed = installedVersion(target.appRoot);
   if (!installed) throw new Error("rollback 只能从安装的版本里运行");
   const { paths, supervisor } = installOf(target, target.appRoot);
-  const linked = await linkedVersion(paths.root);
-  // On this version already when an update stopped before it moved `current`, and on none when Windows was
-  // stopped while it did: the version it was going to is recorded by the next start.
-  const failed = linked === installed.version ? undefined : linked;
-  if (failed !== undefined) await writeFile(join(paths.root, ROLLED_BACK), `${failed}\n`);
-  if (linked !== installed.version) await pointVersion(paths, installed.version);
-  await rm(join(paths.root, PREVIOUS), { force: true });
-  await rm(join(paths.root, TRIAL), { force: true });
+  const failed = await goBack(paths, installed.version);
   await supervisor?.start();
   return failed;
 }

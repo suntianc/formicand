@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from "node:fs/promises";
+import fs, { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { MODEL_KEY, readAgentModel, saveAgentModel } from "../dist/agent/model.js";
 import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
@@ -91,6 +93,18 @@ test("model set keeps the key in the secret store and only the connection in mod
     assert.equal(keep.code, 0, keep.stderr);
     assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
     assert.equal(JSON.parse(await readFile(join(home, "model.json"), "utf8")).model, "m-3");
+
+    // But not for another server: the key would go there with the next request.
+    const moved = await agent(root, ["model", "set", "--base-url", "https://other.example/v1"], "\n");
+    assert.equal(moved.code, 1, moved.stdout);
+    assert.match(moved.stderr, /^API 地址换到了别的服务器，请重新填写 API Key$/m);
+    const path = await agent(root, ["model", "set", "--base-url", "https://models.example/v2"], "\n");
+    assert.equal(path.code, 0, path.stderr);
+    assert.equal(
+      JSON.parse(await readFile(join(home, "model.json"), "utf8")).baseUrl,
+      "https://models.example/v2"
+    );
+    assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
   });
 });
 
@@ -114,6 +128,35 @@ test("model set refuses bad settings and an empty key before saving anything", a
     const show = await agent(root, ["model", "show"]);
     assert.equal(show.code, 0, show.stderr);
     assert.match(show.stdout, /模型：还没有设置/);
+  });
+});
+
+test("a new server that cannot be saved leaves the old one with its own key", async (t) => {
+  await withRoot(async (root) => {
+    const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const old = { baseUrl: "https://old.example/v1", model: "m-1", api: "openai-completions" };
+    const next = { ...old, baseUrl: "https://new.example/v1" };
+    const { rename } = fs;
+    let full = true;
+    t.mock.method(fs, "rename", (from, to) =>
+      full && String(to).endsWith("model.json")
+        ? Promise.reject(Object.assign(new Error("disk full"), { code: "ENOSPC" }))
+        : rename(from, to)
+    );
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    // Nothing was set before: the key goes again.
+    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    assert.equal(await store.get(MODEL_KEY), undefined);
+    full = false;
+    await saveAgentModel(root, store, old, "sk-old");
+    full = true;
+    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    assert.deepEqual(await readAgentModel(root), old);
+    assert.equal(await store.get(MODEL_KEY), "sk-old");
   });
 });
 
