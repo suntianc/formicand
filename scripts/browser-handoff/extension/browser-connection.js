@@ -1,9 +1,10 @@
 // One discovery port per browser profile. Receivers appear only after a conversation requests the browser.
-export function connectConversations({ host, version, start, updatePopup, platformReady }) {
+export function connectConversations({ host, version, start, updatePopup, platformReady, sidebars }) {
   const scopes = new Map();
   let tasks = new Map(),
     automatic = true,
     watcher,
+    legacy = false,
     reason = "",
     live = false;
   const retryAlarm = "formicand-browser-reconnect";
@@ -34,9 +35,16 @@ export function connectConversations({ host, version, start, updatePopup, platfo
     for (const task of tasks.values()) startTask(task);
     updatePopup();
   }
-  async function connect() {
+  async function connect(refreshDiscovery = false) {
     await ready;
     if (!automatic) return;
+    // An older watcher keeps running across a desktop upgrade. Reopen only
+    // discovery, leaving the independent tab-control grants intact.
+    if (watcher && legacy && refreshDiscovery) {
+      const old = watcher;
+      watcher = undefined;
+      old.disconnect();
+    }
     if (watcher) {
       for (const task of tasks.values()) startTask(task);
       return;
@@ -47,8 +55,11 @@ export function connectConversations({ host, version, start, updatePopup, platfo
       if (watcher !== port) return;
       if (message.type === "receivers" && Array.isArray(message.tasks)) {
         live = true;
-        reason = "";
+        legacy = Boolean(sidebars && !Array.isArray(message.sidebars));
+        reason = legacy ? chrome.i18n.getMessage("host_update_required") : "";
+        if (legacy) retry();
         reconcile(message.tasks);
+        sidebars?.(legacy ? [] : message.sidebars, reason);
       } else if (message.error) reason = chrome.i18n.getMessage("host_update_required");
     });
     port.onDisconnect.addListener(() => {
@@ -60,16 +71,17 @@ export function connectConversations({ host, version, start, updatePopup, platfo
       if (automatic) retry();
       updatePopup();
     });
-    port.postMessage({ type: "watch", version });
+    port.postMessage({ type: "watch", version, ...(sidebars ? { sidebars: true } : {}) });
   }
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === retryAlarm) void connect();
+    if (alarm.name === retryAlarm) void connect(true);
   });
   chrome.runtime.onStartup.addListener(() => void connect());
   chrome.runtime.onInstalled.addListener(() => void connect());
   void connect();
   return {
     scopes,
+    reconnect: () => connect(true),
     async status() {
       await ready;
       return {
@@ -88,9 +100,11 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         const old = watcher;
         watcher = undefined;
         old?.disconnect();
+        legacy = false;
         live = false;
         for (const scope of scopes.values()) scope.end();
         tasks.clear();
+        sidebars?.([]);
         reason = "";
         await chrome.alarms.clear(retryAlarm);
       }

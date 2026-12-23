@@ -19,6 +19,7 @@ import {
 } from "../runtime/conversation-history.js";
 import { mainInputPath, readMainInput } from "../runtime/main-continuation.js";
 import { conversationMessages } from "../runtime/conversation-view.js";
+import { projectBrowserHistory } from "../runtime/browser-pages.js";
 import { readJsonFile } from "./event-stream.js";
 import {
   historySources,
@@ -135,8 +136,11 @@ export async function readConversationWindow(
   const page = window
     ? recentConversation(messages, runtimeEvents, window.limit, window.oldestTime)
     : { messages, records: runtimeEvents, hasEarlier: false };
-  const projected = page.messages.map(viewConversationMessage);
-  const events = settledRuntimeEvents(page.records).map(viewRuntimeEvent);
+  const visible = page.messages.map(viewConversationMessage);
+  const runtime = settledRuntimeEvents(page.records).map(viewRuntimeEvent);
+  const { messages: projected, events } = task.browserSession
+    ? projectBrowserHistory(visible, runtime, messages.slice(0, messages.length - visible.length))
+    : { messages: visible, events: runtime };
   const windows = conversationWindows(sessionEntries);
   if (!window || !sources)
     return { events: lifecycle, messages: projected, runtimeEvents: events, contextWindows: windows };

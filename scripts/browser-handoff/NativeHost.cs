@@ -15,7 +15,7 @@ internal static class NativeHost {
     static readonly string DirectoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sessions");
     static readonly Stream Output = Console.OpenStandardOutput();
     sealed class Registration { public bool automatic { get; set; } public string label { get; set; } public string key { get; set; } public int pid { get; set; } public long startedAt { get; set; } }
-    sealed class Request { public string type { get; set; } public string id { get; set; } public string version { get; set; } }
+    sealed class Request { public string type { get; set; } public string id { get; set; } public string version { get; set; } public bool sidebars { get; set; } }
     sealed class Contact { public string selected { get; set; } }
     static void RecordContact(Request request) {
         Version valid;
@@ -50,10 +50,10 @@ internal static class NativeHost {
         output.Write(body, 0, body.Length);
         output.Flush();
     }
-    static Registration Find(string id) {
+    static Registration Find(string id, bool sidebar = false) {
         Guid valid;
         if (!Guid.TryParseExact(id, "D", out valid)) return null;
-        var record = new FileInfo(Path.Combine(DirectoryPath, valid.ToString("D") + ".json"));
+        var record = new FileInfo(Path.Combine(DirectoryPath, (sidebar ? "sidebar-" : "") + valid.ToString("D") + ".json"));
         if (!record.Exists || record.Length > 4096) return null;
         try {
             var value = Json.Deserialize<Registration>(File.ReadAllText(record.FullName));
@@ -77,6 +77,15 @@ internal static class NativeHost {
         }
         return tasks;
     }
+    static List<string> Sidebars() {
+        var panels = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(DirectoryPath, "sidebar-*.json")) {
+            var id = Path.GetFileNameWithoutExtension(file).Substring(8);
+            if (Find(id, true) != null) panels.Add(id);
+        }
+        panels.Sort();
+        return panels;
+    }
     // Registration is published by atomic rename. Rescan after notifications, including buffer overflow.
     static void Watch(Stream input, Request request) {
         Directory.CreateDirectory(DirectoryPath);
@@ -93,7 +102,8 @@ internal static class NativeHost {
             var signals = new WaitHandle[]{((IAsyncResult)closed).AsyncWaitHandle, changed};
             RecordContact(request);
             do {
-                Send(Output, new { type = "receivers", tasks = Receivers() });
+                if (request.sidebars) Send(Output, new { type = "receivers", tasks = Receivers(), sidebars = Sidebars() });
+                else Send(Output, new { type = "receivers", tasks = Receivers() });
             } while (WaitHandle.WaitAny(signals) == 1);
         }
     }
@@ -102,12 +112,12 @@ internal static class NativeHost {
             var input = Console.OpenStandardInput();
             var request = Json.Deserialize<Request>(Encoding.UTF8.GetString(ReadFrame(input)));
             if (request.type == "watch") { Watch(input, request); return 0; }
-            if (request.type != "connect") throw new InvalidDataException();
-            var target = Find(request.id);
+            if (request.type != "connect" && request.type != "sidebar") throw new InvalidDataException();
+            var target = Find(request.id, request.type == "sidebar");
             if (target == null) throw new InvalidDataException();
             using (var pipe = new NamedPipeClientStream(".", "formicand-browser-" + request.id, PipeDirection.InOut, PipeOptions.Asynchronous)) {
                 pipe.Connect(2500);
-                RecordContact(request);
+                if (request.type == "connect") RecordContact(request);
                 Send(pipe, new { key = target.key });
                 var fromBrowser = Task.Run(() => input.CopyTo(pipe));
                 var toBrowser = Task.Run(() => pipe.CopyTo(Output));

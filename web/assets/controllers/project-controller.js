@@ -4,6 +4,7 @@ import { ui } from "../ui/language.js";
 import { sessionDate } from "../ui/time-format.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
+import { browserGroup, browserMark } from "../ui/browser-session.js";
 import { createModal } from "../ui/modal.js";
 import { playMotion, reducedMotion } from "../ui/motion.js";
 import { mountProjectDirectory } from "./project-directory.js";
@@ -21,6 +22,7 @@ export function createProjectController({
   storage,
   showToast,
   beginConversation,
+  beginBrowserConversation,
   selectConversation,
   conversationTitle,
   openTaskMenu,
@@ -47,6 +49,9 @@ export function createProjectController({
   const selectedKey = "formicand.selected-project.v1";
   const collapsedKey = "formicand.collapsed-projects.v1";
   const pinnedCollapsedKey = "formicand.collapsed-pinned.v1";
+  const browserCollapsedKey = "formicand.collapsed-browser.v1";
+  let browserCollapsed = false,
+    browserLimit = 4;
   let pinnedCollapsed = false;
   try {
     state.selectedProjectId ||= storage?.getItem(selectedKey) || null;
@@ -54,6 +59,7 @@ export function createProjectController({
     if (Array.isArray(remembered))
       for (const id of remembered) if (typeof id === "string") state.collapsedProjects.add(id);
     pinnedCollapsed = storage?.getItem(pinnedCollapsedKey) === "1";
+    browserCollapsed = storage?.getItem(browserCollapsedKey) === "1";
     // eslint-disable-next-line no-restricted-syntax -- the remembered selection and folds are optional; blocked storage just leaves the defaults
   } catch {
     /* optional persistence */
@@ -64,6 +70,14 @@ export function createProjectController({
       // eslint-disable-next-line no-restricted-syntax -- a full or blocked storage keeps the fold for this session only
     } catch {
       /* optional persistence */
+    }
+  }
+  function setBrowserCollapsed(value) {
+    browserCollapsed = value;
+    try {
+      storage?.setItem(browserCollapsedKey, browserCollapsed ? "1" : "0");
+    } catch (error) {
+      console.warn("Browser sidebar fold could not be saved", error);
     }
   }
   function rememberPinnedCollapsed() {
@@ -118,12 +132,17 @@ export function createProjectController({
       current = task.taskId === state.selected && !state.personalAgentOpen;
     const disclosure = agents.length
       ? `<button class="conversation-toggle" type="button" data-session-toggle="${id}" aria-expanded="${expanded}" aria-label="${esc(expanded ? ui("收起子 Agent") : ui("展开子 Agent"))}">${icon(expanded ? "chevron-down" : "chevron-right")}</button>`
-      : '<span class="conversation-indent" aria-hidden="true"></span>';
+      : task.browserSession && !task.pendingQuestion && task.status !== "running" && !changingWindow(task)
+        ? browserMark(task.browserSession.page)
+        : '<span class="conversation-indent" aria-hidden="true"></span>';
     const subagents =
       expanded && agents.length
         ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task)).join("")}</div>`
         : "";
-    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${current ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${current ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${!task.pinned && !isUnread(task.taskId) && task.updatedAt ? `<time class="session-date" datetime="${esc(task.updatedAt)}">${esc(sessionDate(task.updatedAt))}</time>` : ""}${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
+    const quick = task.browserSession
+      ? `<button type="button" data-quick-action="menu" data-quick-task="${id}" aria-haspopup="menu" aria-label="${esc(ui("会话操作"))}" title="${esc(ui("会话操作"))}">${icon("more")}</button>`
+      : `<button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button>`;
+    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${current ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${current ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${!task.pinned && !isUnread(task.taskId) && task.updatedAt ? `<time class="session-date" datetime="${esc(task.updatedAt)}">${esc(sessionDate(task.updatedAt))}</time>` : ""}${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick">${quick}</span></div>${subagents}`;
   };
   // An archived conversation stays listed while it is open, so its row menu
   // can restore it; it leaves the list once another conversation is selected.
@@ -314,6 +333,11 @@ export function createProjectController({
     });
     on("click", "[data-quick-action]", (node, event) => {
       event.stopPropagation();
+      if (node.dataset.quickAction === "menu")
+        return openTaskMenu(
+          node.closest(".conversation-row").querySelector(".conversation-item"),
+          node.dataset.quickTask
+        );
       quickTaskAction(node.dataset.quickAction, node.dataset.quickTask);
     });
     if (scope === pinnedRoot) {
@@ -331,6 +355,24 @@ export function createProjectController({
       });
       return;
     }
+    const browserList = () => scope.querySelector(".browser-group > .conversation-list");
+    on("click", "[data-browser-toggle]", () => {
+      if (iconRail.matches) return;
+      const snapshot = captureFold("browser", browserList());
+      setBrowserCollapsed(!browserCollapsed);
+      render({ fold: snapshot && { ...snapshot, collapsed: browserCollapsed, findTarget: browserList } });
+    });
+    on("click", "[data-browser-more]", () => {
+      const snapshot = captureFold("browser", browserList());
+      browserLimit += PROJECT_PAGE_SIZE;
+      render({ fold: snapshot && { ...snapshot, collapsed: false, findTarget: browserList } });
+    });
+    on("click", "[data-browser-new]", () => {
+      const task = state.tasks.find(
+        (item) => item.browserSession && item.temporaryWorkspaceRoot && !item.archived
+      );
+      if (task) beginBrowserConversation?.(task);
+    });
     const listFor = (id) => () =>
       root.querySelector(`[data-project="${CSS.escape(id)}"] > .conversation-list`);
     on("click", "[data-project-more]", (node) => {
@@ -379,6 +421,7 @@ export function createProjectController({
   function render({ fold } = {}) {
     const root = $("#project-list");
     const pinnedRoot = $("#pinned-section");
+    const browserRoot = $("#browser-section");
     const scrollHost = $("[data-sidebar-scroll]") || root;
     const focused = scrollHost.contains(document.activeElement) ? document.activeElement : null;
     const focusTask = focused?.dataset.task,
@@ -414,9 +457,23 @@ export function createProjectController({
     const temporary = state.tasks
       .filter((task) => task.temporaryWorkspaceRoot && (!separatePinned || !task.pinned) && visibleTask(task))
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || byRecent(a, b));
-    const temporaryRows = temporary.map(taskRow).join("");
-    const hasQuestion = temporary.some((task) => task.pendingQuestion);
-    const temporaryMarkup = !temporary.length
+    const browsers = temporary.filter((task) => task.browserSession);
+    const selectedBrowser = browsers.findIndex((task) => task.taskId === state.selected);
+    browserLimit = Math.max(browserLimit, selectedBrowser + 1);
+    const unread = browsers.filter((task) => isUnread(task.taskId)).length;
+    const group = browserGroup({
+      tasks: browsers,
+      collapsed: browserCollapsed,
+      limit: browserLimit,
+      row: taskRow,
+      unseen: unread ? unseenMark(unread) : "",
+      rail: iconRail.matches
+    });
+    const browserMarkup = iconRail.matches ? "" : group;
+    const loose = temporary.filter((task) => !task.browserSession);
+    const temporaryRows = loose.map(taskRow).join("");
+    const hasQuestion = loose.some((task) => task.pendingQuestion);
+    const temporaryMarkup = !loose.length
       ? ""
       : iconRail.matches
         ? ui`<section class="temporary-conversations project-group">
@@ -428,6 +485,7 @@ export function createProjectController({
         : ui`<section class="temporary-conversations"><div class="editor-empty-label">临时会话</div>${temporaryRows}</section>`;
     const cloneMarkup = clones.markup();
     const markup =
+      (iconRail.matches || !browserRoot ? group : "") +
       temporaryMarkup +
       (projects()
         .map((project) => {
@@ -477,7 +535,8 @@ export function createProjectController({
 
     const rootChanged = root.conversationMarkup !== markup;
     const pinnedChanged = Boolean(pinnedRoot && pinnedRoot.pinnedMarkup !== pinnedMarkup);
-    if (!rootChanged && !pinnedChanged) return;
+    const browserChanged = Boolean(browserRoot && browserRoot.browserMarkup !== browserMarkup);
+    if (!rootChanged && !pinnedChanged && !browserChanged) return;
     const rowsBefore =
       root.conversationMarkup === undefined
         ? undefined
@@ -498,17 +557,23 @@ export function createProjectController({
       pinnedRoot.classList.toggle("collapsed", pinnedCollapsed);
       reconcileMarkup(pinnedRoot, pinnedMarkup);
     }
+    if (browserChanged) {
+      browserRoot.browserMarkup = browserMarkup;
+      browserRoot.hidden = !browserMarkup;
+      reconcileMarkup(browserRoot, browserMarkup);
+    }
     if (rootChanged) {
       root.conversationMarkup = markup;
       reconcileMarkup(root, markup);
     }
     if (fold) playFold(fold);
-    syncClocks([root, pinnedRoot]);
+    syncClocks([root, pinnedRoot, browserRoot]);
     scrollHost.scrollTop = scrollTop;
     if (!fold) animateRowChanges(scrollHost, rowsBefore);
 
     bindTree(root, root, pinnedRoot);
     bindTree(pinnedRoot, root, pinnedRoot);
+    bindTree(browserRoot, root, pinnedRoot);
     clones.bind(root);
     // The icon rail's fixed hover panel follows its project heading.
     if (!root.dataset.railPinned) {
@@ -854,6 +919,7 @@ export function createProjectController({
       localProjects.clear();
       localTasks.clear();
       projectLimits.clear();
+      browserLimit = 4;
       state.selectedProjectId = null;
       try {
         storage?.removeItem(selectedKey);
@@ -877,6 +943,12 @@ export function createProjectController({
     /** `reveal` unfolds the project, for a conversation opened from outside the sidebar. */
     selectTask(task, { reveal = false } = {}) {
       const project = projectForTask(task);
+      if (reveal && task?.pinned && pinnedCollapsed) {
+        pinnedCollapsed = false;
+        rememberPinnedCollapsed();
+      }
+      if (reveal && task?.browserSession && task.temporaryWorkspaceRoot && !task.pinned && browserCollapsed)
+        setBrowserCollapsed(false);
       if (project) {
         select(project.projectId);
         if (reveal && state.collapsedProjects.delete(project.projectId)) rememberCollapsed();

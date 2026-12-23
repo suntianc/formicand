@@ -22,11 +22,12 @@
     },
     {
       "stage": "app",
-      "node": "^(desktop-|composer-|conversation-view|artifact-ui|markdown|model-settings|app-boot|request-error|computer-|browser-handoff)"
+      "node": "^(desktop-|composer-|conversation-view|artifact-ui|markdown|model-settings|app-boot|request-error|computer-|browser-handoff|browser-sidebar)"
     }
   ],
   "nativeNode": [
     "test/browser-handoff-macos-native.test.js",
+    "test/browser-sidebar-native.test.js",
     "test/browser-handoff-native.test.js",
     "test/computer-native.test.js"
   ],
@@ -34,6 +35,10 @@
   "nativePlatforms": {
     "test/browser-handoff-macos-native.test.js": [
       "darwin"
+    ],
+    "test/browser-sidebar-native.test.js": [
+      "darwin",
+      "win32"
     ],
     "test/browser-handoff-native.test.js": [
       "win32"

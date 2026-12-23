@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, cp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
@@ -13,26 +13,7 @@ import { runBrowserMain } from "./fixtures/browser-main.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 
-async function launchHandoffBrowser(home, data) {
-  const support = join(home, "Library", "Application Support");
-  await installer.installBrowserHandoff({
-    home,
-    appRoot: resolve("."),
-    executable: process.execPath,
-    brands: ["Chromium", "Google/Chrome", "Google/Chrome for Testing"]
-  });
-  await mkdir(join(data, "NativeMessagingHosts"), { recursive: true });
-  await cp(join(support, "Chromium/NativeMessagingHosts"), join(data, "NativeMessagingHosts"), {
-    recursive: true
-  });
-  const ext = resolve("browser-extension");
-  return chromium.launchPersistentContext(data, {
-    headless: true,
-    executablePath: chromium.executablePath(),
-    env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home },
-    args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext]
-  });
-}
+import { launchHandoffBrowser } from "./fixtures/macos-browser-host.mjs";
 
 test(
   "the Mac desktop host admits the development and Chrome Web Store extensions",

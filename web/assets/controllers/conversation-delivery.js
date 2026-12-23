@@ -14,6 +14,7 @@ export function createConversationDelivery({
   composerModel,
   composerMenu,
   getProjectId,
+  browserSessions,
   lastRoundMessages,
   attachments,
   messageEdit,
@@ -132,6 +133,7 @@ export function createConversationDelivery({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             message: text,
+            browserReference: draft.browserReference,
             delivery,
             attachmentIds: uploadedFileIds(draft.uploads),
             ...(references.length ? { references } : {})
@@ -327,6 +329,7 @@ export function createConversationDelivery({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           prompt,
+          browserReference: submission?.draft?.browserReference,
           body,
           resume,
           model,
@@ -607,6 +610,7 @@ export function createConversationDelivery({
     // a message without `/` or `@` words sends without it.
     const draft = submissionDraft();
     const selectedTask = state.selected;
+    draft.browserReference = browserSessions?.reference(selectedTask);
     if (resolvingReferences.has(draft.token)) return;
     let references = [];
     if (hasReferenceWords(text)) {

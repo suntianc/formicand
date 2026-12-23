@@ -10,6 +10,10 @@ export interface TaskListItem {
   goal?: string;
   /** Queen sent this work to this computer. */
   dispatchedBy?: "queen";
+  browserSession?: TaskMetadata["browserSession"];
+  title?: string;
+  archived?: boolean;
+  pinned?: boolean;
   model?: string;
   constraints?: string[];
   successCriteria?: string[];
@@ -42,6 +46,7 @@ export interface ProjectListItem {
 }
 
 export interface TaskLocation {
+  projectRemovedAt?: string;
   workspaceRoot: string;
   store: LocalWorkspaceStore;
   task: Awaited<ReturnType<LocalWorkspaceStore["readTask"]>>;
@@ -231,6 +236,7 @@ export function createWorkspaceDirectory(
         const project = task.projectId ? await readProject(root, task.projectId) : undefined;
         if (!project) throw new TaskProjectMissingError();
         return {
+          ...(project.removedAt ? { projectRemovedAt: project.removedAt } : {}),
           workspaceRoot: root,
           store: taskStore,
           task,
@@ -432,6 +438,34 @@ export function createWorkspaceDirectory(
       return { projectId, taskIds };
     },
     persistProjectTask,
+    async moveBrowserTask(
+      taskId: string,
+      projectId: string,
+      guard: <T>(taskIds: string[], action: () => Promise<T>) => Promise<T>
+    ) {
+      await catalogReady;
+      // Use the same lock order as a project directory change. Retire an idle Main
+      // before switching its cwd and keep all history and uploads in the Task root.
+      return projectCatalog.withProjectLock(projectId, async (project) => {
+        if (project.removedAt) throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
+        refuseDeleting(projectId);
+        const current = await locateTask(taskId);
+        if (!current.task.browserSession || !current.task.temporaryWorkspaceRoot)
+          throw new ProjectCatalogError("只能移动尚未加入项目的浏览器会话", 409);
+        return guard([taskId], async () => {
+          const { task, store } = await locateTask(taskId);
+          if (!task.temporaryWorkspaceRoot || task.archived)
+            throw new ProjectCatalogError("会话已移动或归档，请刷新列表", 409);
+          await store.updateTask(taskId, {
+            projectId,
+            temporaryWorkspaceRoot: undefined,
+            projectDirectory: undefined,
+            pinned: false
+          });
+          return taskListItem(await locateTask(taskId));
+        });
+      });
+    },
     async createProjectTask(taskId: string, projectId: string, metadata: TaskMetadata) {
       await persistProjectTask(taskId, projectId, metadata);
       return taskListItem(await locateTask(taskId));
@@ -457,8 +491,10 @@ export function createWorkspaceDirectory(
       const location = await locateTask(taskId);
       return location.task.temporaryWorkspaceRoot
         ? action()
-        : projectCatalog.withProjectLock(location.projectId, () => {
+        : projectCatalog.withProjectLock(location.projectId, (project) => {
             refuseDeleting(location.projectId);
+            if (location.task.browserSession && project.removedAt)
+              throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
             return action();
           });
     },

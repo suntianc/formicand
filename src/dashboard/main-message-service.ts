@@ -9,6 +9,8 @@ import {
   type EditTextFile
 } from "../runtime/main-message-edit.js";
 import { inputPrompt, readTaskInput } from "../workspace/input-store.js";
+import { referencesBlock, type ResolvedReference } from "../runtime/composer-references.js";
+import { readBrowserContext } from "../runtime/browser-pages.js";
 import { queuedUserTurn } from "../runtime/queued-user-turn.js";
 import { MainInboxDelivery } from "../runtime/main-inbox-delivery.js";
 import { mainContextPaths } from "../runtime/main-context.js";
@@ -70,7 +72,7 @@ export function createMainMessageService({
     attachmentIds: string[],
     model?: string,
     textAttachments: EditTextFile[] = [],
-    references = ""
+    references: ResolvedReference[] = []
   ) {
     return withTaskProjectLock(taskId, () =>
       serialize(taskId, async () => {
@@ -135,8 +137,11 @@ export function createMainMessageService({
           : "";
         const typed =
           (body.trim() ? body : "") + inline + inputPrompt(join(location.workspaceRoot, taskId), files);
-        const prompt = typed.trim() ? references + typed : typed;
-        if (!prompt.trim()) throw new RequestInputError("请输入消息或保留至少一个附件。");
+        if (!typed.trim()) throw new RequestInputError("请输入消息或保留至少一个附件。");
+        // Preserve the exact snapshot from the verified entry, even when the
+        // original tab has since navigated or closed. Resolve / and @ afresh.
+        const browser = location.task.browserSession ? readBrowserContext(source.original) : undefined;
+        const prompt = referencesBlock(location.task.projectDirectory, references, browser) + typed;
         let rollback: (() => Promise<void>) | undefined;
         try {
           return await launchMainRun(taskId, prompt, `main-edit-${randomUUID()}`, false, model, undefined, {

@@ -65,6 +65,7 @@ const { createBackendAuthorization } = require("./backend-authorization.cjs");
 const { createSettingsTargetGuard } = require("./settings-target.cjs");
 const { installBundledWeb } = require("./bundled-web.cjs");
 const { installBrowserHandoff } = require("./browser-handoff.cjs");
+const { connectBrowserSidebar } = require("./browser-sidebar.cjs");
 const { homedir: browserHostHome } = require("node:os");
 const { desktopProfile, claimDesktop } = require("./profile.cjs");
 
@@ -89,6 +90,7 @@ let backend,
   updates,
   backendAuthorization,
   desktopTray,
+  browserSidebar,
   selectedBackend,
   selectedRoot;
 const settingsTarget = createSettingsTargetGuard({
@@ -169,6 +171,7 @@ function openExternalLink(url) {
     .catch(() => dialog.showErrorBox("无法打开链接", "请复制链接后在浏览器中打开。"));
 }
 async function connectSelectedRenderer(selected) {
+  browserSidebar?.useBackend(selected.backendId);
   sessionTransport.rotate();
   return computerNavigation.navigate(selected.url, () => connectRenderer(selected, () => mainWindow));
 }
@@ -357,6 +360,11 @@ ipcMain.handle("formicand:attachment-reference", async (event, backendId, refere
   const file = await backendAuthorization.reference(selected, reference);
   trust(event);
   return file;
+});
+ipcMain.handle("formicand:browser-navigate", async (event, input) => {
+  trust(event);
+  if (closing || quitting || restarting || !browserSidebar) return "unavailable";
+  return browserSidebar.navigate(input);
 });
 ipcMain.handle("formicand:choose-project", async (event) => {
   trust(event);
@@ -847,6 +855,27 @@ if (owner)
       await initializeUpdates(userData);
       createWindow();
       await launchWindowBackend(mainWindow);
+      if (!background && ["darwin", "win32"].includes(process.platform)) {
+        browserSidebar = await connectBrowserSidebar({
+          appRoot: paths.appRoot,
+          getBackend: () => {
+            const selected = selectedBackend;
+            if (closing || restarting || !selected) return;
+            return {
+              url: selected.url,
+              backendId: selected.backendId,
+              token: backendAuthorization?.requestToken(selected)
+            };
+          },
+          open: async (backendId, target) => {
+            if (!mainWindow) {
+              app.emit("activate");
+              await startupPromise;
+            }
+            openNotice(backendId, target);
+          }
+        }).catch((error) => console.warn("浏览器侧栏连接启动失败", error.message));
+      }
       // The page shows why when the pairing cannot be used; it never holds up the start.
       personalAgent.start().catch((error) => console.warn("没能连接 Queen", error.message));
     })
@@ -911,6 +940,7 @@ app.on("before-quit", (event) => {
       .dispose()
       .catch((error) => console.warn("退出时撤销窗口访问授权失败", error.message));
     personalAgent?.close();
+    await browserSidebar?.close().catch((error) => console.warn("退出时关闭浏览器侧栏失败", error.message));
     await credentialStorage.close?.();
     desktopTray?.dispose();
     updateTrace?.mark("quit");

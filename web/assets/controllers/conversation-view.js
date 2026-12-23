@@ -10,6 +10,7 @@ import { copyFromButton } from "../ui/copy.js";
 import { welcomeMarkup } from "./new-session.js";
 import { replyTime } from "../ui/time-format.js";
 import { installReplySources, replySources } from "../ui/reply-sources.js";
+import { browserReads, hydrateBrowserReply } from "../ui/browser-session.js";
 import { createConversationProjection } from "./conversation-projection.js";
 import { assistantDisplayContent } from "../activity.js";
 import { isMachineTurn, groupConversationRounds } from "../conversation.js";
@@ -65,6 +66,7 @@ export function createConversationView({
   const streamReveal = createStreamReveal();
   let pendingWindow;
   const activityStates = new Map();
+  const browserChecks = new Map();
   // Session-scoped on-demand L3 tool detail cache. Cleared on task switch so
   // large tool arguments/outputs never accumulate across conversations.
   const TOOL_DETAIL_CACHE_LIMIT = 32;
@@ -172,7 +174,7 @@ export function createConversationView({
       message.id && fork
         ? `<button type="button" class="reply-action" data-reply-fork="${esc(message.id)}" data-ui-owned="fork:${esc(message.id)}" title="${ui("从这条回复 Fork 出新会话")}">${icon("git-branch")}<span>Fork</span></button>`
         : ""
-    }${replySources(round.events, `${state.selected}:${round.key}`)}</div>`;
+    }${replySources(round.events, `${state.selected}:${round.key}`, state.detail?.task?.browserSession ? browserReads(round) : [], state.detail?.task?.browserSession?.page)}</div>`;
   };
   const errorDetailsOpen = new Set();
   const boundNodes = new WeakSet();
@@ -480,6 +482,7 @@ export function createConversationView({
     }
     const localMessages = resendActive ? [] : state.localMessages;
     viewport.select(scroll, task.taskId);
+    if (lastRender?.taskId !== task.taskId) browserChecks.clear();
     resetToolDetails(task.taskId);
     // Capture live blocks as well as saved history, including before an empty
     // conversation replaces this task. Keys include the task and request.
@@ -755,6 +758,9 @@ export function createConversationView({
       }
       bindArtifactLinks(bindRoots);
       hydrateLinkPreviews(bindRoots);
+      if (task.browserSession)
+        for (const article of queryInRoots(bindRoots, '.chat-message.main[data-answer-kind="final"]'))
+          hydrateBrowserReply(article, browserChecks);
       hydrateImages(bindRoots);
       queryInRoots(bindRoots, "details[data-activity-key]").forEach((node) => {
         const saved = activityStates.get(node.dataset.activityKey);

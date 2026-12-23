@@ -1,5 +1,6 @@
 import { readQueuedUserTurn } from "./queued-user-turn.js";
 export interface ConversationMessage {
+  browserSources?: import("./browser-pages.js").BrowserSource[];
   id?: string;
   interjected?: boolean;
   delivery?: "steer" | "followUp";

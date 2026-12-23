@@ -14,6 +14,14 @@
 
 Install the Formicand browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) (works in both Chrome and Edge). The extension follows the Chrome or Edge interface language, supporting English and Simplified Chinese and using English for other languages.
 
+#### Browser side panel
+
+With Formicand running on the same computer, click the toolbar icon in an extension that supports the side panel. The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To discuss just a passage, highlight text on the page and click **Select**. You can attach up to five files totaling 2 MiB. Page contents and attachments go to the model used for the conversation.
+
+Choose **Open in desktop app** to open the same chat, or find it in **Browser** on the desktop. You can move an idle chat into a project from its menu. Desktop follow-ups refer to the saved page. Click a citation to see its excerpt. **Locate in browser** switches to the original tab or reopens its URL and highlights a unique match. The excerpt stays available even if the page has changed. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.
+
+#### Browser tasks
+
 Use `browser_handoff` with `list` to identify the browser profile and tab. Compatible connections distinguish `pageKind:"source"` and `pageKind:"working"`. A regular `observe` on a source opens or reuses a background URL copy. You can read a parsed working page while images are still loading. Wait for a specific control if the page is still updating. Use the returned working `pageId` for input. `sourcePageId` identifies the original, `stateOrigin` distinguishes a URL reload from a new page, and `urlDiverged` flags different URLs. Even identical URLs can have different form data. Use `show` only to focus the exact page you specify. On macOS, automatic model retries keep the browser connection and page IDs until the turn settles. List again after reconnecting.
 
 - **Original text and drafts.** A connected extension supporting `sourceRead` reads the original without a separate prompt for each tab. Use `observe` with its `pageId` and `target:"source"` for visible text. Add `query:{read:"selection"}` for the selection. A `fieldReadHint` on original text explains how to request a field separately. To read one visible ordinary field, use `query:{read:"value",name:"Notes"}`. The read is limited to the main document's viewport and issues no control or screenshot IDs. It excludes recognized credential and payment fields. If this capability is unavailable, do not use a copy to infer the original draft. See [privacy and retention](../browser-extension-privacy.md#english).

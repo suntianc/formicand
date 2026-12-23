@@ -331,6 +331,7 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   referenceAttachment: (backendId, path) =>
     ipcRenderer.invoke("formicand:attachment-reference", backendId, selectedOriginal(path)),
   chooseProject: () => ipcRenderer.invoke("formicand:choose-project"),
+  browserNavigate: (input) => ipcRenderer.invoke("formicand:browser-navigate", input),
   openProjectDirectory: (id, expected) =>
     ipcRenderer.invoke("formicand:open-project-directory", id, expected),
   // A previewed file is named by session, source and path; the host resolves it.

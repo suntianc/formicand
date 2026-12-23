@@ -6,6 +6,12 @@
 
 The Formicand Chrome extension connects the current Chrome profile to the Formicand desktop app on the same computer. It lets a Formicand session look at webpages and carry out browser tasks at your request.
 
+### Side panel conversations
+
+- The side panel lists titles and URLs of eligible tabs in your window and uses Chrome’s favicon service for their icons. You can remove or change the pages above the composer. Selecting a passage reads the highlighted text into the draft. Sending a message sends your question, chosen attachments, page titles, URLs, tab identifiers and the selected text or rendered main-document text to Formicand. Ordinary captures skip form controls and editable regions. Content can still include sensitive information displayed on a signed-in page.
+- A message can include up to five pages, with up to 24,000 characters per page and 60,000 in total. Formicand stores the conversation and page excerpts on the computer and can send this content to your configured model. The first site's icon can be saved with the conversation. Chrome stores a random extension profile identifier and your appearance preference locally. The current conversation and a pending return to the side panel are remembered per window during the browser session.
+- When you choose to locate a citation, the extension focuses the original tab or opens the saved URL. It searches the page locally and highlights the passage briefly when it finds a unique match.
+
 ### Data used for browser tasks
 
 - When a session uses the browser, the extension uses the URLs and titles of eligible open tabs to find pages. It follows navigation in a session’s working tabs so that observations refer to the current page.
@@ -24,7 +30,7 @@ Formicand can include browser observations, including selected text and requeste
 
 ### Storage and controls
 
-You can turn off automatic connection in the extension’s toolbar menu. Manual interaction in a working tab can invalidate an observation or yield control. The extension uses a signal that indicates only that you interacted with the page. Chrome manages the local settings stored by the extension. Formicand’s desktop session history and local model request records may retain browser observations as part of your task history. Manage those records in Formicand and consult your chosen model provider for its retention policy.
+You can turn off automatic connection in **Connection settings** in the side panel menu. Manual interaction in a working tab can invalidate an observation or yield control. The extension uses a signal that indicates only that you interacted with the page. Chrome manages the local settings stored by the extension. Formicand’s desktop session history and local model request records may retain browser observations as part of your task history. Manage those records in Formicand and consult your chosen model provider for its retention policy.
 
 ### Limited Use
 
@@ -37,6 +43,12 @@ For privacy questions, use the project’s support channel. Keep account details
 ### 适用范围与用途
 
 Formicand Chrome 扩展把当前浏览器配置连接到同一台电脑上的 Formicand 桌面端，让 Formicand 会话按你的请求查看网页并完成浏览器操作。
+
+### 侧栏对话
+
+- 侧栏列出当前窗口中可用标签页的标题和网址，通过 Chrome 的站点图标服务显示图标。发送前可以更改或移除输入框上方的网页。点「选取」会把网页选中的文字读入草稿。发送消息时，扩展将问题、所选附件、网页标题、网址、标签页标识和选文或主文档中已显示的文字交给 Formicand。普通正文采集跳过表单控件和可编辑区域。已登录页面上的正文仍可能含有敏感信息。
+- 每条消息最多附 5 页，每页最多 24,000 字符，合计最多 60,000 字符。Formicand 在本机保存会话和网页摘录，处理这些内容时可将它们发给你配置的模型。首个网页的站点图标可以随会话保存。Chrome 在本地保存随机生成的扩展配置标识和外观偏好，浏览器运行期间按窗口记住当前会话和等待在侧栏中打开的会话。
+- 点击定位时，扩展激活原标签页，或打开保存的网址。在网页中查找摘录时，比对在本地进行，找到唯一匹配的原文后短暂高亮。
 
 ### 执行任务时处理的数据
 
@@ -56,7 +68,7 @@ Formicand 可能把网页观察结果加入发往你配置的模型服务的请�
 
 ### 存储与控制
 
-你可以在扩展的工具栏菜单里关闭自动连接。手动操作工作标签页时，扩展会用一个信号标记用户介入，使此前观察失效或交还控制权。Chrome 管理扩展的本机设置。网页观察结果可能随任务保存在 Formicand 桌面会话和本机模型请求记录中，可在桌面端管理相应记录。模型服务的数据保留方式以所选服务商的政策为准。
+你可以在侧栏菜单的「连接设置」里关闭自动连接。手动操作工作标签页时，扩展会用一个信号标记用户介入，使此前观察失效或交还控制权。Chrome 管理扩展的本机设置。网页观察结果可能随任务保存在 Formicand 桌面会话和本机模型请求记录中，可在桌面端管理相应记录。模型服务的数据保留方式以所选服务商的政策为准。
 
 ### 有限使用
 

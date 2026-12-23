@@ -10,6 +10,7 @@ import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
 
 import type { ComposerService } from "./composer-service.js";
+import { browserReference } from "../runtime/browser-pages.js";
 import {
   composerReferencesSchema,
   referencesBlock,
@@ -22,19 +23,33 @@ import type { DashboardRoutePorts } from "./routes.js";
 import { answerHumanRequest } from "./human-answer.js";
 import { publishTask, unarchiveOnMessage } from "./catalog-publication.js";
 
+async function resolvedReferences(
+  composer: ComposerService | undefined,
+  projectDirectory: string | undefined,
+  raw: unknown
+) {
+  const parsed = composerReferencesSchema.safeParse(raw === undefined ? [] : raw);
+  if (!parsed.success) throw new HttpError(400, "消息引用无效。");
+  const references: ComposerReference[] = parsed.data;
+  return composer && references.length ? composer.resolve(projectDirectory, references) : [];
+}
+
 /** A message with what its `/` and `@` references resolve to in front of it. */
 async function referencedPrompt(
   composer: ComposerService | undefined,
   projectDirectory: string | undefined,
   raw: unknown,
-  text: string
+  text: string,
+  browser?: unknown
 ): Promise<string> {
-  if (raw === undefined) return text;
-  const parsed = composerReferencesSchema.safeParse(raw);
-  if (!parsed.success) throw new HttpError(400, "消息引用无效。");
-  const references: ComposerReference[] = parsed.data;
-  if (!composer || !references.length) return text;
-  return referencesBlock(projectDirectory, await composer.resolve(projectDirectory, references)) + text;
+  if (raw === undefined && browser === undefined) return text;
+  const focus = browserReference.optional().safeParse(browser);
+  if (!focus.success) throw new HttpError(400, "网页引用无效");
+  return (
+    referencesBlock(projectDirectory, await resolvedReferences(composer, projectDirectory, raw), {
+      browserReference: focus.data
+    }) + text
+  );
 }
 
 export async function handleTaskConversationRequest(
@@ -225,12 +240,11 @@ export async function handleTaskConversationRequest(
         size: Buffer.byteLength(file.text, "utf8")
       })),
       body.references === undefined
-        ? ""
-        : await referencedPrompt(
+        ? []
+        : await resolvedReferences(
             ports.composer,
             (await locateTask(taskId)).task.projectDirectory,
-            body.references,
-            ""
+            body.references
           )
     );
     await unarchiveOnMessage(ports, taskId);
@@ -285,6 +299,7 @@ export async function handleTaskConversationRequest(
         body.thinkingLevel !== undefined ||
         body.profileId !== undefined ||
         body.references !== undefined ||
+        body.browserReference !== undefined ||
         (body.attachmentIds !== undefined &&
           (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > 0)))
     )
@@ -295,12 +310,13 @@ export async function handleTaskConversationRequest(
       const files = await ports.uploads.attach(location.workspaceRoot, taskId, body.attachmentIds);
       prompt += inputPrompt(join(location.workspaceRoot, taskId), files);
     }
-    if (body.references !== undefined && prompt)
+    if ((body.references !== undefined || body.browserReference !== undefined) && prompt)
       prompt = await referencedPrompt(
         ports.composer,
         (await locateTask(taskId)).task.projectDirectory,
         body.references,
-        prompt
+        prompt,
+        body.browserReference
       );
     const runId = typeof body.runId === "string" ? body.runId : undefined;
     const model = body.model === undefined ? undefined : normalizeModel(body.model);
@@ -394,7 +410,8 @@ export async function handleTaskConversationRequest(
         ports.composer,
         location.task.projectDirectory,
         body.references,
-        message
+        message,
+        body.browserReference
       );
     const result = await ports.queueInterjection(taskId, target, message, delivery);
     if (!result.error) await unarchiveOnMessage(ports, taskId);

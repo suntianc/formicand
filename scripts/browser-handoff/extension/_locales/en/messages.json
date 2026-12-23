@@ -1,6 +1,6 @@
 {
   "extension_description": {
-    "message": "Let Formicand sessions on this computer use browser tabs."
+    "message": "Use Formicand to discuss browser tabs, cite passages and continue on desktop."
   },
   "extension_action_title": {
     "message": "Formicand browser sessions"
@@ -43,5 +43,234 @@
   },
   "session_access_ended": {
     "message": "Browser access has ended."
+  },
+  "history": {
+    "message": "Conversation history"
+  },
+  "new_chat": {
+    "message": "New chat"
+  },
+  "more": {
+    "message": "More"
+  },
+  "recent": {
+    "message": "Recent chats"
+  },
+  "summary": {
+    "message": "Summarize this page"
+  },
+  "todos": {
+    "message": "Find action items"
+  },
+  "compare": {
+    "message": "Compare tabs"
+  },
+  "open_desktop": {
+    "message": "Open in desktop app"
+  },
+  "ask": {
+    "message": "Ask about this page or give a task…"
+  },
+  "followup": {
+    "message": "Ask a follow-up…"
+  },
+  "attach": {
+    "message": "Attach files"
+  },
+  "select": {
+    "message": "Select"
+  },
+  "select_title": {
+    "message": "Use selected text from the page"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "choose_tabs": {
+    "message": "Choose tabs"
+  },
+  "search_tabs": {
+    "message": "Search tabs or URLs"
+  },
+  "active_tab": {
+    "message": "Current"
+  },
+  "done": {
+    "message": "Done"
+  },
+  "selected_count": {
+    "message": "Selected tabs · $1"
+  },
+  "tab_limit": {
+    "message": "Select up to 5 tabs"
+  },
+  "no_tabs": {
+    "message": "No available pages"
+  },
+  "no_history": {
+    "message": "No conversations yet"
+  },
+  "selection": {
+    "message": "Selection"
+  },
+  "models": {
+    "message": "Model"
+  },
+  "effort": {
+    "message": "Reasoning effort"
+  },
+  "default_model": {
+    "message": "Default model"
+  },
+  "level_off": {
+    "message": "Off"
+  },
+  "level_minimal": {
+    "message": "Minimal"
+  },
+  "level_low": {
+    "message": "Low"
+  },
+  "level_medium": {
+    "message": "Medium"
+  },
+  "level_high": {
+    "message": "High"
+  },
+  "level_xhigh": {
+    "message": "Extra high"
+  },
+  "connections": {
+    "message": "Connection settings"
+  },
+  "device": {
+    "message": "Local connections"
+  },
+  "offline": {
+    "message": "Desktop offline"
+  },
+  "reconnect": {
+    "message": "Reconnect"
+  },
+  "page_changed": {
+    "message": "This page has changed. The saved excerpt is still here."
+  },
+  "page_empty": {
+    "message": "No readable page text"
+  },
+  "page_unavailable": {
+    "message": "Page unavailable. Choose a tab again."
+  },
+  "select_text": {
+    "message": "Highlight some text on the page, then click Select."
+  },
+  "referenced": {
+    "message": "Referenced “$1”"
+  },
+  "read": {
+    "message": "Read “$1”"
+  },
+  "locate": {
+    "message": "Locate"
+  },
+  "open_page": {
+    "message": "Open original page"
+  },
+  "source_failed": {
+    "message": "No unique match. The saved excerpt is still here."
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "checklist": {
+    "message": "Action items"
+  },
+  "load_more": {
+    "message": "Earlier messages"
+  },
+  "limited": {
+    "message": "Open on desktop to read more"
+  },
+  "queued": { "message": "Waiting to run · $1 in queue" },
+  "duplicate": { "message": "This message is already being processed." },
+  "paused": { "message": "This conversation is paused. Resume it on the desktop." },
+  "launch_failed": {
+    "message": "Could not start the run. Your draft is here. Open the desktop app for details."
+  },
+  "chat_removed": { "message": "This conversation was archived or deleted." },
+  "working": {
+    "message": "Working…"
+  },
+  "failed": {
+    "message": "Run failed. See the desktop app for details."
+  },
+  "pending": {
+    "message": "Answer the pending question on desktop"
+  },
+  "files_limit": {
+    "message": "Attach up to 5 files totaling 2 MB"
+  },
+  "yesterday": {
+    "message": "Yesterday"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "disconnected": {
+    "message": "Open the Formicand desktop app to start chatting."
+  },
+  "follow_tab": {
+    "message": "Follow active tab"
+  },
+  "shortened": {
+    "message": "Long page, excerpt captured"
+  },
+  "system": {
+    "message": "System"
+  },
+  "dark": {
+    "message": "Dark"
+  },
+  "light": {
+    "message": "Light"
+  },
+  "appearance": {
+    "message": "Appearance"
+  },
+  "search_history": {
+    "message": "Search recent chats"
+  },
+  "updated_page": {
+    "message": "Tab changed. Check the attached page."
+  },
+  "open_settings": {
+    "message": "Set up models on desktop"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "no_page": {
+    "message": "No page attached"
+  },
+  "new_task": {
+    "message": "Open a new chat on desktop"
+  },
+  "see_quote": {
+    "message": "View source $1"
+  },
+  "request_error": {
+    "message": "Request failed. Try again."
+  },
+  "copy_quote": {
+    "message": "Copy passage"
   }
 }

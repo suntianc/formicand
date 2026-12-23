@@ -11,6 +11,7 @@ import { icon } from "../ui/icons.js";
 export function createConversationMenu({
   panel,
   getTask,
+  getProjects = () => [],
   getContext = () => "",
   isTaskActive = () => false,
   isTaskStopping = () => false,
@@ -33,14 +34,64 @@ export function createConversationMenu({
     ${row("rename", ui("重命名"), "pencil")}
     ${row("pin", ui("置顶"), "pin")}
     ${row("unread", ui("标记为未读"), "eye")}
+    <button type="button" data-session-action="move" data-menu-key="move" role="menuitem" aria-haspopup="menu" aria-expanded="false" hidden>${icon("folder")}<span data-menu-label>移动到项目</span>${icon("chevron-right")}</button>
     <div class="session-menu-separator" role="separator"></div>
     ${row("stop", ui("关闭会话"), "stop")}
     ${row("archive", ui("归档"), "archive")}
     ${row("delete", ui("删除"), "trash")}
-  </div>`;
+  </div><div class="browser-project-menu" role="menu" aria-label="移动到项目" hidden></div>`;
+
+  const move = panel.querySelector('[data-session-action="move"]');
+  const destinations = panel.querySelector(".browser-project-menu");
+  function hideProjects() {
+    move.setAttribute("aria-expanded", "false");
+    destinations.hidden = true;
+  }
+  function positionProjects() {
+    if (destinations.hidden) return;
+    const anchor = move.getBoundingClientRect();
+    const parent = panel.getBoundingClientRect();
+    const width = destinations.offsetWidth;
+    destinations.style.left =
+      Math.max(
+        8,
+        Math.min(
+          innerWidth - width - 8,
+          parent.right + width + 8 <= innerWidth ? parent.right - 1 : parent.left - width + 1
+        )
+      ) -
+      parent.left +
+      "px";
+    destinations.style.top =
+      Math.max(8, Math.min(anchor.top - 6, innerHeight - destinations.offsetHeight - 8)) - parent.top + "px";
+  }
+  function showProjects(focus = false) {
+    if (move.hidden) return;
+    if (destinations.hidden) {
+      const rows = getProjects().map((project) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.dataset.destination = project.projectId;
+        row.setAttribute("role", "menuitem");
+        row.innerHTML = icon("folder") + "<span data-menu-label></span>";
+        row.lastElementChild.textContent = project.projectName;
+        row.title = project.projectName;
+        return row;
+      });
+      destinations.replaceChildren(...rows);
+      if (!rows.length) destinations.textContent = ui("还没有项目");
+      move.setAttribute("aria-expanded", "true");
+      destinations.hidden = false;
+      positionProjects();
+    }
+    if (focus) destinations.querySelector("button")?.focus();
+  }
 
   const visible = (node) => !node.hidden && Boolean(node.getClientRects().length);
-  const items = () => [...panel.querySelectorAll("button:not(:disabled)")].filter(visible);
+  const items = () =>
+    [...(destinations.hidden ? panel : destinations).querySelectorAll("button:not(:disabled)")].filter(
+      visible
+    );
   const focusItem = (last = false) => {
     const options = items();
     (last ? options.at(-1) : options[0])?.focus({ preventScroll: true });
@@ -65,6 +116,8 @@ export function createConversationMenu({
     label("pin", task?.pinned ? ui("取消置顶") : ui("置顶"));
     label("unread", isUnread(currentTaskId, task) ? ui("标记为已读") : ui("标记为未读"));
     label("archive", task?.archived ? ui("取消归档") : ui("归档"));
+    move.hidden = !(task?.browserSession && task.temporaryWorkspaceRoot && !task.archived);
+    if (move.hidden) hideProjects();
     // A running session can be stopped without opening it.
     const stop = panel.querySelector('[data-session-action="stop"]');
     stop.hidden = !task || !isTaskActive(currentTaskId, task);
@@ -102,11 +155,13 @@ export function createConversationMenu({
     panel.style.right = "auto";
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
+    positionProjects();
   }
 
   function close(restoreFocus = false) {
     if (panel.hidden) return;
     panel.hidden = true;
+    hideProjects();
     cancelAnimationFrame(frame);
     frame = undefined;
     scrollers.clear();
@@ -148,6 +203,17 @@ export function createConversationMenu({
 
   function keys(event) {
     if (panel.hidden || event.isComposing) return;
+    if (event.key === "ArrowRight" && document.activeElement === move) {
+      event.preventDefault();
+      return showProjects(true);
+    }
+    if (!destinations.hidden && ["Escape", "ArrowLeft"].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      hideProjects();
+      move.focus();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -175,6 +241,12 @@ export function createConversationMenu({
     const action = button.dataset.sessionAction,
       taskId = currentTaskId,
       task = currentTask;
+    if (button === move) return showProjects(true);
+    if (button.dataset.destination && task) {
+      close(true);
+      onAction("move", taskId, task, button.dataset.destination);
+      return;
+    }
     if (!action || !task) return;
     close(true);
     onAction(action, taskId, task);
@@ -182,6 +254,8 @@ export function createConversationMenu({
   panel.addEventListener("pointermove", (event) => {
     if (event.pointerType === "touch") return;
     const button = event.target.closest("button");
+    if (button === move) showProjects();
+    else if (button?.dataset.sessionAction) hideProjects();
     if (button && !button.disabled && panel.contains(document.activeElement))
       button.focus({ preventScroll: true });
   });

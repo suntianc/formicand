@@ -266,8 +266,10 @@ export function createRailDock({
         tasks: live.filter((task) => task.projectId === project.projectId)
       }))
       .filter((group) => group.tasks.length);
-    const loose = live.filter((task) => task.temporaryWorkspaceRoot);
+    const loose = live.filter((task) => task.temporaryWorkspaceRoot && !task.browserSession);
+    const browser = live.filter((task) => task.temporaryWorkspaceRoot && task.browserSession);
     if (loose.length) groups.unshift({ id: "", name: ui("临时会话"), tasks: loose });
+    if (browser.length) groups.unshift({ id: "browser", name: ui("浏览器"), tasks: browser });
     if (!groups.length) return `${head}<div class="sidebar-empty-state">${esc(ui("还没有对话"))}</div>`;
     return `${head}<div class="project-list">${groups
       .map(({ id, name, tasks }) => {

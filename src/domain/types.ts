@@ -166,6 +166,8 @@ export interface TaskRecord {
   title?: string;
   /** Queen sent this work here; she may follow, answer and stop only such conversations. */
   dispatchedBy?: "queen";
+  /** A browser profile owns its panel history even after the Task joins a project. */
+  browserSession?: { profile: string; page?: { title: string; url: string; tabId: number; icon?: string } };
   /** The kind of slot such a conversation last ran in, which a restart of the same work takes again. */
   slotKind?: MainSessionKind;
   /** If equal to version, the last Task write changed only title, pin or archive metadata. */

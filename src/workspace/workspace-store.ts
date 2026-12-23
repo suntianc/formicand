@@ -23,6 +23,7 @@ export type TaskMetadata = Pick<
   | "goal"
   | "title"
   | "dispatchedBy"
+  | "browserSession"
   | "model"
   | "constraints"
   | "successCriteria"
@@ -42,6 +43,7 @@ export type TaskPatch = Partial<
     | "archived"
     | "model"
     | "mainSelection"
+    | "browserSession"
     | "temporaryWorkspaceRoot"
     | "projectDirectory"
     | "projectId"
@@ -427,6 +429,7 @@ async function taskRecord(row: TaskRow): Promise<TaskRecord> {
     goal: value.goal,
     title: typeof value.title === "string" ? value.title : undefined,
     ...(value.dispatchedBy === "queen" ? { dispatchedBy: value.dispatchedBy } : {}),
+    ...(value.browserSession ? { browserSession: value.browserSession } : {}),
     ...(value.slotKind === "regular" || value.slotKind === "continuation"
       ? { slotKind: value.slotKind }
       : {}),
