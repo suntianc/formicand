@@ -11,7 +11,7 @@ import { ACCOUNT_REST_MS, nextUtcMidnight } from "../dist/src/kit/web/search-ser
 
 const PROXY_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 
-/** One local server answering as Tavily, Firecrawl, AnySearch and DeepSeek, by path. */
+/** One local server answering as each REST service, by path. */
 async function services(t, handlers) {
   const saved = PROXY_KEYS.map((key) => [key, process.env[key]]);
   for (const key of PROXY_KEYS) delete process.env[key];
@@ -135,6 +135,93 @@ test("every service is asked at once, results interleave and a page found twice 
   assert.equal(firecrawl.body.limit, 4);
   assert.equal(fixture.requests.find((request) => request.service === "anysearch").path, "/v1/search");
   assert.equal(fixture.requests.find((request) => request.service === "deepseek").path, "/v1/tools/search");
+});
+
+test("Keenable searches and reads pages with public access or a private key", async (t) => {
+  const url = "https://example.org/paper";
+  const source = { url, title: "论文", snippet: "摘要", published_at: "2026-10-01T00:00:00Z" };
+  const fixture = await services(t, {
+    keenable: ({ path }) =>
+      path.startsWith("/v1/search")
+        ? { body: { results: [source, { url: "file:///private" }] } }
+        : {
+            body: {
+              status: "ok",
+              results: [{ url, status: "ok", title: "论文", content: "正文".repeat(200), truncated: true }]
+            }
+          }
+  });
+  for (const apiKey of [undefined, "keen-test-key"]) {
+    const tools = fixture.tools([{ id: "keenable", apiKey }], { maxContentChars: 400 });
+    const result = await tools.get("search").execute({ query: "论文", numResults: 3 });
+    assert.deepEqual(result.details.sources, [
+      { url, title: "论文", snippet: "摘要", date: source.published_at, from: ["keenable"] }
+    ]);
+    const page = await tools.get("visit").execute({ url });
+    assert.equal(page.details.reader, "keenable");
+    assert.equal(page.details.truncated, true);
+    assert.match(page.text, /Read by: Keenable\nNote: the page was cut short\.\n\n正文/);
+    const [search, fetch] = fixture.requests.slice(-2);
+    assert.equal(search.path, apiKey ? "/v1/search" : "/v1/search/public");
+    assert.equal(search.body.query, "论文");
+    assert.equal(search.body.max_results, 3);
+    assert.equal(fetch.path, apiKey ? "/v1/fetch" : "/v1/fetch/public");
+    assert.deepEqual(fetch.body.urls, [url]);
+    assert.equal(fetch.body.content.max_chars, 400);
+    for (const { headers, body } of [search, fetch]) {
+      assert.equal(headers["x-keenable-title"], apiKey ? undefined : "Formicand");
+      assert.equal(headers["x-api-key"], apiKey);
+      assert.equal(headers.authorization, undefined);
+      assert.doesNotMatch(JSON.stringify(body), /keen-test-key/);
+    }
+  }
+});
+
+test("Keenable distinguishes restricted sites and failed pages from a service rate limit", async (t) => {
+  const denied = { code: "public_domain_requires_api_key", error: "API key required for this site" };
+  const fixture = await services(t, {
+    keenable: ({ body }) => {
+      if (body.urls) return { body: { status: "failed", results: [{ status: "failed", error: denied }] } };
+      if (body.query === "restricted") return { status: 429, body: denied };
+      return { status: 429, body: { code: "public_rate_limit_hourly", retry_after_seconds: 120 } };
+    }
+  });
+  const tools = fixture.tools(["keenable"]);
+  await assert.rejects(tools.get("search").execute({ query: "restricted" }), /Keenable.*密钥/);
+  await assert.rejects(tools.get("visit").execute({ url: "https://example.org/" }), /Keenable.*密钥/);
+  assert.deepEqual(restBook(fixture.restFile).read(), {});
+  const before = Date.now();
+  await assert.rejects(tools.get("search").execute({ query: "other" }), /Keenable HTTP 429/);
+  const rest = restBook(fixture.restFile).read().keenable;
+  assert.equal(rest.reason, "rate");
+  assert.ok(rest.until >= before + 120_000 && rest.until <= Date.now() + 120_000);
+});
+
+test("Keenable keeps a long public limit separate from an invalid account key", async (t) => {
+  const fixture = await services(t, {
+    keenable: ({ headers }) =>
+      headers["x-api-key"]
+        ? { status: 401, body: { error: "Invalid key keen-test-key" } }
+        : {
+            status: 429,
+            headers: { "retry-after": "7200" },
+            body: { code: "keyless_monthly_budget_exhausted", error: "Monthly budget exhausted" }
+          }
+  });
+  const keyed = fixture.tools([{ id: "keenable", apiKey: "keen-test-key" }]);
+  await assert.rejects(
+    keyed.get("search").execute({ query: "q" }),
+    (error) => /Keenable HTTP 401/.test(error.message) && !error.message.includes("keen-test-key")
+  );
+  assert.equal(fixture.requests.length, 1, "a rejected key never falls back to a public request");
+  const before = Date.now();
+  await assert.rejects(
+    fixture.tools(["keenable"]).get("search").execute({ query: "q" }),
+    /Keenable HTTP 429/
+  );
+  const rest = restBook(fixture.restFile).read().keenable;
+  assert.equal(rest.reason, "rate");
+  assert.ok(rest.until >= before + 7_200_000 && rest.until <= Date.now() + 7_200_000);
 });
 
 test("a key is sent as a bearer token and Tavily then leaves keyless mode", async (t) => {

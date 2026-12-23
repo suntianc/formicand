@@ -25,6 +25,7 @@ async function fixture(t) {
     "FORMICAND_TAVILY_API_KEY",
     "FORMICAND_FIRECRAWL_API_KEY",
     "FORMICAND_ANYSEARCH_API_KEY",
+    "FORMICAND_KEENABLE_API_KEY",
     "FORMICAND_DEEPSEEK_SEARCH_API_KEY"
   ];
   const env = keys.map((key) => [key, process.env[key]]);
@@ -93,12 +94,17 @@ test("each service's key is kept in the credential store, cleared alone, and a n
   rests.record("anysearch", { reason: "quota", until: Date.now() + 3_600_000 });
   assert.equal(settings.status().services[3].resting.reason, "quota");
   await settings.save({
-    services: { tavily: { apiKey: "tv-secret" }, deepseek: { enabled: true, apiKey: "ds-secret" } }
+    services: {
+      tavily: { apiKey: "tv-secret" },
+      keenable: { apiKey: "keen-secret" },
+      deepseek: { enabled: true, apiKey: "ds-secret" }
+    }
   });
   const stored = JSON.parse(await readFile(credentialsPath, "utf8"));
   assert.deepEqual(stored.webSearch, {
     exaApiKey: "exa-old",
     tavilyApiKey: "tv-secret",
+    keenableApiKey: "keen-secret",
     deepseekApiKey: "ds-secret"
   });
   const saved = await readFile(paths.configPath, "utf8");
@@ -107,7 +113,7 @@ test("each service's key is kept in the credential store, cleared alone, and a n
   const status = settings.status();
   assert.deepEqual(
     status.services.filter((service) => service.active).map((service) => service.id),
-    ["exa", "tavily", "firecrawl", "anysearch", "deepseek"]
+    ["exa", "tavily", "firecrawl", "anysearch", "keenable", "deepseek"]
   );
   assert.equal(status.services[1].resting, undefined, "a new key gets a fresh try");
   assert.equal(status.services[3].resting.reason, "quota", "an untouched service keeps resting");
@@ -115,6 +121,7 @@ test("each service's key is kept in the credential store, cleared alone, and a n
   await settings.save({ services: { tavily: { clearApiKey: true } } });
   assert.deepEqual(JSON.parse(await readFile(credentialsPath, "utf8")).webSearch, {
     exaApiKey: "exa-old",
+    keenableApiKey: "keen-secret",
     deepseekApiKey: "ds-secret"
   });
   assert.equal(settings.status().services[1].hasKey, false);

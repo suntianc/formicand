@@ -74,7 +74,7 @@
 
 ## 联网搜索
 
-打开「设置 → 工具 → 联网搜索 → 配置」。内置搜索会同时查询已开启的服务，合并结果并去重。Exa、Tavily、Firecrawl、AnySearch 不用密钥，默认开启。DeepSeek 要填自己的密钥，或勾选「沿用模型 DeepSeek 的密钥」（需已有 DeepSeek 模型连接）。开关点了立即保存。
+打开「设置 → 工具 → 联网搜索 → 配置」。内置搜索会同时查询已开启的服务，合并结果并去重。Exa、Tavily、Firecrawl、AnySearch、Keenable 不用密钥，默认开启。Keenable 访问部分网站需要密钥，可点它旁边的钥匙图标获取和填写。DeepSeek 要填自己的密钥，或勾选「沿用模型 DeepSeek 的密钥」（需已有 DeepSeek 模型连接）。开关点了立即保存。
 
 **关闭内置搜索**会停用内置搜索和读网页工具。通过 MCP 接入的搜索服务独立管理，当前 Agent 有权限使用时仍可调用。想指定来源，可以说「只用我接入的文档 MCP 查这个版本」。如果只允许使用本地资料，请直接说「这次只看本地文件，不联网」，Maestro 委派时也应传达这条限制。
 
@@ -86,8 +86,8 @@
 - **清除密钥**：点钥匙图标展开，点「清除密钥」，该服务恢复不填密钥的方式（DeepSeek 会停用）。
 - **Queen 的搜索**另在「设置 → Queen → 搜索」里设，选项相同；密钥存在 Queen 所在电脑的钥匙串里，DeepSeek 可沿用 Queen 的模型是 DeepSeek 时的 Key。改动在 Queen 当前一轮结束后生效。
 
-使用启动配置时，可检查 `webSearch.enabled`、`webSearch.services`、`FORMICAND_WEB_TOOLS=0`、`FORMICAND_WEB_SEARCH_SERVICES`（如 `exa,tavily`，设置后页面改由启动环境管理）和各家密钥变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY`。想访问已登录的网页时，见 [浏览器扩展](computer-and-browser.md)。
+使用启动配置时，可检查 `webSearch.enabled`、`webSearch.services`、`FORMICAND_WEB_TOOLS=0`、`FORMICAND_WEB_SEARCH_SERVICES`（如 `exa,tavily`，设置后页面改由启动环境管理）和各家密钥变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_KEENABLE_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY`。想访问已登录的网页时，见 [浏览器扩展](computer-and-browser.md)。
 
 ## 修改后何时生效
 
-模型和推理强度从下次请求起使用。新会话第一条消息会读取最新配置，无需先发 `/reload`。技能、MCP、Agent 或记忆改动后，可在已有工作区会话中单独发送 `/reload`，看到“已重新加载，下一轮起生效”后再提问。也可新开会话，或等当前会话空闲退出后刷新（默认 30 分钟）。通过 Maestro 审批卡片安装或移除技能后，下一轮会自动刷新。
+模型和推理强度从下次请求起使用。新会话第一条消息会读取最新配置，无需先发 `/reload`。修改技能、MCP、Agent、记忆或联网搜索设置（包括更换、清除密钥）后，在已有工作区会话中单独发送 `/reload`，看到“已重新加载，下一轮起生效”后再提问。也可新开会话，或等当前会话空闲退出后刷新（默认 30 分钟）。通过 Maestro 审批卡片安装或移除技能后，下一轮会自动刷新。

@@ -7,6 +7,7 @@ import { RefusedAddressError, validatePublicUrl } from "./public-url.js";
 import { createRestSearchProvider } from "./rest-search-providers.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
 import {
+  EXCERPT_CHARS,
   PAGE_READERS,
   restWords,
   SearchServiceError,
@@ -83,8 +84,7 @@ const RESULT_CHARS = 18_000;
 /** Room a part keeps for its text however long its header is, and room for the lines that place it. */
 const PART_MIN_CHARS = 2_000;
 const PART_LINES_CHARS = 200;
-/** Each result keeps this much of its excerpt at most, and all of them this much together; the page itself is for visit. */
-const EXCERPT_CHARS = 800;
+/** Total excerpt budget across all sources. Read the page itself with visit. */
 const EXCERPTS_CHARS = 10_000;
 const CACHE_MS = 15 * 60_000;
 const CACHE_PAGES = 64;

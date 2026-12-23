@@ -67,13 +67,19 @@ test("native App after normal model setup performs anonymous search and source f
       "exa",
       "tavily",
       "firecrawl",
-      "anysearch"
+      "anysearch",
+      "keenable"
     ]);
     expect(exaOf(fresh)).toMatchObject({ hasKey: false, active: true });
     expect(JSON.stringify(fresh)).not.toContain("ApiKey");
     // Only the local Exa fixture answers here; the other services would go to the network.
     const status = await searchSettings({
-      services: { tavily: { enabled: false }, firecrawl: { enabled: false }, anysearch: { enabled: false } }
+      services: {
+        tavily: { enabled: false },
+        firecrawl: { enabled: false },
+        anysearch: { enabled: false },
+        keenable: { enabled: false }
+      }
     });
     expect(status.services.filter((service) => service.active).map((service) => service.id)).toEqual(["exa"]);
     await page.locator("#new-project").click();

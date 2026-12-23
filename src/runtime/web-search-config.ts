@@ -50,6 +50,7 @@ const ENV_KEYS: Record<SearchServiceId, string[]> = {
   tavily: ["FORMICAND_TAVILY_API_KEY"],
   firecrawl: ["FORMICAND_FIRECRAWL_API_KEY"],
   anysearch: ["FORMICAND_ANYSEARCH_API_KEY"],
+  keenable: ["FORMICAND_KEENABLE_API_KEY"],
   deepseek: ["FORMICAND_DEEPSEEK_SEARCH_API_KEY"]
 };
 const ENV_ENDPOINTS: Record<SearchServiceId, string> = {
@@ -57,6 +58,7 @@ const ENV_ENDPOINTS: Record<SearchServiceId, string> = {
   tavily: "FORMICAND_TAVILY_ENDPOINT",
   firecrawl: "FORMICAND_FIRECRAWL_ENDPOINT",
   anysearch: "FORMICAND_ANYSEARCH_ENDPOINT",
+  keenable: "FORMICAND_KEENABLE_ENDPOINT",
   deepseek: "FORMICAND_DEEPSEEK_SEARCH_ENDPOINT"
 };
 /** Environment settings that decide search instead of the settings page. */

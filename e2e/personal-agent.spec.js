@@ -295,7 +295,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await changeProvider(model, "protocol-fixture");
     // Only the local Exa answers here; the other services would search the internet.
     await control(home, "/search", "PUT", {
-      services: { tavily: { enabled: false }, firecrawl: { enabled: false }, anysearch: { enabled: false } }
+      services: {
+        tavily: { enabled: false },
+        firecrawl: { enabled: false },
+        anysearch: { enabled: false },
+        keenable: { enabled: false }
+      }
     });
     await page.exposeFunction("__personalAgent", (action, input) => {
       if (action === "pair")
@@ -838,6 +843,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const searchRow = (id) => detail.locator(`[data-service="${id}"]`);
     await expect(searchRow("exa").locator("[data-service-state]")).toHaveText("免注册");
     await expect(searchRow("exa").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    await expect(searchRow("keenable").locator("[data-service-state]")).toHaveText("免注册");
+    await expect(searchRow("keenable").getByRole("switch")).toHaveAttribute("aria-checked", "false");
     await expect(searchRow("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
     await expect(searchRow("deepseek").getByRole("switch")).toBeDisabled();
     // Folded like the others until its key is asked for.

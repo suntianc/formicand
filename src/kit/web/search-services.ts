@@ -9,6 +9,7 @@ export const SEARCH_SERVICES = [
     keyless: true,
     keyUrl: "https://www.anysearch.com/console/api-keys"
   },
+  { id: "keenable", label: "Keenable", keyless: true, keyUrl: "https://app.keenable.ai/console/api-keys" },
   { id: "deepseek", label: "DeepSeek", keyless: false, keyUrl: "https://platform.deepseek.com/api_keys" }
 ] as const;
 
@@ -16,12 +17,16 @@ export type SearchServiceId = (typeof SEARCH_SERVICES)[number]["id"];
 
 export const SEARCH_SERVICE_IDS: readonly SearchServiceId[] = SEARCH_SERVICES.map((service) => service.id);
 
+/** Maximum excerpt length per source, also requested from services that accept a limit. */
+export const EXCERPT_CHARS = 800;
+
 /** Services that can read a page, best first when this computer cannot: Firecrawl runs the page's scripts. */
 export const PAGE_READERS: readonly SearchServiceId[] = [
   "firecrawl",
   "tavily",
   "exa",
   "anysearch",
+  "keenable",
   "deepseek"
 ];
 

@@ -6,7 +6,7 @@ import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 async function openSearch(page) {
   return openWebSearchSettings(page);
 }
-test("search starts with the four services that need no key, turns off, takes and clears keys", async ({
+test("search starts with the five services that need no key, turns off, takes and clears keys", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -14,21 +14,33 @@ test("search starts with the four services that need no key, turns off, takes an
     await page.goto(dashboard.base);
     // The tools page names the services before search's own page opens.
     await openSettings(page, "tools");
-    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 4 家");
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 5 家");
     const dialog = await openSearch(page);
     const row = (id) => dialog.locator(`[data-service="${id}"]`);
-    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 4 家");
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 5 家");
     await expect(row("exa").locator("[data-service-state]")).toHaveText("免注册");
     await expect(row("exa").locator(".provider-logo img")).toHaveAttribute(
       "src",
       "/assets/brand/providers/exa.svg"
     );
+    const keenable = row("keenable");
+    await expect(keenable.locator("[data-service-state]")).toHaveText("免注册");
+    await expect(keenable.getByRole("switch")).toBeChecked();
+    await expect
+      .poll(() => keenable.locator(".provider-logo img").evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await keenable.getByRole("button", { name: "设置 Keenable 的密钥" }).click();
+    await expect(keenable.getByRole("link", { name: "获取密钥" })).toHaveAttribute(
+      "href",
+      "https://app.keenable.ai/console/api-keys"
+    );
+    await keenable.getByRole("button", { name: "设置 Keenable 的密钥" }).click();
     await expect(row("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
     await expect(row("deepseek").locator("[data-service-enabled]")).toBeDisabled();
     // A service waiting for its key stays folded like the others.
     await expect(row("deepseek").locator('[name="deepseekApiKey"]')).toBeHidden();
     await expect(dialog.getByRole("img", { name: /搜索词/ })).toHaveCount(0);
-    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 4 家");
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa、Tavily 等 5 家");
 
     const master = dialog.locator("[data-search-enabled]");
     await master.click();
@@ -49,8 +61,8 @@ test("search starts with the four services that need no key, turns off, takes an
     await expect(row("exa").locator("[data-service-enabled]")).toBeEnabled();
     await expect(row("exa")).not.toHaveClass(/\bis-off\b/);
 
-    await row("firecrawl").locator("[data-service-enabled]").click();
-    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 3 家");
+    await keenable.locator("[data-service-enabled]").click();
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 4 家");
     await row("tavily").getByRole("button", { name: "设置 Tavily 的密钥", exact: true }).click();
     await row("tavily").locator('[name="tavilyApiKey"]').fill("optional-synthetic-secret");
     await row("tavily").getByRole("button", { name: "保存", exact: true }).click();
@@ -63,13 +75,13 @@ test("search starts with the four services that need no key, turns off, takes an
     await row("deepseek").locator('[name="deepseekApiKey"]').fill("deepseek-synthetic-secret");
     await row("deepseek").getByRole("button", { name: "保存", exact: true }).click();
     await expect(row("deepseek").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "true");
-    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 4 家");
+    await expect(dialog.locator("[data-search-count]")).toHaveText("搜索服务 · 开启 5 家");
 
     await page.reload();
     await openSearch(page);
     await expect(row("tavily").locator("[data-service-state]")).toHaveText("已填密钥");
     await expect(row("tavily").locator('[name="tavilyApiKey"]')).toHaveValue("");
-    await expect(row("firecrawl").locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "false");
+    await expect(keenable.locator("[data-service-enabled]")).toHaveAttribute("aria-checked", "false");
     const saved = await (
       await fixtureRequest(page, "get", `${dashboard.base}/api/web-search-settings`)
     ).text();

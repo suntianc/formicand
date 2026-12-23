@@ -14,9 +14,9 @@ import {
 const HOME = { FORMICAND_HOME: "/nonexistent-formicand-home" };
 const ids = (web) => web?.services.map((service) => service.id);
 
-test("a fresh configuration turns on the four services that need no key", () => {
+test("a fresh configuration turns on the five services that need no key", () => {
   const web = configuredWebTools({}, HOME);
-  assert.deepEqual(ids(web), ["exa", "tavily", "firecrawl", "anysearch"]);
+  assert.deepEqual(ids(web), ["exa", "tavily", "firecrawl", "anysearch", "keenable"]);
   assert.ok(web.services.every((service) => service.apiKey === undefined));
   assert.equal(web.restFile, join("/nonexistent-formicand-home", "runtime", "web-search-rests.json"));
   assert.equal(web.localRead, undefined);
@@ -35,7 +35,8 @@ test("the first version's settings keep meaning what they meant", () => {
     "exa",
     "tavily",
     "firecrawl",
-    "anysearch"
+    "anysearch",
+    "keenable"
   ]);
   const keyed = configuredWebTools({ webSearch: { provider: "exa", exaApiKey: "exa-secret" } }, HOME);
   assert.equal(keyed.services[0].apiKey, "exa-secret");
@@ -56,7 +57,8 @@ test("DeepSeek joins only with a key, its own or the model connection's", () => 
     "exa",
     "tavily",
     "firecrawl",
-    "anysearch"
+    "anysearch",
+    "keenable"
   ]);
   const own = configuredWebTools({ webSearch: { services: on, deepseekApiKey: "ds-search" } }, HOME);
   assert.equal(own.services.at(-1).apiKey, "ds-search");
@@ -89,17 +91,20 @@ test("environment settings choose services, keys and test endpoints", () => {
     { webSearch: { tavilyApiKey: "saved" } },
     {
       ...HOME,
-      FORMICAND_WEB_SEARCH_SERVICES: "tavily, deepseek",
+      FORMICAND_WEB_SEARCH_SERVICES: "tavily, keenable, deepseek",
       FORMICAND_TAVILY_API_KEY: "from-env",
+      FORMICAND_KEENABLE_API_KEY: "keen-env",
+      FORMICAND_KEENABLE_ENDPOINT: "http://127.0.0.1:9/keenable",
       FORMICAND_DEEPSEEK_SEARCH_API_KEY: "ds-env",
       FORMICAND_TAVILY_ENDPOINT: "http://127.0.0.1:9/tavily"
     }
   );
   assert.deepEqual(web.services, [
     { id: "tavily", apiKey: "from-env", endpoint: "http://127.0.0.1:9/tavily" },
+    { id: "keenable", apiKey: "keen-env", endpoint: "http://127.0.0.1:9/keenable" },
     { id: "deepseek", apiKey: "ds-env" }
   ]);
-  assert.deepEqual(webToolSecrets(web), ["from-env", "ds-env"]);
+  assert.deepEqual(webToolSecrets(web), ["from-env", "keen-env", "ds-env"]);
   assert.throws(
     () => configuredWebTools({}, { FORMICAND_WEB_SEARCH_SERVICES: "bing" }),
     /unknown service: bing/
@@ -138,6 +143,7 @@ test("status names every service and never a key", () => {
       ["tavily", true, true, true],
       ["firecrawl", false, false, false],
       ["anysearch", true, false, true],
+      ["keenable", true, false, true],
       ["deepseek", false, false, false]
     ]
   );
@@ -162,6 +168,7 @@ test("status names every service and never a key", () => {
       ["tavily", false],
       ["firecrawl", false],
       ["anysearch", false],
+      ["keenable", false],
       ["deepseek", false]
     ]
   );
@@ -196,7 +203,13 @@ test("a save changes only what it names and validates every field", () => {
   assert.equal(saveWebSearchConfig(next, { enabled: false }).webSearch.provider, "off");
   // A later version's service is kept and left alone.
   const later = { webSearch: { services: { bing: { enabled: true } } } };
-  assert.deepEqual(ids(configuredWebTools(later, HOME)), ["exa", "tavily", "firecrawl", "anysearch"]);
+  assert.deepEqual(ids(configuredWebTools(later, HOME)), [
+    "exa",
+    "tavily",
+    "firecrawl",
+    "anysearch",
+    "keenable"
+  ]);
   assert.deepEqual(saveWebSearchConfig(later, { enabled: true }).webSearch.services, {
     bing: { enabled: true }
   });

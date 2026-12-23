@@ -168,7 +168,7 @@ curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/age
 
 Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默认配有 `domain-modeling`、`codebase-design` 和 `computer-use` 技能，默认不连接 MCP。桌面和浏览器操作工具由 Maestro 使用。
 
-可以直接告诉 Maestro 或 Queen 要添加或移除的技能和 MCP 服务。在审批卡片里核对来源和操作，密钥填入专用字段。改了技能、MCP、记忆或项目的 AGENTS.md 后，要让工作区当前会话读到新内容，单独发送 `/reload`，从下一轮生效。
+可以直接告诉 Maestro 或 Queen 要添加或移除的技能和 MCP 服务。在审批卡片里核对来源和操作，密钥填入专用字段。改了技能、MCP、记忆、联网搜索设置（含密钥）或项目的 AGENTS.md 后，在已有工作区会话中单独发送 `/reload`，从下一轮生效。
 
 </details>
 
@@ -187,7 +187,7 @@ Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默
 | 上下文与输出                 | `contextWindow`、`mainMaxTokens`、`subagentMaxTokens`                                         |
 | 空闲退出与命令超时           | `mainIdleTimeoutMs` 默认 1800000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                   |
 
-联网搜索同时问开着的几家搜索服务并合并结果：默认开启不用密钥的 [Exa](https://exa.ai)、[Tavily](https://tavily.com)、[Firecrawl](https://www.firecrawl.dev) 和 [AnySearch](https://www.anysearch.com)，[DeepSeek](https://api-docs.deepseek.com) 填了密钥（或沿用 DeepSeek 模型连接的密钥）才能开。某家当天免费次数用完会休息到世界时零点；填了自己密钥的账户额度用完，一小时后再试。读网页先在本机读，读不到再交给 Firecrawl 等服务。密钥用环境变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY` 指定，`FORMICAND_WEB_SEARCH_SERVICES=exa,tavily` 指定只用哪几家，设 `webSearch.enabled` 为 `false` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。
+联网搜索会把搜索词同时发给已开启的服务，并合并结果。默认开启免密钥的 [Exa](https://exa.ai)、[Tavily](https://tavily.com)、[Firecrawl](https://www.firecrawl.dev)、[AnySearch](https://www.anysearch.com) 和 [Keenable](https://app.keenable.ai/)。[DeepSeek](https://api-docs.deepseek.com) 填了密钥（或沿用 DeepSeek 模型连接的密钥）才能开。某家当天免费次数用完会休息到世界时零点，填了自己密钥的账户额度用完，一小时后再试。读网页先在本机读，读不到再交给 Firecrawl 等服务。密钥用环境变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_KEENABLE_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY` 指定，`FORMICAND_WEB_SEARCH_SERVICES=exa,tavily` 指定只用哪几家，设 `webSearch.enabled` 为 `false` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。
 
 Queen 派来的新活占这台电脑的常驻名额，默认同时最多 3 件；接着做已有的活，如答复、返工和合入，占接续名额，默认最多 2 件。两类各自排队，等人答复的活不占名额。用 `"mainCapacity": { "resident": 2, "continuation": 1 }` 分别设置，每项最多 32；接续设为 0 时两类共用常驻名额。其他外部 Maestro 会话配置后才启用，共用这些名额。
 

@@ -181,8 +181,9 @@ test("the settings sections and their dialogs read English", async ({ page }) =>
     // The search status and its help text render after the dialog loads.
     await page.locator("[data-search-open]").click();
     const search = page.getByRole("dialog", { name: "Web search", exact: true });
-    await expect(page.locator("[data-search-status]")).toHaveText("Exa, Tavily +2");
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa, Tavily +3");
     await expect(search.getByRole("switch", { name: "Turn on Exa" })).toBeChecked();
+    await expect(search.getByRole("switch", { name: "Turn on Keenable" })).toBeChecked();
     await search.getByRole("button", { name: "Set Exa key" }).click();
     await expect(search.getByLabel("Exa API key")).toBeVisible();
     await expect(search.getByRole("link", { name: "Get a key" }).first()).toBeVisible();

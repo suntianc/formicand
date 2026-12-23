@@ -19,14 +19,14 @@ async function queen(t) {
 
 const ids = (search) => search?.services.map((service) => service.id);
 
-test("Queen searches with the four services that need no key until the owner chooses", async (t) => {
+test("Queen searches with the five services that need no key until the owner chooses", async (t) => {
   const { home, store } = await queen(t);
   const status = await agentSearchStatus(home, store, OPENAI, "sk-model", {});
   assert.equal(status.enabled, true);
   assert.equal(status.managedByEnvironment, false);
   assert.deepEqual(
     status.services.filter((service) => service.active).map((service) => service.id),
-    ["exa", "tavily", "firecrawl", "anysearch"]
+    ["exa", "tavily", "firecrawl", "anysearch", "keenable"]
   );
   const deepseek = status.services.find((service) => service.id === "deepseek");
   assert.deepEqual(
@@ -34,7 +34,7 @@ test("Queen searches with the four services that need no key until the owner cho
     { enabled: false, active: false, modelKeyAvailable: false }
   );
   const search = await brainSearch(home, store, OPENAI, "sk-model", {});
-  assert.deepEqual(ids(search), ["exa", "tavily", "firecrawl", "anysearch"]);
+  assert.deepEqual(ids(search), ["exa", "tavily", "firecrawl", "anysearch", "keenable"]);
   assert.equal(search.restFile, searchRestFile(home));
 });
 
@@ -54,7 +54,7 @@ test("keys go to the secret store, never the settings file, and a cleared one is
   assert.doesNotMatch(JSON.stringify(status), /tv-secret|sk-model/);
   assert.equal(status.services.find((service) => service.id === "tavily").hasKey, true);
   const search = await brainSearch(home, store, OPENAI, "sk-model", {});
-  assert.deepEqual(ids(search), ["exa", "tavily", "anysearch"]);
+  assert.deepEqual(ids(search), ["exa", "tavily", "anysearch", "keenable"]);
   assert.equal(search.services.find((service) => service.id === "tavily").apiKey, "tv-secret");
   // A blank key keeps the saved one.
   await saveAgentSearch(home, store, { services: { tavily: { apiKey: "" } } }, {});
@@ -129,7 +129,8 @@ test("a later version's service is left alone, and a damaged file names itself",
     "exa",
     "tavily",
     "firecrawl",
-    "anysearch"
+    "anysearch",
+    "keenable"
   ]);
   await saveAgentSearch(home, store, { services: { exa: { enabled: false } } }, {});
   assert.deepEqual(JSON.parse(await readFile(join(home, "search.json"), "utf8")).services, {
@@ -161,6 +162,6 @@ test("saves from two devices at once both land, and a status reads each key once
   await next;
   assert.equal(JSON.parse(await readFile(join(home, "search.json"), "utf8")).services.exa.enabled, false);
   const get = t.mock.method(store, "get");
-  await agentSearchStatus(home, store, OPENAI, "k", {});
-  assert.equal(get.mock.callCount(), 5);
+  const status = await agentSearchStatus(home, store, OPENAI, "k", {});
+  assert.equal(get.mock.callCount(), status.services.length);
 });

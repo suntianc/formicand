@@ -2,13 +2,14 @@ import { createHttpTransport } from "../model/http-transport.js";
 import { FINAL_STATUSES, PageAnswerError } from "./page-reader.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
 import {
+  EXCERPT_CHARS,
   quotaRest,
   SearchServiceError,
   searchServiceLabel,
   type SearchServiceId
 } from "./search-services.js";
 
-/** Tavily, Firecrawl, AnySearch and DeepSeek: one JSON request per call. Exa speaks MCP (exa-search-provider.ts). */
+/** One JSON request per call. Exa speaks MCP (exa-search-provider.ts). */
 export type RestSearchServiceId = Exclude<SearchServiceId, "exa">;
 
 export interface RestProviderOptions {
@@ -23,6 +24,7 @@ const ENDPOINTS: Record<RestSearchServiceId, string> = {
   tavily: "https://api.tavily.com",
   firecrawl: "https://api.firecrawl.dev",
   anysearch: "https://api.anysearch.com",
+  keenable: "https://api.keenable.ai",
   deepseek: "https://api.deepseek.com"
 };
 
@@ -140,6 +142,48 @@ export function createRestSearchProvider(
           return page(url, data.title, data.content);
         }
       };
+    case "keenable": {
+      const suffix = key ? "" : "/public";
+      const headers: Record<string, string> = key
+        ? { "x-api-key": key }
+        : { "x-keenable-title": "Formicand" };
+      const request = async (operation: "search" | "fetch", body: unknown, signal: AbortSignal) =>
+        record(await post(`/v1/${operation}${suffix}`, body, signal, headers));
+      return {
+        id,
+        async search(query, numResults, signal) {
+          const value = await request(
+            "search",
+            { query, max_results: numResults, snippet_max_length: EXCERPT_CHARS },
+            signal
+          );
+          return {
+            sources: sources(id, value.results, (item) => ({
+              url: item.url,
+              title: item.title,
+              snippet: item.snippet,
+              date: item.published_at
+            }))
+          };
+        },
+        async fetch(url, signal) {
+          const value = await request(
+            "fetch",
+            { urls: [url], content: { max_chars: options.maxContentChars } },
+            signal
+          );
+          // HTTP 200 can still carry an error for the requested URL.
+          const item = Array.isArray(value.results) ? record(value.results[0]) : {};
+          if (item.error || (item.status !== undefined && item.status !== "ok")) {
+            const reason = keenableSiteError(item.error) ?? serviceMessage(item);
+            throw new SearchServiceError(id, `Keenable 读不到这个网页${reason ? `：${clip(reason)}` : "。"}`);
+          }
+          const result = page(httpUrl(item.url) ?? url, item.title, item.content);
+          if (item.truncated === true) result.truncated = true;
+          return result;
+        }
+      };
+    }
     case "deepseek":
       return {
         id,
@@ -177,6 +221,13 @@ function endpointOf(id: RestSearchServiceId, endpoint: string | undefined): stri
       `${searchServiceLabel(id)} endpoint must be an HTTP(S) URL without credentials, query or fragment`
     );
   return url.href.replace(/\/+$/, "");
+}
+
+/** This restriction follows a domain, so other searches need not wait. */
+function keenableSiteError(error: unknown): string | undefined {
+  return record(error).code === "public_domain_requires_api_key"
+    ? "这个网站需要密钥，请在联网搜索设置里填写"
+    : undefined;
 }
 
 async function postJson(
@@ -254,13 +305,17 @@ function statusFailure(
 ): SearchServiceError {
   const label = searchServiceLabel(id);
   const status = response.status;
+  if (id === "keenable" && status === 429) {
+    const reason = keenableSiteError(body);
+    if (reason) return new SearchServiceError(id, `Keenable HTTP 429：${reason}。`);
+  }
   const said = serviceMessage(body);
   const detail = said ? `（${clip(said)}）` : "";
   // A spent allowance lasts the day; a per-minute limit that calls itself a quota does not.
   const daily =
     /daily|per day|today|monthly|credit|exhausted|used up/i.test(said) ||
     (/quota/i.test(said) && !/minute|second|rate/i.test(said));
-  if (status === 402 || (status === 429 && daily))
+  if (status === 402 || (status === 429 && id !== "keenable" && daily))
     return new SearchServiceError(
       id,
       keyed
@@ -271,7 +326,7 @@ function statusFailure(
   if (status === 429)
     return new SearchServiceError(id, `${label} HTTP 429：请求太频繁${detail}，稍后再试。`, {
       reason: "rate",
-      until: Date.now() + retryAfterMs(response, body)
+      until: Date.now() + retryAfterMs(id, response, body)
     });
   if (status === 401 || status === 403)
     return new SearchServiceError(
@@ -296,11 +351,16 @@ function serviceMessage(body: unknown): string {
 }
 
 /** The wait a service named, in a header or its body; a minute when it named none. */
-function retryAfterMs(response: Response, body: unknown): number {
+function retryAfterMs(id: RestSearchServiceId, response: Response, body: unknown): number {
   const header = Number(response.headers.get("retry-after"));
-  const named = Number(record(record(body).error).retry_after_seconds);
+  const value = record(body);
+  const named = Number(
+    id === "keenable" ? value.retry_after_seconds : record(value.error).retry_after_seconds
+  );
   const seconds = [header, named].find((value) => Number.isFinite(value) && value > 0) ?? 60;
-  return Math.min(seconds, 3600) * 1000;
+  // Keenable's keyless budget rolls over 30 days, so its retry can be more than an hour away.
+  const maximum = id === "keenable" && value.code === "keyless_monthly_budget_exhausted" ? 30 * 86_400 : 3600;
+  return Math.min(seconds, maximum) * 1000;
 }
 
 function anysearchData(value: unknown): Record<string, unknown> {
