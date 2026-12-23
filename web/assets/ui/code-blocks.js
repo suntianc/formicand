@@ -133,9 +133,26 @@ function zoom(block) {
   dialog.showModal();
 }
 
+// Reconciliation inserts the final article just before removing the streaming
+// one. Carry an explicit expansion across that swap, scoped to this reply.
+function keepExpandedCode(records) {
+  for (const { previousSibling: reply, removedNodes } of records) {
+    if (!removedNodes.length || reply?.dataset?.answerKind !== "final") continue;
+    for (const pending of removedNodes) {
+      if (pending.dataset?.answerKind !== "pending") continue;
+      const buttons = reply.querySelectorAll("[data-code-toggle]");
+      pending.querySelectorAll(".live-answer [data-code-toggle]").forEach((button, index) => {
+        const next = buttons[index];
+        if (!next || button.getAttribute("aria-expanded") !== "true") return;
+        if (next.dataset.uiOwned === button.dataset.uiOwned) next.replaceWith(button);
+      });
+    }
+  }
+}
+
 /**
  * Behaviour for the blocks rendered Markdown carries (see rich-blocks.js):
- * copying, wrapping, expanding terminal output, switching and folding diffs,
+ * copying, wrapping, expanding code and terminal output, switching and folding diffs,
  * showing a diagram's source, zooming, and drawing diagrams once they appear.
  * One listener serves every block wherever Markdown was rendered.
  */
@@ -149,12 +166,17 @@ export function installCodeBlockActions(root, { openFile } = {}) {
       return;
     }
     const button = event.target.closest?.(
-      "[data-code-copy], [data-code-wrap], [data-terminal-more], [data-diff-view], [data-diff-collapse], [data-diagram-source], [data-block-zoom]"
+      "[data-code-copy], [data-code-wrap], [data-code-toggle], [data-terminal-more], [data-diff-view], [data-diff-collapse], [data-diagram-source], [data-block-zoom]"
     );
     const block = button?.closest(".code-block, .table-block");
     if (!block || button.tagName !== "BUTTON") return;
     if (button.hasAttribute("data-code-wrap")) {
       button.setAttribute("aria-pressed", String(block.classList.toggle("is-wrapped")));
+    } else if (button.hasAttribute("data-code-toggle")) {
+      const expanded = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(expanded));
+      button.querySelector("span").textContent = expanded ? ui("收起") : ui("展开全文");
+      if (!expanded) button.scrollIntoView({ block: "nearest", behavior: "instant" });
     } else if (button.hasAttribute("data-terminal-more")) {
       const rest = block.querySelector("[data-terminal-rest]");
       const label = button.querySelector("span");
@@ -204,6 +226,7 @@ export function installCodeBlockActions(root, { openFile } = {}) {
       )
     );
   new MutationObserver((records) => {
+    keepExpandedCode(records);
     if (hasDiagram(records)) schedule();
   }).observe(target, { childList: true, subtree: true });
   new MutationObserver(schedule).observe(document.documentElement, { attributeFilter: ["data-theme"] });

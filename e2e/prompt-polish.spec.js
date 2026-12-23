@@ -237,6 +237,11 @@ test("a narrow pane uses the default five wrapped lines, excluding manually open
         "PRIVATE_LOG",
         "```",
         "",
+        "```js",
+        ...Array.from({ length: 15 }, (_, i) => `const row${i + 1} = ${i + 1};`),
+        "// PRIVATE_CODE",
+        "```",
+        "",
         "```mermaid",
         "graph TD",
         "A --> B",
@@ -271,7 +276,7 @@ test("a narrow pane uses the default five wrapped lines, excluding manually open
     gate.resolve();
     await expect(page.locator('#conversation [data-answer-kind="final"]')).toHaveCount(1);
     await expect(page.locator("#run-control")).toBeHidden();
-    const expand = page.locator("#conversation").getByRole("button", { name: "展开全文" });
+    const expand = page.locator("#conversation .chat-message.user").getByRole("button", { name: "展开全文" });
     await expect(expand).toBeVisible();
     await button.click();
     await expect(button).toHaveAttribute("data-mode", "same");
@@ -286,10 +291,13 @@ test("a narrow pane uses the default five wrapped lines, excluding manually open
     await expect(page.locator(".execution-history")).toHaveAttribute("open", "");
     await page.locator("[data-terminal-more]").click();
     await expect(page.locator("[data-terminal-rest]")).toBeVisible();
+    await page.locator("[data-code-toggle]").click();
+    await expect(page.locator("[data-code-toggle]")).toHaveAttribute("aria-expanded", "true");
     await page.locator("[data-diagram-source]").click();
     await button.click();
     await expect.poll(() => requests.length).toBe(2);
     expect(requests[1].previousTurn).toEqual(requests[0].previousTurn);
+    expect(assistant).toContain("const row15 = 15;");
     expect(JSON.stringify(requests)).not.toContain("PRIVATE_");
     await expect(input).toHaveValue("上面的情况呢");
   } finally {

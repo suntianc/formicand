@@ -84,6 +84,30 @@ button.is-copy-error .ui-icon {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* The pre keeps horizontal scrolling. Clip the code itself so only one
+   extra line is rasterized for the blurred edge, even for a long reply. */
+.markdown-body .code-block pre[data-code-preview-length] {
+  padding-bottom: 0;
+}
+.markdown-body .code-block pre[data-code-preview-length] > code {
+  display: block;
+  min-width: min-content;
+}
+.markdown-body .code-block pre:has(+ [data-code-toggle][aria-expanded="false"]) > code {
+  max-height: 16lh;
+  overflow: clip;
+  filter: url(#code-block-edge);
+  mask-image: linear-gradient(black 15lh, transparent 15.85lh);
+}
+.code-block-toggle {
+  margin: 0 0 4px;
+}
+.code-block-toggle[aria-expanded="true"] .ui-icon {
+  transform: rotate(180deg);
+}
+.code-block-toggle:focus-visible {
+  outline-offset: -3px;
+}
 
 /* Syntax colours (#26) in replies and file previews, from the theme's code tokens; plain text keeps the block colour. */
 :is(.code-block, .artifact-drawer) code .tok-keyword {

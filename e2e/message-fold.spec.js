@@ -101,3 +101,75 @@ test("five lines stay plain and a single paragraph folds when the window narrows
     await provider.close();
   }
 });
+
+test("code over fifteen lines folds with a blurred edge, keeps wrapping and copies every line", async ({
+  page,
+  context
+}, testInfo) => {
+  const short = Array.from({ length: 15 }, (_, i) => "const item" + (i + 1) + " = " + i + ";").join("\n");
+  const long = JSON.stringify(
+    Object.fromEntries(
+      Array.from({ length: 24 }, (_, i) => ["item" + (i + 1), i === 2 ? "wide ".repeat(70) : i + 1])
+    ),
+    null,
+    2
+  );
+  const fence = "```";
+  const lines = long.split("\n");
+  const provider = await modelProtocolFixture("openai-completions", () => ({
+    parts: [
+      [fence + "js", short, fence, "", fence + "json", ...lines.slice(0, 16)].join("\n"),
+      ["", ...lines.slice(16), fence, "", fence, short, "last line", fence].join("\n")
+    ],
+    gap: 2500
+  }));
+  const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
+  try {
+    await context.grantPermissions(["clipboard-write", "clipboard-read"]);
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("给我三个代码示例");
+    await page.locator("#send-button").click();
+    const expand = (block) => block.getByRole("button", { name: "展开全文" });
+    const streaming = page.locator("#conversation .code-block.is-streaming");
+    await expand(streaming).click({ timeout: 30_000 });
+    const blocks = page.locator('#conversation [data-answer-kind="final"] .code-block');
+    await expect(blocks).toHaveCount(3, { timeout: 30_000 });
+    await expect(expand(blocks.first())).toHaveCount(0);
+    const block = blocks.nth(1);
+    const code = block.locator("code");
+    const pre = block.locator("pre");
+    const collapse = block.getByRole("button", { name: "收起", exact: true });
+    // The user's choice survives closing the fence and replacing the streaming reply.
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await collapse.click();
+    await expect(expand(block)).toHaveAttribute("aria-expanded", "false");
+    await expect(expand(blocks.last())).toBeVisible();
+    await expect(code).not.toHaveCSS("filter", "none");
+    await expect(code).not.toHaveCSS("mask-image", "none");
+    const lines = () =>
+      code.evaluate(
+        (node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)
+      );
+    expect(await lines()).toBeCloseTo(16, 1);
+    expect(await pre.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    await block.screenshot({ path: testInfo.outputPath("code-folded.png") });
+    await block.locator("[data-code-copy]").click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(long);
+    await block.locator("[data-code-wrap]").click();
+    await expect(pre).toHaveCSS("white-space", "pre-wrap");
+    expect(await lines()).toBeCloseTo(16, 1);
+    await expand(block).press("Enter");
+    await expect(collapse).toBeFocused();
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await expect(code).toHaveCSS("filter", "none");
+    expect(await lines()).toBeGreaterThan(26);
+    await expect(expand(blocks.last())).toBeVisible();
+    await collapse.click();
+    await expect(expand(block)).toBeInViewport();
+    expect(await lines()).toBeCloseTo(16, 1);
+    expect(await code.textContent()).toBe(long);
+  } finally {
+    await dashboard.stop();
+    await provider.close();
+  }
+});

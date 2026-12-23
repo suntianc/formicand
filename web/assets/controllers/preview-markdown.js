@@ -17,7 +17,7 @@ function headingSlug(heading) {
 }
 
 export function renderMarkdownDocument(text) {
-  return `<article class="artifact-markdown markdown-body">${renderMarkdown(text, { linkify: "sites", documentAnchors: true })}</article>`;
+  return `<article class="artifact-markdown markdown-body">${renderMarkdown(text, { linkify: "sites", documentAnchors: true, foldCode: false })}</article>`;
 }
 
 /** Keep fragment names local to this article, even when they match an application control. */

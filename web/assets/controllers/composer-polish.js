@@ -21,6 +21,12 @@ function previousTurn(messages) {
       )
     )
       return;
+    if (node.hasAttribute("data-code-preview-length")) {
+      assistant +=
+        node.textContent.slice(0, Math.min(Number(node.dataset.codePreviewLength), 4096 - assistant.length)) +
+        "\n";
+      return;
+    }
     for (const child of node.childNodes) {
       readReply(child);
       if (assistant.length >= 4096) return;

@@ -219,7 +219,7 @@ formicand-user-text:defined .user-text:has(+ [aria-expanded="false"]) {
   filter: url(#user-text-edge);
   mask-image: linear-gradient(black 5lh, transparent 5.85lh);
 }
-.user-text-toggle:not([hidden]) {
+:is(.user-text-toggle, .code-block-toggle):not([hidden]) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -227,7 +227,6 @@ formicand-user-text:defined .user-text:has(+ [aria-expanded="false"]) {
   width: 100%;
   min-width: 6em;
   min-height: 32px;
-  margin: -4px 0 -6px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -239,17 +238,20 @@ formicand-user-text:defined .user-text:has(+ [aria-expanded="false"]) {
   white-space: nowrap;
   cursor: pointer;
 }
+.user-text-toggle {
+  margin: -4px 0 -6px;
+}
 .user-text-toggle[aria-expanded="true"] {
   margin-top: 4px;
 }
-.user-text-toggle:is(:hover, :focus-visible) {
+:is(.user-text-toggle, .code-block-toggle):is(:hover, :focus-visible) {
   color: var(--color-text);
 }
-.user-text-toggle:focus-visible {
+:is(.user-text-toggle, .code-block-toggle):focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
-.user-text-toggle .ui-icon {
+:is(.user-text-toggle, .code-block-toggle) .ui-icon {
   width: 14px;
   height: 14px;
 }

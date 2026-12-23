@@ -36,8 +36,18 @@ const copyAction = (title) =>
 
 const TERMINAL_LANGUAGES = new Set(["terminal", "console", "ansi", "shell-session", "output"]);
 const DIFF_LANGUAGES = new Set(["diff", "patch"]);
+const CODE_VISIBLE_LINES = 15;
 // eslint-disable-next-line no-control-regex -- ANSI 控制序列由 ESC 字符引入。
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/;
+
+function fenceKind(language, code, options) {
+  const kind = language.toLowerCase();
+  if (kind === "ui" && options.genui) return "genui";
+  if (DIFF_LANGUAGES.has(kind)) return "diff";
+  if (kind === "mermaid") return "mermaid";
+  if (TERMINAL_LANGUAGES.has(kind) || ANSI.test(code)) return "terminal";
+  return "code";
+}
 
 /**
  * A fenced block, by its info string: language first, then an optional title.
@@ -48,13 +58,13 @@ export function fencedBlock(info, code, options = {}) {
   const [language = "", ...rest] = String(info || "")
     .trim()
     .split(/\s+/);
-  const kind = language.toLowerCase();
+  const kind = fenceKind(language, code, options);
   const title = rest.join(" ");
-  if (kind === "ui" && options.genui) return genuiBlock(code);
-  if (DIFF_LANGUAGES.has(kind)) return diffBlock(code, title);
+  if (kind === "genui") return genuiBlock(code);
+  if (kind === "diff") return diffBlock(code, title);
   if (kind === "mermaid") return mermaidBlock(code);
-  if (TERMINAL_LANGUAGES.has(kind) || ANSI.test(code)) return terminalBlock(code, title);
-  return codeBlock(language, code);
+  if (kind === "terminal") return terminalBlock(code, title);
+  return codeBlock(language, code, options);
 }
 
 // A labelled text summary reads like a paragraph. Preserve the fixed grid for
@@ -67,10 +77,27 @@ function proseFence(language, code) {
   );
 }
 
-export function codeBlock(language, code) {
+// Stop at the first hidden line, even while a long fence is still streaming.
+// Keep one highlighted source for wrapping, selection and full-block copy.
+function codeBody(language, code, html, fold) {
+  const content = `<code class="language-${esc(language)}">${html}</code>`;
+  const plain = `<pre>${content}</pre>`;
+  if (!fold) return plain;
+  let end = -1;
+  for (let line = 0; line < CODE_VISIBLE_LINES; line += 1) {
+    end = code.indexOf("\n", end + 1);
+    if (end < 0) return plain;
+  }
+  // The visible prefix stays stable while the rest of the source arrives.
+  const key = sourceKey(`${language}\n${code.slice(0, end)}`);
+  return `<pre data-code-preview-length="${end}">${content}</pre><button type="button" class="code-block-toggle" data-code-toggle data-ui-owned="code-toggle:${key}" aria-expanded="false"><span>${ui("展开全文")}</span>${icon("chevron-down")}</button>`;
+}
+
+export function codeBlock(language, code, options = {}) {
   const prose = proseFence(language, code);
   const wrap = `data-code-wrap aria-pressed="${prose}"`;
-  return `<figure class="code-block${prose ? " is-prose is-wrapped" : ""}" data-ui-owned="${sourceKey(`code:${language}\n${code}`)}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span>${action(wrap, "wrap-text", ui("换行"), ui("自动换行"))}${copyAction(ui("复制代码"))}</figcaption><pre><code class="language-${esc(language)}">${highlightCode(language, code)}</code></pre></figure>`;
+  const body = codeBody(language, code, highlightCode(language, code), options.foldCode !== false);
+  return `<figure class="code-block${prose ? " is-prose is-wrapped" : ""}" data-ui-owned="${sourceKey(`code:${language}\n${code}`)}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span>${action(wrap, "wrap-text", ui("换行"), ui("自动换行"))}${copyAction(ui("复制代码"))}</figcaption>${body}</figure>`;
 }
 
 /**
@@ -82,10 +109,11 @@ export function streamingCodeBlock(info, code, options = {}) {
   const [language = ""] = String(info || "")
     .trim()
     .split(/\s+/);
-  if (language.toLowerCase() === "ui" && options.genui)
-    return `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
+  const kind = fenceKind(language, code, options);
+  if (kind === "genui") return `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
   const prose = proseFence(language, code);
-  return `<figure class="code-block is-streaming${prose ? " is-prose is-wrapped" : ""}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption><pre><code class="language-${esc(language)}">${esc(code)}</code></pre></figure>`;
+  const fold = options.foldCode !== false && kind === "code";
+  return `<figure class="code-block is-streaming${prose ? " is-prose is-wrapped" : ""}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption>${codeBody(language, code, esc(code), fold)}</figure>`;
 }
 
 /* Interactive views ------------------------------------------------------- */
