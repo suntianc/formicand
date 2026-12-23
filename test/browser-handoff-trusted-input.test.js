@@ -503,10 +503,24 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         assert.equal(await greeting.evaluate(() => window.greeted), true);
 
         await verifySourceRead({ execute, front, worker, context });
-        await verifyWorkingPage({ execute, tab, pageId });
-        await verifyRegions({ execute, tab, pageId });
+        // Loopback is a secure context. Exercise paging, region references and frame uploads
+        // with the APIs available to extension scripts on an ordinary HTTP intranet page.
+        const intranet = "http://intranet.test/work";
+        await context.route("http://intranet.test/**", (route) =>
+          route.fulfill({ contentType: "text/html", body: "<button>Intranet</button>" })
+        );
+        const work = await execute({ operation: "open", url: intranet });
+        assert.ok(work.ok, work.text);
+        const first = await execute({ operation: "observe", pageId: work.pageId });
+        assert.ok(first.ok, first.text);
+        assert.match(first.text, /Intranet/);
+        const httpTab = context.pages().find((page) => page.url() === intranet);
+        assert.equal(await httpTab.evaluate(() => isSecureContext), false);
+        const httpPage = { execute, tab: httpTab, pageId: work.pageId };
+        await verifyWorkingPage(httpPage);
+        await verifyRegions(httpPage);
         await verifyDirectCalls({ execute, url, context });
-        await verifyFrameActions({ execute, tab, pageId, worker, uploadPath: join(folder, "a.txt") });
+        await verifyFrameActions({ ...httpPage, worker, uploadPath: join(folder, "a.txt") });
 
         // A slow image must not hide the usable controls of the committed page.
         const preview = await execute({ operation: "open", url: url + "/preview" });

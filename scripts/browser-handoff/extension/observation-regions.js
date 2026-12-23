@@ -39,7 +39,16 @@
     /^(?:#|no\.?|index|序号|行号|状态|时间|日期|计数|进度|status|time|date|count|progress)$/iu;
   const stableText = (value) => value.replace(/\b\d+\s*\/\s*\d+\b/gu, "").trim();
 
-  globalThis.formicandRegions = ({ norm, idOf, roleOf, safe, inViewport, omitText, activeModal }) => {
+  globalThis.formicandRegions = ({
+    randomUUID,
+    norm,
+    idOf,
+    roleOf,
+    safe,
+    inViewport,
+    omitText,
+    activeModal
+  }) => {
     function collect(query, coverage, overBudget) {
       const visible = (el) => safe(el) && !omitText(el) && (query.scope !== "viewport" || inViewport(el));
       const clips = new Map();
@@ -355,7 +364,7 @@
       let index = tx.offset;
       for (; index < rows.length && regions.length < limit; index++) {
         const item = rows[index],
-          regionRef = "r_" + crypto.randomUUID();
+          regionRef = "r_" + randomUUID();
         regions.push({ ...item.summary, regionRef });
         if (tx.cost(data) > tx.maxSize) {
           regions.pop();

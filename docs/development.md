@@ -150,6 +150,8 @@ Native Messaging 协议 2 通过 `connected`、`client` 和 `browser-ready` 逐�
 
 [文档内注册表](../scripts/browser-handoff/extension/element-registry.js)按扩展端口隔离 `ordinary`、`list` 和 `detail` 三类游标。续读只传 `operation`、`pageId`、`cursor`。先验证版本，再一次性发布下一页。换批撤销旧区域引用及依赖它的详情游标。每次工作页观察替换控件 ID，输入、用户接管、文档更换和断连清空引用。区域查询和续读不注册变化通知或控件查找提示。旧端沿用普通观察格式。
 
+[工作页脚本](../scripts/browser-handoff/extension/page.js)统一为游标、控件、区域和文件上传生成 UUID。普通 HTTP 内网页面缺少 `crypto.randomUUID()` 时，用 `crypto.getRandomValues()` 生成同格式的 UUID v4。[浏览器回归](../test/browser-handoff-trusted-input.test.js)用本地拦截的 HTTP 测试域名覆盖这个分支，浏览器会把 `localhost` 和回环地址视为安全上下文。
+
 显式调用 `enable_tools` 选择 `cua` 且未指定浏览器或窗口组时，[工具组选择](../.pi/runtime/tools/capabilities.ts)会同时选择已注册的浏览器扩展组（macOS 为 `chrome`，Windows 为 `attached_browser`）。脚本可直接从 `cua.chrome.list()` 开始。此操作不打开页面，不启用原生窗口或独立浏览器。恢复既有工具选择和脚本派发都不会自行补选扩展组。
 
 `waitFor` 首次直接观察，后续按间隔检查。协商了 `observeChanges` 时，工作页没有可用控件的查询可监听一次文档变化。扩展只回传 `observation-changed` 和对应请求 ID。宿主按连接和请求 ID 核对通知，只能提前结束同页等待，下一次查询仍需通过身份、唯一性和状态检查。未协商变化通知的扩展按计时器检查，常规间隔上限 125 毫秒，长等待按调用额度延长间隔。已协商但未收到通知时，按原定时刻重查。脚本结束或取消后宿主撤销等待。工作页在首次变化、新命令、断开或短时计时器到期时移除监听。

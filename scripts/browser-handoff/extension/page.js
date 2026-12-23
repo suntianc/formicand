@@ -10,6 +10,16 @@
     "[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], " +
     "[role=radio], [role=switch], [role=textbox], [role=combobox], label";
   const blockedTypes = new Set(["password", "hidden", "image"]);
+  // On an HTTP working page the isolated world lacks randomUUID, but the
+  // receiver still expects UUIDs for pagination. Keep the same v4 format.
+  function randomUUID() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  }
   let channel, release;
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
@@ -23,6 +33,7 @@
     let brief = false;
     let elements = new Map();
     const scoped = globalThis.formicandObservation?.({
+      randomUUID,
       visible,
       sensitive,
       controlSelector,
@@ -652,7 +663,7 @@
             type: file.type
           })
       );
-      const token = "formicand-files-" + crypto.randomUUID();
+      const token = "formicand-files-" + randomUUID();
       const take = (event) => {
         const field = event.composedPath()[0];
         if (!(field instanceof view.HTMLInputElement) || field.type !== "file") return;

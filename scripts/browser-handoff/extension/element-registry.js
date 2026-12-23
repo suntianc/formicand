@@ -14,7 +14,7 @@
   const kindOf = (query) =>
     query.read === "regionList" ? "list" : query.read === "region" ? "detail" : "ordinary";
 
-  globalThis.formicandElementRegistry = () => {
+  globalThis.formicandElementRegistry = (randomUUID) => {
     const cursors = new Map();
     let batch = new Map();
     let revision = 0;
@@ -53,7 +53,7 @@
 
       const offset = previous?.offset ?? 0;
       const start = previous?.textOffset ?? 0;
-      const token = crypto.randomUUID();
+      const token = randomUUID();
       // Reserve the complete worst-case envelope before adding rows or text.
       const reserved = {
         truncated: true,

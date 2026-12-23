@@ -257,6 +257,7 @@
   }
 
   globalThis.formicandObservation = ({
+    randomUUID,
     visible,
     sensitive,
     controlSelector,
@@ -264,7 +265,7 @@
     watchFrame
   }) => {
     const ids = new WeakMap();
-    const registry = globalThis.formicandElementRegistry();
+    const registry = globalThis.formicandElementRegistry(randomUUID);
     let seq = 0,
       known = new WeakMap();
     const idOf = (node) => {
@@ -280,6 +281,7 @@
     const contents = (el) => el.ownerDocument.defaultView?.getComputedStyle(el).display === "contents";
     const safe = (el) => visible(el) && allowed(el);
     const regions = globalThis.formicandRegions?.({
+      randomUUID,
       norm,
       idOf,
       roleOf,
@@ -657,7 +659,7 @@
       ]);
       if (!tx.valid(signature, raw) || tx.offset > rows.length) return tx.expired();
       const limit = query.limit ?? 40;
-      const prefix = crypto.randomUUID();
+      const prefix = randomUUID();
       const controls = [];
       const data = {
         title: detail ? "" : document.title.slice(0, 160),
