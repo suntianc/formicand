@@ -80,6 +80,7 @@ export async function controlService(service: ManagedService, action: "start" | 
     // The system ends what it runs whether that answers or not.
     if (!(error instanceof NotAnsweringError) || manager.kind !== "service") throw error;
     if (action === "start") throw new RequestInputError(`${error.message}；运行 ${command} restart 重启它`);
+    print(`${label} 没有回应，由系统结束它，最多要一分钟。`);
     return undefined;
   });
   if (action === "start" && before) {

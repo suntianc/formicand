@@ -605,7 +605,7 @@ test("a service that does not answer is still stopped and restarted by the syste
   // One the system does not run is not touched.
   await assert.rejects(controlService(service("manual"), "restart"), /没有回应$/);
   await controlService(service("service"), "restart");
-  assert.deepEqual(calls, [undefined, "Queen 已重启。"]);
+  assert.deepEqual(calls, ["Queen 没有回应，由系统结束它，最多要一分钟。", undefined, "Queen 已重启。"]);
 });
 
 test("removing an install ends what was started from it by hand", { skip: !unix }, async (t) => {
