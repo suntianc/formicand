@@ -1,6 +1,8 @@
 import { createConversationPages, latestSavedUser } from "./conversation-pages.js";
 import { ui } from "../ui/language.js";
 import { applyMainParkEvent, mergeRuntimeEvents, streamRecordKey } from "../conversation.js";
+import { applyCatalogRecord } from "./catalog-records.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 import { createCoalescedRead } from "./coalesced-read.js";
 import { conversationTitle } from "./work-title.js";
 import { messageUploads } from "./session-files.js";
@@ -79,8 +81,12 @@ export function createSessionCatalog({
     state.online = online;
     onOnline(online);
     if (!changed) return;
-    if (online) showToast(ui("本机节点已重新连接"), { tone: "success" });
-    else showToast(ui("本机节点连接中断，正在重连…"), { tone: "danger" });
+    const name = remoteComputer()?.name;
+    if (online) showToast(name ? ui`${name} 已重新连接` : ui("本机节点已重新连接"), { tone: "success" });
+    else
+      showToast(name ? ui`${name} 连接中断，正在重连…` : ui("本机节点连接中断，正在重连…"), {
+        tone: "danger"
+      });
   }
 
   /**
@@ -222,11 +228,9 @@ export function createSessionCatalog({
     // than the page had before the session bound. A conversation link keeps its
     // choice; otherwise the stored slot is what "the last conversation" means.
     const active = initialConversationTaskId || composerSession.activeTask;
-    if (!initialConversationTaskId) {
-      state.selected = active;
-      state.composingNew = !active && composerSession.hasNewDraft;
-      state.selectedProjectId = composerSession.activeProject ?? null;
-    }
+    state.selected = active;
+    state.composingNew = !active && composerSession.hasNewDraft;
+    if (!initialConversationTaskId) state.selectedProjectId = composerSession.activeProject ?? null;
     // Binding swapped the namespace and cleared the composer. Keep the composer
     // attached to the conversation it shows (the link, or the stored slot), so
     // typing before the first catalog lands in a draft instead of vanishing and a
@@ -236,6 +240,12 @@ export function createSessionCatalog({
 
   /** Drop everything that belonged to the backend being left. */
   function resetBackendView() {
+    // The next backend answers for itself: its connection starts afresh and
+    // the questions already waiting there are not news.
+    state.online = true;
+    onOnline(true);
+    catalogQuestionsSeen = false;
+    pendingQuestionIds.clear();
     pages.reset();
     expandingTask = undefined;
     resetBackendFiles();
@@ -282,42 +292,12 @@ export function createSessionCatalog({
     if (!record || record.backendId !== boundBackendId) return;
     taskNotifications.event(record);
     const hadProjects = state.projects.length > 0;
-    if (record.scope === "task") {
-      const index = state.tasks.findIndex((task) => task.taskId === record.objectId);
-      if (record.type === "task.deleted") {
-        if (index >= 0) state.tasks.splice(index, 1);
-        if (state.selected === record.objectId) {
-          beginNewConversation(state.selectedProjectId);
-        }
-      } else {
-        const task = record.payload;
-        if (!task || typeof task.taskId !== "string") return;
-        // The payload is the whole catalog entry, and a flag that turned off is
-        // left out of it, so it replaces the old entry instead of merging over it.
-        if (index >= 0) state.tasks[index] = task;
-        else state.tasks.unshift(task);
-        if (state.selected === task.taskId) acceptCatalogMetadata(task);
-      }
-    } else if (record.scope === "project" && record.type === "project.deleted") {
-      // Archived or deleted elsewhere; its conversations leave with their own events.
-      const index = state.projects.findIndex((entry) => entry.projectId === record.objectId);
-      if (index < 0) return;
-      state.projects.splice(index, 1);
-      if (state.selectedProjectId === record.objectId) state.selectedProjectId = null;
-    } else if (record.scope === "project" && record.type === "project.changed") {
-      const project = record.payload;
-      if (!project || typeof project.projectId !== "string") return;
-      const index = state.projects.findIndex((entry) => entry.projectId === project.projectId);
-      if (index >= 0) state.projects[index] = { ...state.projects[index], ...project };
-      else state.projects.push({ ...project, tasks: [] });
-    } else {
-      return;
-    }
-    for (const project of state.projects) {
-      const members = new Set(project.tasks?.map((entry) => entry.taskId));
-      project.tasks = state.tasks.filter(
-        (task) => task.projectId === project.projectId || members.has(task.taskId)
-      );
+    if (!applyCatalogRecord(state, record)) return;
+    if (record.type === "project.deleted" && state.selectedProjectId === record.objectId)
+      state.selectedProjectId = null;
+    if (state.selected && record.scope === "task" && state.selected === record.objectId) {
+      if (record.type === "task.deleted") beginNewConversation(state.selectedProjectId);
+      else acceptCatalogMetadata(record.payload);
     }
     announcePendingQuestions();
     renderConversationList();
@@ -469,6 +449,10 @@ export function createSessionCatalog({
       }
     },
     loadDetail,
+    /** The next backend to bind opens on this conversation instead of the last one used there. */
+    openOn(taskId) {
+      initialConversationTaskId = taskId;
+    },
     adoptBackendIdentity,
     resetBackendView,
     adoptCatalogSnapshot,

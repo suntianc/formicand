@@ -100,7 +100,8 @@ function picture(file, queen) {
   if (!file.uploadId) return fileSymbol(file);
   return `<img class="attachment-chip-icon" data-upload-src="${esc(file.uploadId)}" ${/\.(heic|heif|avif)$/i.test(file.name) ? "data-convert" : ""} alt="" draggable="false" />`;
 }
-function cardAction(file, queen) {
+/** What a card opens: a preview, or a download for an archive. */
+export function cardAction(file, queen) {
   const path = queen ? file.path : file.uploadId;
   if (!path) return { tag: "span", attrs: "", action: "" };
   if (attachmentType(file).kind === "archive") {

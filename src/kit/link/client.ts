@@ -1,7 +1,7 @@
 import type { KeyObject } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { OutgoingHttpHeaders } from "node:http";
-import type { Duplex } from "node:stream";
+import type { Duplex, Readable } from "node:stream";
 import { NODE_API } from "./api.js";
 import { linkExchange, type LinkResponse } from "./http.js";
 import { dialLink, LinkError, type Control, type Hello, type Link } from "./link.js";
@@ -136,7 +136,8 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
     method?: string;
     path: string;
     headers?: OutgoingHttpHeaders;
-    body?: Buffer;
+    body?: Buffer | Readable;
+    signal?: AbortSignal;
   }): Promise<LinkResponse> {
     return linkExchange(await this.connect(), options);
   }

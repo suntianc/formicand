@@ -43,6 +43,7 @@ const FIELD_LABEL = {
 export function createAgentSettings({
   panel,
   api,
+  identity = () => "",
   projects = () => [],
   onSection,
   showToast = () => {},
@@ -67,6 +68,7 @@ export function createAgentSettings({
     saving: false
   };
   let requestSeq = 0;
+  let backend = identity();
 
   const target = () =>
     view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "global" };
@@ -124,7 +126,20 @@ export function createAgentSettings({
 
   /* ---------------------------------------------------------------- data */
 
+  /** On another computer nothing chosen or typed on the last one applies, and no dialog asks about it. */
+  function follow() {
+    const now = identity();
+    if (!now || now === backend) return;
+    backend = now;
+    confirmModal.close();
+    Object.assign(view, { scope: "global", projectId: "", query: "", page: 1, selected: "" });
+    Object.assign(view, { data: { agents: [] }, options: undefined, models: [] });
+    Object.assign(view, { draft: undefined, pending: undefined });
+    $("[data-agent-search]").value = "";
+  }
+
   async function load() {
+    follow();
     const seq = ++requestSeq;
     if (view.scope === "project" && !view.projectId) {
       view.data = { agents: [] };
@@ -740,6 +755,7 @@ export function createAgentSettings({
     refresh: load,
     /** Open a definition Main proposed, to finish it here instead of in the conversation. */
     openProposal(proposal) {
+      follow();
       showCatalog(true);
       view.scope = proposal.scope;
       if (proposal.scope === "project") {

@@ -45,7 +45,14 @@ const skillMark = (skill, size = "") =>
 const detailAction = (action, glyph, label, danger = false) =>
   `<button class="settings-icon-button detail-action${danger ? " is-danger" : ""}" type="button" data-skill-action="${action}" aria-label="${esc(label)}" title="${esc(label)}">${icon(glyph)}</button>`;
 
-export function createSkillSettings({ panel, api, projects = () => [], onSection, showToast = () => {} }) {
+export function createSkillSettings({
+  panel,
+  api,
+  identity = () => "",
+  projects = () => [],
+  onSection,
+  showToast = () => {}
+}) {
   const view = {
     scope: "global",
     projectId: "",
@@ -59,6 +66,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     data: { skills: [] }
   };
   let requestSeq = 0;
+  let backend = identity();
 
   const target = () =>
     view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "global" };
@@ -107,7 +115,20 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
 
   /* ---------------------------------------------------------------- data */
 
+  /** On another computer nothing chosen or typed on the last one applies, and no dialog asks about it. */
+  function follow() {
+    const now = identity();
+    if (!now || now === backend) return;
+    backend = now;
+    addModal.close();
+    confirmModal.close();
+    Object.assign(view, { scope: "global", projectId: "", filter: "all", query: "", page: 1 });
+    Object.assign(view, { showRemoved: false, selected: "", data: { skills: [] } });
+    $("[data-skill-search]").value = "";
+  }
+
   async function load({ switching = false } = {}) {
+    follow();
     const seq = ++requestSeq;
     if (view.scope === "project" && !view.projectId) {
       view.loading = false;
@@ -406,7 +427,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
         </div>
         <div class="skill-add-field" data-skill-kind-panel="folder" hidden>
           <label for="skill-folder">文件夹路径</label><small>可以是一个技能，或装着多个技能的文件夹</small>
-          <div class="skill-add-input"><input id="skill-folder" data-skill-folder placeholder="/path/to/skills" autocomplete="off" spellcheck="false"><button class="app-button is-secondary" type="button" data-skill-choose>选择…</button></div>
+          <div class="skill-add-input"><input id="skill-folder" data-skill-folder placeholder="/path/to/skills" autocomplete="off" spellcheck="false"><button class="app-button is-secondary" type="button" data-local-only data-skill-choose>选择…</button></div>
         </div>
         <div class="skill-add-field" data-skill-kind-panel="archive" hidden>
           <label for="skill-archive">zip 文件</label><small></small>

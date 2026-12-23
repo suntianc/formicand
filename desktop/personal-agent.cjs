@@ -3,26 +3,41 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { Readable } = require("node:stream");
+const { setTimeout: delay } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
 
 /** Requests from the main window under this path go to the paired personal Agent. */
 const PERSONAL_AGENT_PREFIX = "/personal-agent";
 const MAX_BODY = 32 * 1024 * 1024;
-const REQUEST_HEADERS = ["accept", "content-type", "last-event-id"];
-const RESPONSE_HEADERS = ["content-type", "cache-control"];
+const REQUEST_HEADERS = [
+  "accept",
+  "content-type",
+  "last-event-id",
+  "range",
+  "x-formicand-history",
+  "x-formicand-detail-revision",
+  "x-formicand-read-only"
+];
+const RESPONSE_HEADERS = ["content-type", "cache-control", "content-disposition", "content-range", "etag"];
 const MAX_CODE = 4096;
 /** How long the Agent on this machine has to say it runs, before the pairing dialog opens. */
 const LOCAL_STATUS_MS = 1000;
 /** Adding this device may first wait for the owner to let the Agent read its key from the keychain. */
 const LOCAL_JOIN_MS = 60_000;
 
+/** How long unpairing waits for the Agent to hear it before the rest is left to the background. */
+const LEAVE_MS = 3000;
+/** How soon an Agent that has not heard it is tried again; each failure doubles the wait. */
+const LEAVE_RETRY_MS = 1000;
+const MAX_LEAVE_RETRY_MS = 60_000;
+
 const UNUSABLE = "personal_agent_record_unusable";
 /** A record or key that cannot be used again; `reset` sets it aside so the device can pair afresh. */
 const unusable = (message) =>
   Object.assign(new Error(`${message}，请重置这台设备的配对后重新配对`), { code: UNUSABLE });
 
-function json(status, error) {
-  return new Response(JSON.stringify({ error }), {
+function json(status, error, code) {
+  return new Response(JSON.stringify({ error, code }), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" }
   });
@@ -36,19 +51,23 @@ function validRecord(value) {
     !(text(value.device.publicKey) && text(value.device.fingerprint) && text(value.device.ciphertext))
   )
     return false;
-  if (value.agent === undefined) return true;
-  const { agent } = value;
-  return (
+  const { agent, leaving = [] } = value;
+  const validAgent = (agent) =>
     value.device !== undefined &&
-    text(agent.publicKey) &&
+    text(agent?.publicKey) &&
     text(agent.fingerprint) &&
     (agent.host === null || text(agent.host)) &&
     Number.isInteger(agent.port) &&
     agent.port > 0 &&
     agent.port < 65536 &&
-    text(agent.pairedAt)
-  );
+    text(agent.pairedAt);
+  return (agent === undefined || validAgent(agent)) && Array.isArray(leaving) && leaving.every(validAgent);
 }
+
+/** A pairing record in which these are the Agents still to be told that this device left. */
+const withLeaving = ({ leaving: _leaving, ...record }, leaving) =>
+  leaving.length ? { ...record, leaving } : record;
+const without = (agents = [], { publicKey }) => agents.filter((agent) => agent.publicKey !== publicKey);
 
 /**
  * The desktop's side of a personal Agent: this device's key, kept encrypted by
@@ -93,6 +112,9 @@ function createPersonalAgentHost({
   let pairing;
   /** Why the Agent last ended the link itself, as when it removed this device. */
   let closedReason;
+  /** The Agents being told that this device left, by public key. */
+  const goodbyes = new Map();
+  let closed = false;
 
   async function read() {
     let raw;
@@ -254,14 +276,116 @@ function createPersonalAgentHost({
     ...(node ? { serve: node.serve } : {})
   });
 
+  const addressOf = (agent, k) => ({
+    host: agent.host ?? k.LOOPBACK,
+    port: agent.port,
+    agentKey: Buffer.from(agent.publicKey, "base64url")
+  });
+
+  /** Ask an Agent to remove this device; whether it is gone there. Fails when the Agent cannot be reached. */
+  async function removedBy(agent, { privateKey, fingerprint }, signal) {
+    const k = await kit();
+    // It only takes its leave, so it answers nothing the Agent may ask.
+    const leaving = new k.AgentClient(addressOf(agent, k), privateKey, { name: k.deviceName(hostname()) });
+    const stopped = new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    try {
+      signal.throwIfAborted();
+      await Promise.race([leaving.connect(), stopped]);
+      // Once asked, its answer is waited for: a pairing made after this must not be undone by it.
+      const response = await leaving.exchange({
+        method: "DELETE",
+        path: `/devices/${encodeURIComponent(fingerprint)}`,
+        signal: AbortSignal.timeout(LEAVE_MS)
+      });
+      response.body.resume();
+      return response.status < 300 || response.status === 404;
+    } catch (error) {
+      // An Agent that speaks the same version turns away only a device it does not know.
+      if (error instanceof k.LinkRefusedError && error.version === k.LINK_VERSION) return true;
+      throw error;
+    } finally {
+      leaving.close();
+    }
+  }
+
+  /**
+   * Tell an Agent that this device left, again and again until it has heard and
+   * that is written down. `tried` hears how each try went. Only a record or key
+   * that can no longer be used ends it, as this device cannot prove itself then.
+   */
+  async function tell(agent, signal, tried) {
+    for (let wait = LEAVE_RETRY_MS; !signal.aborted; wait = Math.min(wait * 2, MAX_LEAVE_RETRY_MS)) {
+      try {
+        const key = await serial(ensureDevice);
+        // eslint-disable-next-line no-restricted-syntax -- an Agent that is off now is asked again below, until it answers
+        if (await removedBy(agent, key, signal).catch(() => false)) {
+          await serial(async () => {
+            const record = await read();
+            await write(withLeaving(record, without(record.leaving, agent)));
+          });
+          tried(true);
+          return;
+        }
+      } catch (error) {
+        if (error.code === UNUSABLE) throw error;
+        // The key store may still be locked, or the disk full.
+        console.warn("还没能告诉 Queen 这台设备已取消配对，稍后再试", error.message);
+      }
+      tried(false);
+      // eslint-disable-next-line no-restricted-syntax -- the wait only fails when it is cut short, which ends the loop
+      await delay(wait, undefined, { signal, ref: false }).catch(() => {});
+    }
+  }
+
+  /** Have an Agent told in the background; settles with whether it heard at the first try. */
+  function sayGoodbye(agent) {
+    const under = goodbyes.get(agent.publicKey);
+    if (under) return under.first;
+    const controller = new AbortController();
+    const { promise: first, resolve: tried } = Promise.withResolvers();
+    const goodbye = { first, stop: () => controller.abort() };
+    goodbyes.set(agent.publicKey, goodbye);
+    goodbye.over = tell(agent, controller.signal, tried)
+      .catch((error) => console.warn("没法告诉 Queen 这台设备已取消配对", error.message))
+      .finally(() => {
+        tried(false);
+        goodbyes.delete(agent.publicKey);
+      });
+    return first;
+  }
+
+  /** Until this device has paired: it may be with an Agent it was leaving, which must not hear that now. */
+  async function holdGoodbyes() {
+    const held = [...goodbyes.values()];
+    for (const goodbye of held) goodbye.stop();
+    await Promise.all(held.map(({ over }) => over));
+  }
+
+  /** Tell every Agent that has not heard yet, as after a start or a pairing. */
+  async function sayGoodbyes() {
+    try {
+      const { agent, leaving = [] } = await serial(read);
+      // A pairing under way may be with one of them; this is called again when it is over.
+      if (closed || pairing) return;
+      // An older version may have paired with one of them again.
+      for (const left of agent ? without(leaving, agent) : leaving) void sayGoodbye(left);
+    } catch (error) {
+      console.warn("没能读取要告诉的 Queen", error.message);
+    }
+  }
+
   /** Keep a newly paired Agent, unless forgetting or resetting came in meanwhile. */
   async function keep(next, agent, controller) {
     try {
       await serial(async () => {
         // Forgetting or resetting while the owner answered wins over the answer.
         controller.signal.throwIfAborted();
-        const record = await read();
-        await write({ ...record, agent });
+        const { agent: before, ...record } = await read();
+        // The one paired with until now has this device on its list as well.
+        const left = without([...(record.leaving ?? []), ...(before ? [before] : [])], agent);
+        await write(withLeaving({ ...record, agent }, left));
       });
     } catch (error) {
       next.close();
@@ -292,12 +416,7 @@ function createPersonalAgentHost({
     const { privateKey } = await serial(ensureDevice);
     const introduced = await self();
     if (!client) {
-      const address = {
-        host: record.agent.host ?? k.LOOPBACK,
-        port: record.agent.port,
-        agentKey: Buffer.from(record.agent.publicKey, "base64url")
-      };
-      attach(new k.AgentClient(address, privateKey, introduced), record.agent);
+      attach(new k.AgentClient(addressOf(record.agent, k), privateKey, introduced), record.agent);
     }
     return client;
   }
@@ -305,6 +424,7 @@ function createPersonalAgentHost({
   return {
     /** Connect to the paired Agent, if any, and stay connected so it can reach this computer. */
     async start() {
+      await sayGoodbyes();
       await current();
     },
 
@@ -377,6 +497,7 @@ function createPersonalAgentHost({
         const k = await kit();
         const code = k.parsePairingCode(text);
         const { privateKey } = await serial(ensureDevice);
+        await holdGoodbyes();
         const next = await k.pairDevice({
           code,
           deviceKey: privateKey,
@@ -395,6 +516,7 @@ function createPersonalAgentHost({
         return await keep(next, agent, controller);
       } finally {
         if (pairing === controller) pairing = undefined;
+        void sayGoodbyes();
       }
     },
 
@@ -420,6 +542,7 @@ function createPersonalAgentHost({
         const k = await kit();
         const { privateKey } = await serial(ensureDevice);
         const introduced = await self();
+        await holdGoodbyes();
         const answer = await localRequest(
           "/devices",
           AbortSignal.any([controller.signal, AbortSignal.timeout(LOCAL_JOIN_MS)]),
@@ -464,6 +587,7 @@ function createPersonalAgentHost({
         return await keep(next, agent, controller);
       } finally {
         if (pairing === controller) pairing = undefined;
+        void sayGoodbyes();
       }
     },
 
@@ -472,34 +596,22 @@ function createPersonalAgentHost({
     },
 
     /**
-     * Forget the paired Agent. The Agent is asked to remove this device first;
-     * `removed` is false when it could not be reached, and the owner removes the
-     * device there.
+     * Forget the paired Agent, which is asked to remove this device as well.
+     * `removed` is false when it has not heard yet, as when it is off; it is
+     * told as soon as it can be reached, also after a restart.
      */
     async forget() {
       pairing?.abort();
-      const record = await serial(read);
-      if (!record.agent) return { removed: true };
-      let removed = false;
-      try {
-        const reached = await current();
-        const response = await reached.exchange({
-          method: "DELETE",
-          path: `/devices/${encodeURIComponent(record.device.fingerprint)}`
-        });
-        response.body.resume();
-        removed = response.status < 300 || response.status === 404;
-        // eslint-disable-next-line no-restricted-syntax -- an Agent that cannot be reached is reported as removed: false, and the owner removes the device on the Agent
-      } catch {
-        removed = false;
-      }
+      const left = await serial(async () => {
+        const { agent, ...record } = await read();
+        if (agent) await write(withLeaving(record, [...without(record.leaving, agent), agent]));
+        return agent;
+      });
       client?.close();
       client = undefined;
       closedReason = undefined;
-      await serial(async () => {
-        const { agent: _agent, ...rest } = await read();
-        await write(rest);
-      });
+      if (!left) return { removed: true };
+      const removed = await Promise.race([sayGoodbye(left), delay(LEAVE_MS, false, { ref: false })]);
       return { removed };
     },
 
@@ -510,6 +622,7 @@ function createPersonalAgentHost({
      */
     async reset() {
       pairing?.abort();
+      await holdGoodbyes();
       client?.close();
       client = undefined;
       closedReason = undefined;
@@ -551,9 +664,16 @@ function createPersonalAgentHost({
       }
       let response;
       try {
-        response = await reached.exchange({ method: request.method, path: target, headers, body });
+        response = await reached.exchange({
+          method: request.method,
+          path: target,
+          headers,
+          body,
+          signal: request.signal
+        });
       } catch (error) {
-        return json(502, `连不上 personal Agent：${error.message}`);
+        // It went out and no answer came: whoever asked cannot tell whether it was carried out.
+        return json(502, `连不上 personal Agent：${error.message}`, "computer_unreachable");
       }
       // The answer shares the window's origin, so it is never a document that could run.
       const answer = new Headers({
@@ -576,7 +696,9 @@ function createPersonalAgentHost({
     },
 
     close() {
+      closed = true;
       pairing?.abort();
+      for (const goodbye of goodbyes.values()) goodbye.stop();
       client?.close();
       client = undefined;
       node?.close();

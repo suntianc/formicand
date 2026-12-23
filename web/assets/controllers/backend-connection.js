@@ -1,5 +1,6 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 import { createSettingsModal } from "./settings-modal.js";
 
 /**
@@ -13,6 +14,7 @@ import { createSettingsModal } from "./settings-modal.js";
 export function createBackendConnection({ management, settingsHost, showToast, onReady }) {
   const row = document.createElement("div");
   row.className = "settings-row";
+  row.dataset.localOnly = "";
   row.innerHTML = ui`<span class="settings-row-label">后端</span><span class="settings-row-state" data-backend-status>正在连接…</span><button type="button" class="app-button is-secondary" data-backend-open aria-label="切换后端">切换${icon("chevron-right")}</button>`;
   document.querySelector("#settings-local-data").prepend(row);
 
@@ -59,6 +61,9 @@ export function createBackendConnection({ management, settingsHost, showToast, o
     return state.error?.message || ui("无法连接");
   };
 
+  /** Another computer is reached through Queen: there is nothing to set up here, only to try again. */
+  const remote = () => Boolean(remoteComputer());
+
   function renderBanner() {
     if (current.status === "connected" || current.status === "connecting" || current.status === "idle") {
       if (offline) {
@@ -74,11 +79,12 @@ export function createBackendConnection({ management, settingsHost, showToast, o
     // An ended session or an incompatible backend is the actionable reason the
     // connection is unavailable; do not replace it with the generic notice.
     const unauthorized = current.status === "unauthorized";
-    bannerMessage.textContent = unauthorized
-      ? ui("本地会话已失效，未发送草稿已保留")
-      : current.error?.message || ui("后端连接不可用");
-    bannerAction.textContent = unauthorized ? ui("重新授权") : ui("连接设置");
-    bannerAction.dataset.backendBannerAction = unauthorized ? "authorize" : "settings";
+    bannerMessage.textContent =
+      unauthorized && !remote()
+        ? ui("本地会话已失效，未发送草稿已保留")
+        : current.error?.message || ui("后端连接不可用");
+    bannerAction.textContent = remote() ? ui("重试") : unauthorized ? ui("重新授权") : ui("连接设置");
+    bannerAction.dataset.backendBannerAction = remote() || unauthorized ? "authorize" : "settings";
     bannerAction.hidden = false;
     banner.hidden = false;
   }
@@ -104,7 +110,7 @@ export function createBackendConnection({ management, settingsHost, showToast, o
       render();
       if (next.status === "connected") {
         dialog.close();
-        showToast(ui`已连接 ${host(next.baseUrl)}`);
+        showToast(ui`已连接 ${remoteComputer()?.name ?? host(next.baseUrl)}`);
         await onReady(next);
       }
       return next;

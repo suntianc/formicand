@@ -364,11 +364,11 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   notify: (notice) => ipcRenderer.invoke("formicand:notify", notice),
   // The count of sessions with results not yet seen, for the app icon.
   setAttention: (value) => ipcRenderer.invoke("formicand:attention", value),
-  // A clicked system notification names the conversation to open.
+  // A clicked system notification names the conversation to open, and the computer it is on when that is another one.
   onOpenTask: (handler) => {
     if (typeof handler !== "function") return () => {};
-    const listener = (_event, taskId) => {
-      if (typeof taskId === "string") handler(taskId);
+    const listener = (_event, taskId, computer) => {
+      if (typeof taskId === "string") handler(taskId, computer);
     };
     ipcRenderer.on("formicand:open-task", listener);
     return () => ipcRenderer.removeListener("formicand:open-task", listener);
@@ -376,8 +376,8 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   // A clicked notice about a finished clone names the project to open.
   onOpenProject: (handler) => {
     if (typeof handler !== "function") return () => {};
-    const listener = (_event, projectId) => {
-      if (typeof projectId === "string") handler(projectId);
+    const listener = (_event, projectId, computer) => {
+      if (typeof projectId === "string") handler(projectId, computer);
     };
     ipcRenderer.on("formicand:open-project", listener);
     return () => ipcRenderer.removeListener("formicand:open-project", listener);

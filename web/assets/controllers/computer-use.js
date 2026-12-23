@@ -8,6 +8,8 @@ export function installComputerUse(native) {
   section.className = "computer-setting";
   section.hidden = true;
   section.setAttribute("aria-label", ui("窗口访问"));
+  // The permissions are asked of the system this window runs on.
+  section.dataset.localOnly = "";
   section.innerHTML = ui`<summary class="profile-setting"><span class="settings-row-copy"><span class="settings-row-icon">${icon("layout")}</span><span><strong>窗口访问</strong><small data-computer-state role="status"></small></span></span><span class="app-button is-secondary settings-row-action">设置${icon("chevron-right")}</span></summary><div class="computer-setting-content">
     <div class="computer-permission-actions">
       <button class="app-button is-secondary" type="button" data-computer-permission="screenRecording">开启屏幕录制</button>

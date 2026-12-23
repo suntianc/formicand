@@ -148,8 +148,32 @@ export function createObserveData({ local, now = () => new Date() }) {
     });
   }
 
+  function createEntry() {
+    return {
+      origin: local.origin,
+      name: local.name,
+      role: local.role ?? "internal",
+      local: true,
+      status: "connecting",
+      lastSeen: undefined,
+      error: "",
+      snapshot: undefined,
+      requirements: new Map(),
+      requirementsLoaded: false,
+      requirementsSignature: "",
+      disposed: false
+    };
+  }
+
   function adoptLocal() {
     if (!entry) return;
+    if (entry.origin !== local.origin) {
+      // The page works in another computer now; nothing read from the last one belongs to it.
+      entry.disposed = true;
+      entry = createEntry();
+      filter = { nodeOrigin: "", projectId: "" };
+      notify();
+    }
     const status = local.status();
     if (status !== "online") {
       if (status !== entry.status) setStatus(entry, status);
@@ -197,20 +221,7 @@ export function createObserveData({ local, now = () => new Date() }) {
 
   function start() {
     if (!entry) {
-      entry = {
-        origin: local.origin,
-        name: local.name,
-        role: local.role ?? "internal",
-        local: true,
-        status: "connecting",
-        lastSeen: undefined,
-        error: "",
-        snapshot: undefined,
-        requirements: new Map(),
-        requirementsLoaded: false,
-        requirementsSignature: "",
-        disposed: false
-      };
+      entry = createEntry();
       adoptLocal();
     }
     notify();

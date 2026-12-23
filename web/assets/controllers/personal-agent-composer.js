@@ -15,7 +15,16 @@ import { presetFor } from "./personal-agent-model.js";
  * Formicand's picker: the effort rail first, the provider's models a page
  * further. Each shows only when the Agent offers it.
  */
-export function createPersonalAgentComposer({ form, input, pane, client, isBusy, onChange, showToast }) {
+export function createPersonalAgentComposer({
+  form,
+  input,
+  pane,
+  side,
+  client,
+  isBusy,
+  onChange,
+  showToast
+}) {
   form
     .querySelector(".composer-left")
     .insertAdjacentHTML(
@@ -54,6 +63,7 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
     form,
     input,
     pane,
+    side,
     client,
     strip,
     attach,

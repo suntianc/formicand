@@ -2,7 +2,7 @@
    corner, its entry points in one pill and settings in another. The rail is
    the sidebar's own markup with the wrappers taken out of the layout, so each
    entry keeps its behaviour; hovering 置顶, 项目 or 观测 opens that list beside
-   the rail, and 更多 reorders and pins the entries (sidebar-rail.js). The rail
+   the rail (with several computers 项目 leads to them instead, computers.css), and 更多 reorders and pins the entries (sidebar-rail.js). The rail
    takes its place as the collapse starts, while the main panel widens under it.
    In 观测 the rail carries that entry's views, and its scope opens beside 范围. */
 
@@ -31,7 +31,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     width: 46px;
     min-width: 46px;
     height: auto;
-    margin: calc(16px + var(--rail-offset, 0px)) 0 0 28px;
+    margin: calc(16px + var(--rail-offset)) 0 0 28px;
     padding: 6px 4px;
     overflow: visible;
     visibility: visible;
@@ -367,8 +367,11 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     :is(
       #rail-pinned:is(:hover, :focus-visible) + #pinned-section:not([hidden]),
       #pinned-section:not([hidden]):is(:hover, :focus-within, :has(.has-menu)),
-      #rail-projects:is(:hover, :focus-visible) + .sidebar-projects,
-      .sidebar-projects:is(:hover, :focus-within, :has(.has-menu)),
+      .conversation-sidebar:not([data-computers])
+        #rail-projects:is(:hover, :focus-visible)
+        + .sidebar-projects,
+      .conversation-sidebar:not([data-computers])
+        .sidebar-projects:is(:hover, :focus-within, :has(.has-menu)),
       #rail-scope:is(:hover, :focus-visible) + .observe-group,
       .observe-group:is(:hover, :focus-within)
     ) {
@@ -383,7 +386,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     inset: -4px -22px -4px 100%;
     content: "";
   }
-  html[data-theme] body.sidebar-collapsed .sidebar-projects .project-list {
+  html[data-theme] body.sidebar-collapsed :is(.sidebar-projects, .rail-computer-list) .project-list {
     padding-bottom: 0;
   }
 

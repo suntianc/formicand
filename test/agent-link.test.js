@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -540,7 +540,7 @@ test("a refused device is dropped even if it never closes its side", async () =>
   }
 });
 
-test("a stream that piles up unread data drops the link", async () => {
+test("a side without flow control that piles up unread data drops the link", async () => {
   let serverLink;
   const agent = await agentSide(
     () => ({ v: 1, state: "ready", version: "t" }),
@@ -556,7 +556,7 @@ test("a stream that piles up unread data drops the link", async () => {
       port: agent.port,
       agentKey: agent.key.raw,
       deviceKey: keyPair().privateKey,
-      hello: { name: "x" }
+      hello: { name: "x", flow: false }
     });
     await waitFor(() => serverLink);
     const closed = nextEvent(serverLink, "close");
@@ -598,6 +598,30 @@ test("device records written at once keep the latest change", async () => {
       again.list().map((device) => device.name),
       ["A"]
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a device whose removal could not be written down is still there to be removed", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  try {
+    await mkdir(home);
+    const devices = new Devices(home);
+    await devices.open();
+    const { id } = await devices.add(keyPair().raw, "A");
+    await rm(home, { recursive: true });
+    await assert.rejects(devices.remove(id), { code: "ENOENT" });
+    assert.deepEqual(
+      devices.list().map((device) => device.id),
+      [id]
+    );
+    await mkdir(home);
+    assert.equal(await devices.remove(id), true);
+    const again = new Devices(home);
+    await again.open();
+    assert.deepEqual(again.list(), []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

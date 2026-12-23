@@ -203,6 +203,11 @@ test("desktop suppresses repeated or foreign completion notices across window re
   // The shown notice keeps what a click needs to open its conversation.
   assert.equal(shown[1].taskId, "task-one");
   assert.equal(shown[1].backendId, "backend-b");
+  // Another computer the page works in is named by its fingerprint; its backend is not this window's.
+  const elsewhere = { ...notice, backendId: "backend-c", computer: "bbbb-0000-0000-0002" };
+  assert.equal(notices.notify(elsewhere), true);
+  assert.equal(shown[2].computer, "bbbb-0000-0000-0002");
+  assert.equal(notices.notify({ ...elsewhere, computer: "office", completionId: "run-two" }), false);
   selected = "backend-a";
   assert.equal(notices.notify(notice), false);
   // A finished clone names its project; a failed one names nothing to open.

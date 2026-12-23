@@ -4,6 +4,7 @@ import { createFileUpload } from "./file-upload.js";
 import { installAttachmentPreview } from "./attachment-preview.js";
 import { createDraftCards } from "./attachment-drafts.js";
 import { createAttachmentPicker } from "./attachment-picker.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 
 export function createComposerAttachments({
   $,
@@ -80,6 +81,7 @@ export function createComposerAttachments({
     input: fileInput,
     count: () => state.attachments.length + pending.length + waiting.length,
     canReference: () => Boolean(desktop?.referenceAttachment && getBackendId()),
+    host: () => remoteComputer()?.name ?? "",
     add: addFiles,
     changed: (items) => {
       waiting = items;
