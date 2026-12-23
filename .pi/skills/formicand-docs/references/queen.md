@@ -32,7 +32,7 @@ Queen 是独立于项目的常驻个人助手。想在多台电脑继续同一�
 ### 从另一台电脑接入
 
 1. 两台电脑都连接到同一个 Tailscale 网络。先确认 Queen 所在电脑已在线，再生成配对码。
-2. 在 Queen 所在电脑打开配对窗口，点「复制」。有命令行的机器也可运行 `formicand-agent pair`，保持终端打开等待确认。配对码 5 分钟内有效，只能成功使用一次，重新生成会使旧码失效。
+2. 在 Queen 所在电脑打开配对窗口，点「复制」。有命令行的机器也可运行 `queen pair`，保持终端打开等待确认。配对码 5 分钟内有效，只能成功使用一次，重新生成会使旧码失效。
 3. 在客户端点「接入 Queen」。若先看到本机实例，点**「用配对码接入其他电脑」**。粘贴完整配对码并点「发起配对」。只把配对码粘到配对窗口，不要发到聊天里。
 4. 核对指纹时，先比对**主机**，再比对**接入设备**。客户端的「主机指纹」应与 Queen 配对码旁的「指纹」相同。客户端的「本机设备指纹」应与 Queen 收到请求时显示的「设备指纹」相同。两组分别核对，不要求主机和设备用同一个指纹。
 5. 信息一致且是自己发起的请求，在 Queen 一端 2 分钟内点「允许配对」或在终端确认。客户端显示“已接入”后点「打开主会话」。
@@ -94,24 +94,34 @@ Queen 是独立于项目的常驻个人助手。想在多台电脑继续同一�
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-安装后运行 `formicand-agent status`。没有 systemd 用户服务时手动运行 `formicand-agent serve`，保持该进程运行。手动方式不支持自动静默更新，升级需重跑安装脚本。
+装好后脚本接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。没有 systemd 用户服务时手动运行 `queen serve`，保持该进程运行。手动方式不支持自动静默更新，升级需重跑安装脚本。
 
-以下命令在已安装 CLI 的 Queen 主机执行。首次通过命令行配模型时把示例地址、模型 ID 和接口格式换成服务商给出的值，密钥在隐藏输入提示中填写。已设置的参数可省略。
+0.1.0 及更早的版本命令叫 `formicand-agent`，只有 `model set`、`model show`、`pair`、`devices`、`chat`、`status`、`serve`、`update` 和 `uninstall`。升级后旧名字仍可用。
+
+以下命令在 Queen 主机执行，改完后正在运行的 Queen 直接用上。不带参数会一步步问，写脚本时用带参数的写法。密钥只在隐藏输入提示中填写或从管道读入，不能写在命令参数里。
 
 ```sh
-formicand-agent model set --base-url https://api.example.com/v1 --model MODEL_ID --api openai-completions
-formicand-agent model show
-formicand-agent pair
+queen model
+queen model set --base-url https://api.example.com/v1 --model MODEL_ID --api openai-completions
+queen pair
 ```
 
-| 目的                         | 命令                                                                  |
-| ---------------------------- | --------------------------------------------------------------------- |
-| 非交互输入时继续等待配对请求 | `formicand-agent pair --wait`                                         |
-| 列出设备及指纹               | `formicand-agent devices`                                             |
-| 立即撤销指定设备             | `formicand-agent devices remove <指纹>`                               |
-| 在终端对话                   | `formicand-agent chat`，可附一条消息                                  |
-| 检查或立即更新               | `formicand-agent update check` 或 `formicand-agent update`            |
-| 开关自动更新                 | `formicand-agent update auto on` 或 `formicand-agent update auto off` |
-| Linux 卸载并保留数据目录     | `formicand-agent uninstall`                                           |
+| 目的                         | 命令                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| 从头配置，或重新走一遍       | `queen setup`                                                              |
+| 查看或试连模型，改推理强度   | `queen model show`、`queen model test`、`queen model thinking <强度>`      |
+| 选用搜索服务、填 Key         | `queen search`，或 `queen search enable <服务>`、`queen search key <服务>` |
+| 修改个性化说明               | `queen profile edit`，或 `queen profile set --file <文件>`                 |
+| 查看、修改、删除记忆         | `queen memory`、`queen memory show <名称>`、`edit`、`remove`               |
+| 列出全部设置                 | `queen config`                                                             |
+| 检查哪里没配好               | `queen doctor`                                                             |
+| 非交互输入时继续等待配对请求 | `queen pair --wait`                                                        |
+| 列出设备及指纹               | `queen devices`                                                            |
+| 立即撤销指定设备             | `queen devices remove <指纹>`                                              |
+| 在终端对话                   | `queen chat`，可附一条消息                                                 |
+| 启停后台服务、看日志         | `queen start`、`queen stop`、`queen restart`、`queen logs -f`              |
+| 检查或立即更新               | `queen update check` 或 `queen update`                                     |
+| 开关自动更新                 | `queen update auto on` 或 `queen update auto off`                          |
+| Linux 卸载并保留数据目录     | `queen uninstall`                                                          |
 
 Queen 的默认数据目录是运行它的电脑上的 `~/.formicand-agent/`。排障无需删除该目录。

@@ -129,7 +129,7 @@ Queen 是你的常驻个人助手。让它在一台常开的电脑上运行，�
 
 ### 从另一台电脑接入
 
-让两台电脑加入同一个 Tailscale 网络。在运行 Queen 的主机上打开配对窗口，或运行 `formicand-agent pair`。在另一台电脑上点「接入 Queen」，选择「用配对码接入其他电脑」，粘贴完整配对码并发起配对。分别比对两端显示的主机指纹和设备指纹，再到主机上确认。
+让两台电脑加入同一个 Tailscale 网络。在运行 Queen 的主机上打开配对窗口，或运行 `queen pair`。在另一台电脑上点「接入 Queen」，选择「用配对码接入其他电脑」，粘贴完整配对码并发起配对。分别比对两端显示的主机指纹和设备指纹，再到主机上确认。
 
 配对码 5 分钟内有效，限成功使用一次。连接端到端加密，可以在「设置 → Queen → 设备」撤销访问。Queen 默认监听端口为 `47821`，可用 `FORMICAND_AGENT_LINK_PORT` 修改。配对码优先使用 Tailscale IPv4，只有使用机器名且解析失败时才需要检查 MagicDNS。
 
@@ -137,15 +137,24 @@ Queen 是你的常驻个人助手。让它在一台常开的电脑上运行，�
 
 ### 在 Linux 上安装 Queen
 
-在准备运行 Queen 的 Linux 主机上，用日常账户运行[安装脚本](scripts/agent-install.sh)。脚本会查找对应架构（x64 或 arm64）的已发布安装包，校验下载文件并注册 `systemd` 用户服务，无需 root。
+在准备运行 Queen 的 Linux 主机上，用日常账户运行[安装脚本](scripts/agent-install.sh)。脚本会查找对应架构（x64 或 arm64）的已发布安装包，校验下载文件并注册 `systemd` 用户服务，无需 root。装好后接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-安装后运行 `formicand-agent status` 检查服务。没有 `systemd` 用户服务时，可运行 `formicand-agent serve` 并保持进程运行。
+Queen 的设置都能在终端里改，正在运行的 Queen 直接用上：
 
-在无图形界面的主机运行 `formicand-agent pair`，保持终端打开等待确认。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
+| 命令                                     | 用途                                     |
+| ---------------------------------------- | ---------------------------------------- |
+| `queen model`                            | 填地址和 Key，从列表里选模型，试连后保存 |
+| `queen search`                           | 选用哪几家联网搜索，填各家的 Key         |
+| `queen profile edit`、`queen memory`     | 修改个性化说明，查看、修改或删除记忆     |
+| `queen pair`、`queen devices`            | 接入电脑（终端开着等待确认），查看和移除 |
+| `queen config`、`queen doctor`           | 列出全部设置；检查哪里没配好、怎么修     |
+| `queen start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志                   |
+
+不带参数运行 `queen` 列出全部命令。没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
 
 ## 配置
 

@@ -1,5 +1,4 @@
 import { createInterface, type Interface } from "node:readline";
-import { Writable } from "node:stream";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { toolTarget, type ActivityRecord } from "./brain/activity.js";
 import type { BrainEvent } from "./brain/brain.js";
@@ -7,6 +6,7 @@ import { controlAddress, controlEvents, controlRequest } from "../src/kit/link/l
 import { proposalCard } from "./proposal-card.js";
 import type { Proposal } from "./proposals.js";
 import type { ServiceEvent } from "./service.js";
+import { maskableOutput } from "./terminal.js";
 
 interface Turn {
   id: string;
@@ -18,20 +18,6 @@ interface Turn {
 function saidIn(record: ActivityRecord): string {
   const { content = [] } = record.message as { content?: { type: string; text?: string }[] };
   return content.map((item) => (item.type === "text" ? (item.text ?? "") : "")).join("");
-}
-
-/** Terminal output that can be silenced while a secret is typed. */
-function maskableOutput() {
-  let masked = false;
-  const stream = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      if (!masked) process.stdout.write(chunk);
-      callback();
-    }
-  });
-  // readline sizes its line from the output's columns.
-  Object.defineProperty(stream, "columns", { get: () => process.stdout.columns });
-  return { stream, mask: (value: boolean) => (masked = value) };
 }
 
 /**
@@ -98,7 +84,7 @@ export async function chat(home: string, words: string[]) {
     if (event.type === "proposal") pending.set(event.proposal.id, event.proposal);
     else if (event.type === "proposal-closed") pending.delete(event.id);
     else if (event.type === "state") ready(event);
-    // The terminal has `formicand-agent update` and `formicand-agent devices` for the first two; the rest is the page's.
+    // The terminal has `queen update` and `queen devices` for the first two; the rest is the page's.
     else if (
       event.type === "update" ||
       event.type === "devices" ||
@@ -115,12 +101,12 @@ export async function chat(home: string, words: string[]) {
     else if (!turn?.id) early.push(event);
     else if (event.id === turn.id) show(event, turn);
   });
-  const output = maskableOutput();
+  const output = maskableOutput(process.stdout);
   try {
     const state = await Promise.race([firstState, events.done.then(() => undefined)]);
-    if (!state) throw new Error("personal Agent 关闭了连接");
+    if (!state) throw new Error("Queen 关闭了连接");
     if (state.state === "unconfigured")
-      throw new RequestInputError("还没有设置模型连接，请先运行 formicand-agent model set");
+      throw new RequestInputError("还没有设置模型连接，请先运行 queen model");
     const listed = (await controlRequest(address, "/proposals")) as { proposals: Proposal[] };
     for (const proposal of listed.proposals) pending.set(proposal.id, proposal);
     let stopping = false;
@@ -149,10 +135,7 @@ export async function chat(home: string, words: string[]) {
         current.id = await start();
         if (!current.id) return;
         for (const event of early.splice(0)) if (event.id === current.id) show(event, current);
-        await Promise.race([
-          settled,
-          events.done.then(() => Promise.reject(new Error("personal Agent 断开了连接")))
-        ]);
+        await Promise.race([settled, events.done.then(() => Promise.reject(new Error("Queen 断开了连接")))]);
       } finally {
         turn = undefined;
         stopping = false;
@@ -220,7 +203,7 @@ export async function chat(home: string, words: string[]) {
         if (later.has(proposal.id)) continue;
         console.log(`\n${proposalCard(proposal)}`);
         if (!lines) {
-          console.log("在终端里运行 formicand-agent chat 答复这个申请。");
+          console.log("在终端里运行 queen chat 答复这个申请。");
           later.add(proposal.id);
           continue;
         }
@@ -301,7 +284,7 @@ export async function chat(home: string, words: string[]) {
       }
       return;
     }
-    console.log("和 personal Agent 对话，输入 exit 或按 Ctrl+D 结束。");
+    console.log("和 Queen 对话，输入 exit 或按 Ctrl+D 结束。");
     if (!(await review())) return;
     for (;;) {
       const line = await question("\n你：", "message");

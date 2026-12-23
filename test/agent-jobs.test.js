@@ -118,7 +118,7 @@ async function jobsSide(t) {
       }, what)
   };
 }
-/** `formicand-agent chat` that takes its piped input for a terminal, and what it has shown. */
+/** `queen chat` that takes its piped input for a terminal, and what it has shown. */
 function chatTerminal(t, env) {
   const child = spawn(
     process.execPath,

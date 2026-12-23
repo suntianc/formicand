@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { findExecutable } from "./executable.js";
 
 /**
  * The personal Agent installed for one Linux user, without root: every
  * version unpacked under ~/.local/share/formicand-agent/versions, `current`
- * pointing at the one in use, the command in ~/.local/bin and a systemd user
- * service that starts it at login. The service replaces itself by unpacking
+ * pointing at the one in use, the `queen` command in ~/.local/bin and a systemd
+ * user service that starts it at login. The service replaces itself by unpacking
  * the next version beside the others and pointing `current` at it, with
  * `previous` naming the version it replaced. If the new version keeps
  * failing to start, systemd gives up on the service and starts the recovery
@@ -25,6 +26,8 @@ export interface LinuxPaths {
   root: string;
   /** The command on PATH. */
   command: string;
+  /** Its name before 0.1.1; an install from then keeps it until it is removed. */
+  oldCommand: string;
   /** The systemd user service. */
   unit: string;
   /** The service that goes back to the previous version when a new one keeps failing. */
@@ -46,7 +49,8 @@ export function linuxPaths(env: NodeJS.ProcessEnv, home: string): LinuxPaths {
   const config = env.XDG_CONFIG_HOME || join(home, ".config");
   return {
     root: join(data, "formicand-agent"),
-    command: join(home, ".local/bin/formicand-agent"),
+    command: join(home, ".local/bin/queen"),
+    oldCommand: join(home, ".local/bin/formicand-agent"),
     unit: join(config, "systemd/user", SERVICE_NAME),
     rollback: join(config, "systemd/user", ROLLBACK_NAME)
   };
@@ -142,12 +146,24 @@ async function replaceFile(path: string, text: string, mode: number): Promise<bo
   return true;
 }
 
+/** Whether a file is a command this program wrote, for whichever version. */
+async function isLauncher(path: string): Promise<boolean> {
+  const text = await readOptional(path);
+  return text !== undefined && /^#!\/bin\/sh\nexec '.*\/app\/dist\/agent\/cli\.js' "\$@"\n$/s.test(text);
+}
+
+/** Where the `queen` command goes: beside the versions when another program already has its place. */
+export async function commandFile(paths: LinuxPaths): Promise<string> {
+  const free = (await readOptional(paths.command)) === undefined || (await isLauncher(paths.command));
+  return free ? paths.command : join(paths.root, "queen");
+}
+
 /**
  * Writes the command, the two units and the recovery script for `root`,
  * returning whether a unit changed (so systemd must reload them).
  */
 export async function writeLinuxFiles(paths: LinuxPaths): Promise<boolean> {
-  await replaceFile(paths.command, launcherScript(paths.root), 0o755);
+  await replaceFile(await commandFile(paths), launcherScript(paths.root), 0o755);
   await replaceFile(join(paths.root, RECOVER), recoverScript(paths.root), 0o755);
   const unit = await replaceFile(paths.unit, serviceUnit(paths.root), 0o644);
   const rollback = await replaceFile(paths.rollback, rollbackUnit(paths.root), 0o644);
@@ -163,7 +179,8 @@ async function readOptional(path: string): Promise<string | undefined> {
   }
 }
 
-async function linkedVersion(root: string, link = "current"): Promise<string | undefined> {
+/** The version `current` (or another link) points at. */
+export async function linkedVersion(root: string, link = "current"): Promise<string | undefined> {
   try {
     return basename(await readlink(join(root, link)));
   } catch (error) {
@@ -195,7 +212,7 @@ export const runCommand: Run = async (command, args) => {
 };
 
 /** Whether this login has a systemd user manager to run the service. */
-async function userSystemd(run: Run): Promise<boolean> {
+export async function userSystemd(run: Run): Promise<boolean> {
   try {
     await run("systemctl", ["--user", "show-environment"]);
     return true;
@@ -218,7 +235,14 @@ export async function setupLinux(options: {
   env: NodeJS.ProcessEnv;
   home: string;
   run?: Run;
-}): Promise<{ version: string; paths: LinuxPaths; service: boolean; onPath: boolean }> {
+}): Promise<{
+  version: string;
+  paths: LinuxPaths;
+  service: boolean;
+  /** The command's own path, and whether typing `queen` runs it. */
+  command: string;
+  onPath: boolean;
+}> {
   const installed = installedVersion(options.appRoot);
   if (!installed) throw new Error("setup 只能从安装脚本解开的版本里运行");
   const paths = { ...linuxPaths(options.env, options.home), root: installed.root };
@@ -239,8 +263,9 @@ export async function setupLinux(options: {
     await run("systemctl", ["--user", "enable", SERVICE_NAME]);
     await run("systemctl", ["--user", "restart", SERVICE_NAME]);
   }
-  const onPath = (options.env.PATH ?? "").split(delimiter).includes(dirname(paths.command));
-  return { version: installed.version, paths, service, onPath };
+  const command = await commandFile(paths);
+  const onPath = (await findExecutable("queen", options.env)) === command;
+  return { version: installed.version, paths, service, command, onPath };
 }
 
 /**
@@ -267,7 +292,7 @@ export async function rollbackLinux(options: { appRoot: string; run?: Run }): Pr
   return back ? failed : undefined;
 }
 
-async function exists(path: string): Promise<boolean> {
+export async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
     return true;
@@ -290,7 +315,8 @@ export async function uninstallLinux(options: {
   await rm(paths.unit, { force: true });
   await rm(paths.rollback, { force: true });
   if (managed) await run("systemctl", ["--user", "daemon-reload"]);
-  await rm(paths.command, { force: true });
+  for (const command of [paths.command, paths.oldCommand])
+    if (await isLauncher(command)) await rm(command, { force: true });
   await rm(paths.root, { recursive: true, force: true });
   return paths;
 }

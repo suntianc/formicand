@@ -1,13 +1,14 @@
 #!/bin/sh
-# Installs Formicand Agent for the current Linux user, without root:
+# Installs Queen for the current Linux user, without root:
 #
 #   curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 #
 # It downloads the newest release's package for this machine, checks it
 # against the SHA-256 published beside it, unpacks it under
-# ~/.local/share/formicand-agent and hands over to `formicand-agent setup`,
-# which adds the command and the login service. Running it again installs
-# the newest version over the old one; the service then updates itself.
+# ~/.local/share/formicand-agent and hands over to `queen setup`, which adds
+# the command and the login service and, the first time, asks for the model,
+# the search and a first computer. Running it again installs the newest
+# version over the old one; the service then updates itself.
 #
 # FORMICAND_AGENT_VERSION=<version> installs that version instead.
 set -eu
@@ -17,7 +18,7 @@ main() {
   repository=suntianc/formicand
 
   fail() {
-    echo "formicand-agent: $*" >&2
+    echo "queen: $*" >&2
     exit 1
   }
 
@@ -54,7 +55,7 @@ main() {
       fail "连不上 GitHub，稍后再试"
     version=$(grep -o "\"browser_download_url\": *\"[^\"]*/formicand-agent-[^\"/]*-linux-$arch\\.tar\\.gz\"" "$work/releases.json" |
       head -n 1 | sed "s|.*/formicand-agent-\\(.*\\)-linux-$arch\\.tar\\.gz\"|\\1|")
-    [ -n "$version" ] || fail "发布页上还没有 Linux $arch 的 Formicand Agent"
+    [ -n "$version" ] || fail "发布页上还没有 Linux $arch 的 Queen"
   fi
   case "$version" in
     *[!0-9A-Za-z.-]* | "") fail "版本号不对：$version" ;;
@@ -62,7 +63,7 @@ main() {
 
   name="formicand-agent-$version-linux-$arch.tar.gz"
   base="https://github.com/$repository/releases/download/v$version"
-  echo "正在下载 Formicand Agent $version（Linux $arch）…"
+  echo "正在下载 Queen $version（Linux $arch）…"
   fetch "$base/$name" "$work/$name" || fail "下载失败：$base/$name"
   fetch "$base/$name.sha256" "$work/$name.sha256" || fail "下载失败：$base/$name.sha256"
   expected=$(cut -d ' ' -f 1 <"$work/$name.sha256")
@@ -77,7 +78,11 @@ main() {
   rm -rf "${root:?}/versions/$version"
   mv "$partial" "$root/versions/$version"
 
-  "$root/versions/$version/node/bin/node" "$root/versions/$version/app/dist/agent/cli.js" setup
+  # This script may itself be arriving on standard input, so setup asks its questions on the terminal.
+  input=/dev/null
+  if (: </dev/tty) 2>/dev/null; then input=/dev/tty; fi
+  FORMICAND_AGENT_INSTALLING=1 "$root/versions/$version/node/bin/node" \
+    "$root/versions/$version/app/dist/agent/cli.js" setup <"$input"
 }
 
 main "$@"

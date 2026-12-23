@@ -129,7 +129,7 @@ Queen is your personal assistant. Run it on a computer you leave on. Connect fro
 
 ### Connect from another computer
 
-Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `formicand-agent pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
+Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `queen pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
 
 A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
 
@@ -137,15 +137,24 @@ A code expires after five minutes and works once. The connection is end-to-end e
 
 ### Install Queen on Linux
 
-Run the [installer](scripts/agent-install.sh) as your regular user on the Linux host. It looks for a published build matching the host architecture (x64 or arm64), verifies the download and registers a `systemd` user service without root access.
+Run the [installer](scripts/agent-install.sh) as your regular user on the Linux host. It looks for a published build matching the host architecture (x64 or arm64), verifies the download and registers a `systemd` user service without root access. It then asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
 
-Run `formicand-agent status` to check the service. Without a `systemd` user service, run `formicand-agent serve` and keep the process running.
+Every Queen setting can be changed in the terminal, and a running Queen picks it up right away:
 
-On a headless host, run `formicand-agent pair` and leave the terminal open to confirm the request. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
+| Command                                  | Purpose                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `queen model`                            | Enter an endpoint and key, pick a model, test it and save               |
+| `queen search`                           | Choose web search services and enter their keys                         |
+| `queen profile edit`, `queen memory`     | Edit your instructions; view, edit or delete memories                   |
+| `queen pair`, `queen devices`            | Connect a computer (keep the terminal open to confirm); list and remove |
+| `queen config`, `queen doctor`           | List all settings; find what is missing and how to fix it               |
+| `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log                         |
+
+Run `queen` on its own to list all commands. Without a `systemd` user service, run `queen serve` and keep the process running. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
 
 ## Configuration
 

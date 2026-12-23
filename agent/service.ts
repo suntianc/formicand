@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
-import { brainPaths, brainThinking } from "./brain/launch.js";
-import { memoryDirectory } from "./brain/memory.js";
+import { brainPaths } from "./brain/launch.js";
 import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
 import { saveUpload } from "./brain/uploads.js";
@@ -19,36 +18,16 @@ import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/ap
 import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
-import {
-  deleteMemory,
-  listMemories,
-  MEMORY_LIMITS,
-  MemoryError,
-  readMemory,
-  writeMemory,
-  type MemoryType
-} from "../src/kit/memory/memory-store.js";
-import {
-  changedAgentModel,
-  listAgentModels,
-  MODEL_KEY,
-  ModelFieldError,
-  parseThinking,
-  readAgentModel,
-  saveAgentModel,
-  saveAgentThinking,
-  testAgentModel
-} from "./model.js";
-import { agentSearchStatus, saveAgentSearch } from "./search.js";
+import { ModelFieldError } from "./model.js";
 import { LinkServer, linkPort } from "./link-server.js";
 import { NodeJobs, type JobCard } from "./node-jobs.js";
 import { Nodes } from "./nodes.js";
 import { Outputs, type Output } from "./outputs.js";
 import { PairingCodes } from "./pairing.js";
-import { readProfile, saveProfile } from "./profile.js";
 import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
 import { openSecretStore, writePrivate } from "./secrets.js";
+import { settingsAnswer, type SettingsHome } from "./settings.js";
 import { tailscaleName } from "./tailscale.js";
 import { detectInstallation, githubRepository, Updater, type UpdateStatus } from "./update.js";
 
@@ -99,19 +78,6 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   if (typeof body !== "object" || body === null || Array.isArray(body))
     throw new RequestInputError("请求内容须为 JSON 对象");
   return body as Record<string, unknown>;
-}
-
-/** The model fields of a request, and the key if one was typed. */
-async function modelInput(request: IncomingMessage) {
-  const body = await readBody(request);
-  if (body.apiKey !== undefined && typeof body.apiKey !== "string")
-    throw new ModelFieldError("apiKey", "API Key 格式不对");
-  const changes = Object.fromEntries(
-    (["baseUrl", "model", "api"] as const)
-      .filter((name) => body[name] !== undefined)
-      .map((name) => [name, body[name]])
-  );
-  return { changes, key: body.apiKey };
 }
 
 /** What the event stream carries besides the brain's own events. */
@@ -326,55 +292,7 @@ export async function startAgentService(options: {
         .settled(brain.history(), event.id, event.at)
         .catch((error: unknown) => console.error("[outputs] 没能记下这一轮的产出：", error));
   });
-  /**
-   * The model fields of a request. A device that points the model at another
-   * address must bring the key for it: the saved key is never sent somewhere
-   * a paired device chose, so a lost device cannot walk off with it.
-   */
-  async function searchStatus() {
-    const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
-    return agentSearchStatus(options.home, store, model, key);
-  }
-
-  async function modelRequest(request: IncomingMessage, fromDevice: boolean) {
-    const input = await modelInput(request);
-    if (fromDevice && input.changes.baseUrl !== undefined && !input.key?.trim()) {
-      const saved = await readAgentModel(options.home);
-      if (input.changes.baseUrl !== saved?.baseUrl)
-        throw new ModelFieldError("apiKey", "从设备改模型地址时要同时填写 API Key");
-    }
-    return input;
-  }
-
-  /**
-   * One memory, as the owner reads, edits or removes it in settings. A new one
-   * is about the owner unless it says otherwise; an edit keeps its type. The
-   * brain sees the change in its index when it next starts.
-   */
-  async function handleMemory(request: IncomingMessage, response: ServerResponse, name: string) {
-    const directory = memoryDirectory(options.home);
-    try {
-      if (request.method === "GET") {
-        const memory = await readMemory(directory, name);
-        if (memory) json(response, 200, { memory });
-        else json(response, 404, { error: "没有这条记忆" });
-      } else if (request.method === "DELETE") {
-        if (await deleteMemory(directory, name)) json(response, 200, { deleted: name });
-        else json(response, 404, { error: "没有这条记忆" });
-      } else if (request.method === "PUT") {
-        const body = await readBody(request);
-        if (typeof body.description !== "string" || typeof body.body !== "string")
-          throw new RequestInputError("须给出一句话说明和正文");
-        const type: MemoryType = (await readMemory(directory, name))?.type ?? "user";
-        json(response, 200, {
-          memory: await writeMemory(directory, { name, type, description: body.description, body: body.body })
-        });
-      } else json(response, 404, { error: "没有这个接口" });
-    } catch (error) {
-      if (error instanceof MemoryError) throw new RequestInputError(error.message);
-      throw error;
-    }
-  }
+  const settings: SettingsHome = { home: options.home, store, brain };
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const device = link.deviceOf(request.socket);
@@ -393,53 +311,18 @@ export async function startAgentService(options: {
       ))
     )
       return;
+    // Nothing is awaited on the way to the other routes: a stream may have ended its request already.
+    const settled = settingsAnswer(settings, {
+      method: request.method ?? "",
+      path: request.url ?? "",
+      body: () => readBody(request),
+      fromDevice: device !== undefined
+    });
     if (device && isComputerRequest(request.url)) await passToComputer(link, request, response);
-    else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
-    else if (request.method === "GET" && request.url === "/model") {
-      const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
-      json(response, 200, { model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
-    } else if (request.method === "PUT" && request.url === "/model") {
-      const { changes, key } = await modelRequest(request, device !== undefined);
-      const model = await changedAgentModel(options.home, changes);
-      await saveAgentModel(options.home, store, model, key);
-      brain.reload();
-      json(response, 200, { model, hasKey: true, keyStore: store.kind });
-    } else if (request.method === "GET" && request.url === "/model/thinking") {
-      const model = await readAgentModel(options.home);
-      json(response, 200, model ? brainThinking(model) : null);
-    } else if (request.method === "PUT" && request.url === "/model/thinking") {
-      const body = await readBody(request);
-      const model = await saveAgentThinking(options.home, parseThinking(body.level));
-      await brain.rethink();
-      json(response, 200, brainThinking(model));
-    } else if (request.method === "POST" && request.url === "/model/list") {
-      const { changes, key } = await modelRequest(request, device !== undefined);
-      json(response, 200, await listAgentModels(options.home, store, changes, key));
-    } else if (request.method === "POST" && request.url === "/model/test") {
-      const { changes, key } = await modelRequest(request, device !== undefined);
-      json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));
-    } else if (request.method === "GET" && request.url === "/search") {
-      json(response, 200, await searchStatus());
-    } else if (request.method === "PUT" && request.url === "/search") {
-      await saveAgentSearch(options.home, store, await readBody(request));
-      // The brain is given its search services when it starts.
-      brain.reload();
-      json(response, 200, await searchStatus());
-    } else if (request.method === "GET" && request.url === "/profile")
-      json(response, 200, await readProfile(options.home));
-    else if (request.method === "PUT" && request.url === "/profile") {
-      const before = await readProfile(options.home);
-      const profile = await saveProfile(options.home, await readBody(request));
-      // The brain reads the instructions with its system prompt, once per process.
-      if (profile.instructions !== before.instructions) brain.reload();
-      json(response, 200, profile);
-    } else if (request.method === "GET" && request.url === "/memory")
-      json(response, 200, {
-        memories: await listMemories(memoryDirectory(options.home)),
-        limit: MEMORY_LIMITS.entries
-      });
-    else if (MEMORY.test(request.url ?? "") && request.method !== "POST")
-      await handleMemory(request, response, MEMORY.exec(request.url ?? "")?.[1] ?? "");
+    else if (settled) {
+      const { status: code, body } = await settled;
+      json(response, code, body);
+    } else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "POST" && request.url === "/pairing") {
       const [self, host] = await Promise.all([loadSelf(), tailscaleName()]);
       await link.setAddresses("name" in host ? host.addresses : []);
@@ -486,7 +369,9 @@ export async function startAgentService(options: {
         port,
         version: options.version
       });
-    } else if (request.method === "GET" && request.url === "/devices")
+    } else if (request.method === "GET" && request.url === "/link")
+      json(response, 200, { port: link.port ?? null, addresses: link.addresses });
+    else if (request.method === "GET" && request.url === "/devices")
       json(response, 200, {
         devices: deviceViews(),
         request: link.request

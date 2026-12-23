@@ -73,7 +73,7 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
       body.innerHTML = ui`<div class="pa-pair-agent"><strong>这台电脑上的 Queen</strong>${localAgent?.version ? `<code>${esc(localAgent.version)}</code>` : ""}</div>`;
       actions.innerHTML = ui`<button class="app-button pa-pair-other" type="button" data-pa-pair-code${busy ? " disabled" : ""}>用配对码接入其他电脑</button><button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-local${busy ? ' aria-busy="true" disabled' : ""}>接入</button>`;
     } else if (step === 0) {
-      body.innerHTML = ui`<label class="settings-field">配对码<textarea rows="3" data-pa-code spellcheck="false" autocomplete="off" placeholder="formicand-agent://pair?…"></textarea></label><p class="pa-pair-hint">在 Queen 所在的电脑上运行 <code>formicand-agent pair</code>，或从它的配对窗口复制。</p>`;
+      body.innerHTML = ui`<label class="settings-field">配对码<textarea rows="3" data-pa-code spellcheck="false" autocomplete="off" placeholder="formicand-agent://pair?…"></textarea></label><p class="pa-pair-hint">在 Queen 所在的电脑上运行 <code>queen pair</code>，或从它的配对窗口复制。</p>`;
       body.querySelector("[data-pa-code]").value = code;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-start>发起配对</button>`;
     } else if (step === 1) {

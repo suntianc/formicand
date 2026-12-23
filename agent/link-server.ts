@@ -118,6 +118,11 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     return this.boundPort;
   }
 
+  /** The addresses it listens on now. */
+  get addresses(): string[] {
+    return [...this.servers.keys()];
+  }
+
   /** Listen on loopback and these addresses; addresses no longer named are let go. Calls run one at a time. */
   setAddresses(addresses: string[]): Promise<void> {
     const run = this.addressing.then(() => this.bind(addresses));

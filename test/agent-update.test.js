@@ -115,7 +115,8 @@ test("only a copy its supervisor brings back replaces itself", async (t) => {
       kind: "linux",
       paths: {
         root,
-        command: "/srv/owner/.local/bin/formicand-agent",
+        command: "/srv/owner/.local/bin/queen",
+        oldCommand: "/srv/owner/.local/bin/formicand-agent",
         unit: "/srv/owner/.config/systemd/user/formicand-agent.service",
         rollback: "/srv/owner/.config/systemd/user/formicand-agent-rollback.service"
       }
@@ -185,7 +186,8 @@ const linuxInstallation = (root) => {
     kind: "linux",
     paths: {
       root,
-      command: join(user, "bin/formicand-agent"),
+      command: join(user, "bin/queen"),
+      oldCommand: join(user, "bin/formicand-agent"),
       unit: join(user, "systemd/formicand-agent.service"),
       rollback: join(user, "systemd/formicand-agent-rollback.service")
     }
@@ -443,12 +445,14 @@ test("Linux setup installs the command and the login service for this user, and 
   assert.equal(done.onPath, false);
   assert.equal(await readlink(join(root, "current")), join("versions", "0.1.0"));
   assert.deepEqual((await readdir(join(root, "versions"))).sort(), ["0.0.9", "0.1.0"]);
-  const launcher = await readFile(join(home, ".local/bin/formicand-agent"), "utf8");
+  const queen = join(home, ".local/bin/queen");
+  assert.equal(done.command, queen);
+  const launcher = await readFile(queen, "utf8");
   assert.match(
     launcher,
     new RegExp(`exec '${root}/current/node/bin/node' '${root}/current/app/dist/agent/cli\\.js' "\\$@"`)
   );
-  assert.equal((await lstat(join(home, ".local/bin/formicand-agent"))).mode & 0o777, 0o755);
+  assert.equal((await lstat(queen)).mode & 0o777, 0o755);
   const unit = await readFile(join(home, ".config/systemd/user/formicand-agent.service"), "utf8");
   assert.match(
     unit,
@@ -486,6 +490,8 @@ test("Linux setup installs the command and the login service for this user, and 
   assert.equal(quiet.service, false);
   assert.equal(quiet.onPath, true);
 
+  // An install from before the command was called `queen` has it under the old name.
+  await writeFile(join(home, ".local/bin/formicand-agent"), launcher, { mode: 0o755 });
   await mkdir(join(home, ".formicand-agent"));
   commands.length = 0;
   await uninstallLinux({ env, home, run });
@@ -503,6 +509,22 @@ test("Linux setup installs the command and the login service for this user, and 
     ".local/bin",
     ".local/share"
   ]);
+});
+
+test("another program called queen is left alone, by setup and by uninstall", async (t) => {
+  const home = await temporary(t);
+  const root = join(home, ".local/share/formicand-agent");
+  const appRoot = await linuxInstall(root, "0.2.0");
+  const theirs = join(home, ".local/bin/queen");
+  await mkdir(join(home, ".local/bin"), { recursive: true });
+  await writeFile(theirs, "#!/bin/sh\necho chess\n", { mode: 0o755 });
+  const options = { env: { PATH: join(home, ".local/bin") }, home, run: async () => {} };
+  const done = await setupLinux({ ...options, appRoot });
+  assert.equal(done.command, join(root, "queen"));
+  assert.equal(done.onPath, false);
+  assert.match(await readFile(done.command, "utf8"), /cli\.js' "\$@"/);
+  await uninstallLinux(options);
+  assert.equal(await readFile(theirs, "utf8"), "#!/bin/sh\necho chess\n");
 });
 
 test("one update goes in place once, however many ways it is asked for", async (t) => {
