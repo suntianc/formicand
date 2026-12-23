@@ -197,7 +197,13 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
     "/node/x/../../tasks",
     "/node\\..\\tasks",
     "//evil.example/node/projects",
-    "http://evil.example/node/projects"
+    "http://evil.example/node/projects",
+    // The owner's window gets what a page uses: not the desktop host's routes, Queen's, nor sessions.
+    "/window/api/host/computer/connect",
+    "/window/api/x/../host/attachment-reference",
+    "/window/api/node/projects",
+    "/window/api/session",
+    "/window/api/session/1"
   ])
     assert.equal((await ask(path)).status, 404, path);
   assert.equal((await ask("/node/projects", "DELETE")).status, 405);
@@ -206,6 +212,7 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
   assert.deepEqual((await ask("/node/jobs", "POST", '{"title":"一件活"}')).body, { title: "一件活" });
   assert.deepEqual(asked.at(-1), ["POST", "/api/node/jobs", "t"]);
   assert.match((await ask("/node/slow")).body.error, /没有及时回应/);
+  assert.equal((await ask("/window/api/tasks")).status, 200);
   ready = false;
   assert.equal((await ask("/node/projects")).status, 503);
 });
@@ -302,6 +309,28 @@ test("a device that keeps its link dials again when it drops, and stops once clo
   await waitFor(() => !queen.links.linkOf(id), "closed");
   await delay(1300);
   assert.equal(queen.links.linkOf(id), undefined);
+});
+
+test("one device cannot take up every link, and keeps its newest ones", async (t) => {
+  const queen = await queenSide(t);
+  const device = keyPair();
+  await queen.devices.add(device.raw, "Mac");
+  const links = [];
+  t.after(() => links.forEach((link) => link.close()));
+  for (let count = 0; count < 7; count += 1) {
+    const { link } = await dialLink({
+      host: "127.0.0.1",
+      port: queen.links.port,
+      agentKey: queen.key.raw,
+      deviceKey: device.privateKey,
+      hello: { name: "Mac" }
+    });
+    links.push(link);
+  }
+  const open = () => links.map((link) => !link.closed);
+  await waitFor(() => !open()[2], "the oldest let go");
+  await delay(100);
+  assert.deepEqual(open(), [false, false, false, true, true, true, true]);
 });
 
 test("a device drops an Agent that floods a request it opened", async (t) => {

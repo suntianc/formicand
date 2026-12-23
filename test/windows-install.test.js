@@ -214,6 +214,8 @@ test("the Windows edition with a window keeps the command beside itself, and its
 
 test("a folder's name reaches PowerShell whole, and the tar Windows brings gets none", async (t) => {
   assert.match(pathScript("C:\\Users\\O'Neil\\bin", true), /\$folder = 'C:\\Users\\O''Neil\\bin'/);
+  // PowerShell takes the curly quotes for the straight one.
+  assert.match(pathScript("C:\\Users\\O’Neil‘\\bin", true), /\$folder = 'C:\\Users\\O’’Neil‘‘\\bin'/);
   assert.doesNotMatch(pathScript("C:\\x", true), /"/);
   const work = await mkdtemp(join(tmpdir(), "formicand 用户-"));
   t.after(() => rm(work, { recursive: true, force: true }));

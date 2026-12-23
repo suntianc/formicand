@@ -339,8 +339,10 @@ export function createPairedDevice({
       name: deviceName(hostname()),
       ...(kind === undefined ? {} : { kind })
     });
+    let stop!: () => void;
     const stopped = new Promise<never>((_, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+      stop = () => reject(signal.reason as Error);
+      signal.addEventListener("abort", stop, { once: true });
     });
     try {
       signal.throwIfAborted();
@@ -358,6 +360,7 @@ export function createPairedDevice({
       if (error instanceof LinkRefusedError && error.version === LINK_VERSION) return true;
       throw error;
     } finally {
+      signal.removeEventListener("abort", stop);
       leaving.close();
     }
   }
@@ -445,8 +448,11 @@ export function createPairedDevice({
       next.close();
       throw error;
     }
-    client?.close();
-    attach(next, agent);
+    if (closed) next.close();
+    else {
+      client?.close();
+      attach(next, agent);
+    }
     return { fingerprint: agent.fingerprint, version: next.version ?? null };
   }
 
@@ -461,17 +467,23 @@ export function createPairedDevice({
     next.keepConnected();
   }
 
-  const held = () => client;
+  /** What another request or `close` left while this one waited for the key. */
+  const held = () => ({ client, closed });
 
   /** The client for the paired Agent, or undefined when there is none. */
   async function current(): Promise<AgentClient | undefined> {
     if (client) return client;
-    const record = await serial(read);
-    if (!record.agent) return undefined;
-    const { privateKey } = await serial(ensureDevice);
-    // Another request may have made it while the key was read.
-    if (!held()) attach(new AgentClient(addressOf(record.agent), privateKey, self()), record.agent);
-    return client;
+    // In one go: the keychain can keep the key waiting for the owner, and unpairing meanwhile
+    // must come either before the record is read or after the link is made, which it then ends.
+    return serial(async () => {
+      if (held().client || held().closed) return held().client;
+      const { agent } = await read();
+      if (!agent) return undefined;
+      const { privateKey } = await ensureDevice();
+      if (!held().client && !held().closed)
+        attach(new AgentClient(addressOf(agent), privateKey, self()), agent);
+      return held().client;
+    });
   }
 
   return {

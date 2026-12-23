@@ -20,7 +20,8 @@ const ALWAYS_ON = "always-on.ps1";
 /** Longer than the keeper itself waits for the service. */
 const STOP_MS = 90_000;
 
-const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+/** PowerShell ends a single-quoted text at any of these quotes, so each is doubled. */
+const literal = (value: string) => `'${value.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 /**
  * Runs a script in Windows PowerShell; it must do without double quotes, which

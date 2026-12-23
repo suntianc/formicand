@@ -172,8 +172,10 @@ export function systemd({
     async stop(pid) {
       // After repeated failures the rollback service waits to start this one again, so it goes first.
       await systemctl("stop", rollback);
-      await systemctl("stop", service);
+      // Asked while the service still runs: once it has stopped its own process looks like another's,
+      // and by then the number may be another program's.
       await endOther(pid);
+      await systemctl("stop", service);
     },
     async restart(pid) {
       await endOther(pid);

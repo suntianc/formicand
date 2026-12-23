@@ -12,6 +12,11 @@ import { pipeline } from "node:stream/promises";
 const NODE_ROUTES = "/api/node/";
 /** What the owner asks from the window of another of their computers, which Queen passes on. */
 const WINDOW = "/window/";
+/**
+ * What a page has no use for: the desktop host's own routes, the ones Queen answers for, and the
+ * sessions that let this computer's windows in.
+ */
+const NOT_A_PAGES = /^\/api\/(?:host|node|session)(?:\/|$)/;
 /** What a page and a backend say to each other in headers; the session is this window's own. */
 const REQUEST_HEADERS = [
   "accept",
@@ -85,7 +90,11 @@ export function createNodeServer({
     const path = String(request.url).slice(WINDOW.length - 1);
     const { origin } = new URL(backend.url);
     const target = URL.canParse(path, origin) ? new URL(path, origin) : undefined;
-    if (target?.origin !== origin || !target.pathname.startsWith("/api/"))
+    if (
+      target?.origin !== origin ||
+      !target.pathname.startsWith("/api/") ||
+      NOT_A_PAGES.test(target.pathname)
+    )
       return refuse(response, 404, "没有这个接口");
     const headers: OutgoingHttpHeaders = { "x-formicand-token": backend.token };
     for (const name of REQUEST_HEADERS)

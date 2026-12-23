@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -131,6 +131,20 @@ test("the file store reads nothing it was not given and refuses odd names", asyn
     await assert.rejects(
       openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "plain" } }),
       /只能是 file/
+    );
+  });
+});
+
+test("secrets written at once do not take each other's file away", async () => {
+  await withRoot(async (root) => {
+    const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const values = Array.from({ length: 20 }, (_, index) => `值 ${index}`);
+    await Promise.all(values.map((value) => store.set("model-key", value)));
+    assert.ok(values.includes(await store.get("model-key")));
+    const left = await readdir(root, { recursive: true });
+    assert.deepEqual(
+      left.filter((name) => name.endsWith(".tmp")),
+      []
     );
   });
 });
