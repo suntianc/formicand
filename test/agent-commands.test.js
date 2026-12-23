@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { serviceManager } from "../dist/agent/commands/manager.js";
-import { ROLLBACK_NAME, SERVICE_NAME } from "../dist/agent/linux-install.js";
 import { controlAddress, controlRequest } from "../dist/src/kit/link/local.js";
 import { startQueen, waitFor } from "./fixtures/queen.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
@@ -319,8 +318,15 @@ test("the login service on Linux is started and stopped by systemd", async (t) =
     platform: "linux",
     env: {},
     home: root,
-    run: async (command, args) => void commands.push([command, ...args].join(" "))
+    exec: async (command, args) => {
+      // Which process systemd runs is asked, not done.
+      if (args[1] === "show") return { stdout: "4242\n", stderr: "" };
+      if (args[1] !== "show-environment") commands.push([command, ...args].join(" "));
+      return { stdout: "", stderr: "" };
+    }
   };
+  const SERVICE_NAME = "formicand-agent.service";
+  const ROLLBACK_NAME = "formicand-agent-rollback.service";
   assert.equal((await serviceManager(options)).kind, "none");
   await mkdir(join(root, ".config/systemd/user"), { recursive: true });
   await writeFile(join(root, ".config/systemd/user", SERVICE_NAME), "");
@@ -328,8 +334,8 @@ test("the login service on Linux is started and stopped by systemd", async (t) =
   const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
   t.after(() => other.kill("SIGKILL"));
   const ended = new Promise((done) => other.once("exit", (_code, signal) => done(signal)));
-  const manager = await serviceManager({ ...options, servicePid: async () => 4242 });
-  assert.equal(manager.kind, "systemd");
+  const manager = await serviceManager(options);
+  assert.equal(manager.kind, "service");
   const did = async (work) => {
     commands.length = 0;
     await work();

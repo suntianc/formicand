@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
-import { findExecutable } from "../executable.js";
+import { findExecutable } from "../../src/kit/executable.js";
 
 /** The owner's editor, or one the system is likely to have. */
 async function editorCommand(env: NodeJS.ProcessEnv): Promise<string> {

@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -15,42 +15,47 @@ import {
   rm,
   writeFile
 } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { promisify } from "node:util";
-import { RequestInputError } from "../src/kit/request-input-error.js";
+import { RequestInputError } from "../request-input-error.js";
+import { installOf, type InstallTarget } from "./setup.js";
+import type { Supervisor } from "./supervisor.js";
 import {
+  type Exec,
+  exists,
   installedVersion,
-  linuxPaths,
-  type LinuxPaths,
-  pointCurrent,
+  type InstallPaths,
+  pointVersion,
   PREVIOUS,
+  type Product,
+  programOf,
   pruneVersions,
+  readOptional,
   ROLLED_BACK,
-  SERVICE_NAME,
+  runCommand,
   TRIAL,
-  writeLinuxFiles
-} from "./linux-install.js";
+  unpack,
+  versionPackage,
+  writeCommand
+} from "./versions.js";
 
 /**
- * The personal Agent keeps itself current from the GitHub releases that also
- * carry Formicand: it looks for a newer version, downloads this platform's
- * package, accepts it only when it matches the SHA-256 published beside it,
- * and puts it in place the way this install allows:
+ * An installed service keeps itself current from the GitHub releases: it looks
+ * for a newer version, downloads its package, accepts it only when it matches
+ * the SHA-256 published beside it, and puts it in place the way this install
+ * allows:
  *
- * - Linux (installed by scripts/agent-install.sh, run by its systemd user
- *   service): unpack beside the running version, run its self-check, point
- *   `current` at it and `previous` at the running one, and exit; the service
- *   starts the new one. If that keeps failing, systemd gives up and its
- *   rollback service points `current` back (linux-install.ts).
- * - Mac (Formicand Queen.app, its service started by the App): unpack beside
- *   the App, check it is signed by the same certificate and passes its
- *   self-check, exit with UPDATE_EXIT_CODE so the App quits, and swap the
- *   bundles once it has.
- * - Windows (installed by the setup program): run the Agent's own setup
- *   silently, which stops the running copy, replaces it and starts it again.
+ * - Installed by its install command (versions.ts): unpack beside the running
+ *   version, run its self-check, point `current` at it and `previous` at the
+ *   running one, and exit; what keeps the service running starts the new one
+ *   and, if that keeps failing, goes back.
+ * - Queen's Mac App (Formicand Queen.app, its service started by the App):
+ *   unpack beside the App, check it is signed by the same certificate and
+ *   passes its self-check, exit with UPDATE_EXIT_CODE so the App quits, and
+ *   swap the bundles once it has.
+ * - Queen's Windows setup program: run it silently, which stops the running
+ *   copy, replaces it and starts it again.
  *
  * The version being put in place is recorded first; a start that finds it
  * running a lower version records that one as failed, so it is not tried
@@ -58,7 +63,7 @@ import {
  *
  * Any other copy (a checkout, an ad hoc Mac build, a container) only reports
  * that a newer version exists. Downloads wait for no one; putting a version in
- * place waits until the brain has no turn running, unless the owner asks now.
+ * place waits until no turn is running, unless the owner asks now.
  */
 
 /** The exit status that tells the Mac App to quit so its bundle can be replaced. */
@@ -72,19 +77,17 @@ const IDLE_RETRY_MS = 60_000;
 const STALL_MS = 60_000;
 const MAC_STAGE_PREFIX = ".formicand-agent-update-";
 
-const exec = promisify(execFile);
-
-/** The package each platform's updates come in, named the same in every release. */
-export function agentPackageName(
+/** The package an install's updates come in, named the same in every release. */
+export function updatePackage(
+  kind: Installation["kind"],
+  product: Product,
   version: string,
   platform: NodeJS.Platform,
   arch: string
 ): string | undefined {
-  if (platform === "darwin" && arch === "arm64") return `formicand-agent-${version}-mac-arm64.zip`;
-  if (platform === "win32" && arch === "x64") return `formicand-agent-${version}-win-x64-setup.exe`;
-  if (platform === "linux" && (arch === "x64" || arch === "arm64"))
-    return `formicand-agent-${version}-linux-${arch}.tar.gz`;
-  return undefined;
+  if (kind === "mac") return arch === "arm64" ? `${product.id}-${version}-mac-arm64.zip` : undefined;
+  if (kind === "windows") return arch === "x64" ? `${product.id}-${version}-win-x64-setup.exe` : undefined;
+  return versionPackage(product, version, platform, arch);
 }
 
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -186,7 +189,7 @@ export function newestRelease(
 
 /** How this copy can put a new version in place, or why it cannot. */
 export type Installation =
-  | { kind: "linux"; paths: LinuxPaths }
+  | { kind: "versions"; paths: InstallPaths; supervisor: Supervisor }
   | { kind: "mac"; bundle: string; requirement: string; appPid: number }
   | { kind: "windows"; root: string }
   | { kind: "manual"; reason: string };
@@ -197,16 +200,6 @@ async function writable(path: string): Promise<boolean> {
     return true;
   } catch (error) {
     if (["EACCES", "EPERM", "EROFS"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
-    throw error;
-  }
-}
-
-async function present(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
 }
@@ -222,47 +215,22 @@ async function linked(path: string): Promise<boolean> {
   }
 }
 
-/** The text of a file, or undefined when there is none. */
-async function readOptional(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-export type Exec = (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
-const run: Exec = (command, args) => exec(command, args, { maxBuffer: 4 * 1024 * 1024 });
-
 /** Works out from where the service runs, and who started it, whether it can replace itself. */
-export async function detectInstallation(options: {
-  appRoot: string;
-  platform: NodeJS.Platform;
-  env: NodeJS.ProcessEnv;
-  exec?: Exec;
-  /** This process's control groups, which name the systemd unit that started it; read from /proc by default. */
-  cgroup?: () => Promise<string | undefined>;
-  home?: string;
-}): Promise<Installation> {
-  const { appRoot, platform, env } = options;
-  if (platform === "linux") {
-    const installed = installedVersion(appRoot);
-    if (!installed || !(await present(join(installed.root, "current"))))
-      return { kind: "manual", reason: "不是用安装脚本装的" };
-    // Only a service its systemd unit restarts comes back after handing over.
-    const groups = await (options.cgroup ?? (() => readOptional("/proc/self/cgroup")))();
-    if (!groups?.includes(`/${SERVICE_NAME}`))
-      return { kind: "manual", reason: "不是由 systemd 用户服务启动的" };
+export async function detectInstallation(target: InstallTarget & { appRoot: string }): Promise<Installation> {
+  const { appRoot, env, platform = process.platform, exec = runCommand } = target;
+  const installed = installedVersion(appRoot);
+  if (installed) {
+    const { paths, supervisor } = installOf(target, appRoot);
+    if (!supervisor || !(await exists(join(installed.root, "current"))))
+      return { kind: "manual", reason: "不是用安装命令装的" };
+    // Only a service that is started again comes back after handing over.
+    if (!(await supervisor.startedThis())) return { kind: "manual", reason: "不是由后台服务启动的" };
     if (!(await writable(installed.root))) return { kind: "manual", reason: "安装目录不可写" };
-    return {
-      kind: "linux",
-      paths: { ...linuxPaths(env, options.home ?? homedir()), root: installed.root }
-    };
+    return { kind: "versions", paths, supervisor };
   }
   if (platform === "darwin") {
     if (!appRoot.endsWith(".app/Contents/Resources/app"))
-      return { kind: "manual", reason: `不是从 ${MAC_APP} 运行的` };
+      return { kind: "manual", reason: "不是用安装命令或安装包装的" };
     // The App names itself, so the swap waits for that process and no other.
     const appPid = Number(env.FORMICAND_AGENT_APP_PID);
     if (env.FORMICAND_AGENT_SUPERVISOR !== "app" || !Number.isSafeInteger(appPid) || appPid <= 1)
@@ -274,12 +242,7 @@ export async function detectInstallation(options: {
       return { kind: "manual", reason: "App 所在目录不可写" };
     let signature: { stdout: string; stderr: string };
     try {
-      signature = await (options.exec ?? run)("/usr/bin/codesign", [
-        "--display",
-        "--requirements",
-        "-",
-        bundle
-      ]);
+      signature = await exec("/usr/bin/codesign", ["--display", "--requirements", "-", bundle]);
     } catch (error) {
       // codesign exits non-zero for an unsigned bundle.
       if (typeof (error as { code?: unknown }).code !== "number") throw error;
@@ -295,13 +258,13 @@ export async function detectInstallation(options: {
     const root = dirname(appRoot);
     if (
       basename(appRoot) !== "app" ||
-      !(await present(join(root, "node", "node.exe"))) ||
-      !(await present(join(root, "Uninstall Formicand Agent.exe")))
+      !(await exists(join(root, "node", "node.exe"))) ||
+      !(await exists(join(root, "Uninstall Formicand Agent.exe")))
     )
-      return { kind: "manual", reason: "不是用安装程序装的" };
+      return { kind: "manual", reason: "不是用安装命令或安装程序装的" };
     return { kind: "windows", root };
   }
-  return { kind: "manual", reason: "这个系统没有自动更新" };
+  return { kind: "manual", reason: "不是用安装命令装的" };
 }
 
 /**
@@ -353,6 +316,8 @@ export interface UpdateStatus {
 }
 
 export interface UpdaterOptions {
+  product: Product;
+  /** Where the owner's choice (update.json) and what is downloaded (updates/) are kept. */
   home: string;
   version: string;
   repository: Repository;
@@ -363,13 +328,13 @@ export interface UpdaterOptions {
   releasesUrl?: string;
   fetch?: typeof fetch;
   exec?: Exec;
-  /** Whether the brain is between turns, so a restart interrupts nothing. */
+  /** Whether no turn is running, so a restart interrupts nothing. */
   idle: () => boolean;
   /** Ends the service with this exit status; its supervisor takes over from there. */
   restart: (code: number) => void;
   /** Starts a program detached and resolves once it is running; replaced in tests. */
   launch?: (command: string, args: string[]) => Promise<void>;
-  /** How long a new Linux version runs before the one it replaced may go. */
+  /** How long a new version runs before the one it replaced may go. */
   confirmMs?: number;
 }
 
@@ -434,7 +399,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? process.arch;
     this.fetch = options.fetch ?? fetch;
-    this.exec = options.exec ?? run;
+    this.exec = options.exec ?? runCommand;
     this.launch = options.launch ?? launchDetached;
     this.releasesUrl =
       options.releasesUrl ??
@@ -488,9 +453,11 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     try {
       await this.settleAttempt();
       await this.clearLeftovers();
-      // A version may change the units and scripts setup wrote; an update brings those changes too.
-      if (installation.kind === "linux" && (await writeLinuxFiles(installation.paths)))
-        await this.exec("systemctl", ["--user", "daemon-reload"]);
+      // A version may change the command and the service's files setup wrote; an update brings those changes too.
+      if (installation.kind === "versions") {
+        await writeCommand(installation.paths);
+        await installation.supervisor.write();
+      }
     } catch (error) {
       this.error = `更新的准备工作出错：${errorText(error)}`;
       this.changed();
@@ -498,7 +465,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     }
   }
 
-  /** A version recorded as going in place that this copy is not running, or that Linux rolled back, failed. */
+  /** A version recorded as going in place that this copy is not running, or that was gone back from, failed. */
   private async settleAttempt() {
     const attempt = (await readOptional(this.attemptFile))?.trim();
     if (attempt) {
@@ -507,7 +474,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       await rm(this.attemptFile, { force: true });
     }
     const installation = this.options.installation;
-    if (installation.kind !== "linux") return;
+    if (installation.kind !== "versions") return;
     const root = installation.paths.root;
     const rolledBack = (await readOptional(join(root, ROLLED_BACK)))?.trim();
     if (rolledBack) {
@@ -524,7 +491,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     const since = Date.parse((await readOptional(join(root, TRIAL)))?.trim() ?? "");
     if (Number.isNaN(since)) await writeFile(join(root, TRIAL), `${new Date().toISOString()}\n`);
     // A way back to a version that is gone, or one kept for a day, is no way back.
-    if (!(await present(previous)) || Date.now() - since > STALE_TRIAL_MS) {
+    if (!(await exists(previous)) || Date.now() - since > STALE_TRIAL_MS) {
       await confirm();
       return;
     }
@@ -546,7 +513,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
 
   private async clearLeftovers() {
     const installation = this.options.installation;
-    if (installation.kind === "linux") {
+    if (installation.kind === "versions") {
       // Unfinished unpacks only; the version this one replaced stays for going back.
       const versions = await readdir(join(installation.paths.root, "versions"));
       await pruneVersions(
@@ -607,7 +574,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     return this.checking;
   }
 
-  /** Looks for a newer release; with automatic updates on, downloads it and puts it in place when the brain is idle. */
+  /** Looks for a newer release; with automatic updates on, downloads it and puts it in place when no turn is running. */
   async check(): Promise<UpdateStatus> {
     await this.lookupOnce();
     const latest = this.latest;
@@ -642,7 +609,14 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       this.latest = newestRelease(await response.json(), {
         current: this.options.version,
         repository: this.options.repository,
-        packageName: (version) => agentPackageName(version, this.platform, this.arch)
+        packageName: (version) =>
+          updatePackage(
+            this.options.installation.kind,
+            this.options.product,
+            version,
+            this.platform,
+            this.arch
+          )
       });
       this.checkedAt = new Date().toISOString();
       this.error = undefined;
@@ -660,7 +634,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     return (await readOptional(this.failedFile))?.trim() === version;
   }
 
-  /** Puts the newest version in place now, whatever the brain is doing; the owner asked for it. */
+  /** Puts the newest version in place now, whatever is running; the owner asked for it. */
   async install(): Promise<UpdateStatus> {
     if (this.applying) return this.status();
     await this.lookupOnce();
@@ -719,7 +693,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
         if (![pkg.name, "failed", "attempt"].includes(name))
           await rm(join(this.updates, name), { recursive: true, force: true });
       const file = join(this.updates, pkg.name);
-      if ((await present(file)) && (await sha256File(file)) === digest)
+      if ((await exists(file)) && (await sha256File(file)) === digest)
         return this.finishDownload(release, file);
       const partial = `${file}.partial`;
       // A body that stops arriving is given up on.
@@ -788,7 +762,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
     return file;
   }
 
-  /** Puts the downloaded version in place once the brain has no turn running. */
+  /** Puts the downloaded version in place once no turn is running. */
   private whenIdle() {
     if (this.applying) return;
     clearTimeout(this.timer);
@@ -834,8 +808,8 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
   }
 
   /** Runs a version's own command line once, before anything switches to it; it must answer with its version. */
-  private async selfCheck(node: string, appRoot: string, version: string) {
-    const { stdout } = await this.exec(node, [join(appRoot, "dist/agent/cli.js"), "self-check"]);
+  private async selfCheck(node: string, entry: string, version: string) {
+    const { stdout } = await this.exec(node, [entry, "self-check"]);
     if (stdout.trim() !== version) throw new Error(`新版本自检没有通过（${stdout.trim() || "没有输出"}）`);
   }
 
@@ -846,23 +820,17 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
 
   private async apply(version: string, file: string) {
     const installation = this.options.installation;
-    if (installation.kind === "linux") {
+    if (installation.kind === "versions") {
       const root = installation.paths.root;
-      const versions = join(root, "versions");
-      const partial = join(versions, `.${version}.partial`);
-      await rm(partial, { recursive: true, force: true });
-      await mkdir(partial, { recursive: true });
-      await this.exec("tar", ["-xzf", file, "-C", partial]);
-      await this.checkVersion(join(partial, "app/package.json"), version);
-      await rm(join(versions, version), { recursive: true, force: true });
-      await rename(partial, join(versions, version));
-      await this.selfCheck(join(versions, version, "node/bin/node"), join(versions, version, "app"), version);
+      await unpack(root, version, (folder) => this.exec("tar", ["-xzf", file, "-C", folder]));
+      const { node, entry } = programOf(installation.paths, join("versions", version));
+      await this.selfCheck(node, entry, version);
       const running = basename(await readlink(join(root, "current")));
       await this.recordAttempt(version);
-      // The way back if the new version keeps failing to start; see linux-install.ts.
+      // The way back if the new version keeps failing to start; see versions.ts.
       await rm(join(root, TRIAL), { force: true });
-      await pointCurrent(root, running, PREVIOUS);
-      await pointCurrent(root, version);
+      await pointVersion(root, running, PREVIOUS);
+      await pointVersion(root, version);
       // The new version and the one it replaces; older ones go.
       await pruneVersions(root, [version, running]);
       await rm(file, { force: true });
@@ -893,7 +861,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
         if (stdout.trim() !== version) throw new Error("更新包里的版本不对");
         await this.selfCheck(
           join(next, "Contents/Resources/node/bin/node"),
-          join(next, "Contents/Resources/app"),
+          join(next, "Contents/Resources/app", this.options.product.entry),
           version
         );
         await this.recordAttempt(version);
@@ -923,11 +891,6 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
         this.fail(version, new Error("安装程序没有完成"));
       }, SETUP_MS);
     }
-  }
-
-  private async checkVersion(packageJson: string, version: string) {
-    const pkg = JSON.parse(await readFile(packageJson, "utf8")) as { version?: unknown };
-    if (pkg.version !== version) throw new Error("更新包里的版本不对");
   }
 
   close() {

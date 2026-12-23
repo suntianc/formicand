@@ -1,7 +1,7 @@
 import { AgentNotRunningError } from "../../src/kit/link/local.js";
 import type { MemoryEntry } from "../../src/kit/memory/memory-store.js";
 import type { AgentProfile } from "../profile.js";
-import type { UpdateStatus } from "../update.js";
+import type { UpdateStatus } from "../../src/kit/install/updater.js";
 import type { CommandContext } from "./context.js";
 import { deviceLines, type DeviceList } from "./devices.js";
 import { modelLines, thinkingLine, type ModelStatus, type ThinkingStatus } from "./model.js";

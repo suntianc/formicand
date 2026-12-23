@@ -1,0 +1,161 @@
+import { rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { findExecutable } from "../executable.js";
+import { supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
+import {
+  commandFile,
+  type Exec,
+  installedVersion,
+  installPaths,
+  type InstallPaths,
+  keepSearchPath,
+  linkedVersion,
+  pointVersion,
+  PREVIOUS,
+  type Product,
+  pruneVersions,
+  removeCommand,
+  ROLLED_BACK,
+  runCommand,
+  TRIAL,
+  writeCommand
+} from "./versions.js";
+
+/** Where and how a product is installed for a user of this system. */
+export interface InstallTarget {
+  product: Product;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  platform?: NodeJS.Platform;
+  exec?: Exec;
+  cgroup?: SupervisorOptions["cgroup"];
+}
+
+/** The product's install that an app folder belongs to, and what runs its service. */
+export function installOf(target: InstallTarget, appRoot: string) {
+  const { product, env, home, platform = process.platform, exec = runCommand, cgroup } = target;
+  const root = installedVersion(appRoot)?.root;
+  const paths: InstallPaths = { ...installPaths(product, env, home), ...(root ? { root } : {}) };
+  return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup }) };
+}
+
+/** The supervisor of the install this app folder runs from, when that is how its service is kept running. */
+export async function installedSupervisor(
+  target: InstallTarget,
+  appRoot: string
+): Promise<Supervisor | undefined> {
+  if (!installedVersion(appRoot)) return undefined;
+  const { supervisor } = installOf(target, appRoot);
+  return supervisor && (await supervisor.installed()) && (await supervisor.available())
+    ? supervisor
+    : undefined;
+}
+
+/**
+ * Makes the version this program runs from the installed one: `current`, the
+ * command, the service (started, or restarted onto this version), and drops
+ * all but this and the version it replaces. Returns what the owner still has
+ * to do.
+ */
+export async function setupInstall(target: InstallTarget & { appRoot: string }): Promise<{
+  version: string;
+  paths: InstallPaths;
+  /** What runs the service, or undefined when the owner has to. */
+  supervisor: Supervisor | undefined;
+  /** The command's own path, and whether typing its name runs it. */
+  command: string;
+  onPath: boolean;
+}> {
+  const installed = installedVersion(target.appRoot);
+  if (!installed) throw new Error("setup 只能从安装脚本解开的版本里运行");
+  const { paths, supervisor } = installOf(target, target.appRoot);
+  const previous = await linkedVersion(paths.root);
+  await pointVersion(paths.root, installed.version);
+  // An install by hand settles any update in progress.
+  for (const name of [PREVIOUS, ROLLED_BACK, TRIAL]) await rm(join(paths.root, name), { force: true });
+  await pruneVersions(
+    paths.root,
+    [installed.version, previous].filter((name): name is string => name !== undefined)
+  );
+  await writeCommand(paths);
+  await keepSearchPath(paths.root, target.env);
+  const runs = supervisor && (await supervisor.available()) ? supervisor : undefined;
+  await runs?.write();
+  await runs?.enable();
+  const command = await commandFile(paths);
+  const onPath = (await findExecutable(paths.product.command, target.env)) === command;
+  return { version: installed.version, paths, supervisor: runs, command, onPath };
+}
+
+/**
+ * Whether `setup` has a version to put in place: the install script says so,
+ * and one from before it did leaves `current` or the service behind.
+ */
+export async function toInstall(
+  target: InstallTarget & { appRoot: string; asked: boolean }
+): Promise<boolean> {
+  const installed = installedVersion(target.appRoot);
+  if (!installed) return false;
+  const { supervisor } = installOf(target, target.appRoot);
+  return (
+    target.asked ||
+    (await linkedVersion(installed.root)) !== installed.version ||
+    (await supervisor?.installed()) === false
+  );
+}
+
+/** `setupInstall`, telling the owner what came of it. The command is how to run it, as its name may not reach it. */
+export async function installHere(
+  target: InstallTarget & { appRoot: string },
+  print: (text: string) => void
+): Promise<{ command: string; service: boolean }> {
+  const { version, paths, supervisor, command, onPath } = await setupInstall(target);
+  const { label, command: name } = target.product;
+  print(`${label} ${version} 已装好：${paths.root}`);
+  if (supervisor) {
+    print("后台服务已启动，以后登录时自动启动，并在空闲时自动更新。");
+    if ((await supervisor.unattended()) !== true)
+      print(`没人登录时也要运行，请执行：${supervisor.allowUnattended}`);
+  } else
+    print(
+      `这台机器没有可用的登录服务（如 systemd 用户服务），后台服务没有自动启动；请自己运行 ${name} serve（这样运行不会自动更新，新版本要重新运行安装命令）。`
+    );
+  if (onPath) return { command: name, service: supervisor !== undefined };
+  print(
+    command === paths.command
+      ? `直接输入 ${name} 还不能运行：把 ${dirname(command)} 加进 PATH 并放在前面，或运行 ${command}`
+      : `这台机器上已有另一个 ${name} 程序，没有覆盖它；请运行 ${command}`
+  );
+  return { command, service: supervisor !== undefined };
+}
+
+/**
+ * Run with the previous version's own program when a new one keeps failing:
+ * points `current` back at it, records the version that failed and starts the
+ * service again. Returns that version, or undefined when there was nothing to
+ * go back from.
+ */
+export async function rollBack(target: InstallTarget & { appRoot: string }): Promise<string | undefined> {
+  const installed = installedVersion(target.appRoot);
+  if (!installed) throw new Error("rollback 只能从安装的版本里运行");
+  const failed = await linkedVersion(installed.root);
+  const back = failed !== undefined && failed !== installed.version;
+  if (back) {
+    await writeFile(join(installed.root, ROLLED_BACK), `${failed}\n`);
+    await pointVersion(installed.root, installed.version);
+  }
+  // Already on this version (an update stopped between its two links): only the service needs starting.
+  await rm(join(installed.root, PREVIOUS), { force: true });
+  await rm(join(installed.root, TRIAL), { force: true });
+  await installOf(target, target.appRoot).supervisor?.start();
+  return back ? failed : undefined;
+}
+
+/** Stops and removes the service, the command and every version; the data home stays. */
+export async function uninstall(target: InstallTarget & { appRoot: string }): Promise<InstallPaths> {
+  const { paths, supervisor } = installOf(target, target.appRoot);
+  await supervisor?.remove();
+  await removeCommand(paths);
+  await rm(paths.root, { recursive: true, force: true });
+  return paths;
+}

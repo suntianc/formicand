@@ -74,7 +74,7 @@ test("the Mac App, Formicand Queen, is a menu bar App under Formicand's bundle p
   assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>Formicand Queen<\/string>/);
   assert.doesNotMatch(plist, /LSHasLocalizedDisplayName/);
   // An installed App updates from an archive holding the App by this name.
-  const { MAC_APP } = await import("../dist/agent/update.js");
+  const { MAC_APP } = await import("../dist/src/kit/install/updater.js");
   assert.equal(MAC_APP, `${AGENT_APP_NAME}.app`);
 });
 
@@ -90,18 +90,20 @@ test("Queen test builds use a separate macOS identity but keep the executable an
 });
 
 test("each platform's Agent package is named as the installed service looks for it", async () => {
-  const { agentPackageName } = await import("../dist/agent/update.js");
+  const { updatePackage } = await import("../dist/src/kit/install/updater.js");
   const { linuxPackageName } = await import("../scripts/package-agent-linux.mjs");
   const { windowsSetupNames } = await import("../scripts/package-windows-setup.mjs");
-  assert.equal(linuxPackageName("0.1.0-beta.2", "x64"), agentPackageName("0.1.0-beta.2", "linux", "x64"));
-  assert.equal(linuxPackageName("0.1.0-beta.2", "arm64"), agentPackageName("0.1.0-beta.2", "linux", "arm64"));
-  assert.equal(windowsSetupNames("0.1.0-beta.2").agent, agentPackageName("0.1.0-beta.2", "win32", "x64"));
+  const { QUEEN } = await import("../dist/agent/product.js");
+  const updates = (...install) => {
+    const [kind, platform, arch] = install;
+    return updatePackage(kind, QUEEN, "0.1.0-beta.2", platform, arch);
+  };
+  assert.equal(linuxPackageName("0.1.0-beta.2", "x64"), updates("versions", "linux", "x64"));
+  assert.equal(linuxPackageName("0.1.0-beta.2", "arm64"), updates("versions", "linux", "arm64"));
+  assert.equal(windowsSetupNames("0.1.0-beta.2").agent, updates("windows", "win32", "x64"));
   const mac = await readFile("scripts/package-mac.mjs", "utf8");
   assert.ok(mac.includes("release/formicand-agent-${version}-mac-arm64.zip"));
-  assert.equal(
-    agentPackageName("0.1.0-beta.2", "darwin", "arm64"),
-    "formicand-agent-0.1.0-beta.2-mac-arm64.zip"
-  );
+  assert.equal(updates("mac", "darwin", "arm64"), "formicand-agent-0.1.0-beta.2-mac-arm64.zip");
   // The install script finds and unpacks the same archive.
   const script = await readFile("scripts/agent-install.sh", "utf8");
   assert.ok(script.includes('name="formicand-agent-$version-linux-$arch.tar.gz"'));

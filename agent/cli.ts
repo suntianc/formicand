@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { rollBack, uninstall as uninstallProduct } from "../src/kit/install/setup.js";
+import { installedVersion } from "../src/kit/install/versions.js";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
@@ -20,7 +22,7 @@ import { updateCommand } from "./commands/update.js";
 import { USAGE } from "./commands/usage.js";
 import { AgentAlreadyRunningError } from "./control.js";
 import { catalogCopy, dropInheritedSettings, startedByBrain } from "./environment.js";
-import { rollbackLinux, uninstallLinux } from "./linux-install.js";
+import { QUEEN } from "./product.js";
 import { startAgentService } from "./service.js";
 import { PromptClosedError } from "../src/kit/terminal.js";
 
@@ -72,19 +74,20 @@ async function serve(home: string, args: string[]) {
 /** The app folder this command runs from: dist/agent is two levels in. */
 const appRoot = () => fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
-/** Run by the Linux rollback service with the version before a failed update. */
+const target = () => ({ product: QUEEN, env: process.env, home: homedir(), appRoot: appRoot() });
+
+/** Run with the version before an update that keeps failing to start. */
 async function rollback() {
-  if (process.platform !== "linux") throw new RequestInputError("rollback 只用于 Linux");
-  const failed = await rollbackLinux({ appRoot: appRoot() });
+  const failed = await rollBack(target());
   console.log(failed ? `${failed} 起不来，已退回 ${await version()}` : "没有要退回的更新");
 }
 
 async function uninstall() {
-  if (process.platform !== "linux")
+  if (!installedVersion(appRoot()))
     throw new RequestInputError(
-      "uninstall 只用于 Linux；Mac 把 App 拖进废纸篓，Windows 在“已安装的应用”里卸载"
+      "uninstall 只用于用安装命令装的 Queen；Mac 把 App 拖进废纸篓，Windows 在“已安装的应用”里卸载"
     );
-  const paths = await uninstallLinux({ env: process.env, home: homedir() });
+  const paths = await uninstallProduct(target());
   console.log(
     `已删除服务、命令和程序（${paths.root}）。数据目录 ${agentHome(process.env)} 保留，不要了可以自己删掉。`
   );

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findExecutable } from "./executable.js";
+import { findExecutable } from "../src/kit/executable.js";
 
 /** Where the secrets of one data home live; each data home keeps its own. */
 export type SecretStoreKind = "keychain" | "windows" | "secret-tool" | "file";

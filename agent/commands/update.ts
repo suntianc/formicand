@@ -1,4 +1,4 @@
-import type { UpdateStatus } from "../update.js";
+import type { UpdateStatus } from "../../src/kit/install/updater.js";
 import type { CommandContext } from "./context.js";
 import { UsageError } from "./usage.js";
 

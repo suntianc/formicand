@@ -1,10 +1,7 @@
-import { execFile } from "node:child_process";
-import { userInfo } from "node:os";
-import { promisify } from "node:util";
+import type { ServiceManager } from "../../src/kit/install/service-commands.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { tailscaleName } from "../tailscale.js";
 import type { CommandContext } from "./context.js";
-import type { ServiceManager } from "./manager.js";
 import type { ModelStatus } from "./model.js";
 import { runningService } from "./run.js";
 import type { SearchStatus } from "./search.js";
@@ -39,19 +36,6 @@ async function searchFinding(ctx: CommandContext): Promise<Finding> {
     : { state: "bad", text: "联网搜索开着，但没有能用的服务，运行 queen search" };
 }
 
-/** Whether the login service also runs while nobody is logged in; undefined when that cannot be told. */
-async function lingers(): Promise<boolean | undefined> {
-  try {
-    const user = userInfo().username;
-    const { stdout } = await promisify(execFile)("loginctl", ["show-user", user, "--property=Linger"]);
-    return stdout.trim() === "Linger=yes";
-  } catch (error) {
-    const { code } = error as { code?: unknown };
-    if (code === "ENOENT" || typeof code === "number") return undefined;
-    throw error;
-  }
-}
-
 async function serviceFindings(ctx: CommandContext, manager: ServiceManager): Promise<Finding[]> {
   const service = await runningService(ctx);
   const findings: Finding[] = [];
@@ -67,10 +51,10 @@ async function serviceFindings(ctx: CommandContext, manager: ServiceManager): Pr
         : { state: "ok", text: `设备连接端口 ${String(port)}：${addresses.join("、")}` }
     );
   }
-  if (manager.kind === "systemd" && (await lingers()) === false)
+  if ((await manager.supervisor?.unattended()) === false)
     findings.push({
       state: "note",
-      text: "没人登录时 Queen 不会运行；要一直运行就执行 sudo loginctl enable-linger $USER"
+      text: `没人登录时 Queen 不会运行；要一直运行就执行 ${manager.supervisor?.allowUnattended ?? ""}`
     });
   return findings;
 }

@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
@@ -14,6 +15,13 @@ import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
 import { Devices, type Device } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
+import {
+  detectInstallation,
+  githubRepository,
+  Updater,
+  type UpdateStatus
+} from "../src/kit/install/updater.js";
+import { QUEEN } from "./product.js";
 import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
 import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
@@ -29,7 +37,6 @@ import { svgQr } from "./qr.js";
 import { openSecretStore, writePrivate } from "./secrets.js";
 import { settingsAnswer, type SettingsHome } from "./settings.js";
 import { tailscaleName } from "./tailscale.js";
-import { detectInstallation, githubRepository, Updater, type UpdateStatus } from "./update.js";
 
 export interface AgentStatus {
   app: "formicand-agent";
@@ -263,6 +270,7 @@ export async function startAgentService(options: {
   // The folder holding dist/agent: a checkout, or an installed copy's app folder.
   const appRoot = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
   const updater = new Updater({
+    product: QUEEN,
     home: options.home,
     version: options.version,
     repository: githubRepository(
@@ -271,7 +279,7 @@ export async function startAgentService(options: {
       >[0]
     ),
     installation: options.restart
-      ? await detectInstallation({ appRoot, platform: process.platform, env: process.env })
+      ? await detectInstallation({ product: QUEEN, appRoot, env: process.env, home: homedir() })
       : { kind: "manual", reason: "这个服务不能自己重启" },
     ...(process.env.FORMICAND_AGENT_RELEASES_URL === undefined
       ? {}

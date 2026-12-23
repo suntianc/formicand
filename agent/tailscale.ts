@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { findExecutable } from "./executable.js";
+import { findExecutable } from "../src/kit/executable.js";
 
 /** Where Tailscale's installers put its command when it is not on PATH. */
 function installedCommand(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | undefined {
