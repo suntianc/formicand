@@ -132,6 +132,12 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
       }),
       foreign
     );
+    // The server edition's service starts it again whenever it stops, so the App does not share the data home with it.
+    await writeFile(
+      instancePath(paths),
+      JSON.stringify({ ...record, codeRoot: join(root, ".local/share/formicand-server/versions/0.2.0/app") })
+    );
+    await assert.rejects(connectBackend(paths, {}, process.execPath), { code: "server_edition" });
     await writeFile(instancePath(paths), JSON.stringify(unnamed));
     // A stop that does not finish does not fail the launch: whatever still serves is attached.
     const unstopped = await replaceOutdatedBackend(reused, {

@@ -31,13 +31,13 @@
 
 ### 安装
 
-从 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载测试版。做项目只需安装 **Formicand**。想在这台电脑上运行常驻助手，可一并安装 [Formicand Queen](#formicand-queen)。已有旧版的用户可以先看[更新与备份](#更新与数据)。
+从 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载测试版。做项目只需安装 **Formicand**。想在这台电脑上运行常驻助手，可一并安装 [Formicand Queen](#formicand-queen)。没有桌面的服务器装[服务器版](#安装到没有桌面的服务器)。已有旧版的用户可以先看[更新与备份](#更新与数据)。
 
-| 平台                      | 安装方式                                                                                                         |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| macOS 14+ · Apple Silicon | 打开 DMG，把 `Formicand.app` 拖入「应用程序」。需要 Queen 时，再拖入同一 DMG 中的 `Formicand Queen.app`。        |
-| Windows 10 / 11 · x64     | 运行文件名以 `-win-x64-setup.exe` 结尾的安装程序。需要 Queen 时，勾选 **Formicand Agent**。                      |
-| Linux · x64               | 将实验版 AppImage 放在可写目录，添加执行权限后打开。Queen 用[独立安装脚本](#在-linux-上安装-queen)注册用户服务。 |
+| 平台                      | 安装方式                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| macOS 14+ · Apple Silicon | 打开 DMG，把 `Formicand.app` 拖入「应用程序」。需要 Queen 时，再拖入同一 DMG 中的 `Formicand Queen.app`。 |
+| Windows 10 / 11 · x64     | 运行文件名以 `-win-x64-setup.exe` 结尾的安装程序。需要 Queen 时，勾选 **Formicand Agent**。               |
+| Linux · x64               | 将实验版 AppImage 放在可写目录，添加执行权限后打开。Queen 用[安装命令](#用命令安装-queen)注册用户服务。   |
 
 <details>
 <summary>首次打开遇到系统提示</summary>
@@ -135,13 +135,15 @@ Queen 是你的常驻个人助手。让它在一台常开的电脑上运行，�
 
 **Queen 在主机上读写文件、运行命令、操作浏览器并调用模型。** 例如，模型地址里的 `localhost` 指向那台主机。普通拖入或选择文件即上传副本，每条最多 10 个文件，每个最大 20 MiB。用 `@` 引用 Queen 工作目录中的文件。仅在确认 Queen 与桌面端同机时可引用本机原件。连接远程 Queen 时按住 `Option` / `Alt` 拖入文件，要点「上传副本」才会传输。
 
-### 在 Linux 上安装 Queen
+### 用命令安装 Queen
 
-在准备运行 Queen 的 Linux 主机上，用日常账户运行[安装脚本](scripts/agent-install.sh)。脚本会查找对应架构（x64 或 arm64）的已发布安装包，校验下载文件并注册 `systemd` 用户服务，无需 root。装好后接着问模型、联网搜索和要接入的第一台电脑，可以跳过，以后运行 `queen setup` 再设置。
+没有桌面的 Linux（x64、arm64）和 Apple 芯片的 Mac 可以用[安装命令](scripts/agent-install.sh)安装 Queen。用日常账户运行，不需要 root。它会下载并校验安装包、注册登录后自动启动的后台服务，再问模型、联网搜索和要接入的第一台电脑。问题可以跳过，以后运行 `queen setup` 再设置。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
 ```
+
+重复运行就是升级。装了 `Formicand Queen.app` 的 Mac 不要再用命令安装，它自带同一套 `queen` 命令，位置是 `~/.local/bin/queen`。用命令安装的 Queen 没有菜单栏图标和配对窗口，也不能操作窗口。
 
 Queen 的设置都能在终端里改，正在运行的 Queen 直接用上：
 
@@ -154,7 +156,27 @@ Queen 的设置都能在终端里改，正在运行的 Queen 直接用上：
 | `queen config`、`queen doctor`           | 列出全部设置；检查哪里没配好、怎么修     |
 | `queen start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志                   |
 
-不带参数运行 `queen` 列出全部命令。没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
+不带参数运行 `queen` 列出全部命令。提示找不到 `queen` 时，把 `~/.local/bin` 加进 `PATH`。Linux 没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
+
+### 安装到没有桌面的服务器
+
+服务器版 Formicand 没有界面，接入 Queen 后由她派活，也可以在自己电脑的 Formicand 侧栏切过去操作。它只能被操作，不能操作别的电脑。支持 Linux（x64、arm64）和 Apple 芯片的 Mac：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.sh | sh
+```
+
+[安装命令](scripts/server-install.sh)最后会问配对码。在 Queen 那台机器上运行 `queen pair` 取码，粘贴后回到那里核对指纹并允许。Queen 在同一台机器、同一账户下时直接接入，不用配对码。Queen 在别的机器上时，两边都要装 [Tailscale](https://tailscale.com/download)。项目开发要用的 Git 和工具链由服务器提供。
+
+| 命令                                         | 用途                           |
+| -------------------------------------------- | ------------------------------ |
+| `formicand status`                           | 看是否在运行、有没有连上 Queen |
+| `formicand pair`、`unpair`                   | 接入 Queen，取消配对           |
+| `formicand start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志         |
+| `formicand update`                           | 立即升级，平时空闲时自动升级   |
+| `formicand uninstall`                        | 删除服务、命令和程序，保留数据 |
+
+模型在接入后从自己电脑上切过去设置。它和桌面版共用 `~/.formicand`，同一台电脑只装一个。
 
 ## 配置
 
@@ -283,7 +305,7 @@ Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史
 
 - **macOS 14+** 在「设置 → 工具 → 内置工具 → 窗口访问」开启屏幕录制与辅助功能。macOS 15.2+ 选窗后可见实时预览和 Agent 指针。
 - **Windows 10（build 19041+）或 11 x64** 在安装版中可操作所选窗口，查看状态悬浮框和虚拟光标。部分不接受后台输入的窗口会切到前台。
-- **Linux** 桌面端可用隔离浏览器。Queen 的窗口操作需要图形会话和[额外组件](#在-linux-上安装-queen)。
+- **Linux** 桌面端可用隔离浏览器。Queen 的窗口操作需要图形会话和[额外组件](#用命令安装-queen)。
 
 纯文本模型可以按控件名称读取和操作窗口与网页。依赖截图或坐标的操作需要支持图像的模型。
 

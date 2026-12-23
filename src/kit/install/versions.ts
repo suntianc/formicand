@@ -78,8 +78,7 @@ export function programOf({ root, product }: Pick<InstallPaths, "root" | "produc
 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-export function launcherScript(paths: Pick<InstallPaths, "root" | "product">): string {
-  const { node, entry } = programOf(paths);
+export function launcherScript({ node, entry }: { node: string; entry: string }): string {
   return `#!/bin/sh
 exec ${shellQuote(node)} ${shellQuote(entry)} "$@"
 `;
@@ -136,7 +135,7 @@ export async function commandFile({ product, root, command }: InstallPaths): Pro
 }
 
 export async function writeCommand(paths: InstallPaths): Promise<void> {
-  await replaceFile(await commandFile(paths), launcherScript(paths), 0o755);
+  await replaceFile(await commandFile(paths), launcherScript(programOf(paths)), 0o755);
 }
 
 /** Removes the command under each of its names, unless another program has the name. */

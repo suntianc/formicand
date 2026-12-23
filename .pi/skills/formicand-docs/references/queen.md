@@ -86,9 +86,9 @@ Queen 是独立于项目的常驻个人助手。想在多台电脑继续同一�
 
 如果**只剩「连接」和「版本」**且提示接口版本不兼容，按横幅升级较旧的一端。“这台电脑上的 Formicand 需要升级”就更新本机桌面端，“Queen 需要升级”则在 Queen 版本页处理。重新连接后再查看其他页面。
 
-## Linux 安装与命令行
+## 用命令安装与命令行
 
-在准备运行 Queen 的 Linux 机器上，以日常使用的用户执行官方安装脚本，无需 root。它会安装并注册 systemd 用户服务。
+没有桌面的 Linux 和 Apple 芯片的 Mac 上，以日常使用的用户执行官方安装脚本，无需 root。它会安装并注册登录后自动启动的后台服务。装了 `Formicand Queen.app` 的 Mac 不用它，App 自带的命令在 `~/.local/bin/queen`。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh

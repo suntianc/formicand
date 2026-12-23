@@ -59,8 +59,9 @@ jobs:
         env:
           WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-      - name: Build Formicand Agent packages
-        run: npm run agent:package:${{ matrix.target == 'win32' && 'windows' || 'linux' }}
+      - name: Build Formicand Agent's setup programs
+        if: runner.os == 'Windows'
+        run: npm run agent:package:windows
       - run: node scripts/release-artifacts.mjs --stage-desktop
         env:
           # Without a Windows certificate a prerelease (any version before 1.0) ships unsigned; a stable tag still fails.
@@ -73,11 +74,49 @@ jobs:
             release/formicand-agent-*
             release/latest*.yml
           if-no-files-found: error
+  # What the install commands download: the server edition and Queen, each built on the system it is for.
+  command-packages:
+    if: github.event_name == 'push' || inputs.all_desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node scripts/release-metadata.mjs
+      - name: Stop before building packages for a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-draft.mjs check
+      - run: npm ci
+      - run: npm run build:runtime && npm run build:web-assets
+      - run: npm run server:package
+      - run: node scripts/release-artifacts.mjs --stage-packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: command-packages-${{ matrix.runner }}
+          path: |
+            release/formicand-server-*
+            release/formicand-agent-*
+            release/formicand-packages-*
+          if-no-files-found: error
   package:
-    needs: native-installers
+    needs: [native-installers, command-packages]
     if: >-
       always() && !cancelled() &&
-      (needs.native-installers.result == 'success' ||
+      ((needs.native-installers.result == 'success' && needs.command-packages.result == 'success') ||
        (needs.native-installers.result == 'skipped' && github.event_name == 'workflow_dispatch' && !inputs.all_desktop))
     runs-on: macos-15
     timeout-minutes: 45
@@ -137,6 +176,14 @@ jobs:
       - name: Remove the signing keychain
         if: always() && env.MAC_SIGNING_CONFIGURED == 'true'
         run: security delete-keychain "$RUNNER_TEMP/formicand-signing.keychain-db" || true
+      - run: npm run server:package
+      - run: node scripts/release-artifacts.mjs --stage-packages
+      - if: env.RELEASE_ALL_DESKTOP == '1'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: command-packages-*
+          path: release
+          merge-multiple: true
       - if: env.RELEASE_ALL_DESKTOP == '1'
         uses: actions/download-artifact@v4
         with:
@@ -163,6 +210,9 @@ jobs:
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.zip.sha256
             release/formicand-agent-${{ steps.release.outputs.version }}-mac-arm64.zip
             release/formicand-agent-${{ steps.release.outputs.version }}-mac-arm64.zip.sha256
+            release/formicand-*-${{ steps.release.outputs.version }}-mac-arm64.tar.gz
+            release/formicand-*-${{ steps.release.outputs.version }}-mac-arm64.tar.gz.sha256
+            release/formicand-packages-${{ steps.release.outputs.version }}-mac-arm64.build.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.dmg.build.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json.sha256

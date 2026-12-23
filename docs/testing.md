@@ -40,7 +40,7 @@ npx playwright test e2e/conversation-menu.spec.js --output=.tmp/playwright-menu
 
 同时跑多个 Playwright 进程时，每个用不同的 `--output`，否则会清掉对方的产物。
 
-验收 Linux Queen 的隔离浏览器时，用 `npm run agent:package:linux` 生成目标架构的包。在没有桌面库和浏览器缓存的精简 Debian 环境解包，使用包内的 `node/bin/node`、临时主目录和普通用户，关闭外网。让 Queen 的 `browser_open` 打开回环地址上的中文页面，检查文字和截图，再用 `browser_act` 点击按钮、核对结果并关闭页面。不要给测试进程预设 `LD_LIBRARY_PATH` 或 `FONTCONFIG_FILE`。
+验收 Linux Queen 的隔离浏览器时，用 `npm run server:package -- formicand-agent` 生成目标架构的包。在没有桌面库和浏览器缓存的精简 Debian 环境解包，使用包内的 `node/bin/node`、临时主目录和普通用户，关闭外网。让 Queen 的 `browser_open` 打开回环地址上的中文页面，检查文字和截图，再用 `browser_act` 点击按钮、核对结果并关闭页面。不要给测试进程预设 `LD_LIBRARY_PATH` 或 `FONTCONFIG_FILE`。
 
 ## 写测试的规矩
 

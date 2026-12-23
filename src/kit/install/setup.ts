@@ -11,12 +11,14 @@ import {
   installPaths,
   type InstallPaths,
   keepSearchPath,
+  launcherScript,
   linkedVersion,
   pointVersion,
   PREVIOUS,
   type Product,
   pruneVersions,
   removeCommand,
+  replaceFile,
   ROLLED_BACK,
   runCommand,
   TRIAL,
@@ -41,21 +43,34 @@ export function installOf(target: InstallTarget, appRoot: string) {
   return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup }) };
 }
 
-/** Where this product's edition with a window is, when its installer put it here. */
-async function installedApp({
-  product: { app },
-  env,
-  home,
-  platform = process.platform
-}: InstallTarget): Promise<string | undefined> {
-  const places =
-    platform === "darwin"
-      ? [join("/Applications", app.mac), join(home, "Applications", app.mac)]
-      : platform === "win32" && env.LOCALAPPDATA
-        ? [win32.join(env.LOCALAPPDATA, app.windows)]
-        : [];
-  for (const place of places) if (await exists(place)) return place;
+/** Where this product's edition with a window is installed on this system. */
+function appPlaces({ product: { app }, env, home, platform = process.platform }: InstallTarget): string[] {
+  if (platform === "darwin") return [join("/Applications", app.mac), join(home, "Applications", app.mac)];
+  return platform === "win32" && env.LOCALAPPDATA ? [win32.join(env.LOCALAPPDATA, app.windows)] : [];
+}
+
+async function installedApp(target: InstallTarget): Promise<string | undefined> {
+  for (const place of appPlaces(target)) if (await exists(place)) return place;
   return undefined;
+}
+
+/**
+ * The Mac App brings the same command: once it is where Apps belong, each start points ~/.local/bin at the App's own program, unless
+ * another program has the name. Returns the file when it was written.
+ */
+export async function writeAppCommand(
+  target: InstallTarget & { appRoot: string }
+): Promise<string | undefined> {
+  const { product, env, home, appRoot } = target;
+  const app = appPlaces(target).find((place) => appRoot === join(place, "Contents/Resources/app"));
+  if (app === undefined) return undefined;
+  const paths = installPaths(product, env, home);
+  if ((await commandFile(paths)) !== paths.command) return undefined;
+  const script = launcherScript({
+    node: join(app, "Contents/Resources/node/bin/node"),
+    entry: join(appRoot, product.entry)
+  });
+  return (await replaceFile(paths.command, script, 0o755)) ? paths.command : undefined;
 }
 
 /** The supervisor of the install this app folder runs from, when that is how its service is kept running. */

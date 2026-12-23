@@ -76,17 +76,71 @@ async function windowsCodeFile(directory, version) {
 }
 
 /**
- * Formicand Agent's packages that each native build adds beside the desktop installer: on Windows the setup
- * program with a choice and the Agent's own setup that its updates run, on Linux the archive the install
- * script and updates unpack. They are not Authenticode-signed yet, so only a prerelease carries them.
+ * Formicand Agent's setup programs that the Windows build adds beside the desktop installer: the one with a
+ * choice and the Agent's own that its updates run. They are not Authenticode-signed yet, so only a prerelease
+ * carries them.
  */
 const agentPackages = {
   win32: (version) => [
     `Formicand-${version}-win-x64-setup.exe`,
     `formicand-agent-${version}-win-x64-setup.exe`
   ],
-  linux: (version) => [`formicand-agent-${version}-linux-x64.tar.gz`]
+  linux: () => []
 };
+
+/** What the install commands and the updates of what they install download: the server edition and Queen. */
+const commandSystems = ["linux-x64", "linux-arm64", "mac-arm64"];
+const commandPackages = (version, system) =>
+  ["formicand-server", "formicand-agent"].map((product) => `${product}-${version}-${system}.tar.gz`);
+const commandReceipt = (version, system) => `formicand-packages-${version}-${system}.build.json`;
+
+/** Copies this machine's packages for the install commands, with a receipt of the commit they came from. */
+export async function stageCommandPackages({
+  root = process.cwd(),
+  tag = process.env.RELEASE_TAG,
+  platform = process.platform,
+  arch = process.arch
+} = {}) {
+  const system = `${platform === "darwin" ? "mac" : platform}-${arch}`;
+  if (!commandSystems.includes(system)) throw new Error("No install command packages for " + system);
+  const { version, commit } = await validateRelease(root, tag);
+  const built = join(root, ".tmp", "release");
+  const directory = join(root, "release");
+  await mkdir(directory, { recursive: true });
+  const files = [];
+  for (const name of commandPackages(version, system)) {
+    await checkChecksum(built, await fingerprint(built, name));
+    await copyFile(join(built, name), join(directory, name));
+    await copyFile(join(built, name + ".sha256"), join(directory, name + ".sha256"));
+    files.push(await fingerprint(directory, name));
+  }
+  const receipt = commandReceipt(version, system);
+  await writeFile(join(directory, receipt), JSON.stringify({ tag, commit, system, files }, null, 2) + "\n");
+  return receipt;
+}
+
+/** The packages for the install commands in the release folder, checked against their receipts. */
+async function commandArtifacts(directory, { tag, version, commit }, required) {
+  const artifacts = [];
+  for (const system of commandSystems) {
+    const receiptName = commandReceipt(version, system);
+    if (!required && !(await exists(join(directory, receiptName)))) continue;
+    const receipt = await fingerprint(directory, receiptName);
+    const record = JSON.parse(await readFile(join(directory, receiptName), "utf8"));
+    if (record.tag !== tag || record.commit !== commit || record.system !== system)
+      throw new Error("Install command packages come from another source: " + receiptName);
+    for (const [index, name] of commandPackages(version, system).entries()) {
+      const actual = await fingerprint(directory, name);
+      const listed = record.files?.[index];
+      if (listed?.name !== name || listed.sha256 !== actual.sha256 || listed.size !== actual.size)
+        throw new Error("Install command package differs from its provenance: " + name);
+      await checkChecksum(directory, actual);
+      artifacts.push(actual, await fingerprint(directory, name + ".sha256"));
+    }
+    artifacts.push(receipt);
+  }
+  return artifacts;
+}
 
 /** Copies the Agent's packages and their checksums from the build folder; all of them or none. */
 async function stageAgentPackages(built, directory, platform, version, prerelease) {
@@ -443,6 +497,8 @@ export async function inspectReleaseArtifacts({
     }
   }
 
+  artifacts.push(...(await commandArtifacts(directory, { ...metadata, tag }, requireDesktopInstallers)));
+
   if (hasSigning) {
     const signing = await fingerprint(directory, signingName);
     artifacts.push(signing);
@@ -538,11 +594,19 @@ function downloads(manifest, macNotice) {
   if (files.has(appImage)) {
     const queen = files.has(agent);
     rows.push(["Linux · x64（实验性）", link("AppImage", appImage), queen ? link("tar.gz", agent) : ""]);
-    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md#formicand-queen`;
+    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md#用命令安装-queen`;
     instructions.push(
       "- **Linux** 为 AppImage 添加执行权限，放在可写目录以便应用内更新。" +
         (queen ? `[安装 Queen](${guide})` : "")
     );
+  }
+  if (files.has(`formicand-server-${version}-linux-x64.tar.gz`)) {
+    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md`;
+    rows.push([
+      "没有桌面的服务器 · Linux、macOS",
+      `[安装命令](${guide}#安装到没有桌面的服务器)`,
+      `[安装命令](${guide}#用命令安装-queen)`
+    ]);
   }
   const showQueen = rows.some(([, , queen]) => queen);
   return [
@@ -654,6 +718,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   try {
     if (process.argv[2] === "--stage-desktop") {
       console.log("Staged native installer: " + (await stageDesktopInstaller()));
+    } else if (process.argv[2] === "--stage-packages") {
+      console.log("Staged install command packages: " + (await stageCommandPackages()));
     } else {
       const result = await writeReleaseArtifacts({
         repository: process.env.GITHUB_REPOSITORY,

@@ -7,7 +7,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { QUEEN } from "../dist/agent/product.js";
-import { installOf, rollBack, setupInstall, uninstall } from "../dist/src/kit/install/setup.js";
+import {
+  installOf,
+  rollBack,
+  setupInstall,
+  uninstall,
+  writeAppCommand
+} from "../dist/src/kit/install/setup.js";
 import { recoverScript, rollbackUnit, serviceUnit } from "../dist/src/kit/install/systemd.js";
 import {
   compareVersions,
@@ -533,6 +539,27 @@ test("the edition with a window keeps its place", async (t) => {
     setupInstall({ ...queen, platform: "darwin", home, appRoot, exec: () => assert.fail("nothing runs") }),
     /已经装了带窗口的 Queen/
   );
+});
+
+test("the Mac App keeps the command pointing at itself, once it is installed", async (t) => {
+  const home = await temporary(t);
+  const command = join(home, ".local/bin/queen");
+  const installed = join(home, "Applications/Formicand Queen.app");
+  const write = (app) =>
+    writeAppCommand({ ...queen, platform: "darwin", home, appRoot: join(app, "Contents/Resources/app") });
+  // From the disk image, or a copy elsewhere, nothing is written.
+  assert.equal(await write("/Volumes/Formicand/Formicand Queen.app"), undefined);
+  assert.equal(await write(join(home, "Downloads/Formicand Queen.app")), undefined);
+  assert.equal(await write(installed), command);
+  assert.equal(
+    await readFile(command, "utf8"),
+    `#!/bin/sh\nexec '${installed}/Contents/Resources/node/bin/node' '${installed}/Contents/Resources/app/dist/agent/cli.js' "$@"\n`
+  );
+  assert.equal(await write(installed), undefined);
+  // Another program of that name stays.
+  await writeFile(command, "#!/bin/sh\necho other\n");
+  assert.equal(await write(installed), undefined);
+  assert.equal(await readFile(command, "utf8"), "#!/bin/sh\necho other\n");
 });
 
 test("a first install on Linux starts a service systemd has never loaded", async (t) => {

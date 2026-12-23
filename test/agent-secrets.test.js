@@ -11,7 +11,7 @@ const cli = resolve("dist/agent/cli.js");
 const unix = process.platform !== "win32";
 
 async function withRoot(run) {
-  const root = await mkdtemp(join(tmpdir(), "formicand-agent-secrets-"));
+  const root = await mkdtemp(join(tmpdir(), "fas-"));
   try {
     await run(root);
   } finally {
@@ -61,7 +61,7 @@ test("model set keeps the key in the secret store and only the connection in mod
       "sk-first\n"
     );
     assert.equal(set.code, 0, set.stderr);
-    assert.match(set.stdout, /模型连接已保存：m-1 @ https:\/\/models\.example\/v1，Key 存在本机文件/);
+    assert.match(set.stdout, /已保存：m-1 @ https:\/\/models\.example\/v1，Key 存在本机文件/);
     const saved = JSON.parse(await readFile(join(home, "model.json"), "utf8"));
     assert.deepEqual(saved, {
       baseUrl: "https://models.example/v1",
@@ -81,7 +81,7 @@ test("model set keeps the key in the secret store and only the connection in mod
     assert.equal(show.code, 0, show.stderr);
     assert.match(
       show.stdout,
-      /地址：https:\/\/models\.example\/v1\n模型：m-2\n接口格式：anthropic-messages\nKey：已保存在本机文件/
+      /模型：m-2\n地址：https:\/\/models\.example\/v1\n接口格式：Anthropic Messages\nKey：已保存在本机文件/
     );
     assert.ok(!show.stdout.includes("sk-"), show.stdout);
     assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
@@ -112,8 +112,8 @@ test("model set refuses bad settings and an empty key before saving anything", a
     assert.equal(await exists(join(home, "model.json")), false);
     assert.equal(await exists(join(home, "secrets")), false);
     const show = await agent(root, ["model", "show"]);
-    assert.equal(show.code, 1);
-    assert.match(show.stderr, /还没有设置模型连接/);
+    assert.equal(show.code, 0, show.stderr);
+    assert.match(show.stdout, /模型：还没有设置/);
   });
 });
 

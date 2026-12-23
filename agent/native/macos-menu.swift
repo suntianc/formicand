@@ -121,7 +121,7 @@ func serviceAnswers() -> Bool {
  * alone; a service that stops is started again after a wait that doubles up
  * to a minute and resets once it has run for a minute.
  */
-/** The exit status with which the service asks the App to quit so an update can replace it (agent/update.ts). */
+/** The exit status with which the service asks the App to quit so an update can replace it (src/kit/install/updater.ts). */
 let updateExitCode: Int32 = 75
 
 final class ServiceKeeper {

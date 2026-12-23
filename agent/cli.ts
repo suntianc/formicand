@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { rollBack, uninstall as uninstallProduct } from "../src/kit/install/setup.js";
+import { rollBack, uninstall as uninstallProduct, writeAppCommand } from "../src/kit/install/setup.js";
 import { installedVersion, searchPath } from "../src/kit/install/versions.js";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
@@ -59,13 +59,20 @@ async function serve(home: string, args: string[]) {
   const service = await startAgentService({ home, version: await version(), restart: stop });
   console.log(`Queen ${service.status.version} 已启动：${home}`);
   // The installed Mac App asks for the browser extension's host, which only Formicand's App registered before.
-  if (browserHost && process.platform === "darwin")
+  if (browserHost && process.platform === "darwin") {
     ensureBrowserHost(homedir()).then(
       (wrote) => {
         if (wrote) console.log("已登记浏览器扩展的本机通信程序");
       },
       (error: unknown) => console.error("登记浏览器扩展的本机通信程序失败：", error)
     );
+    writeAppCommand(target()).then(
+      (file) => {
+        if (file) console.log(`已放好 queen 命令：${file}`);
+      },
+      (error: unknown) => console.error("放 queen 命令失败：", error)
+    );
+  }
   process.once("SIGINT", () => {
     stop();
   });

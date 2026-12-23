@@ -38,6 +38,10 @@ const reasons = {
     "数据目录的服务锁仍被占用。请检查正在启动或退出的实例。",
     "The lifecycle lock is busy. Check for another instance starting or stopping."
   ],
+  server_edition: [
+    "这台电脑装了服务器版 Formicand，两个不能同时用。在终端运行 formicand uninstall 卸载它（数据会保留），再重试。",
+    "The server edition of Formicand is installed here, and the two cannot run together. Run formicand uninstall in a terminal (your data stays), then retry."
+  ],
   startup_timeout: [
     "后端未及时就绪。查看同目录 backend.log 的末尾。",
     "The service timed out. Check the end of backend.log in the same directory."
@@ -78,6 +82,8 @@ function startupFailureReason(error, stage) {
       return "backend_conflict";
     case "client_credential_unreadable":
       return "credential_store";
+    case "server_edition":
+      return "server_edition";
   }
   if (error?.name === "BackendInstanceConflict") return "backend_conflict";
   const message = String(error?.message ?? "");

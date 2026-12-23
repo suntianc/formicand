@@ -11,6 +11,7 @@ import { releaseHighlights } from "../desktop/release-updates.cjs";
 import {
   inspectReleaseArtifacts,
   releaseFiles,
+  stageCommandPackages,
   stageDesktopInstaller,
   verifyReleaseArtifacts,
   writeReleaseArtifacts
@@ -118,6 +119,28 @@ async function fixture(t, { notes, stable = false } = {}) {
   };
 }
 
+/** Every system's packages for the install commands, staged as its build does. Returns the files each leaves. */
+async function stageEveryCommandPackage(f) {
+  const staged = [];
+  for (const [platform, arch, system] of [
+    ["linux", "x64", "linux-x64"],
+    ["linux", "arm64", "linux-arm64"],
+    ["darwin", "arm64", "mac-arm64"]
+  ]) {
+    const names = ["server", "agent"].map((kind) => `formicand-${kind}-${version}-${system}.tar.gz`);
+    for (const [index, name] of names.entries()) {
+      // Both or none leave a machine.
+      if (index) await assert.rejects(stageCommandPackages({ ...f.options, platform, arch }), /ENOENT/);
+      const bytes = `${name} archive`;
+      await writeFile(join(f.root, ".tmp/release", name), bytes);
+      await writeFile(join(f.root, ".tmp/release", name + ".sha256"), hash(bytes) + "  " + name + "\n");
+    }
+    const receipt = await stageCommandPackages({ ...f.options, platform, arch });
+    staged.push(...names, ...names.map((name) => name + ".sha256"), receipt);
+  }
+  return staged;
+}
+
 test("multi-platform release verifies both target receipts and checksums on the selected tag", async (t) => {
   const f = await fixture(t);
   await mkdir(join(f.root, ".git", "info"), { recursive: true });
@@ -182,6 +205,8 @@ test("multi-platform release verifies both target receipts and checksums on the 
     });
   }
   const options = { ...f.options, requireDesktopInstallers: true };
+  await assert.rejects(writeReleaseArtifacts(options), /ENOENT.*formicand-packages/);
+  await stageEveryCommandPackage(f);
   await writeReleaseArtifacts(options);
   const verified = await verifyReleaseArtifacts(options);
   const exe = `Formicand-${version}-win-x64.exe`;
@@ -723,8 +748,13 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   await assert.rejects(stage("win32"), /checksum does not match/);
   await put(agentSetup, "agent setup");
   await stage("win32");
-  await put(tarball, "agent archive");
   await stage("linux");
+  const server = `formicand-server-${version}-linux-x64.tar.gz`;
+  const packages = await stageEveryCommandPackage(f);
+  await assert.rejects(
+    stageCommandPackages({ ...f.options, platform: "win32", arch: "arm64" }),
+    /No install command packages/
+  );
   const zip = `formicand-agent-${version}-mac-arm64.zip`;
   await writeFile(join(f.root, "release", zip), "agent app archive");
   await f.checksum(zip);
@@ -733,28 +763,37 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   const options = { ...f.options, requireDesktopInstallers: true };
   const manifest = await writeReleaseArtifacts(options);
   const verified = await verifyReleaseArtifacts(options);
-  for (const name of [choice, agentSetup, tarball, zip])
+  for (const name of [choice, agentSetup, zip])
     for (const file of [name, name + ".sha256"]) assert.ok(verified.files.includes(file), file);
+  for (const file of packages) assert.ok(verified.files.includes(file), file);
   const notes = await readFile(manifest.notesPath, "utf8");
   const table = marked.lexer(notes).find((token) => token.type === "table");
-  assert.equal(table.rows.length, 3);
+  assert.equal(table.rows.length, 4);
   assert.match(table.rows[0][2].text, /DMG/);
   assert.match(table.rows[1][2].text, /可选/);
   const links = table.rows.flat().flatMap((cell) => cell.tokens.filter((token) => token.type === "link"));
   assert.deepEqual(
     links.map((link) => link.href),
-    [f.dmg, choice, `Formicand-${version}-linux-x64.AppImage`, tarball].map(
-      (name) => `https://github.com/${repository}/releases/download/${tag}/${name}`
-    )
+    [
+      ...[f.dmg, choice, `Formicand-${version}-linux-x64.AppImage`, tarball].map(
+        (name) => `https://github.com/${repository}/releases/download/${tag}/${name}`
+      ),
+      ...["安装到没有桌面的服务器", "用命令安装-queen"].map(
+        (heading) => `https://github.com/${repository}/blob/${tag}/README.zh-CN.md#${heading}`
+      )
+    ]
   );
   assert.ok(links.every((link) => !link.text.includes(version)));
   assert.match(notes, /Windows.*未签名/);
   assert.match(notes, /Formicand Queen\.app/);
-  assert.match(notes, /README\.zh-CN\.md#formicand-queen/);
+  assert.match(notes, /README\.zh-CN\.md#用命令安装-queen/);
 
   await writeFile(join(f.root, "release", tarball), "changed archive");
   await assert.rejects(verifyReleaseArtifacts(options), /differs from its provenance/);
-  await writeFile(join(f.root, "release", tarball), "agent archive");
+  await writeFile(join(f.root, "release", tarball), `${tarball} archive`);
+  await rm(join(f.root, "release", server));
+  await assert.rejects(verifyReleaseArtifacts(options), /ENOENT/);
+  await writeFile(join(f.root, "release", server), `${server} archive`);
   await writeFile(join(f.root, "release", zip), "changed agent app");
   await assert.rejects(verifyReleaseArtifacts(options), /Mac archive differs from the DMG provenance/);
 });
