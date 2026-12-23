@@ -6,6 +6,7 @@ import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { mainInputPath, saveMainInput, type MainInput } from "../runtime/main-continuation.js";
 import { join } from "node:path";
 import { HumanRequestStore } from "../runtime/human.js";
+import { isStopRecord } from "../runtime/main-inbox-delivery.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { notifyAgentProcess } from "../runtime/agent-wake.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
@@ -109,7 +110,9 @@ export function createResidentMainTurnDelivery({
       continuation &&
       (await inbox.list("main")).some(
         (item) =>
-          item.state === "ready" && (item.payload as { type?: string } | undefined)?.type === "human.answer"
+          item.state === "ready" &&
+          (item.payload as { type?: string } | undefined)?.type === "human.answer" &&
+          !isStopRecord(item)
       );
     // Maestro watches its Inbox too. An answer that is no longer waiting has
     // already opened its turn, or even ended it; another one would be empty.

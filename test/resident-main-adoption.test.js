@@ -8,7 +8,7 @@ import { UnknownTaskError } from "../dist/src/dashboard/workspace-directory.js";
 import { AgentProcessHost, agentProcessRecordPath } from "../dist/src/runtime/agent-process.js";
 import { readProcessIdentity } from "../dist/src/runtime/process-identity.js";
 
-async function fixture(t) {
+async function fixture(t, ports = {}) {
   const taskId = "adopt";
   const workspaceRoot = await mkdtemp(join(tmpdir(), "formicand-adoption-"));
   t.after(() => rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5 }));
@@ -24,7 +24,8 @@ async function fixture(t) {
     activeRunIds: new Map(),
     activeRuns: new Map(),
     pendingTurns: new Map(),
-    projectRoot: workspaceRoot
+    projectRoot: workspaceRoot,
+    ...ports
   });
   t.after(() => {
     for (const resident of residentMains.values()) resident.host.close();
@@ -82,6 +83,13 @@ test("a turn in an adopted Main counts as work in flight for the whole backend",
   assert.equal(await f.registry.anyTurnActive(), false, "a resting adopted Main is not a turn");
   await f.writeHeartbeat(true);
   assert.equal(await f.registry.anyTurnActive(), true);
+});
+
+test("an adopted Main keeps the slot Queen's work holds, with no quota set for the rest", async (t) => {
+  const mainCapacity = { enabled: () => false, requestFor: async (taskId, runId) => `${taskId}/${runId}` };
+  const f = await fixture(t, { mainCapacity });
+  await f.writeProcess("first", "launch-a");
+  assert.equal((await f.adopt()).requestId, "adopt/first");
 });
 
 test("concurrent adoption preserves the interjection target of the same Main", async (t) => {

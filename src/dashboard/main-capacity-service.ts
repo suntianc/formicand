@@ -43,7 +43,15 @@ export interface MainCapacityServicePorts {
     { pid: number; host: string; runId: string; turnActive?: boolean; updatedAt: string } | undefined
   >;
   /** The local Task snapshot, for reconciling a dispatch interrupted by a restart. */
-  taskState(taskId: string): Promise<{ status: string; activeRunId?: string } | undefined>;
+  taskState(taskId: string): Promise<
+    | {
+        status: string;
+        activeRunId?: string;
+        /** Its last turn was stopped, and nothing is left that would start another. */
+        stopped?: boolean;
+      }
+    | undefined
+  >;
   /** Whether this Run still has delegated work in flight or undelivered. */
   unfinishedWork(taskId: string, runId: string): Promise<boolean>;
   /** Close the Main of a Run that only waits for an answer; its exit frees the slot. */
@@ -287,9 +295,10 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     // eslint-disable-next-line no-restricted-syntax -- 任务快照是第二项证据；读不到时按仍在工作处理
     const task = await ports.taskState(slot.taskId).catch(() => undefined);
     if (!task) return false;
-    // Only a Task that recorded a resting state has nothing left to run; a Task
-    // that has not started yet owns its place until its first boundary.
-    if (!["completed", "paused", "failed", "cancelled"].includes(task.status)) return false;
+    // Only a Task that recorded a resting state, or whose turn was stopped, has
+    // nothing left to run; a Task that has not started yet owns its place until
+    // its first boundary.
+    if (!["completed", "paused", "failed", "cancelled"].includes(task.status) && !task.stopped) return false;
     // A slot is held while the Run has delegated work outstanding, whatever the
     // turn is doing: a Main parked at a pause with a Subagent still running
     // keeps its place, so the resume does not have to queue for one.
@@ -519,7 +528,8 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
               "main_capacity_unavailable"
             );
           assertReductionAllowed(next, state, read.usage);
-        }
+          // Queen's work is held to the usual numbers before any were set here.
+        } else assertReductionAllowed(next, state, []);
         await ports.persistSettings(next);
       });
     }

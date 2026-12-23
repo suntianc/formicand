@@ -33,7 +33,10 @@ async function waitFor(check, label, timeout = 20_000) {
  * The capacity sweeper's `slotIdle`: a paused Run with delegated work keeps its
  * place; one with nothing left releases it.
  */
-async function capacityFixture(t, { unfinished }) {
+async function capacityFixture(
+  t,
+  { unfinished, task = { status: "paused" }, settings = SLOT_SETTINGS, persistSettings = async () => {} }
+) {
   const root = await mkdtemp(join(tmpdir(), "p46-slot-idle-"));
   const store = new MainCapacityStore(join(root, "main-capacity", "state.json"));
   await store.update((state) => {
@@ -53,11 +56,11 @@ async function capacityFixture(t, { unfinished }) {
   const service = createMainCapacityService({
     store,
     backendId: "backend-slot-test",
-    settings: () => SLOT_SETTINGS,
-    persistSettings: async () => {},
+    settings: () => settings,
+    persistSettings,
     projects: async () => [],
     sessions: async () => [],
-    taskState: async () => ({ status: "paused", activeRunId: RUN_ID }),
+    taskState: async () => ({ ...task, activeRunId: RUN_ID }),
     heartbeat: async () => ({
       pid: process.pid,
       host: hostname(),
@@ -88,6 +91,33 @@ test("a paused slot with no delegated work left is released", async (t) => {
   const f = await capacityFixture(t, { unfinished: false });
   await f.service.recover();
   assert.equal((await f.store.read()).slots.length, 0, "the turn ended and nothing is left to run");
+});
+
+test("a stopped conversation gives its slot back, one that waits for an answer keeps it", async (t) => {
+  for (const [stopped, slots] of [
+    [true, 0],
+    [false, 1]
+  ]) {
+    const f = await capacityFixture(t, { unfinished: false, task: { status: "waiting", stopped } });
+    await f.service.recover();
+    assert.equal((await f.store.read()).slots.length, slots);
+  }
+});
+
+test("the first numbers set here are not below what already runs", async (t) => {
+  const kept = [];
+  const f = await capacityFixture(t, {
+    unfinished: true,
+    settings: null,
+    persistSettings: async (next) => kept.push(next)
+  });
+  await f.store.update((state) => {
+    state.slots.push({ ...state.slots[0], requestId: "request-second", taskId: "task-2", runId: "run-2" });
+  });
+  await assert.rejects(f.service.configure({ resident: 1, continuation: 0 }), /正在运行 2 个/);
+  assert.deepEqual(kept, []);
+  await f.service.configure({ resident: 2, continuation: 0 });
+  assert.deepEqual(kept, [{ resident: 2, continuation: 0 }]);
 });
 
 /**

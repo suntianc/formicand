@@ -292,6 +292,11 @@ export function createTaskRunControl({
         timeoutMs: 0
       });
       const human = new HumanRequestStore(location.workspaceRoot);
+      const inbox = new InboxStore(
+        join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
+      );
+      // An answer whose turn was still in line would otherwise start it again by itself.
+      await inbox.holdAnswers();
       if (
         !turnActive &&
         !coordination.pending.length &&
@@ -318,9 +323,7 @@ export function createTaskRunControl({
       }
       if (turnActive) {
         const messageId = `main-interrupt-${randomUUID()}`;
-        await new InboxStore(
-          join(location.workspaceRoot, taskId, "runs", runId, "agents", "main", "inbox-store.json")
-        ).enqueue({
+        await inbox.enqueue({
           messageId,
           recipientAgentId: "main",
           kind: "human_command",

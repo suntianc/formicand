@@ -185,6 +185,7 @@ export function createMainRunAdmission({
       // turns (paused, or released after its last turn) is admitted first,
       // so an idle process never keeps a place it is not using.
       let place = resident.requestId;
+      let claimed = false;
       if (!place && mainCapacity && budgeted(location))
         place = await mainCapacity.requestFor(taskId, resident.runId);
       if (!place && (continuationTurn || !task.pause)) {
@@ -208,6 +209,7 @@ export function createMainRunAdmission({
             );
           place = admitted.decision.requestId;
           admission.requestId = place;
+          claimed = true;
         }
       }
       const delivered = await deliverResidentTurn({
@@ -235,6 +237,12 @@ export function createMainRunAdmission({
               )
             );
         return delivered;
+      }
+      // The process that replaces it is admitted in its own right, and a place already
+      // claimed here would make that a duplicate of itself.
+      if (claimed && place && mainCapacity) {
+        await mainCapacity.release(place);
+        admission.requestId = undefined;
       }
     }
     // An edit, another model or a process that is already gone replaces it.

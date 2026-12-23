@@ -195,6 +195,50 @@ test("a job that asks gives up its slot, and goes on from its own copy once answ
   assert.equal((await place(last.id)).taskId, (await place(next.id)).taskId);
 });
 
+test("an answer in line when its job is stopped waits for what is said next", async (t) => {
+  const { send, call, say, read, becomes, rests, until } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const asking = await send("问停活");
+  const question = (await becomes(asking.id, "asking")).questions[0].id;
+  await rests(asking.id);
+  const other = await send("戊");
+  await becomes(other.id, "done");
+  await say(other.id, "等占着接续");
+  await until(() => held.has("等占着接续"));
+  await call(`/api/node/jobs/${asking.id}/answer/${question}`, { answers: ["红色"] });
+  await call(`/api/node/jobs/${asking.id}/stop`, {});
+  const asked = model.requests.length;
+  letGo("等占着接续");
+  await becomes(other.id, "done");
+  await delay(1_500);
+  assert.equal((await read(asking.id)).state, "stopped");
+  assert.doesNotMatch(JSON.stringify(model.requests.slice(asked).map(({ body }) => body.messages)), /问停活/);
+
+  // It has not been lost.
+  await say(asking.id, "接着做停活");
+  assert.equal((await becomes(asking.id, "done")).reply, "做完：接着做停活");
+  assert.match(JSON.stringify(requestWith("接着做停活")), /红色/);
+});
+
+test("a message that needs another process gets one, though the idle one gave its slot back", async (t) => {
+  const { send, call, read, becomes, capacity, place, until } = await computer(t, {
+    resident: 1,
+    continuation: 1
+  });
+  const first = await send("己");
+  await becomes(first.id, "done");
+  await until(async () => (await capacity()).running.length === 0);
+  const { taskId } = await place(first.id);
+  await call(`/api/tasks/${taskId}/run`, {
+    prompt: "换个档位",
+    model: "protocol-fixture-2"
+  });
+  await until(async () => (await read(first.id)).reply === "做完：换个档位");
+  await until(async () => (await capacity()).running.length === 0);
+});
+
 test("new jobs and follow-ups wait in separate lines", async (t) => {
   const { send, say, becomes, capacity, read } = await computer(t, { resident: 1, continuation: 1 });
   const done = await send("甲");

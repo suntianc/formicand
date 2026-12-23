@@ -14,6 +14,7 @@ import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
 import { createNodeJobs } from "./node-jobs.js";
+import { restsAfterStop } from "./awaited-work.js";
 import { agentLocations, resolveAgent } from "../runtime/agent-definitions.js";
 import { homedir } from "node:os";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -215,7 +216,8 @@ export function createDashboardApplication(options: DashboardOptions) {
       if (!location) return undefined;
       return {
         status: location.task.status,
-        ...(location.task.activeRunId ? { activeRunId: location.task.activeRunId } : {})
+        ...(location.task.activeRunId ? { activeRunId: location.task.activeRunId } : {}),
+        stopped: await restsAfterStop(location)
       };
     },
     unfinishedWork: async (taskId, runId) => {
