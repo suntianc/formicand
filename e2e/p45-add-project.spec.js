@@ -44,6 +44,28 @@ async function screenshot(page, name) {
   await page.screenshot({ path: join(evidenceRoot, `${name}.png`) });
 }
 
+test("adding a local folder uses its name even after clearing the suggested name", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
+  try {
+    const directory = join(dashboard.root, "设计草稿");
+    await mkdir(directory);
+    await page.goto(dashboard.base);
+    await page.locator("#new-project").click();
+    const dialog = page.getByRole("dialog", { name: "添加项目", exact: true });
+    const name = dialog.getByRole("textbox", { name: "项目名称" });
+    await expect(name).toHaveJSProperty("required", true);
+    await dialog.getByRole("textbox", { name: "工作文件夹" }).fill(directory);
+    await expect(name).toHaveValue("设计草稿");
+    await name.fill("   ");
+    await dialog.getByRole("button", { name: "添加项目", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(page.locator(".project-group .project-name")).toHaveText("设计草稿");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("the sidebar plus adds a project from a local folder and from a Git clone", async ({ page }, info) => {
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {

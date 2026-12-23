@@ -25,6 +25,17 @@ function joinPath(parent, name) {
   return `${parent.replace(/[\\/]+$/, "")}${separator}${name}`;
 }
 
+function folderName(value) {
+  const path = value.trim();
+  const local = path.startsWith("/") ? path : path.replace(/^[a-z]:/i, "").replaceAll("\\", "/");
+  const parts = [];
+  for (const part of local.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return parts.at(-1)?.trim() || "";
+}
+
 /**
  * Add a project from a local folder or a Git clone.
  *
@@ -44,6 +55,7 @@ export function createAddProjectController({
   let panel,
     dialog,
     restore,
+    suggestedName = "",
     epoch = 0,
     source = "local",
     busy = false;
@@ -55,7 +67,7 @@ export function createAddProjectController({
     </div>
     <form id="add-project-form" novalidate>
       <div class="add-project-panel" id="add-project-panel-local" role="tabpanel" aria-labelledby="add-project-tab-local" data-add-project-panel="local">
-        <div class="add-project-field"><label class="add-project-label" for="add-project-name">项目名称</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-name" maxlength="120" autocomplete="off"></div></div>
+        <div class="add-project-field"><label class="add-project-label" for="add-project-name">项目名称</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-name" required maxlength="120" placeholder="默认使用文件夹名称" autocomplete="off"></div></div>
         <div class="add-project-field"><label class="add-project-label" for="add-project-directory">工作文件夹</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-directory" autocomplete="off"><button class="add-project-pick" data-local-only id="add-project-directory-choose" type="button" aria-label="选择文件夹" title="选择文件夹">${icon("folder-open")}</button></div></div>
       </div>
       <div class="add-project-panel" id="add-project-panel-git" role="tabpanel" aria-labelledby="add-project-tab-git" data-add-project-panel="git" hidden>
@@ -119,9 +131,22 @@ export function createAddProjectController({
 
   function resetForm() {
     for (const input of panel.querySelectorAll("input")) input.value = "";
+    suggestedName = "";
     $(".add-project-branch").open = false;
     hideState();
     setSource("local");
+  }
+
+  function updateProjectName() {
+    const input = nameInput();
+    if (input.value.trim() && input.value !== suggestedName) return;
+    suggestedName = folderName(directoryInput().value);
+    input.value = suggestedName;
+  }
+
+  function directoryChanged() {
+    hideState();
+    updateProjectName();
   }
 
   async function pickFolder(input, { forClone = false } = {}) {
@@ -133,7 +158,7 @@ export function createAddProjectController({
       if (!selected || panel.hidden || openedAt !== epoch) return;
       const name = forClone ? repositoryName(remoteInput().value) : "";
       input.value = name ? joinPath(selected, name) : selected;
-      if (!forClone) hideState();
+      if (!forClone) directoryChanged();
     } catch (failure) {
       if (openedAt === epoch) showState("error", failure.message);
     } finally {
@@ -190,10 +215,17 @@ export function createAddProjectController({
   }
 
   async function createLocalProject() {
-    const projectName = nameInput().value.trim();
     const projectDirectory = directoryInput().value.trim();
-    if (!projectName || !projectDirectory) {
-      showState("error", ui("请填写项目名称并选择工作文件夹"));
+    if (!projectDirectory) {
+      showState("error", ui("请选择工作文件夹"));
+      directoryInput().focus();
+      return;
+    }
+    updateProjectName();
+    const projectName = nameInput().value.trim();
+    if (!projectName) {
+      showState("error", ui("请填写项目名称"));
+      nameInput().focus();
       return;
     }
     const runEpoch = epoch;
@@ -256,7 +288,11 @@ export function createAddProjectController({
       panel.querySelector(`[data-add-project-source="${source}"]`).focus();
     });
     $("#add-project-cancel").addEventListener("click", () => dialog.close());
-    directoryInput().addEventListener("input", hideState);
+    nameInput().addEventListener("input", () => {
+      suggestedName = "";
+      if (!restore) hideState();
+    });
+    directoryInput().addEventListener("input", directoryChanged);
     $("#add-project-directory-choose").addEventListener("click", () => void pickFolder(directoryInput()));
     $("#add-project-destination-choose").addEventListener(
       "click",

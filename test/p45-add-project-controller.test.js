@@ -10,6 +10,7 @@ function fixture(t, { api, command } = {}) {
   const previous = {
     window: globalThis.window,
     document: globalThis.document,
+    formicandDesktop: globalThis.formicandDesktop,
     CSS: globalThis.CSS
   };
   globalThis.window = window;
@@ -67,6 +68,44 @@ test("adding a local project sends the folder, closes and hands the project over
   assert.deepEqual(f.created, [{ projectId: "project_new", projectName: "新项目" }]);
   assert.equal(f.$("#add-project-modal").hidden, true);
   assert.equal(f.$("#add-project-name").value, "");
+});
+
+test("the project name follows folder changes until the user enters a name", async (t) => {
+  const f = fixture(t);
+  f.controller.open();
+  const name = f.$("#add-project-name");
+  const directory = f.$("#add-project-directory");
+  const fill = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new f.window.Event("input"));
+  };
+  f.window.formicandDesktop = { chooseProject: async () => "/tmp/我的项目/" };
+  f.$("#add-project-directory-choose").click();
+  await delay(0);
+  assert.equal(name.value, "我的项目");
+  fill(directory, "C:\\work\\my site.git\\");
+  assert.equal(name.value, "my site.git");
+  fill(directory, "/tmp/site/src/../.");
+  assert.equal(name.value, "site");
+  fill(name, "自定义名称");
+  fill(directory, "/tmp/second");
+  assert.equal(name.value, "自定义名称");
+  fill(name, "");
+  fill(directory, "/tmp/third");
+  assert.equal(name.value, "third");
+});
+
+test("a folder is required and adding a filesystem root needs an explicit name", (t) => {
+  const f = fixture(t);
+  f.controller.open();
+  f.submit();
+  assert.equal(f.$("#add-project-state").textContent, "请选择工作文件夹");
+  for (const root of ["/", "C:\\"]) {
+    f.$("#add-project-directory").value = root;
+    f.submit();
+    assert.equal(f.$("#add-project-state").textContent, "请填写项目名称");
+  }
+  assert.equal(f.calls.length, 0);
 });
 
 test("a late answer for a dialog closed meanwhile leaves the reopened one alone", async (t) => {

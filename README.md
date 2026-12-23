@@ -56,7 +56,7 @@ Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand
 
 ### First task
 
-You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. Project agents and skills can run scripts, so grant trust only if you know their source.
+You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. For a local folder, you can keep the folder name as the project name or enter your own. Project agents and skills can run scripts, so grant trust only if you know their source.
 
 Right-click a project name to open its folder in Finder, File Explorer or your system file manager. Select `+` next to the project name to start a session. A useful first task is to ask Maestro to show you around.
 

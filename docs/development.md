@@ -166,7 +166,7 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 - **加一个工具**：按领域放进对应模块，参数用 typebox 定义；改了工具就同步更新 [内置能力](../README.zh-CN.md#内置能力) 和相关测试。
 - **拆一个大模块**：先按职责拆出新文件，保持对外接口不变，测试全过后再调整调用方。
 
-**字号与项目目录。** [偏好控制器](../web/assets/controllers/preferences.js) 把字号保存在本机的 `formicand.font-size`。[构建脚本](../scripts/build-web-assets.mjs) 为桌面样式里的字号和固定行高引入 `--text-scale`。拖动滑块时只改变样例，确认后更新根节点。[项目菜单](../web/assets/controllers/project-directory.js) 通过 `formicand:open-project-directory` 传项目 ID 和菜单上看到的路径，[桌面宿主](../desktop/file-open.cjs) 用当前后端重新核对绑定，再打开已存在的本机目录。
+**字号与项目目录。** [偏好控制器](../web/assets/controllers/preferences.js) 把字号保存在本机的 `formicand.font-size`。[构建脚本](../scripts/build-web-assets.mjs) 为桌面样式里的字号和固定行高引入 `--text-scale`。拖动滑块时只改变样例，确认后更新根节点。[添加项目](../web/assets/controllers/add-project.js) 时，本地目录的文件夹名用作默认项目名，手动填写的名称优先。[项目菜单](../web/assets/controllers/project-directory.js) 通过 `formicand:open-project-directory` 传项目 ID 和菜单上看到的路径，[桌面宿主](../desktop/file-open.cjs) 用当前后端重新核对绑定，再打开已存在的本机目录。
 
 **会话提问。** [提问工具](../.pi/runtime/tools/coordination.ts) 在发布前保存上下文，返回问题编号。[回答控制器](../web/assets/human-questions.js) 管理分题草稿、跳过、收起和发送倒计时。[问题视图](../web/assets/human-question-view.js) 绘制输入框上方的纵向选项和对话里的回答摘要。[提案处理](../src/dashboard/proposal-answer.ts) 和 [MCP 确认](../src/dashboard/mcp-answer.ts) 只在明确确认后执行写入。
 
