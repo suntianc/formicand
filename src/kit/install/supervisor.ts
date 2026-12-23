@@ -12,10 +12,13 @@ export interface Supervisor {
   installed(): Promise<boolean>;
   /** Whether this process is the service it started, and so comes back after exiting. */
   startedThis(): Promise<boolean>;
-  /** Run the service now, onto the current version, and at every login. */
-  enable(): Promise<void>;
+  /**
+   * Run the service now, onto the current version, and at every login. `pid`
+   * is the running service's, here and below, when it answers; it may have
+   * been started by hand.
+   */
+  enable(pid: number | undefined): Promise<void>;
   start(): Promise<void>;
-  /** `pid` is the running service's, when it answers; it may have been started by hand. */
   stop(pid: number | undefined): Promise<void>;
   restart(pid: number | undefined): Promise<void>;
   /** Stop the service for good and delete what `write` wrote. */

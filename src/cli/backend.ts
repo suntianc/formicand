@@ -513,12 +513,11 @@ export async function releaseBackendServing(paths: BackendPaths, claimToken: str
  */
 export async function serveBackend({
   claimToken,
-  queenLink
+  ...edition
 }: {
   /** The startup this process serves for; without it the process claims the data root itself. */
   claimToken?: string;
-  queenLink?: DashboardOptions["queenLink"];
-} = {}): Promise<BackendStatus | undefined> {
+} & Pick<DashboardOptions, "queenLink" | "selfUpdate"> = {}): Promise<BackendStatus | undefined> {
   // Management clients only need lifecycle operations; load the server graph
   // inside the process that actually serves requests, before claiming a root.
   const trace = backendStartupTrace(process.env.FORMICAND_STARTUP_ATTEMPT);
@@ -559,7 +558,7 @@ export async function serveBackend({
   const startedAt = new Date().toISOString();
   const application = createDashboardApplication({
     port,
-    queenLink,
+    ...edition,
     runBackendEndpoint: runBackendEndpointPath(paths.runtimeDir, identity.backendId),
     backendIdentity: { backendId: identity.backendId, startedAt }
   });

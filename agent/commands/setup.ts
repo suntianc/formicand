@@ -37,7 +37,10 @@ export async function setupCommand(ctx: CommandContext, appRoot: string, args: s
     await walkThrough(ctx, "queen", false);
     return;
   }
-  const { command, service } = await installHere(target, ctx.print);
+  const { command, service } = await installHere(
+    { ...target, pid: (await runningService(ctx))?.pid },
+    ctx.print
+  );
   // An upgrade finds everything set already.
   if ((await ctx.settings<ModelStatus>("/model")).model) return;
   if (!ctx.interactive) {

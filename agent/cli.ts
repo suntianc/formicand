@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { rollBack, uninstall as uninstallProduct } from "../src/kit/install/setup.js";
-import { installedVersion } from "../src/kit/install/versions.js";
+import { installedVersion, searchPath } from "../src/kit/install/versions.js";
 import { agentHome, AgentNotRunningError } from "../src/kit/link/local.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
@@ -37,6 +37,9 @@ async function serve(home: string, args: string[]) {
   const browserHost = args.includes("--browser-host");
   if (args.some((arg) => arg !== "--browser-host")) throw new RequestInputError(USAGE);
   process.env.FORMICAND_MODEL_CATALOG_CACHE = catalogCopy(home);
+  const installed = installedVersion(appRoot());
+  // The system starts a service with little of the PATH that the brain's commands need.
+  if (installed) process.env.PATH = await searchPath(installed.root, process.env);
   // Another catalog address, or none for offline hosts and tests.
   const catalog = process.env.FORMICAND_AGENT_MODEL_CATALOG_URL;
   if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;

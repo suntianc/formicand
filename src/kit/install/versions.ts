@@ -29,6 +29,10 @@ export interface Product {
   description: string;
   /** Its command line, inside the app folder. */
   entry: string;
+  /** What it started goes on when it exits, for the next start to take over. */
+  leavesWork?: true;
+  /** Its edition with a window, which keeps the same data and so is not installed beside it. */
+  app: { label: string; mac: string; windows: string };
 }
 
 export interface InstallPaths {

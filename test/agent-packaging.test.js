@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit";
 import { AGENT_APP_NAME, AGENT_BUNDLE_ID, agentInfoPlist } from "../scripts/package-agent-mac.mjs";
-import { AGENT_PACKAGES, dependencyClosure } from "../scripts/stage-agent.mjs";
+import { AGENT_PACKAGES } from "../scripts/stage-agent.mjs";
+import { dependencyClosure } from "../scripts/stage-app.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
 
 const lock = {
@@ -91,22 +92,16 @@ test("Queen test builds use a separate macOS identity but keep the executable an
 
 test("each platform's Agent package is named as the installed service looks for it", async () => {
   const { updatePackage } = await import("../dist/src/kit/install/updater.js");
-  const { linuxPackageName } = await import("../scripts/package-agent-linux.mjs");
   const { windowsSetupNames } = await import("../scripts/package-windows-setup.mjs");
   const { QUEEN } = await import("../dist/agent/product.js");
   const updates = (...install) => {
     const [kind, platform, arch] = install;
     return updatePackage(kind, QUEEN, "0.1.0-beta.2", platform, arch);
   };
-  assert.equal(linuxPackageName("0.1.0-beta.2", "x64"), updates("versions", "linux", "x64"));
-  assert.equal(linuxPackageName("0.1.0-beta.2", "arm64"), updates("versions", "linux", "arm64"));
   assert.equal(windowsSetupNames("0.1.0-beta.2").agent, updates("windows", "win32", "x64"));
   const mac = await readFile("scripts/package-mac.mjs", "utf8");
   assert.ok(mac.includes("release/formicand-agent-${version}-mac-arm64.zip"));
   assert.equal(updates("mac", "darwin", "arm64"), "formicand-agent-0.1.0-beta.2-mac-arm64.zip");
-  // The install script finds and unpacks the same archive.
-  const script = await readFile("scripts/agent-install.sh", "utf8");
-  assert.ok(script.includes('name="formicand-agent-$version-linux-$arch.tar.gz"'));
 });
 
 const windowsOnly = { skip: process.platform !== "win32" };

@@ -69,6 +69,7 @@ import { createComputerPlatform } from "../kit/computer/computer-platform.js";
 import { createTaskConversationService } from "./task-conversation-service.js";
 import { createComputerHostRequest } from "./computer-host-service.js";
 import type { QueenLink } from "./queen-link-routes.js";
+import type { SelfUpdate } from "./self-update-routes.js";
 import type { NodeBackend } from "../kit/link/node-server.js";
 export interface DashboardOptions {
   projectRoot?: string;
@@ -79,6 +80,8 @@ export interface DashboardOptions {
   runBackendEndpoint?: string;
   /** The server edition's own link to Queen, answered by this backend; the desktop keeps its link in its window's host. */
   queenLink?: (getBackend: () => NodeBackend | undefined) => QueenLink;
+  /** What keeps an installed server edition current; `idle` says whether a restart would interrupt nothing. */
+  selfUpdate?: (idle: () => Promise<boolean>) => SelfUpdate;
   /** Supplied by a host that persists identity; otherwise this process is the identity. */
   backendIdentity?: { backendId: string; startedAt: string };
 }
@@ -779,6 +782,12 @@ export function createDashboardApplication(options: DashboardOptions) {
     server.listening ? { url: dashboardUrl, token: access.linkCredential() } : undefined
   );
   routes.queenLink = queenLink;
+  const selfUpdate = options.selfUpdate?.(
+    async () =>
+      !(await anyTurnActive()) &&
+      (await workspaces.globalTaskPayload()).tasks.every(({ status }) => status !== "running")
+  );
+  routes.selfUpdate = selfUpdate;
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);
@@ -796,6 +805,10 @@ export function createDashboardApplication(options: DashboardOptions) {
   server.once("listening", () => {
     queenLink?.start().catch((error: unknown) => {
       console.warn("没能连接 Queen", error instanceof Error ? error.message : error);
+    });
+    selfUpdate?.open().catch((error: unknown) => {
+      // An update problem must not keep the backend from running; the log keeps it.
+      console.error("[update] 更新模块没能准备好：", error);
     });
   });
 
@@ -819,6 +832,7 @@ export function createDashboardApplication(options: DashboardOptions) {
       };
       // Queen sees this computer go before what it could still be asked for is gone.
       queenLink?.close();
+      selfUpdate?.close();
       await step("subagents", () => subagents.stop());
       await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
       await step("developmentSites", () => developments.developmentSitesIdle());

@@ -315,6 +315,20 @@ export interface UpdateStatus {
   error?: string;
 }
 
+/** How a command tells the owner where updating stands. */
+export function updateLines(update: UpdateStatus): string[] {
+  const lines = [`当前版本 ${update.current}`];
+  if (update.latest) lines.push(`最新版本 ${update.latest.version}：${update.latest.page}`);
+  else if (update.checkedAt) lines.push("已是最新版本");
+  if (update.state === "downloading") lines.push("正在下载新版本");
+  if (update.state === "ready") lines.push("新版本已下载，服务空闲时换上");
+  if (update.state === "installing") lines.push("正在换上新版本，服务会自动重启");
+  if (update.error) lines.push(update.error);
+  if (!update.automatic && update.reason) lines.push(`这个副本不能自己更新：${update.reason}`);
+  lines.push(`自动更新：${update.auto ? "开" : "关"}`);
+  return lines;
+}
+
 export interface UpdaterOptions {
   product: Product;
   /** Where the owner's choice (update.json) and what is downloaded (updates/) are kept. */
@@ -329,7 +343,7 @@ export interface UpdaterOptions {
   fetch?: typeof fetch;
   exec?: Exec;
   /** Whether no turn is running, so a restart interrupts nothing. */
-  idle: () => boolean;
+  idle: () => boolean | Promise<boolean>;
   /** Ends the service with this exit status; its supervisor takes over from there. */
   restart: (code: number) => void;
   /** Starts a program detached and resolves once it is running; replaced in tests. */
@@ -771,14 +785,26 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       this.schedule(CHECK_EVERY_MS);
       return;
     }
-    if (!this.options.idle()) {
+    const later = () => {
+      if (this.closed || this.applying) return;
+      clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.whenIdle();
       }, IDLE_RETRY_MS);
       this.timer.unref();
-      return;
-    }
-    this.startApply(ready.version, ready.file, 0);
+    };
+    Promise.resolve(this.options.idle()).then(
+      (idle) => {
+        // The owner may have turned updates off, or another version come in, while this was found out.
+        if (idle && this.auto && this.downloaded === ready && !this.closed)
+          this.startApply(ready.version, ready.file, 0);
+        else later();
+      },
+      (error: unknown) => {
+        console.error(`[update] 没能确认是否空闲：${errorText(error)}`);
+        later();
+      }
+    );
   }
 
   /** The one place a version starts going in place; later requests see it under way. */

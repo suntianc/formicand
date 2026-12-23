@@ -1,10 +1,12 @@
 import { rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { findExecutable } from "../executable.js";
+import { RequestInputError } from "../request-input-error.js";
 import { supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
   commandFile,
   type Exec,
+  exists,
   installedVersion,
   installPaths,
   type InstallPaths,
@@ -39,6 +41,23 @@ export function installOf(target: InstallTarget, appRoot: string) {
   return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup }) };
 }
 
+/** Where this product's edition with a window is, when its installer put it here. */
+async function installedApp({
+  product: { app },
+  env,
+  home,
+  platform = process.platform
+}: InstallTarget): Promise<string | undefined> {
+  const places =
+    platform === "darwin"
+      ? [join("/Applications", app.mac), join(home, "Applications", app.mac)]
+      : platform === "win32" && env.LOCALAPPDATA
+        ? [win32.join(env.LOCALAPPDATA, app.windows)]
+        : [];
+  for (const place of places) if (await exists(place)) return place;
+  return undefined;
+}
+
 /** The supervisor of the install this app folder runs from, when that is how its service is kept running. */
 export async function installedSupervisor(
   target: InstallTarget,
@@ -57,7 +76,13 @@ export async function installedSupervisor(
  * all but this and the version it replaces. Returns what the owner still has
  * to do.
  */
-export async function setupInstall(target: InstallTarget & { appRoot: string }): Promise<{
+export async function setupInstall(
+  target: InstallTarget & {
+    appRoot: string;
+    /** The service's process, when one runs already. */
+    pid?: number;
+  }
+): Promise<{
   version: string;
   paths: InstallPaths;
   /** What runs the service, or undefined when the owner has to. */
@@ -68,6 +93,11 @@ export async function setupInstall(target: InstallTarget & { appRoot: string }):
 }> {
   const installed = installedVersion(target.appRoot);
   if (!installed) throw new Error("setup 只能从安装脚本解开的版本里运行");
+  const app = await installedApp(target);
+  if (app)
+    throw new RequestInputError(
+      `这台机器已经装了${target.product.app.label}（${app}），两个共用一份数据，不能同时装；直接用它就行`
+    );
   const { paths, supervisor } = installOf(target, target.appRoot);
   const previous = await linkedVersion(paths.root);
   await pointVersion(paths.root, installed.version);
@@ -81,7 +111,7 @@ export async function setupInstall(target: InstallTarget & { appRoot: string }):
   await keepSearchPath(paths.root, target.env);
   const runs = supervisor && (await supervisor.available()) ? supervisor : undefined;
   await runs?.write();
-  await runs?.enable();
+  await runs?.enable(target.pid);
   const command = await commandFile(paths);
   const onPath = (await findExecutable(paths.product.command, target.env)) === command;
   return { version: installed.version, paths, supervisor: runs, command, onPath };
@@ -106,7 +136,7 @@ export async function toInstall(
 
 /** `setupInstall`, telling the owner what came of it. The command is how to run it, as its name may not reach it. */
 export async function installHere(
-  target: InstallTarget & { appRoot: string },
+  target: Parameters<typeof setupInstall>[0],
   print: (text: string) => void
 ): Promise<{ command: string; service: boolean }> {
   const { version, paths, supervisor, command, onPath } = await setupInstall(target);

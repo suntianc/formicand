@@ -60,6 +60,7 @@ type RunService = ReturnType<typeof createDashboardRunService>;
 
 import { handleNodeRequest } from "./node-routes.js";
 import { handleQueenLinkRequest, type QueenLink } from "./queen-link-routes.js";
+import { handleSelfUpdateRequest, type SelfUpdate } from "./self-update-routes.js";
 import type { NodeJobs } from "./node-jobs.js";
 import { handleProjectCatalogRequest } from "./project-catalog-routes.js";
 import { handleModelSettingsRequest } from "./model-settings-routes.js";
@@ -102,6 +103,7 @@ export interface DashboardRoutePorts {
   nodeJobs?: NodeJobs;
   /** The server edition's link to Queen; absent when a desktop app keeps it. */
   queenLink?: QueenLink;
+  selfUpdate?: SelfUpdate;
   mainCapacity?: MainCapacityService;
   uploads?: InputStore;
   computer: ComputerUse;
@@ -387,6 +389,7 @@ export function createDashboardHandler(
       if (await handleLinkPreviewRequest(request, response, url, ports.linkPreviews)) return;
       if (await handleNodeRequest(request, response, url, ports)) return;
       if (await handleQueenLinkRequest(request, response, url, ports.queenLink, principal)) return;
+      if (await handleSelfUpdateRequest(request, response, url, ports.selfUpdate, principal)) return;
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;
       if (await handleTaskConversationRequest(request, response, url, ports, principal)) return;

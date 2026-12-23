@@ -7,5 +7,10 @@ export const QUEEN: Product = {
   oldCommand: "formicand-agent",
   label: "Queen",
   description: "Formicand Agent (personal Agent)",
-  entry: "dist/agent/cli.js"
+  entry: "dist/agent/cli.js",
+  app: {
+    label: "带窗口的 Queen",
+    mac: "Formicand Queen.app",
+    windows: "Programs\\Formicand Agent\\Uninstall Formicand Agent.exe"
+  }
 };

@@ -1,5 +1,6 @@
 import { backendPaths, inspectBackend, type BackendInstance } from "../dashboard/backend-instance.js";
 import type { QueenLink, QueenLinkPending, QueenLinkStatus } from "../dashboard/queen-link-routes.js";
+import { updateLines, type UpdateStatus } from "../kit/install/updater.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { Prompter, readHiddenLine } from "../kit/terminal.js";
 
@@ -8,6 +9,9 @@ type PairingLine =
   | ({ state: "pending" } & QueenLinkPending)
   | { state: "paired"; queen: string; version: string | null }
   | { state: "failed"; error: string };
+
+/** What the backend answers when it is the desktop app's. */
+const OF_DESKTOP = new Set(["queen_link_unavailable", "self_update_unavailable"]);
 
 export interface ServerCommandContext {
   /** The data home the backend serves. */
@@ -18,17 +22,23 @@ export interface ServerCommandContext {
   print(text: string): void;
 }
 
-async function running({ home }: ServerCommandContext): Promise<BackendInstance> {
+/** The backend serving the data home, or undefined. */
+export async function runningBackend(home: string): Promise<BackendInstance | undefined> {
   const found = await inspectBackend(backendPaths(home));
-  if (found.state === "running") return found.instance;
   if (found.state === "conflict") throw new RequestInputError(found.reason);
-  throw new RequestInputError("Formicand 没有运行");
+  return found.state === "running" ? found.instance : undefined;
+}
+
+async function running({ home }: ServerCommandContext): Promise<BackendInstance> {
+  const backend = await runningBackend(home);
+  if (!backend) throw new RequestInputError("Formicand 没有运行，运行 formicand start 启动");
+  return backend;
 }
 
 async function ask(
   backend: BackendInstance,
   path: string,
-  method: "GET" | "POST" | "DELETE" = "GET",
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
   body?: Record<string, unknown>
 ): Promise<Response> {
   const response = await fetch(`${backend.url}${path}`, {
@@ -42,12 +52,12 @@ async function ask(
   });
   if (response.ok) return response;
   const { error, code } = (await response.json()) as { error?: unknown; code?: unknown };
-  if (code === "queen_link_unavailable" || (response.status === 404 && code === undefined))
-    throw new RequestInputError("这台机器上运行的是桌面版 Formicand，请在它的窗口里接入 Queen");
+  if (OF_DESKTOP.has(String(code)) || (response.status === 404 && code === undefined))
+    throw new RequestInputError("这台机器上运行的是桌面版 Formicand，请在它的窗口里操作");
   throw new RequestInputError(typeof error === "string" ? error : `后台返回 ${String(response.status)}`);
 }
 
-const linkStatus = async (backend: BackendInstance) =>
+export const linkStatus = async (backend: BackendInstance) =>
   (await (await ask(backend, "/api/queen-link")).json()) as QueenLinkStatus;
 
 function queenLines({ queen, problem, localQueen }: QueenLinkStatus): string[] {
@@ -111,7 +121,8 @@ async function pairWith(ctx: ServerCommandContext, backend: BackendInstance, cod
   throw new RequestInputError("配对没有完成：后台停止了");
 }
 
-const CODE_QUESTION = "在 Queen 那台机器上运行 queen pair（带窗口的打开配对窗口），把配对码粘贴到这里：";
+const CODE_QUESTION =
+  "在 Queen 那台机器上运行 queen pair（带窗口的打开配对窗口），把配对码粘贴到这里（回车跳过）：";
 
 /** Pair with a code given with the command, typed or piped in; or with the Queen on this machine. */
 export async function pairCommand(ctx: ServerCommandContext, given: string | undefined) {
@@ -134,7 +145,7 @@ export async function pairCommand(ctx: ServerCommandContext, given: string | und
       return;
     }
     const code = await prompt.line(CODE_QUESTION);
-    if (!code) throw new RequestInputError("没有配对。以后运行 formicand pair 再接入");
+    if (!code) throw new RequestInputError("没有配对");
     await prompt.during(pairWith(ctx, backend, code));
   } finally {
     prompt.close();
@@ -160,4 +171,29 @@ export async function unpairCommand(ctx: ServerCommandContext) {
       }[told]
     }`
   );
+}
+
+/** Whether the backend that serves now is the desktop app's, which keeps the same data. */
+export async function servedByDesktop(ctx: ServerCommandContext): Promise<boolean> {
+  const backend = await runningBackend(ctx.home);
+  if (!backend) return false;
+  const response = await fetch(`${backend.url}/api/self-update`, {
+    headers: { "x-formicand-token": backend.token },
+    redirect: "error"
+  });
+  await response.body?.cancel();
+  return response.status === 404;
+}
+
+export async function updateCommand(ctx: ServerCommandContext, words: string): Promise<boolean> {
+  const requests: Record<string, Parameters<typeof ask> extends [unknown, ...infer Rest] ? Rest : never> = {
+    "": ["/api/self-update/install", "POST"],
+    check: ["/api/self-update/check", "POST"],
+    "auto on": ["/api/self-update", "PUT", { auto: true }],
+    "auto off": ["/api/self-update", "PUT", { auto: false }]
+  };
+  if (!Object.hasOwn(requests, words)) return false;
+  const response = await ask(await running(ctx), ...requests[words]);
+  ctx.print(updateLines((await response.json()) as UpdateStatus).join("\n"));
+  return true;
 }

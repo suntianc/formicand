@@ -303,10 +303,45 @@ test("one data home has one backend, and the desktop's keeps its own link", { sk
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /没有运行/);
   await host.serve(desktopBackend);
-  for (const args of [["status"], ["pair", "x"], ["unpair"]])
+  for (const args of [["status"], ["pair", "x"], ["unpair"], ["update"]])
     assert.match((await host.formicand(...args)).stderr, /桌面版 Formicand/);
   const second = await host.formicand("serve");
   assert.equal(second.code, 1);
   assert.match(second.stderr, /已经有一个后台在运行/);
-  assert.equal((await host.formicand("nonsense")).code, 2);
+  for (const args of [["nonsense"], ["update", "nonsense"], ["logs", "-x"], ["status", "x"]])
+    assert.equal((await host.formicand(...args)).code, 2, args.join(" "));
 });
+
+test(
+  "a copy not installed by the command is run by hand and says where new versions are",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    host.env.FORMICAND_RELEASES_URL = "";
+    assert.match((await host.formicand("start")).stderr, /formicand serve/);
+    assert.match((await host.formicand("uninstall")).stderr, /不是用安装命令装的/);
+    assert.match((await host.formicand("setup")).stderr, /安装脚本解开的版本/);
+    const { version } = JSON.parse(await readFile("package.json", "utf8"));
+    assert.equal((await host.formicand("self-check")).stdout, `${version}\n`);
+
+    await host.serve();
+    const off = await host.formicand("update", "auto", "off");
+    assert.match(off.stdout, /不能自己更新[\s\S]*自动更新：关/);
+    assert.deepEqual(JSON.parse(await readFile(join(host.home, "server/update.json"), "utf8")), {
+      auto: false
+    });
+    assert.match((await host.formicand("update", "check")).stderr, /关掉了检查更新/);
+
+    // Putting a version in place restarts the backend, so it is the owner's here alone.
+    const { url } = await instance(host.home);
+    const run = (await readFile(join(host.home, "runtime/run-credential"), "utf8")).trim();
+    const asked = await fetch(`${url}/api/self-update/install`, {
+      method: "POST",
+      headers: { "x-formicand-token": run }
+    });
+    assert.equal(asked.status, 403);
+
+    assert.match((await host.formicand("stop")).stdout, /已停止/);
+    assert.match((await host.formicand("status")).stderr, /没有运行/);
+  }
+);

@@ -495,6 +495,46 @@ test("Linux setup installs the command and the login service for this user, and 
   ]);
 });
 
+test("work a service leaves behind outlives its restarts, but not its removal", async (t) => {
+  const { SERVER } = await import("../dist/src/server-edition/product.js");
+  assert.match(serviceUnit({ root: "/srv/f", product: SERVER }), /^KillMode=process$/m);
+  assert.doesNotMatch(serviceUnit(installed("/srv/q")), /KillMode/);
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-server"), "0.2.0");
+  const commands = [];
+  const target = {
+    product: SERVER,
+    platform: "linux",
+    env: {},
+    home,
+    appRoot,
+    exec: async (command, args) => {
+      if (args[1] === "show") return { stdout: "7\n", stderr: "" };
+      commands.push(args.slice(1).join(" "));
+      return { stdout: "", stderr: "" };
+    }
+  };
+  await setupInstall(target);
+  commands.length = 0;
+  await uninstall(target);
+  assert.deepEqual(commands, [
+    "show-environment",
+    "kill formicand-server.service",
+    "disable --now formicand-server.service",
+    "daemon-reload"
+  ]);
+});
+
+test("the edition with a window keeps its place", async (t) => {
+  const home = await temporary(t);
+  const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");
+  await mkdir(join(home, "Applications/Formicand Queen.app"), { recursive: true });
+  await assert.rejects(
+    setupInstall({ ...queen, platform: "darwin", home, appRoot, exec: () => assert.fail("nothing runs") }),
+    /已经装了带窗口的 Queen/
+  );
+});
+
 test("a first install on Linux starts a service systemd has never loaded", async (t) => {
   const home = await temporary(t);
   const appRoot = await linuxInstall(join(home, ".local/share/formicand-agent"), "0.2.0");

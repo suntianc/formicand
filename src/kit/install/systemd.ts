@@ -37,8 +37,8 @@ const unitWord = (value: string) =>
 
 /**
  * Five starts within two minutes and systemd gives up and starts the rollback
- * service. Only the program itself is asked to stop: it ends what it started,
- * and whatever is left after it goes too.
+ * service. A command an Agent ran that takes too much memory ends alone,
+ * without the service.
  */
 export function serviceUnit(paths: Installed): string {
   const { node, entry } = programOf(paths);
@@ -55,8 +55,8 @@ Type=simple
 ExecStart=${unitWord(node)} ${unitWord(entry)} serve
 Restart=always
 RestartSec=5
-KillMode=mixed
-
+OOMPolicy=continue
+${paths.product.leavesWork ? "KillMode=process\n" : ""}
 [Install]
 WantedBy=default.target
 `;
@@ -126,6 +126,15 @@ export function systemd({
     if (pid !== Number(stdout)) await endProcess(pid);
   }
 
+  async function endAll() {
+    try {
+      await systemctl("kill", service);
+    } catch (error) {
+      // systemctl fails when the service has no process.
+      if (typeof (error as { code?: unknown }).code !== "number") throw error;
+    }
+  }
+
   async function available() {
     try {
       await systemctl("show-environment");
@@ -151,7 +160,8 @@ export function systemd({
       if (changed.includes(true)) await systemctl("daemon-reload");
     },
     startedThis: async () => (await cgroup())?.includes(`/${service}`) ?? false,
-    async enable() {
+    async enable(pid) {
+      await endOther(pid);
       await forgetFailures();
       await systemctl("enable", service);
       await systemctl("restart", service);
@@ -173,7 +183,11 @@ export function systemd({
     },
     async remove() {
       const managed = (await exists(unit)) && (await available());
-      if (managed) await systemctl("disable", "--now", service);
+      if (managed) {
+        // What it left at work goes as well, as its program is about to.
+        if (paths.product.leavesWork) await endAll();
+        await systemctl("disable", "--now", service);
+      }
       await rm(unit, { force: true });
       await rm(rollbackFile, { force: true });
       if (managed) await systemctl("daemon-reload");
