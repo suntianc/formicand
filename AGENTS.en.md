@@ -88,6 +88,8 @@ Use Node >=22.19.0 and `npm ci`. Match validation to the change: documentation-o
 
 Routine PRs and main pushes run pure desktop policy tests and `npm run check:ci`. Desktop-related paths also trigger native directory-package smoke tests on three platforms, with scheduled and manual runs available. Release tags and manual release runs prepare a draft. Record local full regression, clean-machine installation and publication approval separately. See the [release guide](docs/development.md#打包和发布).
 
+Before releasing a new version, update the product guide skill [formicand-docs](.pi/skills/formicand-docs/SKILL.md). It ships in the packages, and Maestro answers users' how-to questions from it. Go through every commit from the last public version to the release candidate: write new or changed features, entry points, buttons, commands and settings into the matching file in `references/`, remove what no longer exists, and update the description and lookup table in `SKILL.md` when a topic is added. Cover only what users can use in this version, check it against the final code, and commit it before tagging.
+
 Change descriptions include the problem and resulting behavior, affected modules/interfaces, checks run and unverified scope. Update the relevant guide and code map when changing commands, features, paths or interfaces. Planned scope and next steps live in the requirement ledger's development records, not in repository documents.
 
 `config.json`, `.formicand/`, `.tmp/`, `applications/`, `workspace/`, `task-*/`, supervisor locks and user data are not source. Do not read real secrets, delete running data, clean user tasks or include them in packages. Tests use their own temporary directories and local fake model servers.

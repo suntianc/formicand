@@ -640,10 +640,11 @@ Mac 打包时，[图标校验脚本](../scripts/mac-release-icons.mjs)在临时�
 遵守[公开版本不可覆盖的约定](../CONTRIBUTING.md#pr审阅与发布)。[主应用](../desktop/release-updates.cjs)和 [Queen 与服务器版](../src/kit/install/updater.ts) 只接受更高的版本号。以下以从 `0.1.0-beta.2` 升到 `0.1.0-beta.3` 为例。
 
 1. 本地完成全部验收，见 [测试](testing.md#发版验收)。
-2. 运行 `npm version 0.1.0-beta.3 --no-git-tag-version`，把 `package.json`、`package-lock.json` 和本次源码、文档一起提交。
-3. 运行 `git tag v0.1.0-beta.3`，推送提交和新 tag。
-4. 通过下方的桌面发版工作流构建，或在干净的 tag 检出上运行 `FORMICAND_MAC_SIGNING_IDENTITY="Formicand Release" npm run release:local -- v0.1.0-beta.3`。三端发布工作流和 Mac 本地发版都会在打包前检查同名 Release，上传前再次确认目标仍是草稿。
-5. 核对草稿里的文件、版本和说明，手动点 Publish。预发布版确认已标 Pre-release，并在说明里写明未用 Developer ID 签名、未公证。
+2. 按[发布前的约定](../AGENTS.md#本地验证与交付)更新产品说明技能 [formicand-docs](../.pi/skills/formicand-docs/SKILL.md)。
+3. 运行 `npm version 0.1.0-beta.3 --no-git-tag-version`，把 `package.json`、`package-lock.json` 和本次源码、文档一起提交。
+4. 运行 `git tag v0.1.0-beta.3`，推送提交和新 tag。
+5. 通过下方的桌面发版工作流构建，或在干净的 tag 检出上运行 `FORMICAND_MAC_SIGNING_IDENTITY="Formicand Release" npm run release:local -- v0.1.0-beta.3`。三端发布工作流和 Mac 本地发版都会在打包前检查同名 Release，上传前再次确认目标仍是草稿。
+6. 核对草稿里的文件、版本和说明，手动点 Publish。预发布版确认已标 Pre-release，并在说明里写明未用 Developer ID 签名、未公证。
 
 已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。默认在后台下载并校验，下载好后右下角询问“立即重启”或“稍后”，“稍后”在退出 App 时安装，有任务在运行就留到下次；关掉“自动下载更新”后只提醒，“跳过此版本”的版本不再提醒也不下载。这几项设置存在用户数据目录的 `updates/preferences.json`，见 [更新设置](../desktop/update-preferences.cjs)。“关于”里列出的本版变化取自发布说明“本版变化”一节的前三条。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。
 
