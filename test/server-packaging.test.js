@@ -74,7 +74,7 @@ test("both PowerShell install scripts are one script for two products", async ()
     assert.equal(value("Entry"), `'${product.entry.replaceAll("/", "\\")}'`);
     assert.equal(value("Installing"), `'${prefix}_INSTALLING'`);
     assert.equal(value("Version"), `$env:${prefix}_VERSION`);
-    bodies.push(text.slice(text.indexOf("function Install-FormicandPackage")));
+    bodies.push(text.slice(text.indexOf("# Windows refuses while")));
   }
   assert.equal(bodies[0], bodies[1]);
 });

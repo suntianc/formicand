@@ -15,6 +15,7 @@ import {
 import { endProcess } from "../kit/install/supervisor.js";
 import { exists } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
+import { tailscaleCommand } from "../kit/tailscale-command.js";
 import {
   answeringBackend,
   busy,
@@ -47,7 +48,7 @@ export async function serverService(
 /** What a server brings itself: projects need Git, and Queen is reached over Tailscale. */
 async function missingTools(ctx: ServerCommandContext, env: NodeJS.ProcessEnv) {
   if (!(await findExecutable("git", env))) ctx.print("没有找到 Git，项目开发要用它，请先装上。");
-  if (!(await findExecutable("tailscale", env)))
+  if (!(await tailscaleCommand(env)))
     ctx.print("没有找到 Tailscale；Queen 在别的机器上时要靠它连：https://tailscale.com/download");
 }
 

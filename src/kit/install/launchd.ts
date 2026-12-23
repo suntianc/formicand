@@ -25,7 +25,7 @@ const LOG = "service.log";
 /** Once the log is this long the next start begins another, and keeps this one as the last. */
 const LOG_BYTES = 8 * 1024 * 1024;
 
-type Installed = Pick<InstallPaths, "root" | "product">;
+type Installed = Pick<InstallPaths, "root" | "product" | "platform">;
 
 export function runScript(paths: Installed): string {
   const { node, entry } = programOf(paths);

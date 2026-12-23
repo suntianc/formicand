@@ -1,4 +1,5 @@
-import { copyFile, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { uptime } from "node:os";
 import { join, win32 } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
@@ -108,7 +109,34 @@ export function keeper({
   const { id, entry } = paths.product;
   const program = join(paths.root, `${id}.exe`);
   const stopFile = join(paths.root, "stop");
-  const running = () => exists(join(paths.root, "keeper.pid"));
+
+  /** Whether keeper.pid is there, which goes with the keeper however that ends, unless the machine lost power. */
+  async function running(): Promise<boolean> {
+    try {
+      const { mtimeMs } = await stat(join(paths.root, "keeper.pid"));
+      // With room for a clock set after the start.
+      return mtimeMs > Date.now() - uptime() * 1000 - 60_000;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
+  /** Puts the current version's keeper in place. A running program can be moved aside, but neither replaced nor removed. */
+  async function replaceKeeper(source: string) {
+    const aside = `${id}.exe.old-`;
+    for (const name of await readdir(paths.root)) {
+      if (!name.startsWith(aside)) continue;
+      try {
+        await rm(join(paths.root, name));
+      } catch (error) {
+        // It runs until the next login.
+        if (!["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      }
+    }
+    if (await exists(program)) await rename(program, join(paths.root, aside + String(Date.now())));
+    await copyFile(source, program);
+  }
 
   /** Whether a system command finds what it is asked for; it fails when it does not. */
   async function finds(command: string, ...args: string[]): Promise<boolean> {
@@ -146,13 +174,8 @@ export function keeper({
     installed: atLogin,
     async write() {
       const source = join(paths.root, "current/app", KEEPER);
-      if (!(await exists(program)) || !(await readFile(program)).equals(await readFile(source))) {
-        // A running program can be moved aside but not written over.
-        const aside = `${program}.old`;
-        await rm(aside, { force: true });
-        if (await exists(program)) await rename(program, aside);
-        await copyFile(source, program);
-      }
+      if (!(await exists(program)) || !(await readFile(program)).equals(await readFile(source)))
+        await replaceKeeper(source);
       await replaceFile(join(paths.root, ALWAYS_ON), alwaysOnScript(paths, env), 0o644);
       if (!(await atLogin()))
         await exec("reg.exe", [
@@ -167,7 +190,7 @@ export function keeper({
           "/f"
         ]);
     },
-    startedThis: () => Promise.resolve(env.FORMICAND_KEEPER === id),
+    startedThis: () => Promise.resolve(env.SERVICE_KEEPER === id),
     async enable(pid) {
       await stop(pid);
       await start();

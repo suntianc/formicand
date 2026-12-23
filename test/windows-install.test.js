@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { dropInheritedSettings } from "../dist/agent/environment.js";
 import { QUEEN } from "../dist/agent/product.js";
 import { rollBack, setupInstall, uninstall, writeAppCommand } from "../dist/src/kit/install/setup.js";
 import { keeper, pathScript } from "../dist/src/kit/install/windows.js";
@@ -89,9 +90,15 @@ test("Windows setup puts the command on PATH and has the keeper run the service 
   await setupInstall({ ...target, appRoot: await host.unpacked("0.2.1"), pid: 7 });
   assert.deepEqual([host.stops, host.ended], [["wait"], [7]]);
   assert.equal(await readFile(program, "utf8"), "keeper 0.2.1");
-  assert.equal(await readFile(`${program}.old`, "utf8"), "keeper 0.2.0");
+  const aside = async () => (await readdir(root)).filter((name) => name.includes(".exe.old-"));
+  assert.equal(await readFile(join(root, (await aside())[0]), "utf8"), "keeper 0.2.0");
   assert.equal(host.ran.length, 2);
   assert.deepEqual((await readdir(join(root, "versions"))).sort(), ["0.2.0", "0.2.1"]);
+  // The one moved aside goes with the next that takes its place.
+  const [first] = await aside();
+  await setupInstall({ ...target, appRoot: await host.unpacked("0.2.2"), pid: 8 });
+  assert.equal((await aside()).length, 1);
+  assert.notEqual((await aside())[0], first);
 });
 
 test("the keeper is told to end a service that does not answer, and starts it again", async (t) => {
@@ -114,8 +121,24 @@ test("the keeper is told to end a service that does not answer, and starts it ag
   assert.equal(host.ran.length, 3);
   const { paths, ...rest } = { ...host.target, paths: installPaths(SERVER, host.env, host.home, "win32") };
   const by = (env) => keeper({ ...rest, paths, env }).startedThis();
-  assert.equal(await by({ FORMICAND_KEEPER: "formicand-server" }), true);
-  assert.equal(await by({ FORMICAND_KEEPER: "formicand-agent" }), false);
+  // Queen drops the settings she would inherit from Formicand, which must leave what the keeper says.
+  const source = await readFile("src/kit/install/native/windows-keeper.cs", "utf8");
+  const env = { [/EnvironmentVariables\["(\w+)"\]/.exec(source)[1]]: "formicand-server" };
+  dropInheritedSettings(env);
+  assert.equal(await by(env), true);
+  assert.equal(await by({ SERVICE_KEEPER: "formicand-agent" }), false);
+});
+
+test("a keeper that lost power is not taken for one that runs", async (t) => {
+  const host = await windows(t, SERVER);
+  const { supervisor } = await setupInstall({ ...host.target, appRoot: await host.unpacked("0.2.0") });
+  const pid = join(host.root, "keeper.pid");
+  const before = new Date(Date.now() - uptime() * 1000 - 3_600_000);
+  await utimes(pid, before, before);
+  await supervisor.stop(undefined);
+  assert.deepEqual(host.stops, []);
+  await supervisor.start();
+  assert.equal(host.ran.length, 2);
 });
 
 test("Windows uninstall ends what runs from the folder and leaves it to go once the command has ended", async (t) => {
@@ -151,6 +174,13 @@ test("a rollback on Windows points current back", async (t) => {
   assert.equal(await rollBack({ ...host.target, appRoot: old }), "0.2.1");
   assert.equal(await readlink(join(host.root, "current")), join(host.root, "versions", "0.2.0"));
   assert.equal((await readFile(join(host.root, "rolled-back"), "utf8")).trim(), "0.2.1");
+
+  // Stopped between removing `current` and making it again, as only Windows can be.
+  await pointVersion(paths, "0.2.0", "previous");
+  await rm(join(host.root, "current"));
+  assert.equal(await rollBack({ ...host.target, appRoot: old }), undefined);
+  assert.equal(await readlink(join(host.root, "current")), join(host.root, "versions", "0.2.0"));
+  assert.equal(existsSync(join(host.root, "previous")), false);
 });
 
 test("the Windows edition with a window keeps the command beside itself, and its place", async (t) => {
@@ -163,6 +193,10 @@ test("the Windows edition with a window keeps the command beside itself, and its
   const uninstaller = QUEEN.app.windows.split("\\").at(-1);
   await writeFile(join(host.root, uninstaller), "");
   const command = join(host.root, "bin", "queen.cmd");
+  // PATH could not be changed: the next start tries both again.
+  const blocked = { ...host.target, appRoot: folder, exec: () => Promise.reject(new Error("blocked")) };
+  await assert.rejects(writeAppCommand(blocked), /blocked/);
+  assert.equal(existsSync(command), false);
   assert.equal(await writeAppCommand({ ...host.target, appRoot: folder }), command);
   assert.match(
     await readFile(command, "utf8"),

@@ -30,7 +30,9 @@ static class Keeper
     {
         lock (gate)
             try { File.AppendAllText(log, line + Environment.NewLine, new UTF8Encoding(false)); }
-            catch (IOException) { /* Another writer holds the log for a moment; the line is dropped. */ }
+            // Someone else holds the log for a moment; the line is dropped.
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
     }
 
     /// Starts one of the program's commands; `said` is set once all it prints has been written down.
@@ -47,7 +49,7 @@ static class Keeper
             // A folder inside `current` would keep the version there from being removed.
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         };
-        info.EnvironmentVariables["FORMICAND_KEEPER"] = Path.GetFileNameWithoutExtension(
+        info.EnvironmentVariables["SERVICE_KEEPER"] = Path.GetFileNameWithoutExtension(
             System.Reflection.Assembly.GetExecutingAssembly().Location);
         var process = new Process { StartInfo = info };
         DataReceivedEventHandler write = (sender, e) => { if (e.Data != null) Log(e.Data); else said.Signal(); };
@@ -113,8 +115,10 @@ static class Keeper
                 if (!File.Exists(stop)) continue;
                 if (asked == null) asked = DateTime.UtcNow;
                 if (!EndNow() && (DateTime.UtcNow - asked.Value).TotalSeconds < 75) continue;
+                // Either says that it is ending on its own already.
                 try { process.Kill(); }
-                catch (InvalidOperationException) { /* It ended on its own meanwhile. */ }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             }
             // The rest of what it printed; what it left at work may hold its output open.
             said.Wait(2000);
@@ -127,6 +131,23 @@ static class Keeper
         try { return File.ReadAllText(stop).Trim() == "now"; }
         // Still being written.
         catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    /// Once the log is this long the next start begins another, and keeps this one as the last.
+    static void TurnLog()
+    {
+        if (!File.Exists(log) || new FileInfo(log).Length <= LogBytes) return;
+        File.Delete(log + ".1");
+        File.Move(log, log + ".1");
+    }
+
+    /// Does what the service can start without; a file that someone else holds is left for the next time.
+    static void Try(Action step)
+    {
+        try { step(); }
+        catch (IOException error) { Log(error.Message); }
+        catch (UnauthorizedAccessException error) { Log(error.Message); }
     }
 
     static int Main(string[] args)
@@ -149,12 +170,8 @@ static class Keeper
             File.Delete(stop);
             for (;;)
             {
-                if (File.Exists(log) && new FileInfo(log).Length > LogBytes)
-                {
-                    File.Delete(log + ".1");
-                    File.Move(log, log + ".1");
-                }
-                if (KeepsFailing()) GoBack();
+                Try(TurnLog);
+                Try(() => { if (KeepsFailing()) GoBack(); });
                 if (!Serve()) break;
                 for (var waited = 0; waited < 20 && !File.Exists(stop); waited++) Thread.Sleep(250);
                 if (File.Exists(stop)) break;

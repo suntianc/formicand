@@ -367,10 +367,22 @@ test(
     await host.serve(desktopBackend);
     await assert.rejects(setup(), /正在运行桌面版 Formicand（进程 \d+）/);
     const file = join(host.home, "runtime/backend-instance.json");
-    await writeFile(
-      file,
-      JSON.stringify({ ...(await instance(host.home)), codeRoot: join(home, "Trash/Formicand.app") })
-    );
+    const record = { ...(await instance(host.home)), codeRoot: join(home, "Trash/Formicand.app") };
+    await writeFile(file, JSON.stringify(record));
+    // What it has under way comes first; a clone would have to start over.
+    await writeFile(join(home, "git"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const ask = (path, body) =>
+      fetch(`${record.url}/api/project-clones${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-formicand-token": record.token },
+        body: JSON.stringify(body)
+      }).then((response) => response.json());
+    const { clone } = await ask("", {
+      remoteUrl: "https://example.test/slow.git",
+      destination: join(home, "slow")
+    });
+    await assert.rejects(setup(), /还有任务在后台进行/);
+    await ask(`/${clone.cloneId}/cancel`, {});
     await setup();
     assert.match(said[0], /已停下删掉的桌面版/);
     await assert.rejects(readFile(file), { code: "ENOENT" });

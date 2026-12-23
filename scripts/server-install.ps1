@@ -13,7 +13,7 @@
 #
 # $env:FORMICAND_VERSION = '<version>' beforehand installs that version instead.
 #
-# From Install-FormicandPackage on it is the same as agent-install.ps1.
+# From Move-FormicandFolder on it is the same as agent-install.ps1.
 $install = @{
   Product = 'formicand-server'
   Label = 'Formicand'
@@ -21,6 +21,15 @@ $install = @{
   Entry = 'dist\src\cli\server.js'
   Installing = 'FORMICAND_INSTALLING'
   Version = $env:FORMICAND_VERSION
+}
+
+# Windows refuses while a program runs from the folder, and for a moment after
+# writing, while a virus scanner reads what is new. It moves whole or not at all.
+function Move-FormicandFolder($From, $To) {
+  for ($tries = 0; ; $tries++) {
+    try { return [IO.Directory]::Move($From, $To) } catch { if ($tries -ge 25) { throw } }
+    Start-Sleep -Milliseconds 200
+  }
 }
 
 function Install-FormicandPackage($Product, $Label, $Command, $Entry, $Installing, $Version) {
@@ -67,11 +76,15 @@ function Install-FormicandPackage($Product, $Label, $Command, $Entry, $Installin
     [IO.Directory]::Delete($work, $true)
   }
   if ([IO.Directory]::Exists($target)) {
-    # Windows keeps the files of a running program, so the same version stops before it is replaced.
-    if ([IO.File]::Exists("$root\bin\$Command.cmd")) { & "$root\bin\$Command.cmd" stop }
-    [IO.Directory]::Delete($target, $true)
+    # The same version again: it stops, and is moved aside whole for setup to remove.
+    $installed = [IO.File]::Exists("$root\bin\$Command.cmd")
+    if ($installed) { & "$root\bin\$Command.cmd" stop }
+    try { Move-FormicandFolder $target "$root\versions\.$Version.$([guid]::NewGuid().ToString('N'))" } catch {
+      if ($installed) { & "$root\bin\$Command.cmd" start }
+      throw "还有程序在用 $Label $Version，例如正在干活的 Agent 或开着的对话，没有重装；等它们结束后再运行一次"
+    }
   }
-  [IO.Directory]::Move($partial, $target)
+  Move-FormicandFolder $partial $target
 
   # Setup adds the folder with the command for terminals opened later.
   if (($env:Path -split ';') -notcontains "$root\bin") { $env:Path = $env:Path.TrimEnd(';') + ";$root\bin" }

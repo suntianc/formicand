@@ -39,7 +39,7 @@ export interface Product {
 
 export interface InstallPaths {
   product: Product;
-  platform?: NodeJS.Platform;
+  platform: NodeJS.Platform;
   /** Where the versions live. */
   root: string;
   /** The command on PATH. */

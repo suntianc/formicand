@@ -211,7 +211,14 @@ export async function busy(backend: BackendInstance): Promise<boolean> {
     tasks: { status: string }[];
     turnActive?: boolean;
   };
-  return turnActive === true || tasks.some(({ status }) => status === "running");
+  const { clones } = (await json(await ask(backend, "/api/project-clones"))) as {
+    clones: { state: string }[];
+  };
+  return (
+    turnActive === true ||
+    tasks.some(({ status }) => status === "running") ||
+    clones.some(({ state }) => state === "cloning" || state === "registering")
+  );
 }
 
 export async function updateCommand(ctx: ServerCommandContext, words: string): Promise<boolean> {

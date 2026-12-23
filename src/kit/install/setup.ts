@@ -19,6 +19,7 @@ import {
   type Product,
   pruneVersions,
   removeCommand,
+  readOptional,
   replaceFile,
   ROLLED_BACK,
   runCommand,
@@ -73,8 +74,11 @@ export async function writeAppCommand(
     const root = dirname(appRoot);
     if (!(await exists(join(root, win32.basename(product.app.windows))))) return undefined;
     const file = join(root, "bin", `${product.command}.cmd`);
-    if (!(await replaceFile(file, commandScript(product, ".."), 0o755))) return undefined;
+    const script = commandScript(product, "..");
+    if ((await readOptional(file)) === script) return undefined;
+    // The file last: while it is not there, the next start sees to both.
     await powershell(exec, pathScript(dirname(file), true));
+    await replaceFile(file, script, 0o755);
     return file;
   }
   const app = appPlaces(target).find((place) => appRoot === join(place, "Contents/Resources/app"));
@@ -213,17 +217,17 @@ export async function installHere(
 export async function rollBack(target: InstallTarget & { appRoot: string }): Promise<string | undefined> {
   const installed = installedVersion(target.appRoot);
   if (!installed) throw new Error("rollback 只能从安装的版本里运行");
-  const failed = await linkedVersion(installed.root);
-  const back = failed !== undefined && failed !== installed.version;
-  if (back) {
-    await writeFile(join(installed.root, ROLLED_BACK), `${failed}\n`);
-    await pointVersion({ ...target, root: installed.root }, installed.version);
-  }
-  // Already on this version (an update stopped between its two links): only the service needs starting.
-  await rm(join(installed.root, PREVIOUS), { force: true });
-  await rm(join(installed.root, TRIAL), { force: true });
-  await installOf(target, target.appRoot).supervisor?.start();
-  return back ? failed : undefined;
+  const { paths, supervisor } = installOf(target, target.appRoot);
+  const linked = await linkedVersion(paths.root);
+  // On this version already when an update stopped before it moved `current`, and on none when Windows was
+  // stopped while it did: the version it was going to is recorded by the next start.
+  const failed = linked === installed.version ? undefined : linked;
+  if (failed !== undefined) await writeFile(join(paths.root, ROLLED_BACK), `${failed}\n`);
+  if (linked !== installed.version) await pointVersion(paths, installed.version);
+  await rm(join(paths.root, PREVIOUS), { force: true });
+  await rm(join(paths.root, TRIAL), { force: true });
+  await supervisor?.start();
+  return failed;
 }
 
 /**

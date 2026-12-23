@@ -312,6 +312,7 @@ export default [
       "src/kit/link/local.ts",
       "src/kit/replace-open-file.ts",
       "src/kit/shell-tools.ts",
+      "src/kit/tailscale-command.ts",
       "src/runtime/agent-wake.ts",
       "src/runtime/process-identity.ts",
       "src/storage/atomic-file.ts",

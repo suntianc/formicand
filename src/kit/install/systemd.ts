@@ -27,7 +27,7 @@ export const serviceName = ({ id }: Product) => `${id}.service`;
 export const rollbackName = ({ id }: Product) => `${id}-rollback.service`;
 const RECOVER = "recover.sh";
 
-type Installed = Pick<InstallPaths, "root" | "product">;
+type Installed = Pick<InstallPaths, "root" | "product" | "platform">;
 
 /** A path as a systemd setting reads it, with its specifiers kept literal. */
 const unitPath = (value: string) => value.replaceAll("%", "%%");
