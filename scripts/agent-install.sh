@@ -77,7 +77,7 @@ main() {
 
   name="$product-$version-$system-$arch.tar.gz"
   base="https://github.com/$repository/releases/download/v$version"
-  echo "正在下载 $label $version（$system ${arch}）…"
+  echo "正在下载 $label ${version}（$system ${arch}）…"
   fetch "$base/$name" "$work/$name" || fail "下载失败：$base/$name"
   fetch "$base/$name.sha256" "$work/$name.sha256" || fail "下载失败：$base/$name.sha256"
   expected=$(cut -d ' ' -f 1 <"$work/$name.sha256")

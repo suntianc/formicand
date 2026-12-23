@@ -115,7 +115,9 @@ async function machine(t, { product, system = "Linux", arch = "aarch64", target 
     `#!/bin/sh\nfor last; do :; done\nname=\${last##*/}\ncp "${served}/\${name%%\\?*}" "$5"\n`
   );
   await program(join(bin, "uname"), `#!/bin/sh\n[ "$1" = -s ] && echo ${system} || echo ${arch}\n`);
-  return { root, served, name, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: join(root, "home") } };
+  // The sh of macOS takes the first byte of a full-width sign for part of a variable's name in this locale.
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: join(root, "home"), LANG: "en_US.UTF-8" };
+  return { root, served, name, env };
 }
 
 for (const { product, file } of scripts)
