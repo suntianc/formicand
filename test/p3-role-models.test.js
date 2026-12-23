@@ -264,7 +264,9 @@ test("a saved key does not go to another server that the launch environment name
   // Its own key goes there, and the saved one to another path of the server it was given for.
   for (const [config, key, sent] of [
     [{ baseUrl: "https://a.example.test/v1" }, "launch-key", "launch-key"],
-    [{ baseUrl: base.replace("/v1", "/other") }, "", "saved-key"]
+    [{ baseUrl: base.replace("/v1", "/other") }, "", "saved-key"],
+    // Saved without an address, it was given for whatever is named here.
+    [{}, "", "saved-key"]
   ]) {
     const allowed = await start(config, key);
     const { body } = await allowed("/api/models");

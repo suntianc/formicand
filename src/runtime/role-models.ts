@@ -314,10 +314,9 @@ export function launchKeyProblem(
   env: NodeJS.ProcessEnv = process.env
 ): string | undefined {
   const forced = env.FORMICAND_API_BASE;
-  return forced &&
-    !env.FORMICAND_API_KEY &&
-    config.apiKey &&
-    !sameModelServer(config.baseUrl || config.apiBase, forced)
+  // A key saved without an address was given for whatever the environment names.
+  const saved = config.baseUrl || config.apiBase;
+  return forced && !env.FORMICAND_API_KEY && config.apiKey && saved && !sameModelServer(saved, forced)
     ? "启动环境里的 FORMICAND_API_BASE 指向另一台服务器，已保存的 API Key 不会发给它；请同时设置 FORMICAND_API_KEY"
     : undefined;
 }
