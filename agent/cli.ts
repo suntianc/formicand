@@ -22,7 +22,7 @@ import { AgentAlreadyRunningError } from "./control.js";
 import { catalogCopy, dropInheritedSettings, startedByBrain } from "./environment.js";
 import { rollbackLinux, uninstallLinux } from "./linux-install.js";
 import { startAgentService } from "./service.js";
-import { PromptClosedError } from "./terminal.js";
+import { PromptClosedError } from "../src/kit/terminal.js";
 
 async function version(): Promise<string> {
   const pkg = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as {

@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 
 test("upgrading an installed app retains backed up user files and rejects incompatible data until restored", async (t) => {
   const { cp } = await import("node:fs/promises");
-  const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+  const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
   const root = await mkdtemp(join(tmpdir(), "formicand-package-upgrade-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = join(root, "user-data");
@@ -28,8 +28,8 @@ test("upgrading an installed app retains backed up user files and rejects incomp
   await writeFile(join(oldApp, "package.json"), "old app");
   await writeFile(join(newApp, "package.json"), "new app");
   await cp(home, backup, { recursive: true });
-  const paths = desktopPaths(newApp, home, {});
-  await prepareDesktopData(paths, "0.1.3");
+  const paths = installedPaths(newApp, home, {});
+  await prepareInstalledData(paths, "0.1.3");
   assert.deepEqual(JSON.parse(await readFile(join(home, "data-version.json"), "utf8")), {
     formatVersion: 1,
     createdWith: "0.1.0",
@@ -42,10 +42,10 @@ test("upgrading an installed app retains backed up user files and rejects incomp
   assert.equal(await readFile(join(newApp, "package.json"), "utf8"), "new app");
 
   await writeFile(join(home, "data-version.json"), '{"formatVersion":99}');
-  await assert.rejects(prepareDesktopData(paths, "0.1.3"), /不兼容/);
+  await assert.rejects(prepareInstalledData(paths, "0.1.3"), /不兼容/);
   assert.equal(await readFile(join(home, "workspace", "task", "report.txt"), "utf8"), "retained task result");
   await cp(join(backup, "data-version.json"), join(home, "data-version.json"));
-  await prepareDesktopData(paths, "0.1.3");
+  await prepareInstalledData(paths, "0.1.3");
   assert.equal(JSON.parse(await readFile(join(home, "data-version.json"), "utf8")).lastOpenedWith, "0.1.3");
 });
 

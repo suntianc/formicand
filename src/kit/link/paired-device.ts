@@ -32,7 +32,8 @@ const UNUSABLE = "personal_agent_record_unusable";
 /** A record or key that cannot be used again; `reset` sets it aside so the device can pair afresh. */
 const unusable = (message: string) =>
   Object.assign(new Error(`${message}，请重置这台设备的配对后重新配对`), { code: UNUSABLE });
-const isUnusable = (error: unknown) => (error as { code?: unknown }).code === UNUSABLE;
+/** Whether the pairing kept here can only be made anew, which `reset` prepares. */
+export const isUnusable = (error: unknown) => (error as { code?: unknown }).code === UNUSABLE;
 
 /** A channel or file this user may not open, as another user's Agent has. */
 const denied = (error: unknown) => ["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
@@ -159,15 +160,15 @@ export function createPairedDevice({
       raw = await readFile(file, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1 };
-      throw new Error("personal Agent 的配对记录无法读取", { cause: error });
+      throw new Error("Queen 的配对记录无法读取", { cause: error });
     }
     let value: unknown;
     try {
       value = JSON.parse(raw);
     } catch {
-      throw unusable("personal Agent 的配对记录已损坏");
+      throw unusable("Queen 的配对记录已损坏");
     }
-    if (!validRecord(value)) throw unusable("personal Agent 的配对记录格式无效");
+    if (!validRecord(value)) throw unusable("Queen 的配对记录格式无效");
     return value;
   }
 
@@ -228,20 +229,18 @@ export function createPairedDevice({
       // Not running, or a channel this user may not open (another user's Agent).
       if (error instanceof AgentNotRunningError || denied(error)) return undefined;
       if ((signal.reason as Error | undefined)?.name === "TimeoutError")
-        throw new Error("本机的 personal Agent 没有回应", { cause: error });
+        throw new Error("本机的 Queen 没有回应", { cause: error });
       throw error;
     }
     let value: unknown;
     try {
       value = JSON.parse(answer.text);
     } catch {
-      throw new Error(`本机的 personal Agent 返回了无法识别的内容（${String(answer.status)}）`);
+      throw new Error(`本机的 Queen 返回了无法识别的内容（${String(answer.status)}）`);
     }
     const said = (value as { error?: unknown } | null)?.error;
     if (answer.status !== 200)
-      throw new Error(
-        typeof said === "string" ? said : `本机的 personal Agent 返回 ${String(answer.status)}`
-      );
+      throw new Error(typeof said === "string" ? said : `本机的 Queen 返回 ${String(answer.status)}`);
     return value;
   }
 
@@ -461,7 +460,8 @@ export function createPairedDevice({
               pairedAt: record.agent.pairedAt,
               version: client?.version ?? null,
               connected: client?.connected ?? false,
-              closed: closedReason ?? null
+              closed: closedReason ?? null,
+              failure: client?.failure ?? null
             }
           : null,
         pairing: pairing !== undefined
@@ -564,9 +564,13 @@ export function createPairedDevice({
           "/devices",
           AbortSignal.any([controller.signal, AbortSignal.timeout(LOCAL_JOIN_MS)]),
           "POST",
-          { publicKey: rawPublicKey(privateKey).toString("base64url"), name: introduced.name }
+          {
+            publicKey: rawPublicKey(privateKey).toString("base64url"),
+            name: introduced.name,
+            ...(kind === undefined ? {} : { kind })
+          }
         )) as { agent?: { publicKey?: unknown }; port?: unknown } | undefined;
-        if (!answer) throw new Error("这台电脑上没有在运行的 personal Agent");
+        if (!answer) throw new Error("这台电脑上没有在运行的 Queen");
         const agentKey = Buffer.from(String(answer.agent?.publicKey), "base64url");
         if (
           agentKey.length !== 32 ||
@@ -575,9 +579,9 @@ export function createPairedDevice({
           answer.port <= 0 ||
           answer.port > 65535
         )
-          throw new Error("本机的 personal Agent 给出的连接信息无效");
+          throw new Error("本机的 Queen 给出的连接信息无效");
         if (!(await matchesLocalJoin(answer.agent?.publicKey, answer.port)))
-          throw new Error("本机通道上回应的不是这台电脑上你自己的 personal Agent");
+          throw new Error("本机通道上回应的不是这台电脑上你自己的 Queen");
         const next = new AgentClient({ host: LOOPBACK, port: answer.port, agentKey }, privateKey, introduced);
         const stop = () => next.close();
         controller.signal.addEventListener("abort", stop, { once: true });
@@ -587,7 +591,7 @@ export function createPairedDevice({
         } catch (error) {
           next.close();
           controller.signal.throwIfAborted();
-          throw new Error(`连不上本机的 personal Agent：${(error as Error).message}`, { cause: error });
+          throw new Error(`连不上本机的 Queen：${(error as Error).message}`, { cause: error });
         } finally {
           controller.signal.removeEventListener("abort", stop);
         }

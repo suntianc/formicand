@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { installedEnvironment } = require("../scripts/data-home.cjs");
 const { backendExecutable } = require("./backend-executable.cjs");
 const { desktopBackendEnvironment } = require("./backend-environment.cjs");
 const { createComputerHost } = require("./computer-host.cjs");
@@ -92,12 +93,7 @@ async function backendEnvironment(paths, settings) {
   return {
     ...desktopBackendEnvironment(),
     ELECTRON_RUN_AS_NODE: "1",
-    FORMICAND_HOME: paths.userData,
-    FORMICAND_HARNESS_ROOT: paths.appRoot,
-    FORMICAND_WORKSPACE: paths.workspaceRoot,
-    FORMICAND_GLOBAL_INDEX: paths.globalIndex,
-    PI_CODING_AGENT_DIR: paths.piAgentDir,
-    FORMICAND_CONFIG: paths.configPath,
+    ...installedEnvironment(paths),
     ...legacySettings
   };
 }

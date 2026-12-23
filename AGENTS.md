@@ -17,7 +17,7 @@
 
 | 目录                                            | 职责                                       | 约束入口                                 |
 | ----------------------------------------------- | ------------------------------------------ | ---------------------------------------- |
-| `src/cli/`                                      | 桌面后端命令入口                           | [代码地图](docs/development.md#代码地图) |
+| `src/cli/`、`src/server-edition/`               | 后端和服务器版 `formicand` 命令入口        | [代码地图](docs/development.md#代码地图) |
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排         | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话       | [运行时指引](src/runtime/AGENTS.md)      |
 | `src/gui/`、`src/security/`                     | 原生小程序与执行权限                       | [窗口访问](README.zh-CN.md#操作本机窗口) |

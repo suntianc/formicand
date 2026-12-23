@@ -17,7 +17,7 @@ export function controlAddress(home: string, platform: NodeJS.Platform = process
   if (platform !== "win32") {
     const address = join(home, "agent.sock");
     // Unix socket paths are capped near 104 bytes and a longer one is silently cut short.
-    if (Buffer.byteLength(address) > 103) throw new Error(`personal Agent 数据目录的路径太长：${home}`);
+    if (Buffer.byteLength(address) > 103) throw new Error(`Queen 数据目录的路径太长：${home}`);
     return address;
   }
   // Windows paths are case-insensitive: one data home must name one pipe.

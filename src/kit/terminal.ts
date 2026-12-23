@@ -1,6 +1,6 @@
 import { createInterface, type Interface } from "node:readline";
 import { Writable } from "node:stream";
-import { RequestInputError } from "../src/kit/request-input-error.js";
+import { RequestInputError } from "./request-input-error.js";
 
 /**
  * Read one secret line without showing it. Piped input (a script, a test) is

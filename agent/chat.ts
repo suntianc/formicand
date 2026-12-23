@@ -6,7 +6,7 @@ import { controlAddress, controlEvents, controlRequest } from "../src/kit/link/l
 import { proposalCard } from "./proposal-card.js";
 import type { Proposal } from "./proposals.js";
 import type { ServiceEvent } from "./service.js";
-import { maskableOutput } from "./terminal.js";
+import { maskableOutput } from "../src/kit/terminal.js";
 
 interface Turn {
   id: string;

@@ -118,8 +118,7 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
     await access(electron);
     const { chromium } = await import("playwright-core");
     await access(chromium.executablePath());
-    const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
-    const { formicandHome } = require("./data-home.cjs");
+    const { formicandHome, installedPaths, prepareInstalledData } = require("./data-home.cjs");
     const { startBackend } = require("../desktop/backend.cjs");
     const { selectedConnection } = await import("../dist/src/runtime/model-providers.js");
     const { connectionProfile } = await import("../dist/src/kit/model/connection-profile.js");
@@ -128,7 +127,7 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
       await import("../dist/src/security/host-credentials.js");
     phase = "default_model_keychain";
     // The execution host's own configuration and credential store readers. No secret copies.
-    const originalPaths = desktopPaths(
+    const originalPaths = installedPaths(
       root,
       process.env.FORMICAND_DESKTOP_DATA || formicandHome(),
       process.env
@@ -150,9 +149,9 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
       supportsImages: true
     };
     phase = "isolated_backend";
-    const paths = desktopPaths(root, join(diagnostics, "data"), {});
+    const paths = installedPaths(root, join(diagnostics, "data"), {});
     const packageInfo = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-    await prepareDesktopData(paths, packageInfo.version);
+    await prepareInstalledData(paths, packageInfo.version);
     // Persist only non-secret runtime settings. The production host passes the selected key in memory to its own backend.
     const publicConnection = {
       ...connectionProfile(selected),

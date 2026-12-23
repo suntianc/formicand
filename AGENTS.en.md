@@ -17,7 +17,7 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 
 | Location                                        | Responsibility                                                              | Local instructions                                |
 | ----------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
-| `src/cli/`                                      | Desktop backend CLI                                                         | [Code map](docs/development.md#代码地图)          |
+| `src/cli/`, `src/server-edition/`               | Backend and server-edition `formicand` commands                             | [Code map](docs/development.md#代码地图)          |
 | `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration                           | [Service](src/dashboard/AGENTS.md)                |
 | `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions                      | [Runtime](src/runtime/AGENTS.md)                  |
 | `src/gui/`, `src/security/`                     | Native helper programs and execution permissions                            | [Window access](docs/en/README.md#native-windows) |

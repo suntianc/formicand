@@ -5,16 +5,16 @@ import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 const require = createRequire(import.meta.url);
-const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
+const { installedPaths, prepareInstalledData } = require("../scripts/data-home.cjs");
 
 test("desktop upgrades preserve data outside installation, and future data versions refuse downgrade", async () => {
   const root = await mkdtemp(join(tmpdir(), "formicand-desktop-data-"));
   try {
-    const paths = desktopPaths("/immutable/install", root, {});
-    await prepareDesktopData(paths, "0.1.0");
+    const paths = installedPaths("/immutable/install", root, {});
+    await prepareInstalledData(paths, "0.1.0");
     const file = join(paths.workspaceRoot, "document.txt");
     await writeFile(file, "持久内容\n");
-    await prepareDesktopData(desktopPaths("/new/install", root, {}), "0.2.0");
+    await prepareInstalledData(installedPaths("/new/install", root, {}), "0.2.0");
     assert.equal(await readFile(file, "utf8"), "持久内容\n");
     assert.deepEqual(JSON.parse(await readFile(join(root, "data-version.json"), "utf8")), {
       formatVersion: 1,
@@ -22,7 +22,7 @@ test("desktop upgrades preserve data outside installation, and future data versi
       lastOpenedWith: "0.2.0"
     });
     await writeFile(join(root, "data-version.json"), '{"formatVersion":2}');
-    await assert.rejects(prepareDesktopData(paths, "0.1.0"), /不兼容/);
+    await assert.rejects(prepareInstalledData(paths, "0.1.0"), /不兼容/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -68,17 +68,23 @@ import { createComputerPlatform } from "../kit/computer/computer-platform.js";
 
 import { createTaskConversationService } from "./task-conversation-service.js";
 import { createComputerHostRequest } from "./computer-host-service.js";
-/** Assemble one local Dashboard; importing this module never opens a port or installs signals. */
-export function createDashboardApplication(options: {
+import type { QueenLink } from "./queen-link-routes.js";
+import type { NodeBackend } from "../kit/link/node-server.js";
+export interface DashboardOptions {
   projectRoot?: string;
   port: number;
   computerDriver?: ComputerDriver;
   computerClock?: () => number;
   /** Published by the managed backend after it starts listening. */
   runBackendEndpoint?: string;
+  /** The server edition's own link to Queen, answered by this backend; the desktop keeps its link in its window's host. */
+  queenLink?: (getBackend: () => NodeBackend | undefined) => QueenLink;
   /** Supplied by a host that persists identity; otherwise this process is the identity. */
   backendIdentity?: { backendId: string; startedAt: string };
-}) {
+}
+
+/** Assemble one local Dashboard; importing this module never opens a port or installs signals. */
+export function createDashboardApplication(options: DashboardOptions) {
   const projectRoot = resolve(options.projectRoot ?? process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
   const port = options.port;
   const backendIdentity = options.backendIdentity ?? { backendId: id("backend"), startedAt: now() };
@@ -769,6 +775,10 @@ export function createDashboardApplication(options: {
     openWork: developments.openWorkForTask
   });
   routes.nodeJobs = nodeJobs;
+  const queenLink = options.queenLink?.(() =>
+    server.listening ? { url: dashboardUrl, token: access.linkCredential() } : undefined
+  );
+  routes.queenLink = queenLink;
   const handleRequest = createDashboardHandler(routes);
   const server = createServer((request, response) => {
     void handleRequest(request, response);
@@ -782,6 +792,12 @@ export function createDashboardApplication(options: {
   // before any request can ask about their work item.
   server.once("listening", () => void subagents.start());
   server.once("listening", () => runs.startMainGuardian());
+  // Why a pairing cannot be used is also what `formicand status` says; it never holds up the start.
+  server.once("listening", () => {
+    queenLink?.start().catch((error: unknown) => {
+      console.warn("没能连接 Queen", error instanceof Error ? error.message : error);
+    });
+  });
 
   return {
     server,
@@ -801,6 +817,8 @@ export function createDashboardApplication(options: {
         await work();
         steps[name] = Math.round(performance.now() - started);
       };
+      // Queen sees this computer go before what it could still be asked for is gone.
+      queenLink?.close();
       await step("subagents", () => subagents.stop());
       await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
       await step("developmentSites", () => developments.developmentSitesIdle());

@@ -130,7 +130,7 @@ function createPersonalAgentHost({
       } catch (error) {
         return json(502, error.message);
       }
-      if (!reached) return json(409, "还没有配对 personal Agent");
+      if (!reached) return json(409, "还没有配对 Queen");
       const expected = request.headers.get("x-formicand-agent");
       if (expected !== null && expected !== reached.fingerprint)
         return json(409, "Queen 已切换，请重新选择文件");
@@ -157,7 +157,7 @@ function createPersonalAgentHost({
         });
       } catch (error) {
         // It went out and no answer came: whoever asked cannot tell whether it was carried out.
-        return json(502, `连不上 personal Agent：${error.message}`, "computer_unreachable");
+        return json(502, `连不上 Queen：${error.message}`, "computer_unreachable");
       }
       // The answer shares the window's origin, so it is never a document that could run.
       const answer = new Headers({
@@ -170,7 +170,7 @@ function createPersonalAgentHost({
       }
       if (response.status < 200 || response.status > 599) {
         response.body.destroy();
-        return json(502, `personal Agent 回了无效的状态码 ${String(response.status)}`);
+        return json(502, `Queen 回了无效的状态码 ${String(response.status)}`);
       }
       if (request.method === "HEAD" || [204, 205, 304].includes(response.status)) {
         response.body.resume();

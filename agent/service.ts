@@ -349,14 +349,17 @@ export async function startAgentService(options: {
         if (error instanceof LinkError) throw new RequestInputError(error.message);
         throw error;
       }
+      // A device this Queen cannot hold to what it is must not become one that may do anything.
+      if (body.kind !== undefined && body.kind !== "server")
+        throw new RequestInputError("不认识这种设备，请升级 Queen");
       const port = link.port;
       if (port === undefined) {
-        json(response, 503, { error: "personal Agent 没能在本机监听设备连接" });
+        json(response, 503, { error: "Queen 没能在本机监听设备连接" });
         return;
       }
       // The key first, so a keychain that refuses leaves no device behind.
       const self = await loadSelf();
-      const device = await devices.add(publicKey, name);
+      const device = await devices.add(publicKey, name, body.kind);
       link.emit("presence");
       await writePrivate(
         localJoinFile(options.home),

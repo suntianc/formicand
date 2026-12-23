@@ -10,7 +10,7 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { catalogCopy } from "../environment.js";
 import { openSecretStore } from "../secrets.js";
 import { settingsAnswer, type SettingsAnswer, type SettingsHome } from "../settings.js";
-import { Prompter, readHiddenLine } from "../terminal.js";
+import { Prompter, readHiddenLine } from "../../src/kit/terminal.js";
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 

@@ -4,7 +4,7 @@ import { NEW_CONNECTION_PROFILE } from "../../src/kit/model/connection-profile.j
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import type { AgentModel, ListedModel } from "../model.js";
 import type { SecretStoreKind } from "../secrets.js";
-import type { Prompter } from "../terminal.js";
+import type { Prompter } from "../../src/kit/terminal.js";
 import type { CommandContext } from "./context.js";
 import { UsageError, type Words } from "./usage.js";
 

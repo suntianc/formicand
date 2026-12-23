@@ -211,7 +211,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   private async decide({ remoteStatic, hello }: Arrival): Promise<Welcome> {
     if (hello.v !== LINK_VERSION)
       return this.refuse(
-        `协议版本不一致（设备 ${String(hello.v)}，personal Agent ${String(LINK_VERSION)}），请把两边升级到最新版本`
+        `协议版本不一致（设备 ${String(hello.v)}，Queen ${String(LINK_VERSION)}），请把两边升级到最新版本`
       );
     const known = this.options.devices.byKey(remoteStatic);
     if (known) {
@@ -221,7 +221,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     if (hello.token === undefined) return this.refuse("这台设备没有配对，或已被移除，请用新的配对码重新配对");
     if (this.waiting) return this.refuse("另一台设备正在等待确认，请稍后再试");
     if (!this.options.pairing.accept(hello.token))
-      return this.refuse("配对码不对、已用过或已过期，请在 personal Agent 上生成新的配对码");
+      return this.refuse("配对码不对、已用过或已过期，请在 Queen 上生成新的配对码");
     const request: PairingRequest = {
       id: randomUUID(),
       name: hello.name,
@@ -235,7 +235,13 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     );
     this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, timer };
     this.emit("request", request);
-    return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt, ...kindOf(hello) };
+    return {
+      v: LINK_VERSION,
+      state: "pending",
+      expiresAt: request.expiresAt,
+      version: this.options.version,
+      ...kindOf(hello)
+    };
   }
 
   private admit(link: Link, welcome: Welcome, hello: Hello) {
@@ -304,7 +310,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   /** The owner's answer; false when that request is no longer waiting. */
   async answer(id: string, allow: boolean): Promise<boolean> {
     if (this.waiting?.request.id !== id) return false;
-    await this.settle(id, allow, allow ? undefined : "personal Agent 拒绝了这次配对");
+    await this.settle(id, allow, allow ? undefined : "Queen 拒绝了这次配对");
     return true;
   }
 

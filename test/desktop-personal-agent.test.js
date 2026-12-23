@@ -42,8 +42,8 @@ test("a pairing code says where the Agent is, and a bad one says what is wrong",
       () => parsePairingCode(text),
       (error) => error instanceof LinkError && pattern.test(error.message)
     );
-  bad("hello", /不是 personal Agent 的配对码/);
-  bad("https://pair?v=1", /不是 personal Agent 的配对码/);
+  bad("hello", /不是 Queen 的配对码/);
+  bad("https://pair?v=1", /不是 Queen 的配对码/);
   bad(formatPairingCode({ publicKey: key, token: "abc", port: 1 }).replace("v=1", "v=2"), /版本/);
   bad(formatPairingCode({ publicKey: key.slice(0, 20), token: "abc", port: 1 }), /公钥不完整/);
   bad(formatPairingCode({ publicKey: key, token: "", port: 1 }), /口令不完整/);
@@ -366,7 +366,7 @@ test("the desktop finds the Agent on this machine and joins it without a code", 
   let desktop = host();
   // Nothing answers yet, so the dialog offers only the code.
   assert.deepEqual(await desktop.local(), { running: false });
-  await assert.rejects(desktop.pairLocal(), /没有在运行的 personal Agent/);
+  await assert.rejects(desktop.pairLocal(), /没有在运行的 Queen/);
   const service = await startService(env);
   try {
     const found = await desktop.local();

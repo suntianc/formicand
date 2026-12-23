@@ -40,11 +40,11 @@ export function parsePairingCode(text: string): PairingCode {
   try {
     code = new URL(text.trim());
   } catch (error) {
-    if (error instanceof TypeError) throw new LinkError("这不是 personal Agent 的配对码");
+    if (error instanceof TypeError) throw new LinkError("这不是 Queen 的配对码");
     throw error;
   }
   if (code.protocol !== "formicand-agent:" || code.host !== "pair")
-    throw new LinkError("这不是 personal Agent 的配对码");
+    throw new LinkError("这不是 Queen 的配对码");
   if (code.searchParams.get("v") !== VERSION)
     throw new LinkError("配对码的版本和这个 Formicand 不一致，请把两边升级到最新版本");
   const key = code.searchParams.get("k") ?? "";
@@ -57,6 +57,6 @@ export function parsePairingCode(text: string): PairingCode {
   if (host !== null && !HOST.test(host)) throw new LinkError("配对码里的机器名格式不对");
   const port = Number(code.searchParams.get("p"));
   if (!Number.isInteger(port) || port < 1 || port > 65535)
-    throw new LinkError("配对码里没有端口：personal Agent 生成它时没在监听，请重启 personal Agent 后再生成");
+    throw new LinkError("配对码里没有端口：Queen 生成它时没在监听，请重启 Queen 后再生成");
   return { agentKey, token, ...(host === null ? {} : { host }), port };
 }

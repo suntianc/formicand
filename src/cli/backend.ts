@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
+import type { DashboardOptions } from "../dashboard/application.js";
 import { observeBackendStop, requestBackendStop, clearBackendStop } from "../platform/backend-stop.js";
 import { backendStartupTrace } from "./backend-startup-trace.js";
 import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
@@ -507,9 +508,17 @@ export async function releaseBackendServing(paths: BackendPaths, claimToken: str
  * The instance record is the readiness signal clients wait for; it is written
  * after the port is listening and removed while the managed work settles. The
  * daemon awaits its own teardown: it never exits mid-cleanup, so a controller
- * that sees the process gone knows the record outcome is final.
+ * that sees the process gone knows the record outcome is final. An instance
+ * that already serves the data root is returned instead.
  */
-export async function serveBackend(claimToken?: string, executable = process.execPath): Promise<void> {
+export async function serveBackend({
+  claimToken,
+  queenLink
+}: {
+  /** The startup this process serves for; without it the process claims the data root itself. */
+  claimToken?: string;
+  queenLink?: DashboardOptions["queenLink"];
+} = {}): Promise<BackendStatus | undefined> {
   // Management clients only need lifecycle operations; load the server graph
   // inside the process that actually serves requests, before claiming a root.
   const trace = backendStartupTrace(process.env.FORMICAND_STARTUP_ATTEMPT);
@@ -531,10 +540,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   } else {
     // A direct serve: obey the same ownership rule as `start`.
     const started = await claimBackendServing(paths, randomBytes(32).toString("hex"));
-    if (started.kind === "existing") {
-      process.stdout.write(`${JSON.stringify(publicStatus(started.instance))}\n`);
-      return;
-    }
+    if (started.kind === "existing") return publicStatus(started.instance);
     claimToken = started.claim.token;
   }
   const identity = await ensureBackendIdentity(paths);
@@ -553,6 +559,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   const startedAt = new Date().toISOString();
   const application = createDashboardApplication({
     port,
+    queenLink,
     runBackendEndpoint: runBackendEndpointPath(paths.runtimeDir, identity.backendId),
     backendIdentity: { backendId: identity.backendId, startedAt }
   });
@@ -645,6 +652,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
     throw error;
   }
   process.stdout.write(`formicand backend listening on ${instance.url}\n`);
+  return undefined;
 }
 
 const HELP = `Usage: node dist/src/cli/backend.js <start|status|stop> [--help]
@@ -673,7 +681,8 @@ export async function runBackendCommand(
     return 0;
   }
   if (command === "serve") {
-    await serveBackend(claimArgument(rest));
+    const existing = await serveBackend({ claimToken: claimArgument(rest) });
+    if (existing) process.stdout.write(`${JSON.stringify(existing)}\n`);
     return 0;
   }
   if (rest.length) throw new Error(`未知参数：${rest.join(" ")}`);

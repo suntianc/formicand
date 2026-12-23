@@ -95,7 +95,7 @@ export interface Hello {
 /** The Agent's answer in the second handshake message; `kind` is what it holds the device to. */
 export type Welcome =
   | { v: number; state: "ready"; version: string; flow?: true; kind?: DeviceKind }
-  | { v: number; state: "pending"; expiresAt: string; flow?: true; kind?: DeviceKind }
+  | { v: number; state: "pending"; expiresAt: string; version?: string; flow?: true; kind?: DeviceKind }
   | { v: number; state: "refused"; reason: string };
 
 /** Messages on the link itself rather than in a stream. */
@@ -146,7 +146,7 @@ export function parseHello(data: Buffer): Hello {
     throw new LinkError("设备的节点接口版本格式不对");
   // A kind this Agent does not know may have to be held to something it does not know either.
   if (value.kind !== undefined && value.kind !== "server")
-    throw new LinkError("personal Agent 不认识这种设备，请先升级它");
+    throw new LinkError("Queen 不认识这种设备，请先升级它");
   return {
     v: value.v,
     name,
@@ -165,8 +165,8 @@ export function deviceName(raw: string, fallback = "Formicand"): string {
 }
 
 export function parseWelcome(data: Buffer): Welcome {
-  const value = parseJson(data, "personal Agent 的回复");
-  if (typeof value.v !== "number") throw new LinkError("personal Agent 没有说协议版本");
+  const value = parseJson(data, "Queen 的回复");
+  if (typeof value.v !== "number") throw new LinkError("Queen 没有说协议版本");
   const said = {
     ...(value.flow === true ? { flow: true as const } : {}),
     ...(value.kind === "server" ? { kind: "server" as const } : {})
@@ -174,10 +174,16 @@ export function parseWelcome(data: Buffer): Welcome {
   if (value.state === "ready" && typeof value.version === "string")
     return { v: value.v, state: "ready", version: value.version, ...said };
   if (value.state === "pending" && typeof value.expiresAt === "string")
-    return { v: value.v, state: "pending", expiresAt: value.expiresAt, ...said };
+    return {
+      v: value.v,
+      state: "pending",
+      expiresAt: value.expiresAt,
+      ...(typeof value.version === "string" ? { version: value.version } : {}),
+      ...said
+    };
   if (value.state === "refused" && typeof value.reason === "string")
     return { v: value.v, state: "refused", reason: value.reason };
-  throw new LinkError("personal Agent 的回复格式不对");
+  throw new LinkError("Queen 的回复格式不对");
 }
 
 function parseControl(data: Buffer): Control {
@@ -671,7 +677,7 @@ export async function dialLink(options: {
     } catch (error) {
       // An Agent that cannot read the first message closes without a word: its key is not the one in the code.
       if (error instanceof LinkError && error.message === "对方在握手时断开了")
-        throw new LinkError("对方没有接受握手：配对码里的公钥和这台 personal Agent 不符", { cause: error });
+        throw new LinkError("对方没有接受握手：配对码里的公钥和这台 Queen 不符", { cause: error });
       throw error;
     }
     const { payload, transport } = initiator.readSecond(answer.message);

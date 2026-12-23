@@ -321,7 +321,7 @@ test(
       // A code naming another Agent's key gets no answer at all.
       await assert.rejects(
         dial({ port: code.port, agentKey: keyPair().raw, deviceKey: phone.privateKey, hello: { name: "x" } }),
-        /公钥和这台 personal Agent 不符/
+        /公钥和这台 Queen 不符/
       );
 
       // One address cannot hold every handshake slot: its fifth waiting connection is dropped at once.
@@ -377,7 +377,7 @@ test(
       });
       const refused = nextEvent(asking.link, "control");
       await control(home, "/pairing/answer", "POST", { id: request2.request.id, allow: false });
-      assert.deepEqual(await refused, [{ type: "closed", reason: "personal Agent 拒绝了这次配对" }]);
+      assert.deepEqual(await refused, [{ type: "closed", reason: "Queen 拒绝了这次配对" }]);
       assert.equal((await control(home, "/devices")).body.devices.length, 1);
 
       // Removing a device drops its open links at once, and it cannot come back.

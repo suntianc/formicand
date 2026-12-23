@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
+import { control, startQueen, waitFor } from "./fixtures/queen.mjs";
+
+const command = resolve("dist/src/cli/server.js");
+const desktopBackend = resolve("dist/src/cli/backend.js");
+const unix = process.platform !== "win32";
+
+/** A data home for each side, with no Tailscale, model catalog or model to reach. */
+async function machine(t) {
+  // Short, as a Unix socket's path may only be about a hundred bytes long.
+  const root = await mkdtemp("/tmp/fs-");
+  await writeFile(join(root, "tailscale"), `#!/bin/sh\necho '{"BackendState":"NeedsLogin"}'\n`);
+  await chmod(join(root, "tailscale"), 0o755);
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/^(?:FORMICAND_|PI_)/.test(name))
+  );
+  const env = {
+    ...inherited,
+    PATH: `${root}:/usr/bin:/bin`,
+    FORMICAND_HOME: join(root, "formicand"),
+    FORMICAND_MODEL_CATALOG_URL: "",
+    FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
+    FORMICAND_AGENT_HOME: join(root, "queen"),
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+    FORMICAND_AGENT_LINK_PORT: String(await availableLocalHttpPort())
+  };
+  const running = [];
+  t.after(async () => {
+    await Promise.all(running.map((one) => one.stop()));
+    await rm(root, { recursive: true, force: true });
+  });
+  const keep = (one) => {
+    running.push(one);
+    return one;
+  };
+  return {
+    env,
+    home: env.FORMICAND_HOME,
+    queenHome: env.FORMICAND_AGENT_HOME,
+    async queen() {
+      const queen = await startQueen(env);
+      let stopped;
+      return keep({ stop: () => (stopped ??= queen.stop()) });
+    },
+    serve: async (entry = command) => keep(await startBackend(env, entry)),
+    /** Run `formicand` to its end; a pipe is not a terminal, so it asks nothing. */
+    formicand: (...args) =>
+      new Promise((done) => {
+        execFile(process.execPath, [command, ...args], { env }, (error, stdout, stderr) =>
+          done({ code: error ? error.code : 0, stdout, stderr })
+        ).stdin.end();
+      })
+  };
+}
+
+function startBackend(env, entry) {
+  const child = spawn(process.execPath, [entry, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const exited = new Promise((done) => child.once("exit", done));
+  return new Promise((done, fail) => {
+    let output = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("listening on"))
+        done({
+          async stop() {
+            child.kill("SIGTERM");
+            await exited;
+          }
+        });
+    });
+    child.once("exit", (code) => fail(new Error(`serve exited with ${code}: ${output}`)));
+  });
+}
+
+const instance = async (home) =>
+  JSON.parse(await readFile(join(home, "runtime/backend-instance.json"), "utf8"));
+
+/** What the owner does at Queen: a code, then yes once the device asks. */
+async function offer(queenHome) {
+  const { code } = await control(queenHome, "/pairing", "POST", {});
+  return {
+    code,
+    asking: () => waitFor(async () => (await control(queenHome, "/devices")).request, "a pairing request"),
+    async allow() {
+      const request = await this.asking();
+      await control(queenHome, "/pairing/answer", "POST", { id: request.id, allow: true });
+      return request;
+    }
+  };
+}
+
+test(
+  "a server is paired from its terminal, stays connected across restarts and leaves on unpair",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    await host.queen();
+    let backend = await host.serve();
+    assert.match(
+      (await host.formicand("status")).stdout,
+      /正在运行[\s\S]*还没有配对[\s\S]*这台机器上就有 Queen/
+    );
+
+    const code = await offer(host.queenHome);
+    const [paired, request] = await Promise.all([host.formicand("pair", code.code), code.allow()]);
+    assert.equal(paired.code, 0, paired.stderr);
+    assert.equal(request.kind, "server");
+    // Both fingerprints are there to compare with what Queen shows.
+    assert.ok(paired.stdout.includes(request.fingerprint), paired.stdout);
+    assert.match(paired.stdout, /已接入 Queen/);
+
+    const online = () =>
+      waitFor(async () => {
+        const { nodes } = await control(host.queenHome, "/nodes");
+        return nodes.length === 1 && nodes[0].online && nodes[0].projects && nodes[0];
+      }, "the server online with its projects");
+    const { version } = JSON.parse(await readFile("package.json", "utf8"));
+    assert.equal((await online()).version, version);
+    assert.equal((await control(host.queenHome, "/devices")).devices[0].kind, "server");
+    assert.match((await host.formicand("status")).stdout, /Queen \S+：已连接/);
+
+    const record = join(host.home, "personal-agent.json");
+    assert.equal((await stat(record)).mode & 0o777, 0o600);
+
+    await backend.stop();
+    assert.match((await host.formicand("status")).stderr, /没有运行/);
+    backend = await host.serve();
+    await online();
+
+    assert.match((await host.formicand("unpair")).stdout, /已取消和 Queen 的配对。\n$/);
+    assert.deepEqual((await control(host.queenHome, "/devices")).devices, []);
+    assert.match((await host.formicand("unpair")).stdout, /还没有/);
+  }
+);
+
+test(
+  "only this machine's owner manages the pairing, and leaving a pairing cancels it",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    await host.queen();
+    await host.serve();
+    const { url, token } = await instance(host.home);
+    const ask = (path, credential, init = {}) =>
+      fetch(url + path, {
+        ...init,
+        headers: { "x-formicand-token": credential, "content-type": "application/json" }
+      });
+    const session = await (
+      await ask("/api/session", token, {
+        method: "POST",
+        body: JSON.stringify({ clientName: "t", protocolVersion: "1.0" })
+      })
+    ).json();
+    const run = (await readFile(join(host.home, "runtime/run-credential"), "utf8")).trim();
+    for (const credential of [session.session.token, run]) {
+      assert.equal((await ask("/api/queen-link", credential)).status, 403);
+      assert.equal((await ask("/api/queen-link", credential, { method: "DELETE" })).status, 403);
+      assert.equal(
+        (await ask("/api/queen-link/pair", credential, { method: "POST", body: "{}" })).status,
+        403
+      );
+    }
+
+    const code = await offer(host.queenHome);
+    const leaving = new AbortController();
+    const waiting = ask("/api/queen-link/pair", token, {
+      method: "POST",
+      body: JSON.stringify({ code: code.code }),
+      signal: leaving.signal
+    });
+    await code.asking();
+    await waiting;
+    leaving.abort();
+    await waitFor(async () => !(await control(host.queenHome, "/devices")).request, "the request to go");
+    assert.deepEqual((await control(host.queenHome, "/devices")).devices, []);
+
+    // The Queen on this machine takes it without a code, and still as a server.
+    const joined = await (await ask("/api/queen-link/pair", token, { method: "POST", body: "{}" })).text();
+    assert.equal(JSON.parse(joined).state, "paired");
+    assert.equal((await control(host.queenHome, "/devices")).devices[0].kind, "server");
+
+    const wrong = await host.formicand("pair", "nonsense");
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.stderr, /不是 .*的配对码/);
+    // A code that did not work leaves the pairing there was.
+    assert.match((await host.formicand("status")).stdout, /已连接/);
+  }
+);
+
+test(
+  "a server says why it cannot reach Queen, and pairs anew when its key is of no use",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    const queen = await host.queen();
+    const backend = await host.serve();
+    const { url, token } = await instance(host.home);
+    await (
+      await fetch(`${url}/api/queen-link/pair`, {
+        method: "POST",
+        headers: { "x-formicand-token": token, "content-type": "application/json" },
+        body: "{}"
+      })
+    ).text();
+    await queen.stop();
+    const cut = await waitFor(async () => {
+      const { stdout } = await host.formicand("status");
+      return /原因：/.test(stdout) && stdout;
+    }, "a reason");
+    assert.match(cut, /没有连上[\s\S]*会自动重连/);
+
+    // The desktop app seals the key in the system's store, which this edition cannot open.
+    await backend.stop();
+    const record = join(host.home, "personal-agent.json");
+    const kept = JSON.parse(await readFile(record, "utf8"));
+    kept.device.ciphertext = Buffer.from("sealed elsewhere").toString("base64");
+    await writeFile(record, JSON.stringify(kept));
+    await host.queen();
+    await host.serve();
+    assert.match((await host.formicand("status")).stdout, /用不了了[\s\S]*formicand pair/);
+    const code = await offer(host.queenHome);
+    const [paired] = await Promise.all([host.formicand("pair", code.code), code.allow()]);
+    assert.equal(paired.code, 0, paired.stderr);
+    assert.match((await host.formicand("status")).stdout, /已连接/);
+    assert.ok((await readdir(host.home)).some((name) => name.startsWith("personal-agent.json.reset-")));
+  }
+);
+
+test("one data home has one backend, and the desktop's keeps its own link", { skip: !unix }, async (t) => {
+  const host = await machine(t);
+  const missing = await host.formicand("status");
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /没有运行/);
+  await host.serve(desktopBackend);
+  for (const args of [["status"], ["pair", "x"], ["unpair"]])
+    assert.match((await host.formicand(...args)).stderr, /桌面版 Formicand/);
+  const second = await host.formicand("serve");
+  assert.equal(second.code, 1);
+  assert.match(second.stderr, /已经有一个后台在运行/);
+  assert.equal((await host.formicand("nonsense")).code, 2);
+});
