@@ -127,6 +127,8 @@ test("long criteria, changes and attachments fold, the phase reads as one line o
     await catalog.getByRole("button", { name: "关闭" }).click();
 
     // ---- the observation detail reads like the panel --------------------------
+    // Closing the catalog eases the panel back into place.
+    await expect(page.locator("#agent-pane")).toBeVisible();
     const panelWidth = (await page.locator("#agent-pane").boundingBox()).width;
     await page.getByRole("tab", { name: "观测", exact: true }).click();
     await page.locator('[data-observe-view="requirements"]').click();
