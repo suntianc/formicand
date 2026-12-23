@@ -67,7 +67,7 @@ export function createWorkView({
     markRendered(undefined);
     const firstMessage = state.localMessages[0];
     if (firstMessage) renderConversation([], { taskId: firstMessage.taskId });
-    else if (firstUse.active()) firstUse.render();
+    else if (firstUse.undecided() || firstUse.active()) firstUse.render();
     else newSession.render();
     syncIdleComposer();
     humanQuestions.update(null);

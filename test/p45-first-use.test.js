@@ -10,7 +10,7 @@ function fixture(t, { modelConfigured, projectCount = 0 }) {
   globalThis.window = window;
   globalThis.document = document;
   const $ = (selector) => document.querySelector(selector);
-  const state = { modelConfigured, selected: null, tasks: [] };
+  const state = { modelConfigured, selected: null, tasks: [], projectsLoaded: true };
   const calls = [];
   const projects = { count: projectCount };
   const view = createFirstUseView({
@@ -121,4 +121,30 @@ test("an open conversation keeps its own send semantics while the model is missi
   const page = fixture(t, { modelConfigured: false });
   page.state.selected = "task-1";
   assert.equal(page.view.blocksSending(), false);
+});
+
+test("nothing is claimed before the backend has answered", (t) => {
+  const page = fixture(t, { modelConfigured: undefined });
+  page.state.projectsLoaded = false;
+  page.view.render();
+  assert.ok(page.$("#conversation .welcome-loading"));
+  assert.equal(page.$(".first-use"), null);
+
+  // The catalog came first: without a project the page still depends on the model.
+  page.state.projectsLoaded = true;
+  page.view.render();
+  assert.equal(page.$(".first-use"), null);
+  page.view.sync();
+  assert.ok(!page.$("#conversation-pane").classList.contains("is-guided"));
+  page.state.opensEmpty = true;
+  page.view.sync();
+  assert.ok(page.$("#conversation-pane").classList.contains("is-guided"));
+
+  // Asking failed: the step is not done, and it can be acted on.
+  page.state.modelConfigured = null;
+  page.view.render();
+  page.view.sync();
+  assert.equal(step(page)("model").getAttribute("data-state"), "current");
+  assert.ok(step(page)("model").querySelector("button"));
+  assert.ok(!page.$("#conversation-pane").classList.contains("is-guided"), "the composer stays usable");
 });

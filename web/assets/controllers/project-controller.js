@@ -470,7 +470,9 @@ export function createProjectController({
         <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话"><div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}</div></section>`;
         })
         .join("") ||
-        (temporary.length || cloneMarkup ? "" : ui('<div class="sidebar-empty-state">还没有项目</div>'))) +
+        (temporary.length || cloneMarkup || !state.projectsLoaded
+          ? ""
+          : ui('<div class="sidebar-empty-state">还没有项目</div>'))) +
       cloneMarkup;
 
     const rootChanged = root.conversationMarkup !== markup;

@@ -33,13 +33,18 @@ export function createFirstUseView({
   const projectsReady = () => projectCount() > 0;
   const active = () => !modelReady() || !projectsReady();
   /**
+   * The backend has not said yet what this page is to be. A project is enough
+   * to start on; without one it takes the model's answer as well.
+   */
+  const undecided = () => !state.projectsLoaded || (state.modelConfigured === undefined && !projectsReady());
+  /**
    * What the composer is waiting for. Only a missing connection blocks a send:
    * a message without a project still starts a temporary session.
    */
   const lockReason = () =>
     projectsReady() ? ui("连接模型后即可开始…") : ui("连接模型并添加项目后即可开始…");
   const stateOf = (index) => {
-    const ready = [modelReady(), projectsReady()];
+    const ready = [state.modelConfigured === true, projectsReady()];
     if (ready[index]) return "done";
     return ready.indexOf(false) === index ? "current" : "pending";
   };
@@ -66,7 +71,14 @@ export function createFirstUseView({
           ui("欢迎使用 Formicand")
         )}</h2></div><div class="first-use-steps">${STEPS.map(rowOf).join("")}</div></div>`;
   }
+  /** The page as it opens, before anything is known. */
+  function renderUndecided() {
+    const conversation = $("#conversation");
+    if (!conversation.querySelector(".welcome-loading"))
+      conversation.innerHTML = `<div class="welcome-loading" aria-hidden="true"><img class="welcome-art" src="/assets/brand/overview.webp" alt="" width="350" height="350" draggable="false" /></div>`;
+  }
   function render() {
+    if (undecided()) return renderUndecided();
     if (!active()) return;
     const conversation = $("#conversation");
     const next = markup();
@@ -86,7 +98,10 @@ export function createFirstUseView({
     const input = $("#composer-input");
     const firstVisit = blocksSending() && !state.composingNew;
     $("#app-layout").classList.toggle("is-onboarding", firstVisit && !projectsReady() && !state.tasks.length);
-    $("#conversation-pane").classList.toggle("is-guided", firstVisit);
+    // A computer last seen without a project most likely opens on the guide, which has no
+    // composer: showing it until the answer is in would only take it away again.
+    const guideExpected = state.opensEmpty && undecided() && !state.selected;
+    $("#conversation-pane").classList.toggle("is-guided", firstVisit || guideExpected);
     if (active()) $("#recent-conversations").hidden = true;
     if (blocksSending()) {
       if (!locked) {
@@ -107,6 +122,7 @@ export function createFirstUseView({
   const blocksSending = () => !modelReady() && !state.selected;
   return {
     active,
+    undecided,
     render,
     sync,
     lockReason,

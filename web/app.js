@@ -93,6 +93,8 @@ const state = {
   localMessages: [],
   submittingTaskId: null,
   composingNew: false,
+  /** The computer being entered had no project when it was last seen. */
+  opensEmpty: false,
   attachments: [],
   workspacePath: null,
   workspaceRoot: null,
@@ -929,6 +931,7 @@ async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
     catalog.openOn(taskId ?? null);
     sessionMenu.close();
     composerMenu.reset();
+    state.opensEmpty = seen?.projects.length === 0;
     await management.switchBackend({ baseUrl });
   }
   if (!here()) {

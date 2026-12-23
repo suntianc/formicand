@@ -49,8 +49,11 @@ export function createComposerModel({
     modelReadScope: undefined,
     /** Main's model per project as last read, to tell a real change from a switch. */
     mainByScope: new Map(),
+    /** Whether there is a usable connection: undefined until this backend is asked, null when asking failed. */
     modelConfigured: undefined
   };
+  /** What the button says before any backend named its model. */
+  const unreadLabel = $(".model-name")?.textContent;
 
   // The last model a person picked stays as the default for the next new
   // conversation, so switching once is enough instead of re-picking each time.
@@ -233,7 +236,7 @@ export function createComposerModel({
     const scope = composerProjectDirectory();
     const sequence = ++modelReadSequence;
     modelState.modelReadScope = scope;
-    const missing = modelState.modelConfigured === false;
+    const before = modelState.modelConfigured;
     try {
       const data = await api(
         scope ? `/api/models?projectDirectory=${encodeURIComponent(scope)}` : "/api/models"
@@ -259,13 +262,14 @@ export function createComposerModel({
       // eslint-disable-next-line no-restricted-syntax -- /api/models is unavailable while the backend restarts or is offline; the picker keeps a usable model instead of an empty list
     } catch {
       if (sequence !== modelReadSequence) return;
+      if (before === undefined) modelState.modelConfigured = null;
       modelState.models = modelState.model ? [modelState.model] : ["glm-5.3"];
       modelState.defaultModel ||= modelState.models[0];
       modelState.model ||= modelState.defaultModel;
       setModelLabel(modelState.model);
     }
     // The project stream may already have drawn the start page before this response.
-    if (missing !== (modelState.modelConfigured === false)) onReadinessChange();
+    if (before !== modelState.modelConfigured) onReadinessChange();
   }
 
   function positionModelMenu(button = $("#model-select"), menu = $("#model-menu")) {
@@ -412,6 +416,8 @@ export function createComposerModel({
   window.addEventListener("resize", () => positionModelMenu());
 
   function acceptCatalog(data) {
+    // The backend answers again, so it can be asked what it did not say before.
+    if (modelState.modelConfigured === null) void loadModels();
     // The host's Main arrives before provider discovery; a project owns its model list.
     if (!data.model || modelState.modelScope) return;
     if (data.connectionProfileId) syncModelConnection(data.model, data.connectionProfileId);
@@ -470,6 +476,8 @@ export function createComposerModel({
     return loadModels();
   }
   function resetBackend() {
+    // An answer still on its way is about the backend being left.
+    modelReadSequence += 1;
     // Conversation ids remain distinct when a backend is switched or recovered.
     modelState.mainThinkingLevel = null;
     modelState.accepted = null;
@@ -482,6 +490,13 @@ export function createComposerModel({
     modelState.modelScope = undefined;
     modelState.modelReadScope = undefined;
     modelState.mainByScope.clear();
+    modelState.modelProviders = [];
+    modelState.modelProvider = null;
+    modelState.mainProviderId = "";
+    modelState.modelLevels = {};
+    modelState.thinkingLevel = null;
+    setModelLabel(unreadLabel);
+    setThinkingLabel(null);
   }
   return {
     refresh: loadModels,

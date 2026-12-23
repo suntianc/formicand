@@ -36,6 +36,7 @@ html[data-theme] .conversation-pane.is-guided .composer-wrap,
 }
 .welcome-loading {
   display: grid;
+  width: 100%;
   place-items: center;
   --welcome-size: min(350px, 35dvh);
 }

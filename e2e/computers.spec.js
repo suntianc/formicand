@@ -212,6 +212,60 @@ test("a computer with no model and no project keeps the sidebar as it is", async
   }
 });
 
+test("until a computer has answered, its page claims nothing and shows nothing of the one left", async ({
+  page
+}) => {
+  const server = await startDashboard({ defaultProject: false });
+  const computers = await twoComputers(page, {
+    more: [{ id: HOME, name: "服务器", dashboard: server, system: "linux" }]
+  });
+  const hold = async (path) => {
+    let release;
+    const held = new Promise((done) => (release = done));
+    await page.route(`**/personal-agent/computers/${HOME}/api/${path}`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    return release;
+  };
+  const composer = page.locator("#conversation-pane .composer-wrap");
+  const undecided = async () => {
+    const art = page.locator("#conversation .welcome-loading .welcome-art");
+    await expect(art).toBeVisible();
+    const [drawn, pane] = [await box(art), await box(page.locator("#conversation-pane"))];
+    expect(Math.abs(drawn.left + drawn.right - pane.left - pane.right)).toBeLessThan(24);
+    await expect(page.locator(".first-use")).toHaveCount(0);
+    await expect(page.locator("#model-select .model-name")).not.toHaveText("browser-fixture");
+    await expect(composer).toBeHidden();
+  };
+  try {
+    await page.goto(computers.here.base);
+    await expect(row(page, "here-one")).toHaveClass(/active/);
+    await expect(page.locator("#model-select .model-name")).toHaveText("browser-fixture");
+    // Seen in the background, as a computer has been by the time its tab is clicked.
+    await page.locator("#sidebar-toggle").click();
+    await page.locator("#rail-projects").click();
+    const dock = page.getByRole("group", { name: "电脑" });
+    await dock.getByRole("button", { name: /^服务器/ }).click();
+    await expect(page.locator(".rail-computer-list")).toContainText("还没有对话");
+    await page.keyboard.press("Escape");
+    await page.locator("#sidebar-toggle").click();
+
+    const [backend, models] = [await hold("backend"), await hold("models")];
+    await tab(page, "服务器").click();
+    await undecided();
+    await expect(page.locator("#project-list .sidebar-empty-state")).toHaveCount(0);
+    backend();
+    await expect(page.locator("#project-list .sidebar-empty-state")).toBeVisible();
+    await undecided();
+    models();
+    await expect(page.locator('.first-use-step[data-step="model"]')).toHaveAttribute("data-state", "current");
+    await expect(composer).toBeHidden();
+  } finally {
+    await Promise.all([computers.stop(), server.stop()]);
+  }
+});
+
 test("what waits on a computer out of view marks it, and this computer's results still notify", async ({
   page
 }) => {
