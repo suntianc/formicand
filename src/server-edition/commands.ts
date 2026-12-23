@@ -1,5 +1,5 @@
 import { backendPaths, inspectBackend, type BackendInstance } from "../dashboard/backend-instance.js";
-import type { QueenLinkPending, QueenLinkStatus } from "../dashboard/queen-link-routes.js";
+import type { QueenLink, QueenLinkPending, QueenLinkStatus } from "../dashboard/queen-link-routes.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { Prompter, readHiddenLine } from "../kit/terminal.js";
 
@@ -148,12 +148,16 @@ export async function unpairCommand(ctx: ServerCommandContext) {
     ctx.print("还没有和 Queen 配对。");
     return;
   }
-  const { removed } = (await (await ask(backend, "/api/queen-link", "DELETE")).json()) as {
-    removed: boolean;
-  };
+  const { told } = (await (await ask(backend, "/api/queen-link", "DELETE")).json()) as Awaited<
+    ReturnType<QueenLink["unpair"]>
+  >;
   ctx.print(
-    removed
-      ? "已取消和 Queen 的配对。"
-      : "已取消和 Queen 的配对。现在联系不上她，等连得上时会自动告诉她移除这台机器。"
+    `已取消和 Queen 的配对。${
+      {
+        now: "",
+        later: "现在联系不上她，等连得上时会自动告诉她移除这台机器。",
+        never: "原来的配对用不了了，没法告诉她；请在 Queen 那台机器上运行 queen devices，把这台机器移除。"
+      }[told]
+    }`
   );
 }

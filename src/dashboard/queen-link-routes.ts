@@ -41,8 +41,11 @@ export interface QueenLink {
     onPending: (pending: QueenLinkPending) => void,
     signal: AbortSignal
   ): Promise<{ queen: string; version: string | null }>;
-  /** `removed` is false when Queen has not heard yet; she is told once she can be reached. */
-  unpair(): Promise<{ removed: boolean }>;
+  /**
+   * Whether Queen has removed this computer: "later" when she is told once she
+   * can be reached, "never" when the kept pairing is of no use to tell her with.
+   */
+  unpair(): Promise<{ told: "now" | "later" | "never" }>;
   close(): void;
 }
 

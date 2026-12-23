@@ -50,6 +50,11 @@ async function serve(home: string) {
 
 async function main(args: string[]) {
   const [command = "", ...rest] = args;
+  // An Agent's tools run as the same user, and are told apart by the environment they inherit.
+  if (process.env.FORMICAND_RUN_ID)
+    throw new RequestInputError(
+      "formicand 是给主人用的命令，在这里干活的 Agent 不能用它启停后台或改配对。要改什么请告诉主人，由主人来改。"
+    );
   const home = formicandHome(process.env);
   const context = async (): Promise<ServerCommandContext> => ({
     home,

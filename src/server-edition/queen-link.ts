@@ -42,6 +42,16 @@ export function createQueenLink(options: { home: string; version: string; agentH
       }
     }
 
+    /** Whether a Queen runs here; one that does not answer properly only means it is not offered. */
+    async function localQueen(): Promise<boolean> {
+      try {
+        return (await device.local()).running;
+      } catch (error) {
+        console.warn("[queen-link] 没法确认这台机器上有没有 Queen：", (error as Error).message);
+        return false;
+      }
+    }
+
     return {
       start: () => device.start(),
       async status() {
@@ -58,17 +68,18 @@ export function createQueenLink(options: { home: string; version: string; agentH
             failure: agent.failure
           },
           problem: await problem(),
-          localQueen: !agent && (await device.local()).running
+          localQueen: !agent && (await localQueen())
         };
       },
       async pair(code, onPending, signal) {
-        // What can no longer be used is set aside, not deleted.
-        if (await problem()) await device.reset();
-        const { fingerprint: own } = await device.identity();
-        signal.throwIfAborted();
+        // What can no longer be used is set aside, and comes back when nothing takes its place: the
+        // desktop app can still use the pairing it made.
+        const putBack = (await problem()) ? await device.setAside() : undefined;
         const stop = () => device.cancelPairing();
         signal.addEventListener("abort", stop, { once: true });
         try {
+          const { fingerprint: own } = await device.identity();
+          signal.throwIfAborted();
           const paired =
             code === undefined
               ? await device.pairLocal()
@@ -76,11 +87,21 @@ export function createQueenLink(options: { home: string; version: string; agentH
                   onPending({ expiresAt, device: own, queen: fingerprint })
                 );
           return { queen: paired.fingerprint, version: paired.version };
+        } catch (error) {
+          await putBack?.();
+          throw error;
         } finally {
           signal.removeEventListener("abort", stop);
         }
       },
-      unpair: () => device.forget(),
+      async unpair() {
+        if (await problem()) {
+          await device.reset();
+          return { told: "never" };
+        }
+        const { removed } = await device.forget();
+        return { told: removed ? "now" : "later" };
+      },
       close: () => device.close()
     };
   };

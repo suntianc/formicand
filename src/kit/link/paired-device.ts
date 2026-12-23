@@ -4,7 +4,7 @@ import { hostname as systemHostname } from "node:os";
 import { dirname, isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AgentClient, LOOPBACK, pairDevice, type AgentAddress, type DeviceSelf } from "./client.js";
-import { deviceName, LINK_VERSION, LinkRefusedError, type DeviceKind } from "./link.js";
+import { AGENT_BEFORE_SERVERS, deviceName, LINK_VERSION, LinkRefusedError, type DeviceKind } from "./link.js";
 import {
   agentHome as defaultAgentHome,
   AgentNotRunningError,
@@ -210,6 +210,51 @@ export function createPairedDevice({
   }
 
   const localHome = () => agentHome ?? defaultAgentHome(process.env);
+
+  /** Set the record aside and start without one; the answer puts it back. */
+  async function setAside(): Promise<() => Promise<void>> {
+    pairing?.abort();
+    await holdGoodbyes();
+    const drop = () => {
+      client?.close();
+      client = undefined;
+      closedReason = undefined;
+      deviceKey = undefined;
+    };
+    const aside = `${file}.reset-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    const kept = await serial(async () => {
+      drop();
+      try {
+        await rename(file, aside);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return false;
+      }
+    });
+    return () =>
+      serial(async () => {
+        drop();
+        if (kept) await rename(aside, file);
+      });
+  }
+
+  /** What the Agent on this machine says about itself, or undefined when it cannot add this device. */
+  async function localAgent(): Promise<{ version: string | null; servers: boolean } | undefined> {
+    const status = (await localRequest("/status", AbortSignal.timeout(LOCAL_STATUS_MS))) as
+      { app?: unknown; features?: unknown; version?: unknown } | undefined;
+    // An older Agent has no way to add this device; the dialog asks for a code instead.
+    if (
+      status?.app !== "formicand-agent" ||
+      !Array.isArray(status.features) ||
+      !status.features.includes("local-join")
+    )
+      return undefined;
+    return {
+      version: typeof status.version === "string" ? status.version : null,
+      servers: status.features.includes("servers")
+    };
+  }
 
   /**
    * One request to the Agent on this machine through its local channel, which
@@ -535,16 +580,8 @@ export function createPairedDevice({
 
     /** The personal Agent running on this machine for this user, if any. */
     async local() {
-      const status = (await localRequest("/status", AbortSignal.timeout(LOCAL_STATUS_MS))) as
-        { app?: unknown; features?: unknown; version?: unknown } | undefined;
-      // An older Agent has no way to add this device; the dialog asks for a code instead.
-      if (
-        status?.app !== "formicand-agent" ||
-        !Array.isArray(status.features) ||
-        !status.features.includes("local-join")
-      )
-        return { running: false };
-      return { running: true, version: typeof status.version === "string" ? status.version : null };
+      const agent = await localAgent();
+      return agent ? { running: true, version: agent.version } : { running: false };
     },
 
     /**
@@ -557,6 +594,9 @@ export function createPairedDevice({
       const controller = new AbortController();
       pairing = controller;
       try {
+        // One from before servers would add this device as a computer that may do anything.
+        if (kind === "server" && (await localAgent())?.servers === false)
+          throw new Error(AGENT_BEFORE_SERVERS);
         const { privateKey } = await serial(ensureDevice);
         const introduced = self();
         await holdGoodbyes();
@@ -639,20 +679,11 @@ export function createPairedDevice({
      * old device until its owner removes it.
      */
     async reset() {
-      pairing?.abort();
-      await holdGoodbyes();
-      client?.close();
-      client = undefined;
-      closedReason = undefined;
-      await serial(async () => {
-        deviceKey = undefined;
-        try {
-          await rename(file, `${file}.reset-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-      });
+      await setAside();
     },
+
+    /** `reset` before pairing anew; when that comes to nothing, the answer puts the old record back. */
+    setAside,
 
     /** The client for the paired Agent and that Agent's fingerprint, or undefined when there is none. */
     async reached() {

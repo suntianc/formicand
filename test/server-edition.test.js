@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
@@ -50,14 +51,16 @@ async function machine(t) {
     },
     serve: async (entry = command) => keep(await startBackend(env, entry)),
     /** Run `formicand` to its end; a pipe is not a terminal, so it asks nothing. */
-    formicand: (...args) =>
-      new Promise((done) => {
-        execFile(process.execPath, [command, ...args], { env }, (error, stdout, stderr) =>
-          done({ code: error ? error.code : 0, stdout, stderr })
-        ).stdin.end();
-      })
+    formicand: (...args) => run(env, args)
   };
 }
+
+const run = (env, args) =>
+  new Promise((done) => {
+    execFile(process.execPath, [command, ...args], { env }, (error, stdout, stderr) =>
+      done({ code: error ? error.code : 0, stdout, stderr })
+    ).stdin.end();
+  });
 
 function startBackend(env, entry) {
   const child = spawn(process.execPath, [entry, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -226,13 +229,73 @@ test(
     await host.queen();
     await host.serve();
     assert.match((await host.formicand("status")).stdout, /用不了了[\s\S]*formicand pair/);
+    // A code that comes to nothing leaves that record for the desktop app, which can still use it.
+    assert.equal((await host.formicand("pair", "nonsense")).code, 1);
+    assert.deepEqual(JSON.parse(await readFile(record, "utf8")), kept);
+    assert.match((await host.formicand("status")).stdout, /用不了了/);
     const code = await offer(host.queenHome);
     const [paired] = await Promise.all([host.formicand("pair", code.code), code.allow()]);
     assert.equal(paired.code, 0, paired.stderr);
     assert.match((await host.formicand("status")).stdout, /已连接/);
-    assert.ok((await readdir(host.home)).some((name) => name.startsWith("personal-agent.json.reset-")));
+    const aside = async () =>
+      (await readdir(host.home)).filter((name) => name.startsWith("personal-agent.json.reset-")).length;
+    assert.equal(await aside(), 1);
+
+    // A damaged record tells Queen nothing, but it can be let go of.
+    await writeFile(record, "{");
+    const left = await host.formicand("unpair");
+    assert.equal(left.code, 0, left.stderr);
+    assert.match(left.stdout, /没法告诉她[\s\S]*queen devices/);
+    assert.match((await host.formicand("status")).stdout, /还没有配对/);
+    assert.equal(await aside(), 2);
   }
 );
+
+test(
+  "a Queen here from before servers is not joined, and one that does not answer is no obstacle",
+  { skip: !unix },
+  async (t) => {
+    const host = await machine(t);
+    await mkdir(host.queenHome);
+    const asked = [];
+    let answers = true;
+    const old = createServer((request, response) => {
+      asked.push(`${request.method} ${request.url}`);
+      if (answers)
+        response.end(JSON.stringify({ app: "formicand-agent", version: "0.1.0", features: ["local-join"] }));
+    });
+    await new Promise((done) => old.listen(join(host.queenHome, "agent.sock"), done));
+    t.after(() => {
+      old.close();
+      old.closeAllConnections();
+    });
+    await host.serve();
+    const { url, token } = await instance(host.home);
+    const joined = await fetch(`${url}/api/queen-link/pair`, {
+      method: "POST",
+      headers: { "x-formicand-token": token, "content-type": "application/json" },
+      body: "{}"
+    });
+    assert.match(await joined.text(), /"failed".*版本太旧/);
+    // She would have kept it as a computer that may work in all the others.
+    assert.ok(!asked.includes("POST /devices"), asked.join());
+
+    answers = false;
+    const status = await host.formicand("status");
+    assert.equal(status.code, 0, status.stderr);
+    assert.match(status.stdout, /还没有配对/);
+    assert.match((await host.formicand("pair", "nonsense")).stderr, /不是 .*的配对码/);
+  }
+);
+
+test("an Agent working here cannot use the owner's command", async (t) => {
+  const host = await machine(t);
+  for (const args of [["unpair"], ["pair", "x"], ["serve"]]) {
+    const refused = await run({ ...host.env, FORMICAND_RUN_ID: "run-1" }, args);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /给主人用的命令/);
+  }
+});
 
 test("one data home has one backend, and the desktop's keeps its own link", { skip: !unix }, async (t) => {
   const host = await machine(t);

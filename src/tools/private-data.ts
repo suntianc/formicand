@@ -42,6 +42,7 @@ const PRIVATE_NAMES = [
   "backend-starting.json",
   "project-data.sqlite",
   "client-sessions.json",
+  "personal-agent.json",
   "local-sessions.json"
 ];
 

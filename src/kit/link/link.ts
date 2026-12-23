@@ -75,6 +75,9 @@ export class LinkRefusedError extends LinkError {
  */
 export type DeviceKind = "server";
 
+/** What a server says to an Agent that would take it for a computer that may work in all the others. */
+export const AGENT_BEFORE_SERVERS = "这个 Queen 的版本太旧，还不能接入服务器，请先升级 Queen";
+
 /** What a device says in the first handshake message. */
 export interface Hello {
   v: number;
@@ -685,7 +688,7 @@ export async function dialLink(options: {
     if (welcome.state === "refused") throw new LinkRefusedError(welcome.reason, welcome.v);
     // An Agent from before servers would take this one for a computer that may work in all the others.
     if (options.hello.kind !== undefined && welcome.kind !== options.hello.kind)
-      throw new LinkError("这个 Queen 的版本太旧，还不能接入服务器，请先升级 Queen");
+      throw new LinkError(AGENT_BEFORE_SERVERS);
     const link = new Link(socket, transport, true, reader, answer.rest, welcome.flow === true);
     if (link.closed) throw new LinkError("连接在握手刚完成时断开了");
     return { link, welcome };
