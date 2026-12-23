@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -215,11 +215,30 @@ test("the window reads, saves and tests the model through the service", async ()
     assert.deepEqual(seen, [expected, expected]);
     assert.equal((await control(home, "GET", "/model")).body.model.model, "m-2");
     assert.equal((await control(home, "PUT", "/model", "[]")).status, 400);
+
+    // The saved key was given for this server; another one is asked nothing and saved nowhere without its own.
+    const elsewhere = { ...settings, baseUrl: baseUrl.replace("127.0.0.1", "localhost") };
+    for (const [method, path] of [
+      ["POST", "/model/list"],
+      ["POST", "/model/test"],
+      ["PUT", "/model"]
+    ])
+      assert.deepEqual(await control(home, method, path, elsewhere), {
+        status: 400,
+        body: { error: "API 地址换到了别的服务器，请重新填写 API Key", field: "apiKey" }
+      });
+    assert.deepEqual(seen, [expected, expected]);
+    assert.equal((await control(home, "GET", "/model")).body.model.baseUrl, baseUrl);
+    assert.equal(await readFile(join(home, "secrets", "model-key"), "utf8"), "sk-window");
+    // Another path on the same server keeps the key.
+    const path = { ...settings, baseUrl: baseUrl.replace("/v1", "/v2") };
+    assert.equal((await control(home, "PUT", "/model", path)).body.model.baseUrl, path.baseUrl);
   } finally {
     child.kill("SIGKILL");
     await exited;
     await new Promise((resolve) => models.close(resolve));
-    await rm(root, { recursive: true, force: true });
+    // The brain the last change started may still be writing here.
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 

@@ -91,6 +91,18 @@ test("model set keeps the key in the secret store and only the connection in mod
     assert.equal(keep.code, 0, keep.stderr);
     assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
     assert.equal(JSON.parse(await readFile(join(home, "model.json"), "utf8")).model, "m-3");
+
+    // But not for another server: the key would go there with the next request.
+    const moved = await agent(root, ["model", "set", "--base-url", "https://other.example/v1"], "\n");
+    assert.equal(moved.code, 1, moved.stdout);
+    assert.match(moved.stderr, /^API 地址换到了别的服务器，请重新填写 API Key$/m);
+    const path = await agent(root, ["model", "set", "--base-url", "https://models.example/v2"], "\n");
+    assert.equal(path.code, 0, path.stderr);
+    assert.equal(
+      JSON.parse(await readFile(join(home, "model.json"), "utf8")).baseUrl,
+      "https://models.example/v2"
+    );
+    assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
   });
 });
 

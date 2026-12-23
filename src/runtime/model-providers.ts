@@ -10,8 +10,10 @@ import {
 import { offeredLevels } from "../kit/model/model-levels.js";
 import { modelsDevModel } from "../kit/model/models-dev.js";
 import {
+  KEY_FOR_ANOTHER_SERVER,
   normalizeContextWindow,
   normalizeModelApi,
+  sameModelServer,
   type FormicandModelApi
 } from "../kit/model/model-settings.js";
 
@@ -282,9 +284,18 @@ function findProvider(registry: ModelProviders, id: unknown): ModelProvider {
   return provider;
 }
 
+/** The key for an address: the one supplied, else the saved one, which only goes to the server it was given for. */
+function keyFor(baseUrl: string, supplied: unknown, saved: ModelProvider | undefined): string | undefined {
+  if (typeof supplied === "string" && supplied.trim()) return supplied.trim();
+  if (saved?.apiKey && !sameModelServer(saved.baseUrl, baseUrl))
+    throw new RequestInputError(KEY_FOR_ANOTHER_SERVER);
+  return saved?.apiKey;
+}
+
 /**
  * Create or update one provider's account fields. An empty key keeps the saved
- * one; a new provider needs a key. Models are edited separately.
+ * one while the address stays on its server; a new provider needs a key.
+ * Models are edited separately.
  */
 export function saveProvider(config: FormicandConfig, input: Record<string, unknown>): FormicandConfig {
   const registry = modelProviders(config);
@@ -295,8 +306,8 @@ export function saveProvider(config: FormicandConfig, input: Record<string, unkn
     throw new RequestInputError("启用状态须为布尔值");
   if (input.supportsPromptCacheKey !== undefined && typeof input.supportsPromptCacheKey !== "boolean")
     throw new RequestInputError("缓存键支持须为布尔值");
-  const apiKey =
-    typeof input.apiKey === "string" && input.apiKey.trim() ? input.apiKey.trim() : previous?.apiKey;
+  const baseUrl = parseBaseUrl(input.baseUrl ?? previous?.baseUrl);
+  const apiKey = keyFor(baseUrl, input.apiKey, previous);
   if (!apiKey || apiKey.length > 4096 || /[\r\n\0]/.test(apiKey))
     throw new RequestInputError("请填写有效的 API Key");
   const api = normalizeModelApi(input.api ?? previous?.api ?? "openai-completions");
@@ -307,7 +318,7 @@ export function saveProvider(config: FormicandConfig, input: Record<string, unkn
     id: previous?.id ?? randomUUID().replace(/-/g, "").slice(0, 16),
     name: text(input.name ?? previous?.name, "供应商名称", 80),
     ...((input.preset ?? previous?.preset) ? { preset: input.preset ?? previous?.preset } : {}),
-    baseUrl: parseBaseUrl(input.baseUrl ?? previous?.baseUrl),
+    baseUrl,
     api,
     supportsPromptCacheKey:
       api === "anthropic-messages"
@@ -414,12 +425,7 @@ export function publicProviders(config: FormicandConfig) {
 export function providerDraft(config: FormicandConfig, input: Record<string, unknown>) {
   const registry = modelProviders(config);
   const saved = input.id === undefined ? undefined : findProvider(registry, input.id);
-  const supplied = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
   const api = normalizeModelApi(input.api ?? saved?.api ?? "openai-completions");
-  return {
-    saved,
-    baseUrl: parseBaseUrl(input.baseUrl ?? saved?.baseUrl),
-    api,
-    apiKey: supplied || saved?.apiKey || ""
-  };
+  const baseUrl = parseBaseUrl(input.baseUrl ?? saved?.baseUrl);
+  return { saved, baseUrl, api, apiKey: keyFor(baseUrl, input.apiKey, saved) ?? "" };
 }

@@ -264,14 +264,73 @@ test("a probe uses the provider's wire format and the saved model's image settin
       id,
       model: "claude",
       api: "anthropic-messages",
-      baseUrl: "https://api.anthropic.test"
+      baseUrl: "https://api.anthropic.test",
+      apiKey: "anthropic-key"
     }),
     /认证/
   );
   assert.equal(new URL(requests[2].url).pathname, "/v1/messages");
   assert.equal(new URL(requests[2].url).host, "api.anthropic.test");
-  assert.equal(requests[2].headers.get("x-api-key"), "probe-key");
+  assert.equal(requests[2].headers.get("x-api-key"), "anthropic-key");
   for (const { headers } of requests) assert.equal(headers.get("user-agent"), `Formicand/${pkg.version}`);
+});
+
+test("a saved key is never sent to another server: a changed address needs its own", async (t) => {
+  const f = await fixture(t);
+  const created = await f.settings.saveProvider({
+    name: "原服务",
+    baseUrl: "https://first.example.test/v1",
+    apiKey: "first-key"
+  });
+  const id = created.providers[0].id;
+  await f.settings.saveModels({ providerId: id, models: [{ id: "m" }] });
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    sent.push([String(url), new Headers(options?.headers).get("authorization")]);
+    return options?.method === "POST" ? new Response("{}", { status: 401 }) : Response.json({ data: [] });
+  });
+  const before = [await readFile(f.path, "utf8"), await readFile(f.credentials, "utf8")];
+  const elsewhere = [
+    "https://second.example.test/v1",
+    "http://first.example.test/v1",
+    "https://first.example.test:8443/v1",
+    // The name before the @ is not the host, and an address may not carry credentials at all.
+    "https://first.example.test@second.example.test/v1"
+  ];
+  for (const baseUrl of elsewhere) {
+    const refused = baseUrl.includes("@") ? /不能包含凭据/ : /换到了别的服务器，请重新填写 API Key/;
+    // An empty key, as the form sends it untouched, is no key.
+    for (const draft of [
+      { id, baseUrl },
+      { id, baseUrl, apiKey: " " }
+    ]) {
+      await assert.rejects(f.settings.saveProvider(draft), refused);
+      await assert.rejects(f.settings.listModels(draft), refused);
+      await assert.rejects(f.settings.test({ ...draft, model: "m" }), refused);
+      await assert.rejects(f.settings.levels({ ...draft, model: "m" }), refused);
+    }
+  }
+  assert.deepEqual(sent, [], "nothing is sent before the refusal");
+  assert.deepEqual(
+    [await readFile(f.path, "utf8"), await readFile(f.credentials, "utf8")],
+    before,
+    "nor is anything written"
+  );
+
+  // Another path on the same server keeps the key, however the default port is written.
+  await f.settings.listModels({ id, baseUrl: "https://FIRST.example.test:443/v2" });
+  assert.deepEqual(sent, [["https://first.example.test/v2/models", "Bearer first-key"]]);
+  await f.settings.saveProvider({ id, baseUrl: "https://first.example.test/v2" });
+  assert.equal(f.settings.status().providers[0].baseUrl, "https://first.example.test/v2");
+  assert.equal(JSON.parse(await readFile(f.credentials, "utf8")).modelProviders[id], "first-key");
+
+  // With its own key the new address is tried and saved.
+  const moved = { id, baseUrl: elsewhere[0], apiKey: "second-key" };
+  await f.settings.listModels(moved);
+  assert.deepEqual(sent.at(-1), ["https://second.example.test/v1/models", "Bearer second-key"]);
+  await f.settings.saveProvider(moved);
+  assert.equal(f.config.apiKey, "second-key");
+  assert.equal(JSON.parse(await readFile(f.credentials, "utf8")).modelProviders[id], "second-key");
 });
 
 test("listing models asks each format's endpoint and marks what is already added", async (t) => {

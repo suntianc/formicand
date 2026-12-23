@@ -1,5 +1,9 @@
 import { parseArgs } from "node:util";
-import type { PiThinkingLevel, FormicandModelApi } from "../../src/kit/model/model-settings.js";
+import {
+  sameModelServer,
+  type FormicandModelApi,
+  type PiThinkingLevel
+} from "../../src/kit/model/model-settings.js";
 import { NEW_CONNECTION_PROFILE } from "../../src/kit/model/connection-profile.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import type { AgentModel, ListedModel } from "../model.js";
@@ -106,8 +110,8 @@ export async function askModel(ctx: CommandContext, skippable = false): Promise<
     }
     draft.baseUrl = baseUrl;
     draft.api = await prompt.choose("接口格式", APIS, draft.api ?? NEW_CONNECTION_PROFILE.api);
-    // The saved key was given for the saved address; another address gets its own.
-    const reuse = before.hasKey && baseUrl === before.model?.baseUrl;
+    // The saved key was given for the saved server; another one gets its own.
+    const reuse = before.hasKey && sameModelServer(before.model?.baseUrl, baseUrl);
     let apiKey = "";
     do
       apiKey = await prompt.line(`API Key（输入时不显示${reuse ? "，回车用已保存的" : ""}）：`, {
@@ -154,7 +158,10 @@ async function setModel(ctx: CommandContext, args: string[]) {
       throw new UsageError("model", (error as Error).message);
     throw error;
   }
-  const apiKey = await ctx.secret("API Key（输入时不显示，回车用已保存的）：");
+  const moved =
+    values["base-url"] !== undefined &&
+    !sameModelServer((await ctx.settings<ModelStatus>("/model")).model?.baseUrl, values["base-url"]);
+  const apiKey = await ctx.secret(`API Key（输入时不显示${moved ? "" : "，回车用已保存的"}）：`);
   ctx.print(
     saved(
       await ctx.settings<ModelStatus>("/model", "PUT", {

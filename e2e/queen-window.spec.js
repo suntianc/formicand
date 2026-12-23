@@ -101,3 +101,29 @@ test("Queen shows the request fingerprint and names the exact device before remo
   expect(actions.at(-1)).toBe("openai-responses");
   expect(await page.locator("#model").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
+
+test("Queen's window asks for a key once the address names another server", async ({ page }) => {
+  const model = { api: "openai-completions", baseUrl: "https://first.test/v1", model: "fixture" };
+  await page.route("https://queen.test/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/status") return route.fulfill({ json: { version: "1.2.0" } });
+    if (path === "/api/devices") return route.fulfill({ json: { devices: [], request: null } });
+    if (path === "/api/model") return route.fulfill({ json: { model, hasKey: true, keyStore: "keychain" } });
+    if (path.startsWith("/api/")) return route.fulfill({ status: 404, json: { error: "没有这个接口" } });
+    return route.fulfill({ path: join("dist/agent/window", path) });
+  });
+  await page.goto("https://queen.test/index.html");
+  await page.getByRole("tab", { name: /模型/ }).click();
+  const address = page.getByLabel("模型地址");
+  const key = page.locator("#api-key");
+  const test = page.getByRole("button", { name: "测试连接" });
+  await expect(address).toHaveValue(model.baseUrl);
+  await address.fill("https://first.test/v2");
+  await expect(key).toHaveAttribute("placeholder", "已保存，输入新 Key 替换");
+  await expect(test).toBeEnabled();
+  await address.fill("https://second.test/v1");
+  await expect(key).toHaveAttribute("placeholder", "sk-...");
+  await expect(test).toBeDisabled();
+  await key.fill("test-placeholder");
+  await expect(test).toBeEnabled();
+});

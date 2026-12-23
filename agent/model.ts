@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { NEW_CONNECTION_PROFILE } from "../src/kit/model/connection-profile.js";
 import { ALL_LEVELS } from "../src/kit/model/model-levels.js";
 import {
+  KEY_FOR_ANOTHER_SERVER,
   normalizeModelApi,
+  sameModelServer,
   type FormicandModelApi,
   type PiThinkingLevel
 } from "../src/kit/model/model-settings.js";
@@ -109,8 +111,13 @@ export async function changedAgentModel(
   return parseModel({ ...(await readAgentModel(home)), ...changes });
 }
 
-/** The key typed in, else the saved one. */
-async function modelKey(store: SecretStore, key: string | undefined): Promise<string> {
+/** The key typed in, else the saved one, which only goes to the server it was given for. */
+async function modelKey(
+  home: string,
+  store: SecretStore,
+  baseUrl: string,
+  key: string | undefined
+): Promise<string> {
   const typed = key?.trim();
   if (typed) {
     if (typed.length > 4096 || /[\r\n\0]/.test(typed))
@@ -119,6 +126,8 @@ async function modelKey(store: SecretStore, key: string | undefined): Promise<st
   }
   const saved = await store.get(MODEL_KEY);
   if (saved === undefined) throw new ModelFieldError("apiKey", "请填写 API Key");
+  if (!sameModelServer((await readAgentModel(home))?.baseUrl, baseUrl))
+    throw new ModelFieldError("apiKey", KEY_FOR_ANOTHER_SERVER);
   return saved;
 }
 
@@ -129,7 +138,7 @@ export async function saveAgentModel(
   model: AgentModel,
   key: string | undefined
 ) {
-  const value = await modelKey(store, key);
+  const value = await modelKey(home, store, model.baseUrl, key);
   await mkdir(home, { recursive: true, mode: 0o700 });
   if (key?.trim()) await store.set(MODEL_KEY, value);
   await writeModel(home, model);
@@ -150,10 +159,15 @@ export async function saveAgentThinking(home: string, thinking: PiThinkingLevel 
 }
 
 /** One real request with these settings; the key typed in, else the saved one. */
-export async function testAgentModel(store: SecretStore, model: AgentModel, key: string | undefined) {
+export async function testAgentModel(
+  home: string,
+  store: SecretStore,
+  model: AgentModel,
+  key: string | undefined
+) {
   const { testModelConnection } = await import("../src/kit/model/connection-test.js");
   return testModelConnection(
-    { ...NEW_CONNECTION_PROFILE, ...model, apiKey: await modelKey(store, key) },
+    { ...NEW_CONNECTION_PROFILE, ...model, apiKey: await modelKey(home, store, model.baseUrl, key) },
     { client: "Formicand-Queen" }
   );
 }
@@ -184,7 +198,7 @@ export async function listAgentModels(
     import("../src/kit/model/models-dev.js")
   ]);
   const listed = await availableModels(
-    { ...endpoint, apiKey: await modelKey(store, key), model: "" },
+    { ...endpoint, apiKey: await modelKey(home, store, endpoint.baseUrl, key), model: "" },
     "Formicand-Queen"
   );
   return {

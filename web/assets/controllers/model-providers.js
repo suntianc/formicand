@@ -5,7 +5,13 @@ import { createAgentModelMenu } from "./agent-model-menu.js";
 import { createModal } from "../ui/modal.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
-import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
+import {
+  API_LABELS,
+  keyPlaceholder,
+  movesServer,
+  providerLogo,
+  requestPreview
+} from "./model-provider-display.js";
 import { listSearch, modelMatches, selectListRow } from "../ui/list-view.js";
 import {
   capabilityTags,
@@ -1007,10 +1013,14 @@ export function installModelProviders({
     detail.querySelector(".provider-save").hidden = !dirty(provider);
     if (field === "name" && dirty(provider) && detail.querySelector("#provider-connection").hidden)
       detail.querySelector("[data-edit-provider]").click();
-    if (field === "baseUrl")
+    if (field === "baseUrl") {
       detail.querySelector(".provider-preview").textContent = requestPreview(raw, value(provider, "api"))
         ? ui`请求地址：${requestPreview(raw, value(provider, "api"))}`
         : "";
+      detail.querySelector('[data-field="apiKey"]').placeholder = keyPlaceholder(
+        provider.configured && !movesServer(provider.baseUrl, raw)
+      );
+    }
   });
   panel.addEventListener("change", (event) => {
     const select = event.target.closest("select[data-field]");

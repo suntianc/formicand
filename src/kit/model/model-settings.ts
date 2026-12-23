@@ -32,6 +32,15 @@ export function normalizeModelApi(value: unknown): FormicandModelApi {
   throw new RequestInputError("接口格式须为 Chat Completions、Responses 或 Anthropic Messages");
 }
 
+/** Why a saved key is not used for an address on another server than the one it was given for. */
+export const KEY_FOR_ANOTHER_SERVER = "API 地址换到了别的服务器，请重新填写 API Key";
+
+/** Whether two model addresses are on one server: the same scheme, host and port, whatever the path. */
+export function sameModelServer(left: string | undefined, right: string): boolean {
+  if (left === undefined || !URL.canParse(left) || !URL.canParse(right)) return false;
+  return new URL(left).origin === new URL(right).origin;
+}
+
 export function configuredModelApi(env: NodeJS.ProcessEnv = process.env): FormicandModelApi {
   return normalizeModelApi(env.FORMICAND_MODEL_API);
 }
