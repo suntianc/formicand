@@ -10,6 +10,7 @@ import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
 import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
+import { controllable, isComputerRequest, passToComputer } from "./computers.js";
 import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
 import { Devices, type Device } from "./devices.js";
@@ -40,8 +41,9 @@ import {
 } from "./model.js";
 import { agentSearchStatus, saveAgentSearch } from "./search.js";
 import { LinkServer, linkPort } from "./link-server.js";
-import { NodeJobs } from "./node-jobs.js";
+import { NodeJobs, type JobCard } from "./node-jobs.js";
 import { Nodes } from "./nodes.js";
+import { Outputs, type Output } from "./outputs.js";
 import { PairingCodes } from "./pairing.js";
 import { readProfile, saveProfile } from "./profile.js";
 import { Proposals, type Proposal } from "./proposals.js";
@@ -118,16 +120,26 @@ export type ServiceEvent =
   | { type: "proposal-closed"; id: string; approved: boolean }
   | ({ type: "update" } & UpdateStatus)
   /** A paired device came online, went offline, was added or removed. */
-  | { type: "devices"; devices: DeviceView[] };
+  | { type: "devices"; devices: DeviceView[] }
+  /** The jobs she sent to the owner's computers; then each as it changes, and one that never got there. */
+  | { type: "jobs"; jobs: JobCard[] }
+  | { type: "job"; job: JobCard }
+  | { type: "job-gone"; job: string }
+  /** The files she made for the owner. */
+  | { type: "outputs"; outputs: Output[] };
 
 /** A paired device as clients see it. */
-export type DeviceView = Omit<Device, "publicKey"> & { online: boolean };
+export type DeviceView = Omit<Device, "publicKey"> & {
+  online: boolean;
+  /** The owner's other computers can work in it now; an older Formicand has to be upgraded first. */
+  controllable: boolean;
+};
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
- * its state, where updates stand and the devices, then proposals as they are
- * made and answered, updates as they move and devices as they come and go. The
- * stream stays open until the caller leaves.
+ * its state, where updates stand, the devices, the jobs and the files she
+ * made, then each of these as it changes and proposals as they are made and
+ * answered. The stream stays open until the caller leaves.
  */
 function streamEvents(
   brain: Brain,
@@ -135,6 +147,8 @@ function streamEvents(
   updater: Updater,
   link: LinkServer,
   deviceViews: () => DeviceView[],
+  jobs: NodeJobs,
+  outputs: Outputs,
   response: ServerResponse
 ) {
   response.writeHead(200, {
@@ -147,27 +161,38 @@ function streamEvents(
     write({ type: "proposal-closed", id, approved });
   const updated = (update: UpdateStatus) => write({ type: "update", ...update });
   const present = () => write({ type: "devices", devices: deviceViews() });
+  const moved = (job: JobCard) => write({ type: "job", job });
+  const gone = (job: string) => write({ type: "job-gone", job });
+  const made = (list: Output[]) => write({ type: "outputs", outputs: list });
   write({ type: "state", ...brain.status() });
   updated(updater.status());
   present();
+  write({ type: "jobs", jobs: jobs.cards() });
+  made(outputs.list());
   brain.on("event", write);
   proposals.on("proposal", proposed);
   proposals.on("closed", closed);
   updater.on("change", updated);
   link.on("presence", present);
+  jobs.on("job", moved);
+  jobs.on("gone", gone);
+  outputs.on("change", made);
   response.once("close", () => {
     brain.off("event", write);
     proposals.off("proposal", proposed);
     proposals.off("closed", closed);
     updater.off("change", updated);
     link.off("presence", present);
+    jobs.off("job", moved);
+    jobs.off("gone", gone);
+    outputs.off("change", made);
   });
 }
 
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
 const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
-const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop))?$/;
+const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop|reply))?$/;
 const MEMORY = /^\/memory\/([^/?]+)$/;
 
 /**
@@ -208,11 +233,14 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["POST", PROPOSAL_ANSWER],
   ["GET", /^\/devices$/],
   ["GET", DEVICE_RESOURCES],
+  // Sending, answering and stopping are the brain's; the owner does these in the conversation itself.
+  ["GET", /^\/jobs\/[^/?]+\/reply$/],
   // Every paired device is the owner's, so any of them may remove any other, as on this machine.
   ["DELETE", DEVICE]
 ];
 
 function deviceMay(request: IncomingMessage): boolean {
+  if (isComputerRequest(request.url)) return true;
   return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
 }
 
@@ -254,6 +282,8 @@ export async function startAgentService(options: {
   await brain.open();
   const proposals = new Proposals(options.home, store);
   await proposals.open();
+  const outputs = new Outputs(options.home);
+  await outputs.open();
   const computer = openComputer(options.home, options.computerDriver);
   // The folder holding dist/agent: a checkout, or an installed copy's app folder.
   const appRoot = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -281,6 +311,11 @@ export async function startAgentService(options: {
   brain.on("event", (event) => {
     if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
       computer.finishTask(BRAIN_TASK);
+    if (event.type === "message" || event.type === "retry") outputs.began(event.id, event.at);
+    if (event.type === "settled")
+      outputs
+        .settled(brain.history(), event.id, event.at)
+        .catch((error: unknown) => console.error("[outputs] 没能记下这一轮的产出：", error));
   });
   /**
    * The model fields of a request. A device that points the model at another
@@ -349,7 +384,8 @@ export async function startAgentService(options: {
       ))
     )
       return;
-    if (request.method === "GET" && request.url === "/status") json(response, 200, status);
+    if (device && isComputerRequest(request.url)) await passToComputer(link, request, response);
+    else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "GET" && request.url === "/model") {
       const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
       json(response, 200, { model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
@@ -462,6 +498,13 @@ export async function startAgentService(options: {
     else if (JOB.test(request.url ?? "") && ["GET", "POST"].includes(request.method ?? "")) {
       const [, id = "", what] = JOB.exec(request.url ?? "") ?? [];
       if (request.method === "GET" && !what) json(response, 200, await jobs.read(id));
+      else if (request.method === "GET" && what === "reply")
+        try {
+          json(response, 200, { reply: await jobs.reply(id) });
+        } catch (error) {
+          if (!(error instanceof LinkError)) throw error;
+          json(response, 502, { error: error.message });
+        }
       else if (request.method === "POST" && what === "message")
         json(response, 200, await jobs.message(id, await readBody(request)));
       else if (request.method === "POST" && what === "answer")
@@ -492,7 +535,7 @@ export async function startAgentService(options: {
     else if (request.method === "GET" && request.url === "/brain/history")
       json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
-      streamEvents(brain, proposals, updater, link, deviceViews, response);
+      streamEvents(brain, proposals, updater, link, deviceViews, jobs, outputs, response);
     else if (!device && request.method === "POST" && request.url === "/brain/local-reference") {
       const body = await readBody(request);
       if (body.publicKey !== (await loadSelf()).publicKey)
@@ -562,7 +605,10 @@ export async function startAgentService(options: {
           error: error.message,
           ...(error instanceof ModelFieldError ? { field: error.field } : {})
         });
-      else {
+      else if (response.headersSent) {
+        console.error(error);
+        response.destroy();
+      } else {
         console.error(error);
         json(response, 500, { error: error instanceof Error ? error.message : String(error) });
       }
@@ -584,9 +630,11 @@ export async function startAgentService(options: {
   // A computer that comes back is asked at once what it finished meanwhile.
   link.on("presence", () => jobs.look());
   const deviceViews = () =>
-    devices
-      .list()
-      .map(({ publicKey: _key, ...shown }) => ({ ...shown, online: link.linkOf(shown.id) !== undefined }));
+    devices.list().map(({ publicKey: _key, ...shown }) => ({
+      ...shown,
+      online: link.linkOf(shown.id) !== undefined,
+      controllable: controllable(link, shown.id)
+    }));
   const server = await listenControl(address, serve);
   await link.setAddresses([]);
   const refreshAddresses = () =>
@@ -617,7 +665,7 @@ export async function startAgentService(options: {
       computer.releaseSessions();
       await Promise.all([
         jobs.close(),
-        brain.close(),
+        brain.close().then(() => outputs.close()),
         new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));
         })

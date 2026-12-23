@@ -457,6 +457,12 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
 
   return {
     close,
+    /** Another backend has its own skills, Agents and MCP servers. */
+    reset() {
+      close();
+      for (const cache of [resourceNames, agentCache, slashCache, ...Object.values(known)]) cache.clear();
+      resourceCache = undefined;
+    },
     syncEditor: editor.syncNow,
     replaceDraft(text, { focus = true } = {}) {
       editor.replaceRange(0, input.value.length, text, { focus });

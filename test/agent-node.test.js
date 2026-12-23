@@ -283,7 +283,13 @@ test("a large answer leaves room for other requests on the link", async (t) => {
 test("a device that keeps its link dials again when it drops, and stops once closed", async (t) => {
   const queen = await queenSide(t);
   const { id, client } = await queen.connect({ name: "Mac", version: "1.2.3", serve: () => {} });
-  assert.deepEqual(queen.links.linkOf(id).hello, { v: 1, name: "Mac", version: "1.2.3", node: NODE_API });
+  assert.deepEqual(queen.links.linkOf(id).hello, {
+    v: 1,
+    name: "Mac",
+    version: "1.2.3",
+    node: NODE_API,
+    flow: true
+  });
   client.keepConnected();
   let changes = 0;
   queen.links.on("presence", () => (changes += 1));
@@ -307,7 +313,7 @@ test("a device drops an Agent that floods a request it opened", async (t) => {
     port: queen.links.port,
     agentKey: queen.key.raw,
     deviceKey: device.privateKey,
-    hello: { name: "Mac" }
+    hello: { name: "Mac", flow: false }
   });
   t.after(() => link.close());
   // The device never reads this stream.

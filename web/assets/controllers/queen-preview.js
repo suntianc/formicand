@@ -4,7 +4,8 @@ import { createModal } from "../ui/modal.js";
 import { imageSource, mountInspector } from "./attachment-inspector.js";
 import { attachmentType, fileSymbol } from "../ui/attachment-cards.js";
 
-export function createQueenPreview({ pane, client, canRead, canDownload, showToast }) {
+/** Previews and downloads of files Queen keeps, for the cards in `panes`. */
+export function createQueenPreview({ panes, client, canRead, canDownload, showToast }) {
   const panel = document.createElement("div");
   panel.className = "modal-backdrop att-modal";
   panel.hidden = true;
@@ -85,7 +86,7 @@ export function createQueenPreview({ pane, client, canRead, canDownload, showToa
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 2000);
   }
-  pane.addEventListener("click", (event) => {
+  const onClick = (event) => {
     const download = event.target.closest("[data-queen-download]");
     if (download) {
       if (!canDownload()) return;
@@ -106,7 +107,8 @@ export function createQueenPreview({ pane, client, canRead, canDownload, showToa
     group = buttons.map((item) => ({ name: item.title, path: item.dataset.queenPreview }));
     index = buttons.indexOf(button);
     void open(0);
-  });
+  };
+  for (const pane of panes) pane.addEventListener("click", onClick);
   nav.addEventListener("click", (event) => {
     const delta = event.target.closest("[data-step]")?.dataset.step;
     if (delta) void open(Number(delta));

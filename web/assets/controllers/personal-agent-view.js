@@ -18,6 +18,8 @@ import { installReplySources, replySources } from "../ui/reply-sources.js";
 import { agentOffers, upgradeNeeded } from "./personal-agent-client.js";
 import { avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
 import { createPersonalAgentComposer } from "./personal-agent-composer.js";
+import { createQueenSide } from "./queen-side.js";
+import { jobsCard } from "../ui/queen-jobs.js";
 import {
   asksToUpgrade,
   canUpgrade,
@@ -29,8 +31,19 @@ import {
 const STATUS_POLL_MS = 10_000;
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 30_000;
+/** How long a job has been going counts in minutes. */
+const JOB_TICK_MS = 30_000;
 /** Turns kept in the page; the Agent's history holds about as many. */
 const KEPT_TURNS = 200;
+
+/** The job a step sent to a computer, from what the tool answered. */
+function sentJob(record) {
+  if (record.type !== "tool_execution_end" || record.toolName !== "dispatch_job" || record.isError)
+    return undefined;
+  const text = record.result?.content?.find((part) => part.type === "text")?.text;
+  // A long answer is cut short in the record; its id comes first.
+  return /"id":"([^"]+)"/.exec(text ?? "")?.[1];
+}
 
 /** What the personal Agent is called wherever it is shown. */
 export const AGENT_NAME = "Queen";
@@ -53,7 +66,17 @@ export function createTurns() {
   const turn = (id) => {
     let found = turns.get(id);
     if (!found) {
-      found = { id, message: null, events: [], errors: [], settled: false, settledAt: null, stopped: false };
+      found = {
+        id,
+        message: null,
+        events: [],
+        errors: [],
+        /** The jobs it sent to the owner's computers, by id. */
+        jobs: [],
+        settled: false,
+        settledAt: null,
+        stopped: false
+      };
       turns.set(id, found);
     }
     return found;
@@ -84,6 +107,8 @@ export function createTurns() {
         // A stream replayed after its turn was kept can still send the pieces it had.
         if (current.settled) return false;
         const record = { ...event.record, runId: current.id };
+        const job = sentJob(record);
+        if (job) current.jobs.push(job);
         if (record.type === "message_end") {
           // The message's ending holds all it said; the pieces that built it are not kept.
           const start = current.events.findLastIndex((step) => step.type === "message_start");
@@ -167,7 +192,7 @@ const settledReply = (turn) =>
  * folded into rows of what was done (open to read each one), Formicand's
  * thinking mark while it works, and the reply with its copy action.
  */
-function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }) {
+function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, jobsOf }) {
   let detail = null;
   // A reply's view (```ui) draws only in the personal Agent's conversation.
   const markdown = (source, options = {}) =>
@@ -217,6 +242,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     const interrupted = turn.stopped || turn.errors.length > 0;
     const finalText = turn.settled ? settledReply(turn) : "";
     const hasFinal = Boolean(finalText) && !interrupted;
+    const jobs = jobsOf(turn);
     const { markup: workflow } = renderLiveActivity(
       turn.events,
       active,
@@ -230,13 +256,17 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     );
     if (active)
       parts.push(
-        `<article class="chat-message main" data-view-key="${esc(`${key}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${workflow || renderThinkingPlaceholder(key)}</div></article>`
+        `<article class="chat-message main" data-view-key="${esc(`${key}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${workflow || renderThinkingPlaceholder(key)}${jobs}</div></article>`
       );
     else {
       parts.push(workflow);
       if (hasFinal)
         parts.push(
-          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${replyActions(turn, latest, key)}</div></article>`
+          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${jobs}${replyActions(turn, latest, key)}</div></article>`
+        );
+      else if (jobs)
+        parts.push(
+          `<article class="chat-message main" data-view-key="${esc(`${key}:jobs`)}"><div class="message-copy">${jobs}</div></article>`
         );
     }
     // Pi's own retries each leave an error; the card tells the last.
@@ -269,6 +299,12 @@ export function createPersonalAgentView({
   onClose = () => {},
   onVersion = () => {},
   onDevices = () => {},
+  /** The owner's paired devices, which of them is this one, and whether Queen can be reached. */
+  onComputers = () => {},
+  /** What this window knows of a paired computer, by device id. */
+  computerOf = () => undefined,
+  /** Go to the session a job is in, on whichever computer that is. */
+  openJobSession = () => {},
   showToast
 }) {
   const sidebar = $("#personal-agent-sidebar");
@@ -290,6 +326,7 @@ export function createPersonalAgentView({
         form,
         input,
         pane,
+        side: $("#queen-pane"),
         client,
         isBusy: () => Boolean(brain?.busy),
         onChange: () => paintComposer(),
@@ -297,6 +334,15 @@ export function createPersonalAgentView({
       })
     : null;
 
+  const side = createQueenSide({
+    pane: $("#queen-pane"),
+    toggle: $("#queen-pane-toggle"),
+    layout,
+    request: client.request,
+    computerOf,
+    openSession: openJobSession,
+    hydrate: (root) => extras?.hydrate(root)
+  });
   let status = null;
   let opened = false;
   let following;
@@ -306,6 +352,8 @@ export function createPersonalAgentView({
   let offline = null;
   /** The Agent's `/status` from the last time it answered. */
   let agentStatus = null;
+  /** The paired devices as she last told them; null until she has. */
+  let devices = null;
   /** "agent" or "client" when that side must be upgraded before anything else is asked. */
   let mismatch = null;
   /** Where the Agent's updates stand. */
@@ -337,7 +385,8 @@ export function createPersonalAgentView({
     },
     isActivityOpen: (key) => Boolean(activityOpen.get(key)),
     isErrorOpen: (id) => errorOpen.has(id),
-    canRetry: () => agentOffers(agentStatus, "retry")
+    canRetry: () => agentOffers(agentStatus, "retry"),
+    jobsOf: (turn) => jobsCard(side.pick(turn.jobs), side.look())
   });
 
   const paired = () => Boolean(status?.agent);
@@ -357,10 +406,12 @@ export function createPersonalAgentView({
     }
     const agent = status.agent;
     const online = agent.connected && !offline;
-    const pending = proposals.size;
+    const asking = side.asking();
+    const pending = proposals.size + asking;
+    const waiting = asking ? ui`${pending} 等你处理` : ui`${pending} 待审批`;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-open title="${esc(agentName(agent))}"${opened ? ' aria-current="page"' : ""}><span class="project-disclosure"><span class="project-folder pa-avatar">${avatarMarkup(avatarSources(profile))}${brain?.busy || pending ? `<span class="pa-rail-state" data-kind="${pending ? "question" : "running"}" aria-hidden="true"></span>` : ""}<span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}${brain?.busy ? `<formicand-spinner class="pa-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div></section>`
+      ui`<section class="project-group pa-group" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-open title="${esc(agentName(agent))}"${opened ? ' aria-current="page"' : ""}><span class="project-disclosure"><span class="project-folder pa-avatar">${avatarMarkup(avatarSources(profile))}${brain?.busy || pending ? `<span class="pa-rail-state" data-kind="${pending ? "question" : "running"}" aria-hidden="true"></span>` : ""}<span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(waiting)}</span>` : ""}${brain?.busy ? `<formicand-spinner class="pa-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div></section>`
     );
   }
 
@@ -372,6 +423,22 @@ export function createPersonalAgentView({
     else if (event.target.closest("[data-pa-open]")) open();
   });
 
+  /**
+   * Computers can be worked in through a Queen that offers it; with an older
+   * one, or none, there is only this computer. Until she has said, whoever
+   * listens keeps what was known, unless that came from another Queen.
+   */
+  function reportComputers({ changed = false } = {}) {
+    const none = !paired() || (agentStatus && !agentOffers(agentStatus, "computers"));
+    const known = none ? [] : (devices ?? (changed ? [] : null));
+    if (known)
+      onComputers({
+        fingerprint: status?.device?.fingerprint ?? null,
+        devices: known,
+        reachable: !offline && !mismatch
+      });
+  }
+
   let refreshRevision = 0;
   let pairing = 0;
   async function refreshStatus() {
@@ -379,6 +446,7 @@ export function createPersonalAgentView({
     const revision = ++refreshRevision;
     const next = await client.status();
     if (revision !== refreshRevision) return;
+    const first = status === null;
     const switched = status?.agent?.fingerprint !== next.agent?.fingerprint;
     if (switched) {
       pairing++;
@@ -393,6 +461,7 @@ export function createPersonalAgentView({
       list.replaceChildren();
     }
     status = next;
+    if (first || switched) reportComputers({ changed: !first });
     client.bindAgent?.(status.agent?.fingerprint);
     extras?.select(status.agent);
     if (!paired() && opened) close();
@@ -589,6 +658,22 @@ export function createPersonalAgentView({
     const text = turn ? settledReply(turn) : "";
     await copyFromButton(button, text);
   });
+  list.addEventListener("click", (event) => {
+    const job = event.target.closest?.("[data-queen-job]");
+    if (job) side.show(job.dataset.queenJob);
+  });
+  /** What the turns say of the jobs they sent changed: the jobs, the computers they are on, or just the time. */
+  function paintJobs() {
+    let any = false;
+    for (const turn of turns.turns.values()) {
+      if (!turn.jobs.length) continue;
+      any = true;
+      settledMarkup.delete(turn.id);
+    }
+    if (any) schedulePaint();
+  }
+  const jobTicks = createVisiblePoll({ run: paintJobs, intervalMs: JOB_TICK_MS, active: false });
+  const countJobs = () => jobTicks.setActive(opened && side.running());
   const schedulePaint = () => {
     // Closed, the conversation is only kept; opening it paints it whole.
     if (paintQueued || !opened) return;
@@ -756,13 +841,20 @@ export function createPersonalAgentView({
         upgrading = { from: update.current, to: update.latest?.version, lost: false, since: Date.now() };
       if (upgrading && update.state === "failed") settleUpgrade();
       paintVersion();
-    } else if (value.type === "devices") onDevices(value.devices);
-    else if (value.type === "proposal") {
+    } else if (value.type === "devices") {
+      devices = value.devices;
+      onDevices(devices);
+      reportComputers();
+    } else if (value.type === "proposal") {
       proposals.set(value.proposal.id, value.proposal);
       paintProposals();
     } else if (value.type === "proposal-closed") {
       proposals.delete(value.id);
       paintProposals();
+    } else if (side.event(value)) {
+      paintJobs();
+      countJobs();
+      renderSidebar();
     } else if (turns.apply(value)) {
       if (value.type === "settled") settledMarkup.delete(value.id);
       if (value.type === "message" && turns.turns.size > KEPT_TURNS) {
@@ -790,6 +882,10 @@ export function createPersonalAgentView({
       agentStatus = info;
       mismatch = upgradeNeeded(agentStatus);
       extras?.setAgent(mismatch ? null : agentStatus);
+      side.setOffered({
+        jobs: !mismatch && agentOffers(agentStatus, "jobs"),
+        outputs: !mismatch && agentOffers(agentStatus, "outputs")
+      });
       if (mismatch) {
         await versionsDiffer(controller);
         return;
@@ -838,6 +934,7 @@ export function createPersonalAgentView({
       for (const value of replay) event(value);
       offline = null;
       retryMs = FIRST_RETRY_MS;
+      reportComputers();
       settleUpgrade();
       paintVersion();
       paintProposals();
@@ -853,6 +950,7 @@ export function createPersonalAgentView({
       if (following !== controller) return;
       following = undefined;
       offline = error.message;
+      reportComputers();
       if (upgrading) {
         upgrading.lost = true;
         if (Date.now() - upgrading.since > UPGRADE_WAIT_MS) {
@@ -885,11 +983,13 @@ export function createPersonalAgentView({
     update = current;
     brain = null;
     offline = null;
+    reportComputers();
     retryMs = FIRST_RETRY_MS;
     turns.clear();
     settledMarkup.clear();
     proposals.clear();
     answering.clear();
+    side.reset();
     settleUpgrade();
     paintVersion();
     paintProposals();
@@ -914,6 +1014,7 @@ export function createPersonalAgentView({
     brain = null;
     offline = null;
     agentStatus = null;
+    devices = null;
     extras?.setAgent(null);
     mismatch = null;
     update = null;
@@ -923,6 +1024,7 @@ export function createPersonalAgentView({
     settledMarkup.clear();
     proposals.clear();
     answering.clear();
+    side.reset();
     paintProposals();
     paintVersion();
   }
@@ -936,6 +1038,8 @@ export function createPersonalAgentView({
     conversationPane.hidden = true;
     pane.hidden = false;
     topbar.hidden = false;
+    side.setVisible(true);
+    countJobs();
     paintTopbar();
     renderSidebar();
     paintBanner();
@@ -953,6 +1057,8 @@ export function createPersonalAgentView({
     pane.hidden = true;
     conversationPane.hidden = false;
     topbar.hidden = true;
+    side.setVisible(false);
+    countJobs();
     hostMenu.close();
     extras?.close();
     renderSidebar();
@@ -974,6 +1080,11 @@ export function createPersonalAgentView({
     /** The owner changed the avatar in settings. */
     setProfile,
     isOpen: () => opened,
+    /** A computer came, went or was renamed: what is said of the jobs on it follows. */
+    computersChanged() {
+      side.paint();
+      paintJobs();
+    },
     refresh: () => {
       extras?.reloadModel();
       return refreshStatus();

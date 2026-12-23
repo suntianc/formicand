@@ -1,4 +1,5 @@
 import { request, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
+import type { Readable } from "node:stream";
 import { LinkError, type Link } from "./link.js";
 
 /** The most of a JSON answer that is read; the other side has no reason to send more. */
@@ -23,10 +24,12 @@ export function linkExchange(
     method?: string;
     path: string;
     headers?: OutgoingHttpHeaders;
-    body?: Buffer;
+    /** A stream is passed on as it is read; name its length in the headers when it is known. */
+    body?: Buffer | Readable;
     signal?: AbortSignal;
   }
 ): Promise<LinkResponse> {
+  const { body } = options;
   return new Promise((resolve, reject) => {
     const outgoing = request(
       {
@@ -37,13 +40,21 @@ export function linkExchange(
         headers: {
           ...options.headers,
           connection: "close",
-          ...(options.body === undefined ? {} : { "content-length": options.body.length })
+          ...(Buffer.isBuffer(body) ? { "content-length": body.length } : {})
         }
       },
       (response) => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response })
     );
-    outgoing.once("error", reject);
-    outgoing.end(options.body);
+    outgoing.on("error", reject);
+    if (body === undefined || Buffer.isBuffer(body)) outgoing.end(body);
+    else {
+      // A body cut short must not pass for a whole one.
+      body.once("error", (error) => outgoing.destroy(error));
+      body.once("close", () => {
+        if (!body.readableEnded) outgoing.destroy(new LinkError("请求内容没有传完"));
+      });
+      body.pipe(outgoing);
+    }
   });
 }
 

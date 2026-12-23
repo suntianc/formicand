@@ -124,6 +124,10 @@
           />
           <path d="m9.8 12.8 7.8-5-3.1 8a3.1 3.1 0 1 1-4.7-3Z" />
         </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.25" />
+          <path d="M12 7v5.2l3.4 2" />
+        </symbol>
         <symbol id="i-circle-check" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9.25" />
           <path d="M8 12.2 10.8 15l5.4-5.5" />
@@ -271,7 +275,7 @@
           <rect x="2" y="13" width="9" height="9" rx="3.5" opacity="0.52" />
           <path d="M17.5 14v7M14 17.5h7" stroke="currentColor" stroke-width="2.55" fill="none" />
         </symbol>
-        <symbol id="i-boxes" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <symbol id="i-nodes" viewBox="0 0 24 24" fill="currentColor" stroke="none">
           <path d="m12 1 5 2.8v5.5L12 12 7 9.3V3.8Z" />
           <path d="m6 11 5 2.8v5.4L6 22l-5-2.8v-5.4Z" opacity="0.5" />
           <path d="m18 11 5 2.8v5.4L18 22l-5-2.8v-5.4Z" opacity="0.74" />
@@ -845,6 +849,10 @@
             </button>
           </div>
           <div class="titlebar-context" data-entry-panel="work">
+            <span class="titlebar-project titlebar-computer" id="topbar-computer" hidden
+              ><span data-topbar-computer-icon></span><span data-topbar-computer-name></span
+              ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
+            ></span>
             <span class="titlebar-project" id="topbar-project" hidden
               ><svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg
               ><span data-topbar-project-name></span
@@ -886,6 +894,16 @@
             >
               <svg class="ui-icon" aria-hidden="true"><use href="#i-panel-right" /></svg>
               <span class="session-header-label" data-panel-toggle-label></span>
+            </button>
+            <button
+              class="session-header-button"
+              id="queen-pane-toggle"
+              type="button"
+              aria-controls="queen-pane"
+              aria-expanded="false"
+              hidden
+            >
+              <svg class="ui-icon" aria-hidden="true"><use href="#i-panel-right" /></svg>
             </button>
             <button
               class="session-header-button"
@@ -982,37 +1000,41 @@
                 ><span class="new-label">搜索</span><kbd class="shortcut"></kbd>
               </button>
             </div>
-            <div class="sidebar-scroll" data-sidebar-scroll>
-              <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
-              <button
-                class="rail-item"
-                id="rail-pinned"
-                type="button"
-                data-rail-entry="pinned"
-                aria-label="置顶"
-                aria-controls="pinned-section"
-              >
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-pin" /></svg>
-              </button>
-              <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
-              <button
-                class="rail-item"
-                id="rail-projects"
-                type="button"
-                data-rail-entry="projects"
-                aria-label="项目"
-                aria-controls="sidebar-projects"
-              >
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
-              </button>
-              <div class="sidebar-projects" id="sidebar-projects">
-                <div class="sidebar-section-label">
-                  <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
-                  ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
-                    <svg class="ui-icon"><use href="#i-plus" /></svg>
-                  </button>
+            <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
+            <div class="computer-sheet">
+              <div class="computer-tabs" id="computer-tabs" role="tablist" aria-label="电脑" hidden></div>
+              <div class="sidebar-scroll" data-sidebar-scroll>
+                <button
+                  class="rail-item"
+                  id="rail-pinned"
+                  type="button"
+                  data-rail-entry="pinned"
+                  aria-label="置顶"
+                  aria-controls="pinned-section"
+                >
+                  <svg class="ui-icon" aria-hidden="true"><use href="#i-pin" /></svg>
+                </button>
+                <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
+                <button
+                  class="rail-item"
+                  id="rail-projects"
+                  type="button"
+                  data-rail-entry="projects"
+                  aria-label="项目"
+                  aria-controls="sidebar-projects"
+                >
+                  <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
+                </button>
+                <div class="sidebar-projects" id="sidebar-projects">
+                  <div class="sidebar-section-label">
+                    <span class="sidebar-section-title"
+                      >项目 <span id="conversation-count" hidden>0</span></span
+                    ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
+                      <svg class="ui-icon"><use href="#i-plus" /></svg>
+                    </button>
+                  </div>
+                  <div class="project-list" id="project-list" aria-label="项目、Maestro 会话与子 Agent"></div>
                 </div>
-                <div class="project-list" id="project-list" aria-label="项目、Maestro 会话与子 Agent"></div>
               </div>
             </div>
           </div>
@@ -1395,6 +1417,12 @@
             <div class="requirement-usage" data-requirement-usage></div>
           </div>
         </aside>
+
+        <aside class="queen-pane" id="queen-pane" aria-label="Queen 右侧栏">
+          <header class="queen-pane-head" data-queen-head></header>
+          <div class="queen-pane-body" id="queen-pane-body" role="tabpanel" data-queen-body></div>
+          <footer class="queen-pane-foot" data-queen-foot hidden></footer>
+        </aside>
       </div>
     </div>
     <div id="connection-state" role="status" hidden></div>
@@ -1449,6 +1477,7 @@
       </div>
       <div class="settings-content">
         <div class="settings-column">
+          <p class="settings-computer" id="settings-computer" hidden></p>
           <section class="settings-panel is-large" data-settings-panel="general" aria-label="通用">
             <header class="settings-intro">
               <h1 class="settings-page-title">通用</h1>
@@ -1528,7 +1557,10 @@
                 </div>
               </div>
               <div class="settings-group">
-                <div class="settings-group-head"><h2 class="settings-group-title">辅助模型</h2></div>
+                <div class="settings-group-head">
+                  <h2 class="settings-group-title">辅助模型</h2>
+                  <span class="settings-computer" data-settings-computer hidden></span>
+                </div>
                 <div class="settings-rows">
                   <div class="settings-row">
                     <label class="settings-row-label" for="utility-model-select">压缩、标题与润色</label>
@@ -1539,7 +1571,10 @@
                 </div>
               </div>
               <div class="settings-group">
-                <div class="settings-group-head"><h2 class="settings-group-title">本地数据</h2></div>
+                <div class="settings-group-head">
+                  <h2 class="settings-group-title">本地数据</h2>
+                  <span class="settings-computer" data-settings-computer hidden></span>
+                </div>
                 <div class="settings-rows" id="settings-local-data">
                   <div class="settings-row">
                     <span class="settings-row-label">已保留的 Direct 草稿</span>

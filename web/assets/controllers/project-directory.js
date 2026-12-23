@@ -1,6 +1,7 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { copyFromButton } from "../ui/copy.js";
+import { remoteComputer } from "../ui/remote-computer.js";
 
 function openLabel() {
   switch (document.documentElement.dataset.desktopPlatform) {
@@ -33,7 +34,7 @@ function directoryError(reason) {
 export function mountProjectDirectory(panel, project, close, reposition) {
   const host = panel.querySelector(".project-directory");
   const path = project.projectDirectory;
-  host.hidden = !path || !window.formicandDesktop?.openProjectDirectory;
+  host.hidden = !path || !window.formicandDesktop?.openProjectDirectory || Boolean(remoteComputer());
   host.replaceChildren();
   if (host.hidden) return;
   host.innerHTML = ui`

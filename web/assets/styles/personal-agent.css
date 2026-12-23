@@ -3,8 +3,9 @@
 
 /* ---------------------------------------------------------------- shell */
 
-/* The Agent's conversation has no task panel: the empty track closes like
-   the observation entry's, and the work title and panel controls step aside. */
+/* Her conversation has a side panel of its own (queen-side.css), so the task
+   panel, the work title and their controls step aside; without it the empty
+   track closes like the observation entry's. */
 html[data-theme] .app-layout[data-view="personal-agent"] .agent-pane {
   display: none;
 }
@@ -22,7 +23,12 @@ html[data-theme] .app-layout[data-view="personal-agent"] .agent-pane {
 }
 html[data-theme]
   .app-layout[data-view="personal-agent"]
-  :is(#topbar-project, #topbar-task, #topbar-requirement, .titlebar-actions[data-entry-panel="work"]) {
+  :is(
+    #topbar-project,
+    #topbar-task,
+    #topbar-requirement,
+    .titlebar-actions[data-entry-panel="work"] > :not(#queen-pane-toggle)
+  ) {
   display: none;
 }
 .pa-topbar {
@@ -63,9 +69,6 @@ html[data-theme]
 
 .pa-sidebar[hidden] {
   display: none;
-}
-.pa-sidebar {
-  margin-bottom: 8px;
 }
 /* Queen's avatar takes the folder's place; the link's dot sits on its corner. */
 .pa-avatar {
@@ -119,9 +122,20 @@ html[data-theme]
 .pa-rail-state {
   display: none;
 }
+/* The icon rail (640-1023) has room for the avatar alone, as the collapsed one does. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  html[data-theme] body:not(.sidebar-collapsed) .pa-group :is(.pa-badge, .pa-activity) {
+    display: none;
+  }
+  body:not(.sidebar-collapsed) .pa-rail-state {
+    display: block;
+  }
+}
 @media (min-width: 640px) {
   .sidebar-collapsed .pa-rail-state {
     display: block;
+  }
+  .pa-rail-state {
     position: absolute;
     top: -1px;
     right: -1px;
@@ -131,7 +145,7 @@ html[data-theme]
     background: var(--color-review);
     box-shadow: 0 0 0 1.5px var(--popover-fill);
   }
-  .sidebar-collapsed .pa-rail-state[data-kind="question"] {
+  .pa-rail-state[data-kind="question"] {
     background: var(--color-warn);
   }
   .sidebar-collapsed .pa-avatar .pa-dot {
@@ -630,6 +644,91 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
   display: flex;
   grid-column: 3;
   gap: 20px;
+}
+/* How many jobs a computer takes at once, under its name. */
+.pa-quota {
+  grid-column: 2 / -1;
+  color: var(--color-text-3);
+  font: var(--ui-type-caption)/1.5 var(--ui-font);
+}
+.pa-quota:empty {
+  display: none;
+}
+.pa-quota-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.pa-quota b {
+  color: var(--color-text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pa-quota .is-queued b {
+  color: var(--color-warn);
+}
+.pa-quota-toggle,
+.ui-stepper > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--color-text-2);
+  background: transparent;
+  cursor: pointer;
+}
+.pa-quota-toggle {
+  margin-left: -8px;
+}
+.pa-quota-toggle:hover,
+.ui-stepper > button:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+.pa-quota-toggle[aria-expanded="true"] {
+  color: var(--color-accent);
+}
+.pa-quota :is(.pa-quota-toggle, .ui-stepper) .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.pa-quota-edit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 8px 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--color-surface-3);
+}
+.pa-quota-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+}
+.ui-stepper {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+.ui-stepper > output {
+  min-width: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.ui-stepper > button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .usage-meter {
   display: flex;

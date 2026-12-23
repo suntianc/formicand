@@ -794,5 +794,19 @@ export default {
   日志: "Log",
   定位到: "Seek to",
   下载文件: "Download file",
-  单个文件不能超过: "Maximum size per file"
+  单个文件不能超过: "Maximum size per file",
+  电脑: "Computers",
+  更多电脑: "More computers",
+  "在{name}上继续…": "Continue on {name}…",
+  " 不在线": " is offline",
+  " 上的 Formicand 版本太旧，升级后才能在这里操作":
+    " runs an older Formicand. Upgrade it to work on it from here.",
+  " 已不在 Queen 的设备里，已回到这台电脑": " is no longer one of Queen’s devices. Back on this computer.",
+  上线后才能看到它的会话: "Its conversations show once it’s online",
+  "它的 Formicand 要先升级": "Upgrade its Formicand first",
+  " 已重新连接": " reconnected",
+  " 连接中断，正在重连…": " disconnected. Reconnecting…",
+  "联系不上这台电脑，请稍后重试。": "Can’t reach this computer. Try again in a moment.",
+  "附件仍在读取，请稍候再切换电脑": "Attachments are still loading. Switch computers in a moment.",
+  "消息仍在发送，请稍候再切换电脑": "Your message is still sending. Switch computers in a moment."
 };

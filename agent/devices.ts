@@ -97,10 +97,16 @@ export class Devices {
 
   /** Forget a device; whether it was here. */
   async remove(id: string): Promise<boolean> {
-    const kept = this.devices.filter((device) => device.id !== id);
-    if (kept.length === this.devices.length) return false;
-    this.devices = kept;
-    await this.save();
+    const device = this.devices.find((other) => other.id === id);
+    if (!device) return false;
+    this.devices = this.devices.filter((other) => other.id !== id);
+    try {
+      await this.save();
+    } catch (error) {
+      // It would be back after a restart, so it is still here and can be removed again.
+      if (!this.devices.some((other) => other.id === id)) this.devices = [...this.devices, device];
+      throw error;
+    }
     return true;
   }
 }

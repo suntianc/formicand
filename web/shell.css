@@ -41,6 +41,7 @@
 @import "./assets/styles/work/sidebar-rail.css";
 @import "./assets/styles/work/sidebar-collapsed-rail.css";
 @import "./assets/styles/work/session-attention.css";
+@import "./assets/styles/work/computers.css";
 @import "./assets/styles/requirement-panel.css";
 @import "./assets/styles/work/requirement-handoff.css";
 @import "./assets/styles/work/artifact-catalog.css";
@@ -59,6 +60,7 @@
 @import "./assets/styles/composer-polish.css";
 @import "./assets/styles/scrollbars.css";
 @import "./assets/styles/personal-agent.css";
+@import "./assets/styles/queen-side.css";
 @import "./assets/styles/genui.css";
 @import "./assets/styles/work/file-reader.css";
 @import "./assets/styles/attachments.css";

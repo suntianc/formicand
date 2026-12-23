@@ -63,6 +63,8 @@ export interface NodeJob {
   id: string;
   projectId: string;
   title?: string;
+  /** The conversation it is in, once one has taken it up. */
+  taskId?: string;
   state: NodeJobState;
   /** Its place in line, from 1, while it is `queued`. */
   position?: number;
@@ -252,8 +254,8 @@ export function createNodeJobs(
   }
 
   async function view(id: string, { record, waiting: inLine, location }: FoundJob): Promise<NodeJob> {
-    const { projectId, title, ended } = record;
-    const job = { id, projectId, title };
+    const { projectId, title, taskId, ended } = record;
+    const job = { id, projectId, title, taskId };
     if (ended) return { ...job, state: "done", updatedAt: ended.at };
     if (record.dropped) return { ...job, state: "stopped", updatedAt: record.at };
     const task: TaskRecord | undefined = location?.task;
