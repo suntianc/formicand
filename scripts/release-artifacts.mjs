@@ -613,7 +613,7 @@ function downloads(manifest, macNotice) {
   if (files.has(`formicand-server-${version}-linux-x64.tar.gz`)) {
     const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md`;
     rows.push([
-      "没有桌面的服务器 · Linux、macOS",
+      "没有桌面的服务器 · Linux、macOS、Windows",
       `[安装命令](${guide}#安装到没有桌面的服务器)`,
       `[安装命令](${guide}#用命令安装-queen)`
     ]);
