@@ -17,7 +17,6 @@ import { mockSourcePreviews, siteIcon } from "./source-preview-helper.js";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
-const { createAgentNode } = require("../desktop/agent-node.cjs");
 const cli = resolve("dist/agent/cli.js");
 
 /** Electron's safeStorage, sealed by prefix: the test only needs the round trip. */
@@ -282,10 +281,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     storage,
     hostname: () => "Test Mac",
     agentHome: home,
-    node: createAgentNode({
-      getBackend: () =>
-        backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
-    })
+    getBackend: () =>
+      backendUp ? { url: dashboard.base, token: fixtureBackend(dashboard.base).token } : undefined
   });
   // The window's nonce, as the test renderer's preload made it.
   let nonce;

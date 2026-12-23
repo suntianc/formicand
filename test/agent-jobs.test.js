@@ -17,7 +17,6 @@ import { queenSide, startQueen, waitFor } from "./fixtures/queen.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
 const require = createRequire(import.meta.url);
-const { createAgentNode } = require("../desktop/agent-node.cjs");
 const { createPersonalAgentHost } = require("../desktop/personal-agent.cjs");
 
 const MINUTE = 60_000;
@@ -638,9 +637,7 @@ test(
       hostname: () => "Work Mac",
       agentHome: home,
       version: "9.8.7",
-      node: createAgentNode({
-        getBackend: () => ({ url: dashboard.base, token: fixtureBackend(dashboard.base).token })
-      })
+      getBackend: () => ({ url: dashboard.base, token: fixtureBackend(dashboard.base).token })
     });
     t.after(async () => {
       host.close();

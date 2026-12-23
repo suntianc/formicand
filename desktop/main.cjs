@@ -48,7 +48,6 @@ const { isDashboardUrl, assertTrustedSender, externalNavigationUrl } = require("
 const { desktopPaths, prepareDesktopData } = require("./paths.cjs");
 const { createRetryableStorage } = require("./retryable-storage.cjs");
 const { createSessionCredentialStore } = require("./session-credentials.cjs");
-const { createAgentNode } = require("./agent-node.cjs");
 const { createPersonalAgentHost, personalAgentRoute } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
@@ -797,12 +796,10 @@ if (owner)
         storage: credentialStorage,
         linuxKeyring: process.platform === "linux",
         version: app.getVersion(),
-        node: createAgentNode({
-          getBackend: () => {
-            const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
-            return token ? { url: selectedBackend.url, token } : undefined;
-          }
-        })
+        getBackend: () => {
+          const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
+          return token ? { url: selectedBackend.url, token } : undefined;
+        }
       });
       await installBundledWeb({
         session: session.defaultSession,

@@ -9,13 +9,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { passToComputer } from "../dist/agent/computers.js";
 import { linkRequest } from "../dist/src/kit/link/http.js";
 import { dialLink, STREAM_WINDOW } from "../dist/src/kit/link/link.js";
+import { createNodeServer } from "../dist/src/kit/link/node-server.js";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { fixtureBackend, fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { control, keyPair, queenSide, startQueen, waitFor } from "./fixtures/queen.mjs";
 
 const require = createRequire(import.meta.url);
-const { createAgentNode } = require("../desktop/agent-node.cjs");
 const { createPersonalAgentHost } = require("../desktop/personal-agent.cjs");
 
 const unix = process.platform !== "win32";
@@ -49,7 +49,7 @@ test(
         },
         hostname: () => name,
         agentHome: home,
-        node: createAgentNode({ getBackend: () => backend })
+        getBackend: () => backend
       });
     const here = desktop("Here", undefined);
     const there = desktop("There", {
@@ -157,7 +157,7 @@ test("a window's requests keep to this computer's own interface and carry no ses
   });
   await new Promise((done) => backend.listen(0, "127.0.0.1", done));
   const url = `http://127.0.0.1:${backend.address().port}`;
-  const node = createAgentNode({ getBackend: () => ({ url, token: "mine" }) });
+  const node = createNodeServer({ getBackend: () => ({ url, token: "mine" }) });
   const door = createServer((socket) => node.serve(socket));
   await new Promise((done) => door.listen(0, "127.0.0.1", done));
   t.after(() => {
