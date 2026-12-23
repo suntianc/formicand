@@ -21,7 +21,7 @@ Queen 是独立于项目的常驻个人助手。想在多台电脑继续同一�
 
 - 在 **macOS** 上，从 [发布页](https://github.com/suntianc/formicand/releases) 下载 DMG，将 `Formicand Queen.app` 拖入「应用程序」并打开。点击菜单栏的蚂蚁图标打开配对窗口。
 - 在 **Windows** 上，运行 `Formicand-<版本>-win-x64-setup.exe`，勾选 Formicand Agent。启动后从系统托盘的 Queen 图标打开配对窗口。
-- 在 **Linux** 上，参见下方的 [Linux 安装与命令行](#linux-安装与命令行)。在无界面服务器上生成配对码后，在有桌面端的电脑上继续。
+- 在 **Linux** 上，参见下方的 [用命令安装与命令行](#用命令安装与命令行)。在无界面服务器上生成配对码后，在有桌面端的电脑上继续。
 
 ### 同一台电脑
 
