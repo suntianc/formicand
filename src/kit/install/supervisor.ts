@@ -1,9 +1,11 @@
-import type { Exec, InstallPaths } from "./versions.js";
+import { sep } from "node:path";
+import { userInfo } from "node:os";
+import { launchd } from "./launchd.js";
 import { systemd } from "./systemd.js";
+import type { Exec, InstallPaths } from "./versions.js";
 
 /** What this system keeps an installed service running with. */
 export interface Supervisor {
-  kind: "systemd";
   /** Whether it can run the service for this login. */
   available(): Promise<boolean>;
   /** Write what it starts the service from, when a version changes it. */
@@ -27,7 +29,7 @@ export interface Supervisor {
   logs(lines: number, follow: boolean): { command: string; args: string[] } | { file: string };
   /** Whether it also runs the service while nobody is logged in; undefined when that cannot be told. */
   unattended(): Promise<boolean | undefined>;
-  /** What the owner types to have it so. */
+  /** What the owner does to have it so, after “请”. */
   allowUnattended: string;
 }
 
@@ -42,7 +44,8 @@ export interface SupervisorOptions {
 
 /** The supervisor of a system, or undefined where the service is only run by hand. */
 export function supervisorFor(platform: NodeJS.Platform, options: SupervisorOptions): Supervisor | undefined {
-  return platform === "linux" ? systemd(options) : undefined;
+  if (platform === "linux") return systemd(options);
+  return platform === "darwin" ? launchd(options) : undefined;
 }
 
 /** Ask a process to end and wait until it has; false when it takes too long. */
@@ -57,4 +60,15 @@ export async function endProcess(pid: number): Promise<boolean> {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return false;
+}
+
+/** Ask everything of this user's that runs a program inside `root` to end, but not this command itself. */
+export async function endProgramsIn(root: string, exec: Exec): Promise<void> {
+  const { stdout } = await exec("ps", ["-U", String(userInfo().uid), "-o", "pid=,comm="]);
+  for (const line of stdout.split("\n")) {
+    const found = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (!found?.[2].startsWith(root + sep)) continue;
+    const pid = Number(found[1]);
+    if (pid !== process.pid) await endProcess(pid);
+  }
 }

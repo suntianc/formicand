@@ -148,7 +148,6 @@ export function systemd({
   }
 
   return {
-    kind: "systemd",
     available,
     installed: () => exists(unit),
     async write() {
@@ -206,6 +205,6 @@ export function systemd({
         throw error;
       }
     },
-    allowUnattended: "sudo loginctl enable-linger $USER"
+    allowUnattended: "执行 sudo loginctl enable-linger $USER"
   };
 }

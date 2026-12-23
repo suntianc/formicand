@@ -62,12 +62,23 @@ const PLACED_FILES = {
   linux: []
 };
 
-/** Lays out `<output>/node` and `<output>/app` for this machine's platform. */
-export function stageAgent({ output, platform = process.platform, arch = process.arch, root }) {
+/**
+ * Lays out `<output>/node` and `<output>/app` for this machine's platform. What
+ * the install command installs has no window: it neither works in others nor
+ * keeps secrets with the signed host, so it goes without the native helpers.
+ */
+export function stageAgent({
+  output,
+  platform = process.platform,
+  arch = process.arch,
+  root,
+  windowless = false
+}) {
   return stageApp({
     name: "formicand-agent",
-    files: [...APP_FILES, ...NATIVE_FILES[platform]],
-    placed: PLACED_FILES[platform],
+    files: windowless ? APP_FILES : [...APP_FILES, ...NATIVE_FILES[platform]],
+    skip: (path) => windowless && path.startsWith("dist/agent/native"),
+    placed: windowless ? [] : PLACED_FILES[platform],
     packages: () => AGENT_PACKAGES,
     output,
     platform,

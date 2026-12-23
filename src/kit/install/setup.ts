@@ -145,10 +145,10 @@ export async function installHere(
   if (supervisor) {
     print("后台服务已启动，以后登录时自动启动，并在空闲时自动更新。");
     if ((await supervisor.unattended()) !== true)
-      print(`没人登录时也要运行，请执行：${supervisor.allowUnattended}`);
+      print(`没人登录时也要运行，请${supervisor.allowUnattended}`);
   } else
     print(
-      `这台机器没有可用的登录服务（如 systemd 用户服务），后台服务没有自动启动；请自己运行 ${name} serve（这样运行不会自动更新，新版本要重新运行安装命令）。`
+      `这台机器现在不能装登录服务（Linux 要有 systemd 用户服务，Mac 要有人在桌面登录），后台服务没有自动启动；请自己运行 ${name} serve（这样运行不会自动更新，新版本要重新运行安装命令）。`
     );
   if (onPath) return { command: name, service: supervisor !== undefined };
   print(
@@ -186,6 +186,7 @@ export async function uninstall(target: InstallTarget & { appRoot: string }): Pr
   const { paths, supervisor } = installOf(target, target.appRoot);
   await supervisor?.remove();
   await removeCommand(paths);
-  await rm(paths.root, { recursive: true, force: true });
+  // An update that was being unpacked may still write here for a moment.
+  await rm(paths.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   return paths;
 }

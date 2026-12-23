@@ -54,7 +54,7 @@ async function serviceFindings(ctx: CommandContext, manager: ServiceManager): Pr
   if ((await manager.supervisor?.unattended()) === false)
     findings.push({
       state: "note",
-      text: `没人登录时 Queen 不会运行；要一直运行就执行 ${manager.supervisor?.allowUnattended ?? ""}`
+      text: `没人登录时 Queen 不会运行；要一直运行，请${manager.supervisor?.allowUnattended ?? ""}`
     });
   return findings;
 }

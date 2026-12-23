@@ -11,7 +11,10 @@ import { stageServer } from "./stage-server.mjs";
 const exec = promisify(execFile);
 
 /** What the install commands install, by the name of its packages. */
-const PRODUCTS = { "formicand-server": stageServer, "formicand-agent": stageAgent };
+const PRODUCTS = {
+  "formicand-server": stageServer,
+  "formicand-agent": (options) => stageAgent({ ...options, windowless: true })
+};
 const TARGETS = { "linux-x64": "linux-x64", "linux-arm64": "linux-arm64", "darwin-arm64": "mac-arm64" };
 
 /** The archive an install command downloads first and the service's updates later; both look for this name. */

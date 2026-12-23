@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findExecutable } from "../src/kit/executable.js";
+import { installedVersion } from "../src/kit/install/versions.js";
 
 /** Where the secrets of one data home live; each data home keeps its own. */
 export type SecretStoreKind = "keychain" | "windows" | "secret-tool" | "file";
@@ -24,6 +25,9 @@ export function nativeHostPath(platform: NodeJS.Platform = process.platform): st
     )
   );
 }
+
+/** The app folder this module runs from. */
+const ownRoot = () => fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 function checkName(name: string) {
@@ -182,12 +186,15 @@ function secretToolStore(home: string, command: string): SecretStore {
  */
 export async function openSecretStore(
   home: string,
-  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; host?: string } = {}
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; host?: string; appRoot?: string } = {}
 ): Promise<SecretStore> {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const plain = (data: Buffer) => Promise.resolve(data);
-  if (env.FORMICAND_AGENT_SECRET_STORE === "file") return fileStore("file", home, "", plain, plain);
+  // An install by the command has no signed host, and may run while nobody is logged in to open a keychain.
+  const byCommand = platform !== "linux" && installedVersion(options.appRoot ?? ownRoot()) !== undefined;
+  if (byCommand || env.FORMICAND_AGENT_SECRET_STORE === "file")
+    return fileStore("file", home, "", plain, plain);
   if (env.FORMICAND_AGENT_SECRET_STORE)
     throw new Error(`FORMICAND_AGENT_SECRET_STORE 只能是 file：${env.FORMICAND_AGENT_SECRET_STORE}`);
   const host = options.host ?? nativeHostPath(platform);
