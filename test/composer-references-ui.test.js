@@ -20,34 +20,51 @@ import {
 import { serializeRichNode } from "../web/assets/controllers/composer-rich.js";
 import { conversationTitle, taskGoalText } from "../web/assets/controllers/work-title.js";
 
-test("handcrafted file-type icons map extensions and dotfiles to bespoke badges with unique masks", () => {
-  const jsA = fileTypeIcon("src/agents.mjs");
-  const jsB = fileTypeIcon("web/app.js");
-  assert.match(jsA, />JS<\/text>/);
-  assert.match(jsB, />JS<\/text>/);
-  const maskA = /id="(ref-icon-m\d+)"/.exec(jsA)?.[1];
-  const maskB = /id="(ref-icon-m\d+)"/.exec(jsB)?.[1];
-  assert.ok(maskA && maskB && maskA !== maskB, "each badge gets an isolated mask id");
-
-  assert.match(fileTypeIcon("src/index.ts"), />TS<\/text>/);
-  assert.match(fileTypeIcon("migrations/0007.sql"), />SQL<\/text>/);
-  assert.match(fileTypeIcon("scripts/run.py"), />PY<\/text>/);
-  assert.match(fileTypeIcon("package.json"), /ref-icon-json/);
-  assert.match(fileTypeIcon("README.md"), /ref-icon-markdown/);
-  assert.match(fileTypeIcon("scripts/install.sh"), /ref-icon-shell/);
-  assert.match(fileTypeIcon("web/index.html"), /ref-icon-html/);
-  assert.match(fileTypeIcon(".env.local"), /ref-icon-env/);
-  assert.match(fileTypeIcon(".gitignore"), /ref-icon-git/);
-  assert.match(fileTypeIcon("Dockerfile"), /ref-icon-container/);
-  assert.match(fileTypeIcon("assets/hero.png"), /ref-icon-image/);
-  assert.match(fileTypeIcon("src/"), /ref-icon-folder/);
-  assert.match(fileTypeIcon("notes.unknownext"), /ref-icon-file/);
+test("file references share the compact file icons and keep special names ahead of extensions", () => {
+  const cases = {
+    "src/agents.mjs": "javascript",
+    "web/app.js": "javascript",
+    "C:\\work\\index.TS": "typescript",
+    "src/components/Menu.tsx": "tsx",
+    "include/string.h": "header",
+    "migrations/0007.sql": "sql",
+    "scripts/run.py": "python",
+    "package.json": "json",
+    README: "markdown",
+    "README.md": "markdown",
+    "scripts/install.sh": "shell",
+    "web/index.html": "html",
+    ".env.local": "env",
+    ".gitignore": "git",
+    Dockerfile: "container",
+    "Dockerfile.dev": "container",
+    "prod.dockerfile": "container",
+    "docker-compose.prod.yaml": "container",
+    "work/pnpm-lock.yaml": "lock",
+    "work\\package-lock.json": "lock",
+    "work/notes.jsonl": "json-lines",
+    "assets/hero.png": "image",
+    "assets/hero.svg": "svg",
+    "文档/计划.DOCX": "word",
+    "report.tar.gz": "archive",
+    "src/": "folder",
+    "windows\\": "folder",
+    "notes.unknownext": "file",
+    "x.constructor": "file",
+    'a"><img src=x>.pdf': "pdf"
+  };
+  for (const [path, id] of Object.entries(cases)) {
+    const { document } = parseHTML(fileTypeIcon(path));
+    const ref = document.querySelector('svg.ref-icon[aria-hidden="true"] use');
+    assert.equal(ref.getAttribute("href"), "#i-type-" + id + "-small", path);
+    assert.equal(document.querySelector("img, text, mask"), null);
+  }
 
   assert.match(skillIcon(), /ref-icon-skill/);
   assert.match(agentIcon(), /ref-icon-agent/);
   assert.match(resourceIcon(), /ref-icon-resource/);
   assert.match(referenceIcon({ kind: "skill", name: "tidy-docs" }), /ref-icon-skill/);
-  assert.match(referenceIcon({ kind: "file", path: "agents.mjs" }), />JS<\/text>/);
+  assert.equal(referenceIcon({ kind: "file", path: "agents.mjs" }), fileTypeIcon("agents.mjs"));
 });
 
 test("reference labels strip raw prefixes and paths while preserving full tooltips and canonical tokens", () => {

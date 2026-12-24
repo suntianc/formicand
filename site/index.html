@@ -10,15 +10,15 @@
       content="本地优先的多智能体工作台。多个 Agent 分工编写与审查代码，常驻个人助手 Queen 随时接续工作。"
     />
     <link rel="icon" href="./assets/formicand-logo.png" />
-    <link rel="stylesheet" href="./home.css" />
+    <link rel="stylesheet" href="./home.css?v=5" />
     <script src="./assets/vendor/three-0.180.0.min.js" defer></script>
     <script src="./kinetic.js" defer></script>
-    <script src="./app.js?v=4" defer></script>
+    <script src="./app.js?v=5" defer></script>
   </head>
   <body>
     <svg width="0" height="0" class="symbols" aria-hidden="true">
       <defs>
-        <symbol id="logo" viewBox="0 0 84 84">
+        <symbol id="i-logo" viewBox="0 0 84 84">
           <g fill="currentColor">
             <circle cx="16" cy="16" r="9.6" />
             <circle cx="34.5" cy="34.5" r="14.3" />
@@ -33,34 +33,66 @@
             stroke-width="3.7"
           />
         </symbol>
-        <symbol id="download" viewBox="0 0 24 24">
-          <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+        <!-- ui-icons -->
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+          <path d="M5.3 18.7 18.6 5.4M8 5.4h9q1.6 0 1.6 1.6v9" stroke-width="2.6" />
         </symbol>
-        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7" /></symbol>
-        <symbol id="link" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
-        <symbol id="next" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7" /></symbol>
-        <symbol id="drag" viewBox="0 0 24 24">
+        <symbol id="i-download" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 14q2-1.2 4 .8l1.6 2H16l2-2q2-2 4-.8v3q0 4.5-5 4.5H7Q2 21.5 2 17Z" opacity="0.5" />
           <path
-            d="M8 7.4C4.5 8.1 2 9.8 2 12c0 2.9 4.4 5.2 10 5.2S22 14.9 22 12c0-2.2-2.5-4-6.2-4.7M5.6 4.5l3 2.6-2.1 3.1"
-          />
-          <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-        </symbol>
-        <symbol id="expand" viewBox="0 0 24 24">
-          <path d="M14 4h6v6M4 14v6h6M20 4l-6.5 6.5M4 20l6.5-6.5" />
-        </symbol>
-        <symbol id="pause" viewBox="0 0 24 24">
-          <path d="M8 6v12M16 6v12" stroke-width="3.6" stroke-linecap="butt" />
-        </symbol>
-        <symbol id="play" viewBox="0 0 24 24">
-          <path
-            d="M6 4.8a.9.9 0 0 1 1.4-.75L19 11.2q1 .8 0 1.6L7.4 19.95A.9.9 0 0 1 6 19.2Z"
-            fill="currentColor"
-            stroke="none"
+            d="M12 2.7v11m-4.6-4.4 4.6 4.6 4.6-4.6"
+            stroke="currentColor"
+            stroke-width="2.65"
+            fill="none"
           />
         </symbol>
-        <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
-        <symbol id="menu" viewBox="0 0 24 24"><path d="M2 8h20M2 16h20" /></symbol>
-        <symbol id="repo" viewBox="0 0 24 24">
+        <symbol id="i-menu" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3.5 5.5h17m-17 6.5h17m-17 6.5h11" stroke="currentColor" stroke-width="2.75" fill="none" />
+          <circle cx="20" cy="18.5" r="1.95" opacity=".55" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M5 5.5C5 3.2 6.6 2.1 8.8 3.2l11 6.4c2.3 1.3 2.3 3.5 0 4.8l-11 6.4C6.6 22 5 20.8 5 18.5Z" />
+        </symbol>
+        <symbol id="i-arrow-up" viewBox="0 0 24 24">
+          <path d="M12 20.5V4m-7.2 7.3L11 4.2q1-1.2 2 0l6.2 7.1" stroke-width="2.85" />
+        </symbol>
+        <symbol id="i-orbit" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="12" cy="11" r="4.8" opacity=".56" />
+          <path
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            d="M5.22 9.44C2.8 11.09 1.51 13.21 2.15 14.94 3.1 17.52 8.2 18.35 13.62 16.8c5.6-1.6 9.27-4.91 8.15-7.85-.42-1.19-1.83-1.98-3.74-2.39"
+          />
+          <path d="M9.4 15.5q-.25-1.35 1.1-.95l4.66 1.49q1.47.48.42 1.53l-3.52 3.5q-1.15 1.1-1.47-.35Z" />
+        </symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="4.5" y="3.5" width="5.5" height="17" rx="2.5" />
+          <rect x="14" y="3.5" width="5.5" height="17" rx="2.5" />
+        </symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="m13.8 10.2 6.3-6.3M13.6 3.5h5.3q1.6 0 1.6 1.6v5.3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.7"
+          />
+          <path
+            d="m10.2 13.8-6.3 6.3M3.5 13.6v5.3q0 1.6 1.6 1.6h5.3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.7"
+            opacity=".59"
+          />
+        </symbol>
+        <symbol id="i-arrow-right" viewBox="0 0 24 24">
+          <path d="M3.5 12H20m-7.3-7.3 7.1 6.3q1.2 1 0 2l-7.1 6.3" stroke-width="2.55" />
+        </symbol>
+        <symbol id="i-close" viewBox="0 0 24 24">
+          <path d="m5.5 5.5 13 13m0-13-13 13" stroke-width="2.6" />
+        </symbol>
+        <!-- /ui-icons -->
+        <symbol id="i-repo" viewBox="0 0 24 24">
           <path
             fill="currentColor"
             stroke="none"
@@ -78,7 +110,7 @@
             href="https://github.com/suntianc/formicand/blob/main/docs/README.md"
             target="_blank"
             rel="noopener"
-            >文档<i data-icon="link"></i
+            >文档<i data-icon="arrow-up-right"></i
           ></a>
         </nav>
         <div class="navend">
@@ -164,7 +196,7 @@
                       href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#formicand-queen"
                       target="_blank"
                       rel="noopener"
-                      >了解 Queen<i data-icon="link"></i
+                      >了解 Queen<i data-icon="arrow-up-right"></i
                     ></a>
                   </div>
                 </div>
@@ -172,7 +204,7 @@
             </div>
             <div class="rail">
               <button class="explore">
-                <span class="circle"><i data-icon="down"></i></span><span id="railLabel">向下探索</span>
+                <span class="circle"><i data-icon="arrow-up"></i></span><span id="railLabel">向下探索</span>
               </button>
               <div class="indices" aria-label="场景导航">
                 <span class="num" id="idx">01</span>
@@ -183,7 +215,7 @@
                 <span class="num faded">03</span>
               </div>
               <div class="tools">
-                <span class="rotate"><i data-icon="drag"></i>拖动旋转</span
+                <span class="rotate"><i data-icon="orbit"></i>拖动旋转</span
                 ><button class="circle" id="motion" aria-label="暂停动画" title="暂停动画">
                   <i data-icon="pause"></i>
                 </button>
@@ -235,8 +267,8 @@
           <div class="caption">
             <p aria-live="polite" id="caption">在同一个窗口对话、核对交付进度，查看每一处代码改动。</p>
             <div class="stepper">
-              <button aria-label="上一张" class="circle"><i data-icon="next"></i></button
-              ><button aria-label="下一张" class="circle"><i data-icon="next"></i></button>
+              <button aria-label="上一张" class="circle"><i data-icon="arrow-right"></i></button
+              ><button aria-label="下一张" class="circle"><i data-icon="arrow-right"></i></button>
             </div>
           </div>
         </div>
@@ -249,7 +281,7 @@
               href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#配置"
               target="_blank"
               rel="noopener"
-              >查看配置<i data-icon="link"></i
+              >查看配置<i data-icon="arrow-up-right"></i
             ></a>
           </p>
         </div>
@@ -271,7 +303,7 @@
               href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#上手"
               target="_blank"
               rel="noopener"
-              >安装指南<i data-icon="link"></i
+              >安装指南<i data-icon="arrow-up-right"></i
             ></a>
           </div>
           <div class="platforms">
@@ -280,15 +312,15 @@
                 <strong>macOS</strong><span>14+ · Apple Silicon</span
                 ><small>公开 Beta · 自签名，未经 Apple 公证</small>
               </div>
-              <span>DMG <i data-icon="link"></i></span
+              <span>DMG <i data-icon="arrow-up-right"></i></span
             ></a>
             <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noopener"
               ><div><strong>Windows</strong><span>10 / 11 · x64</span><small>测试版 · 未签名</small></div>
-              <span>EXE <i data-icon="link"></i></span
+              <span>EXE <i data-icon="arrow-up-right"></i></span
             ></a>
             <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noopener"
               ><div><strong>Linux</strong><span>x64</span><small>实验性测试版</small></div>
-              <span>AppImage <i data-icon="link"></i></span
+              <span>AppImage <i data-icon="arrow-up-right"></i></span
             ></a>
             <p>前往 GitHub Releases 选择对应的安装包。</p>
           </div>
@@ -309,7 +341,7 @@
           >MIT</a
         >
       </div>
-      <a class="circle" href="#home" aria-label="返回顶部"><i data-icon="down"></i></a>
+      <a class="circle" href="#home" aria-label="返回顶部"><i data-icon="arrow-up"></i></a>
     </footer>
     <dialog id="lightbox" aria-label="产品预览">
       <div class="modalwrap">

@@ -6,7 +6,8 @@ import { dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { navigation, userGuideFiles } from "../docs/site/navigation.mjs";
-import { decorateArticle } from "../docs/site/components.mjs";
+import { readUiIcons, uiSymbols } from "./ui-icons.mjs";
+import { decorateArticle, icon } from "../docs/site/components.mjs";
 import { writeBundleLicenses } from "./docs-site-licenses.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -158,14 +159,20 @@ function article(page) {
   return decorateArticle(page, sanitized);
 }
 
-const searchIcon =
-  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
-const menuIcon =
-  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14M5 16h14"/></svg>';
-const closeIcon =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
-const sourceIcon =
-  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18"/></svg>';
+const icons = await readUiIcons();
+const commonIcons = ["menu", "search", "close", "copy", "check"];
+const homeIcons = uiSymbols(icons, [
+  ...commonIcons,
+  "laptop",
+  "square-terminal",
+  "file-text",
+  "arrow-up-right"
+]);
+const guideIcons = uiSymbols(icons, [...commonIcons, "code", "arrow-left", "arrow-right"]);
+const searchIcon = icon("search", 17);
+const menuIcon = icon("menu", 18);
+const closeIcon = icon("close");
+const sourceIcon = icon("code", 18);
 
 function shell(page, body) {
   const en = page.english;
@@ -189,7 +196,7 @@ function shell(page, body) {
   const toc = page.headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
   const pager = (item, previous) =>
     item
-      ? `<a class="${previous ? "pager-prev" : "pager-next"}" href="${escape(pageUrl(page.file, item.file))}">${previous ? '<span aria-hidden="true">←</span>' : ""}<strong>${escape(item.title)}</strong>${previous ? "" : '<span aria-hidden="true">→</span>'}</a>`
+      ? `<a class="${previous ? "pager-prev" : "pager-next"}" href="${escape(pageUrl(page.file, item.file))}">${previous ? icon("arrow-left") : ""}<strong>${escape(item.title)}</strong>${previous ? "" : icon("arrow-right")}</a>`
       : "<span></span>";
   const previous = flat[position - 1];
   // A user guide's "next" never points at reference material.
@@ -219,6 +226,7 @@ function shell(page, body) {
 <link rel="stylesheet" href="${asset("components.css")}">
 <script type="module" src="${asset("client.js")}"></script></head>
 <body data-page="${page.file === home ? "home" : "guide"}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${isHome ? homeIcons : guideIcons}</defs></svg>
 <a class="skip-link" href="#main-content">${t("跳到正文", "Skip to content")}</a>
 <header class="site-header">
 <a class="brand" href="${pageUrl(page.file, home)}"><img src="${asset("formicand-logo.png")}" alt="" width="30" height="30"><span>Formicand <span class="brand-label">Docs</span></span></a>

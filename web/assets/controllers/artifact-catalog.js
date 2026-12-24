@@ -67,13 +67,13 @@ function modified(file) {
 }
 
 function folderRow(folder, name, count) {
-  return `<button type="button" class="rp-folder" data-enter="${esc(folder)}">${icon("folder")}<span class="rp-attachment-name">${esc(name)}</span><span class="rp-spacer"></span><span class="rp-folder-count">${ui("{count} 项").replace("{count}", String(count))}</span>${icon("chevron-right")}</button>`;
+  return `<button type="button" class="rp-folder" data-enter="${esc(folder)}">${fileIcon(folder, { directory: true })}<span class="rp-attachment-name">${esc(name)}</span><span class="rp-spacer"></span><span class="rp-folder-count">${ui("{count} 项").replace("{count}", String(count))}</span>${icon("chevron-right")}</button>`;
 }
 
 function fileRow({ path, name, action, detail, download, active, label, at, directory }) {
   const title = action === "upload" ? name : path;
   return `<div class="rp-attachment"><button type="button" class="rp-attachment-open" data-${action}="${esc(path)}" title="${esc(title)}" ${active ? 'aria-current="true"' : ""}>
-    <span class="reader-type">${directory ? icon("folder") : fileIcon(name)}</span><span class="rp-attachment-name">${esc(label ?? name)}</span>${detail ? `<small>${esc(detail)}</small>` : ""}${at ? `<time>${esc(sessionDate(at))}</time>` : ""}
+    <span class="reader-type">${fileIcon(name, { directory })}</span><span class="rp-attachment-name">${esc(label ?? name)}</span>${detail ? `<small>${esc(detail)}</small>` : ""}${at ? `<time>${esc(sessionDate(at))}</time>` : ""}
   </button>${download ? `<a class="rp-download" href="${esc(download)}" download="${esc(name)}" aria-label="${esc(ui`下载 ${name}`)}" title="${ui("下载")}">${icon("download")}</a>` : icon("chevron-right")}</div>`;
 }
 

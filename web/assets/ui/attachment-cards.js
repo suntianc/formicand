@@ -1,21 +1,22 @@
 import { ui } from "./language.js";
+import { fileIcon } from "./file-icons.js";
 import { icon } from "./icons.js";
 import { escapeHtml as esc } from "./html.js";
 import { formatArtifactSize } from "../artifacts.js";
 
 const groups = [
-  ["md markdown", "Markdown", "md", "M↓"],
-  ["pdf", "PDF", "pdf", "PDF"],
-  ["doc docx odt rtf", "Word", "doc", "W"],
-  ["xls xlsx ods csv tsv", "Excel", "sheet", "X"],
-  ["ppt pptx", "PowerPoint", "slide", "P"],
-  ["zip tgz gz", "ZIP", "archive", "zip"],
-  ["mp3 m4a wav", "Audio", "audio", "♪"],
-  ["mov mp4 webm", "Video", "video", "▶"],
-  ["json jsonl yaml yml toml xml ipynb", "JSON", "data", "{}"],
-  ["diff patch", "Diff", "diff", "±"],
-  ["txt log tex", "Text", "text", ""],
-  ["png jpeg jpg webp gif avif heic heif", "Image", "image", ""]
+  ["md markdown", "Markdown", "md"],
+  ["pdf", "PDF", "pdf"],
+  ["doc docx odt rtf", "Word", "doc"],
+  ["xls xlsx ods csv tsv", "Excel", "sheet"],
+  ["ppt pptx", "PowerPoint", "slide"],
+  ["zip tgz gz", "ZIP", "archive"],
+  ["mp3 m4a wav", "Audio", "audio"],
+  ["mov mp4 webm", "Video", "video"],
+  ["json jsonl yaml yml toml xml ipynb", "JSON", "data"],
+  ["diff patch", "Diff", "diff"],
+  ["txt log tex", "Text", "text"],
+  ["png jpeg jpg webp gif avif heic heif", "Image", "image"]
 ];
 const labels = {
   js: "JavaScript",
@@ -39,9 +40,7 @@ const labels = {
   log: ui("日志")
 };
 const formats = new Map(
-  groups.flatMap(([extensions, label, kind, glyph]) =>
-    extensions.split(" ").map((ext) => [ext, { label, kind, glyph }])
-  )
+  groups.flatMap(([extensions, label, kind]) => extensions.split(" ").map((ext) => [ext, { label, kind }]))
 );
 export function attachmentType(file) {
   if (file.kind === "directory") return { kind: "folder", label: ui("文件夹") };
@@ -57,19 +56,11 @@ export function attachmentType(file) {
         : file.name.includes(".") && ext.length <= 10
           ? ext.toUpperCase()
           : ui("源码");
-  return { kind, label, glyph: found?.glyph ?? "</>" };
+  return { kind, label };
 }
 
 export function fileSymbol(file) {
-  const { kind, glyph } = attachmentType(file);
-  if (kind === "folder") return icon("folder", "att-folder");
-  const inside =
-    kind === "md"
-      ? '<svg viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12V2l5 6 5-6v10m6-10v10m-3.5-4 3.5 4 4-4"/></svg>'
-      : glyph
-        ? `<b>${esc(glyph)}</b>`
-        : icon(kind === "image" ? "image" : "file-text");
-  return `<span class="att-mark is-${kind}" aria-hidden="true">${inside}</span>`;
+  return fileIcon(file.name, { large: true, directory: file.kind === "directory", className: "att-mark" });
 }
 
 function nameParts(name) {

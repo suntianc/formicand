@@ -1560,6 +1560,7 @@ test("tool progress, empty completion and interruption render their actual lifec
   state.detail.runtimeEvents.push({ type: "tool_execution_end", toolCallId: "inspect", result: "" });
   render();
   assert.equal(document.querySelector(".tool-step").classList.contains("is-done"), true);
+  assert.equal(document.querySelector(".tool-step .tool-status-dot use")?.getAttribute("href"), "#i-check");
   state.detail.runtimeEvents.push({ type: "tool_execution_start", toolCallId: "second", toolName: "bash" });
   state.detail.runtime.active = false;
   state.detail.task.status = "waiting";

@@ -1,3 +1,12 @@
+.ui-icon {
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* ============================================================================
    Formicand Homepage · Real Desktop UI Variant (Band 3 Interactive Panels)
    Faithful to design/formicand.pen: 确认 · 切票, 需求进度, 运行脉冲, 观测总览

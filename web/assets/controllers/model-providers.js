@@ -380,7 +380,7 @@ export function installModelProviders({
             : ""
         }
         <div class="provider-field"><label class="provider-field-label" for="add-provider-key">API Key</label><span class="provider-input"><input id="add-provider-key" data-add="apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(preset?.apiKey || "")}" placeholder="${esc(ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-toggle-key aria-pressed="false" aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
-          ${preset?.keyUrl ? `<small><a href="${esc(preset.keyUrl)}" target="_blank" rel="noreferrer">${esc(ui`前往 ${ui(preset.name)} 获取 API Key`)} ↗</a></small>` : ""}</div>
+          ${preset?.keyUrl ? `<small><a href="${esc(preset.keyUrl)}" target="_blank" rel="noreferrer">${esc(ui`前往 ${ui(preset.name)} 获取 API Key`)} ${icon("arrow-up-right")}</a></small>` : ""}</div>
         ${
           preset
             ? `<label class="provider-field"><span class="provider-field-label">${ui("API 地址")}</span>

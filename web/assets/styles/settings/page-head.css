@@ -197,15 +197,10 @@
   box-shadow: none;
   cursor: pointer;
 }
-.general-preferences .settings-row:has(.settings-select)::after {
-  content: "";
+.general-preferences .settings-row > .ui-icon.preference-chevron {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  right: 10px;
-  border-right: 1.5px solid var(--color-text-3);
-  border-top: 1.5px solid var(--color-text-3);
-  transform: rotate(45deg);
+  right: 3px;
+  color: var(--color-text-3);
   pointer-events: none;
 }
 #settings-about {

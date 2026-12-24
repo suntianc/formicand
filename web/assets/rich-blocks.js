@@ -460,7 +460,7 @@ export function fileChip({ path, line }, { openable = false, label, link, title:
     : Number.isFinite(link?.size)
       ? formatArtifactSize(link.size)
       : /\.([a-z0-9]{1,10})$/i.exec(path)?.[1].toUpperCase() || "";
-  const content = `${folder ? icon("folder", "file-icon") : fileIcon(path)}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
+  const content = `${fileIcon(path, { directory: folder })}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
   const kind = ` data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
   if (link)
     return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${line ? ` data-file-line="${Number(line)}"` : ""}${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;

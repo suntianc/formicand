@@ -59,9 +59,9 @@
       "lightUi.stage.3": "合入",
       "lightUi.stage.4": "交付",
       "lightUi.criteriaTitle": "完成标准",
-      "lightUi.criteria.0": "✓ 10 万行导出内存峰值低于 128 MiB",
-      "lightUi.criteria.1": "✓ 取消后自动清理临时文件句柄",
-      "lightUi.criteria.2": "✓ 核验通过后发布到产出物列表",
+      "lightUi.criteria.0": "10 万行导出内存峰值低于 128 MiB",
+      "lightUi.criteria.1": "取消后自动清理临时文件句柄",
+      "lightUi.criteria.2": "核验通过后发布到产出物列表",
       "lightUi.ticketsTitle": "核查进度 · 1/3",
       "lightUi.t0": "分块流式 CSV 序列化器",
       "lightUi.t1": "进度事件与取消清理",
@@ -146,7 +146,7 @@
       "closing.ctaPrimary": "下载 macOS Beta",
       "closing.ctaSecondary": "查看完整文档",
       "closing.copy": "复制",
-      "closing.copied": "已复制 ✓",
+      "closing.copied": "已复制",
       "closing.termComment": "# 启动桌面端并连接本机后端",
       "closing.st0": "填入 API Key 并一键验通流式与工具调用",
       "closing.st1": "在侧栏添加本机仓库或新建目录",
@@ -197,9 +197,9 @@
       "lightUi.stage.3": "Merge",
       "lightUi.stage.4": "Ship",
       "lightUi.criteriaTitle": "Acceptance",
-      "lightUi.criteria.0": "✓ 100k-row export peak RSS under 128 MiB",
-      "lightUi.criteria.1": "✓ Auto-clean temp handles on cancellation",
-      "lightUi.criteria.2": "✓ Publish verified report to artifacts",
+      "lightUi.criteria.0": "100k-row export peak RSS under 128 MiB",
+      "lightUi.criteria.1": "Auto-clean temp handles on cancellation",
+      "lightUi.criteria.2": "Publish verified report to artifacts",
       "lightUi.ticketsTitle": "Checks · 1/3",
       "lightUi.t0": "Chunked CSV serializer",
       "lightUi.t1": "Progress & cancel cleanup",
@@ -290,7 +290,7 @@
       "closing.ctaPrimary": "Download macOS Beta",
       "closing.ctaSecondary": "Read documentation",
       "closing.copy": "Copy",
-      "closing.copied": "Copied ✓",
+      "closing.copied": "Copied",
       "closing.termComment": "# Launch desktop client + local backend",
       "closing.st0": "Add your API key & verify streaming + tool calls",
       "closing.st1": "Register a local repo or folder in the sidebar",
@@ -334,7 +334,7 @@
   }
 
   const RP_CHECK_SVG =
-    '<svg class="rp-check-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.5 3.6"/></svg>';
+    '<svg class="ui-icon rp-check-icon" aria-hidden="true" width="12" height="12"><use href="#i-check" /></svg>';
 
   /**
    * Exact 5-step requirement progress stepper matching requirement-stages.js + requirement-sections.js:
@@ -754,9 +754,9 @@
                 ${renderRealStepper({ lang: "zh", activeIndex: 4, allDone: true })}
                 <div class="rp-section">
                   <div class="rp-section__head"><span>完成标准</span><span class="mono" style="color:var(--ok);">3 / 3</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>10 万行导出内存峰值低于 128 MiB</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>取消后自动清理临时文件句柄</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>核验通过后发布到产出物列表</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>10 万行导出内存峰值低于 128 MiB</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>取消后自动清理临时文件句柄</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>核验通过后发布到产出物列表</span></div>
                 </div>
                 <div class="rp-section">
                   <div class="rp-section__head"><span>附件 1</span><span style="color:var(--ok);">已发布</span></div>
@@ -1106,9 +1106,9 @@
                 ${renderRealStepper({ lang: "en", activeIndex: 4, allDone: true })}
                 <div class="rp-section">
                   <div class="rp-section__head"><span>Acceptance</span><span class="mono" style="color:var(--ok);">3 / 3</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>100k-row peak RSS below 128 MiB</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>Auto-clean temp handles on cancel</span></div>
-                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">✓</span><span>Published to artifacts list</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>100k-row peak RSS below 128 MiB</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>Auto-clean temp handles on cancel</span></div>
+                  <div class="rp-check rp-check--done"><span style="color:var(--ok);">${RP_CHECK_SVG}</span><span>Published to artifacts list</span></div>
                 </div>
                 <div class="rp-section">
                   <div class="rp-section__head"><span>Artifacts 1</span><span style="color:var(--ok);">Published</span></div>
@@ -1314,10 +1314,12 @@
       try {
         await navigator.clipboard.writeText(text);
       } catch {
-        // Clipboard API may be unavailable on file://
+        // Only show the check after a successful clipboard write.
+        return;
       }
       if (labelEl) {
-        labelEl.textContent = I18N[currentLang]["closing.copied"];
+        labelEl.textContent = I18N[currentLang]["closing.copied"] + " ";
+        labelEl.insertAdjacentHTML("beforeend", RP_CHECK_SVG);
         setTimeout(() => {
           labelEl.textContent = prev;
         }, 1500);

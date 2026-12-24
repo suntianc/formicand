@@ -1,7 +1,7 @@
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
-import { parseHTML } from "linkedom";
+import { readUiIcons, uiSymbols } from "./ui-icons.mjs";
 
 /** The custom properties the rules for one selector in one of Formicand's stylesheets declare, in order. */
 async function declarations(file, selector) {
@@ -60,13 +60,9 @@ export async function windowPresets() {
 
 /** Inline just the shared glyphs used by the pairing window, including its dynamic states. */
 export async function windowPage() {
-  const [template, shell] = await Promise.all([
-    readFile("agent/window/index.html", "utf8"),
-    readFile("web/index.html", "utf8")
-  ]);
+  const [template, icons] = await Promise.all([readFile("agent/window/index.html", "utf8"), readUiIcons()]);
   const marker = "<!-- shared-icons -->";
   if (!template.includes(marker)) throw new Error(`agent/window/index.html 缺少 ${marker}`);
-  const { document } = parseHTML(shell);
   const names = [
     "copy",
     "trash",
@@ -85,17 +81,16 @@ export async function windowPage() {
     "arrow-up-right",
     "lock",
     "eye",
-    "eye-off"
+    "eye-off",
+    "timer",
+    "timer-off",
+    "smartphone",
+    "tablet"
   ];
-  const symbols = names.map((name) => {
-    const symbol = document.getElementById(`i-${name}`);
-    if (symbol?.localName !== "symbol") throw new Error(`web/index.html 缺少图标 i-${name}`);
-    return symbol.outerHTML;
-  });
   const portrait = await readFile("web/assets/brand/queen.webp", "base64");
   return template
     .replace('src="queen.webp"', `src="data:image/webp;base64,${portrait}"`)
-    .replace(marker, () => symbols.join("\n"));
+    .replace(marker, () => uiSymbols(icons, names));
 }
 
 /** Build the pairing page alongside Formicand's shared visual assets. */

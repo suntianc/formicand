@@ -202,10 +202,7 @@ test("files read as chips with their kind's mark; a long path in prose shows onl
   );
   const kinds = [...document.querySelectorAll(".file-chip")].map((chip) => chip.dataset.fileKind);
   assert.deepEqual(kinds, ["language", "language", "json", "image", "text", "table"]);
-  assert.equal(
-    document.querySelector(".file-chip use").getAttribute("href"),
-    "/assets/file-icons.svg#lang-typescript"
-  );
+  assert.equal(document.querySelector(".file-chip use").getAttribute("href"), "#i-type-typescript-small");
   const path = document.querySelectorAll(".file-chip")[5];
   assert.equal(path.querySelector(".file-chip-name").textContent, "retro-timing.tsv");
   assert.equal(path.title, "/Users/fixture/.formicand/workspace/task-1/work/retro-timing.tsv");
