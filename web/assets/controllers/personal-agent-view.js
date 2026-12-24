@@ -63,6 +63,39 @@ export function agentName(agent) {
 export function createTurns() {
   const turns = new Map();
   let lastSeq = 0;
+  const sameGroup = (a, b) => a.block === b.block && a.group === b.group;
+  const remember = (choice, pending = false) => {
+    const origin = choice && turns.get(choice.turnId);
+    if (!origin) return;
+    const choices = origin.choices ?? [];
+    const prior = choices.find((seen) => sameGroup(seen, choice));
+    if (prior && (pending || !prior.pending)) return;
+    origin.choices = pending
+      ? [...choices, { ...choice, pending: true }]
+      : [
+          ...choices.filter((seen) => !seen.pending),
+          choice,
+          ...choices.filter((seen) => seen.pending && seen !== prior)
+        ];
+  };
+  // A state event is the complete queue. Kept messages take precedence over
+  // stale queue snapshots, including during a history/stream replay.
+  const syncQueue = (queue = []) => {
+    let changed = false;
+    for (const origin of turns.values()) {
+      const choices = origin.choices ?? [];
+      const incoming = queue.filter((choice) => choice.turnId === origin.id);
+      if (!incoming.length && !choices.some((seen) => seen.pending)) continue;
+      const kept = choices.filter((seen) => !seen.pending);
+      const pending = incoming
+        .filter((choice) => !kept.some((seen) => sameGroup(seen, choice)))
+        .map((choice) => ({ ...choice, pending: true }));
+      if (JSON.stringify(choices.filter((seen) => seen.pending)) === JSON.stringify(pending)) continue;
+      origin.choices = kept.length || pending.length ? [...kept, ...pending] : undefined;
+      changed = true;
+    }
+    return changed;
+  };
   const turn = (id) => {
     let found = turns.get(id);
     if (!found) {
@@ -92,9 +125,11 @@ export function createTurns() {
         if (event.seq <= lastSeq) return false;
         lastSeq = event.seq;
       }
-      if (event.type === "state" || typeof event.id !== "string") return false;
+      if (event.type === "state") return syncQueue(event.pendingChoices);
+      if (typeof event.id !== "string") return false;
       const current = turn(event.id);
-      if (event.type === "message")
+      if (event.type === "message") {
+        remember(event.source?.choice);
         current.message = {
           text: event.text,
           files: event.files ?? [],
@@ -103,7 +138,7 @@ export function createTurns() {
           at: event.at,
           pending: false
         };
-      else if (event.type === "activity") {
+      } else if (event.type === "activity") {
         // A stream replayed after its turn was kept can still send the pieces it had.
         if (current.settled) return false;
         const record = { ...event.record, runId: current.id };
@@ -140,9 +175,11 @@ export function createTurns() {
       }
     },
     /** A message sent from here, shown until the Agent starts its turn. */
-    sent(id, text, files = []) {
+    sent(id, text, files = [], choice) {
       const current = turn(id);
       current.message ??= { text, files, via: "client", at: new Date().toISOString(), pending: true };
+      if (current.message.pending) remember(choice, true);
+      return current.message.pending;
     },
     clear() {
       turns.clear();
@@ -184,15 +221,14 @@ export function turnFailure(reason, events = []) {
 
 /** The key a turn's steps go by, which the open state of its rows hangs on. */
 const turnKey = (id) => `pa:${id}`;
-const settledReply = (turn) =>
-  projectLiveActivity(turn.events, { active: false }).turns.at(-1)?.answer?.trim() ?? "";
+const lastStep = (turn) => projectLiveActivity(turn.events, { active: false }).turns.at(-1);
 
 /**
  * A turn drawn as Formicand draws a round: the owner's message, the steps
  * folded into rows of what was done (open to read each one), Formicand's
  * thinking mark while it works, and the reply with its copy action.
  */
-function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, jobsOf }) {
+export function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, jobsOf }) {
   let detail = null;
   // A reply's view (```ui) draws only in the personal Agent's conversation.
   const markdown = (source, options = {}) =>
@@ -219,6 +255,15 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, 
     const parts = [];
     const message = turn.message;
     const key = turnKey(turn.id);
+    // Tool calls can separate several answers in a single turn. Keep the
+    // originating message on each answer, even inside a reopened history fold.
+    const answerAttributes = (messageKey, body) => {
+      if (!body.includes("data-genui=")) return "";
+      return (
+        ` data-genui-turn="${esc(turn.id)}" data-genui-message="${esc(messageKey ?? "")}"` +
+        (turn.choices ? ` data-genui-choices="${esc(JSON.stringify(turn.choices))}"` : "")
+      );
+    };
     // The program's own notes to the brain: an answer to a proposal, whose card already
     // showed it, and a report on jobs, which the reply tells the owner about.
     if (message && message.via !== "confirmation" && message.from !== "node") {
@@ -240,7 +285,8 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, 
       ]
     };
     const interrupted = turn.stopped || turn.errors.length > 0;
-    const finalText = turn.settled ? settledReply(turn) : "";
+    const last = turn.settled ? lastStep(turn) : undefined;
+    const finalText = last?.answer?.trim() ?? "";
     const hasFinal = Boolean(finalText) && !interrupted;
     const jobs = jobsOf(turn);
     const { markup: workflow } = renderLiveActivity(
@@ -252,7 +298,8 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, 
       key,
       turn.errors.length > 0,
       true,
-      turn.stopped ? {} : undefined
+      turn.stopped ? {} : undefined,
+      { answerAttributes }
     );
     if (active)
       parts.push(
@@ -260,11 +307,12 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, 
       );
     else {
       parts.push(workflow);
-      if (hasFinal)
+      if (hasFinal) {
+        const body = markdown(finalText);
         parts.push(
-          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${jobs}${replyActions(turn, latest, key)}</div></article>`
+          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}"${answerAttributes(last.answerMessageKey, body)} data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${body}</div>${jobs}${replyActions(turn, latest, key)}</div></article>`
         );
-      else if (jobs)
+      } else if (jobs)
         parts.push(
           `<article class="chat-message main" data-view-key="${esc(`${key}:jobs`)}"><div class="message-copy">${jobs}</div></article>`
         );
@@ -593,8 +641,8 @@ export function createPersonalAgentView({
       const latest = turn.id === last;
       if (turn.settled) {
         let cached = settledMarkup.get(turn.id);
-        if (cached?.latest !== latest) {
-          cached = { latest, markup: turnMarkup(turn, latest) };
+        if (cached?.latest !== latest || cached.choices !== turn.choices) {
+          cached = { latest, choices: turn.choices, markup: turnMarkup(turn, latest) };
           settledMarkup.set(turn.id, cached);
         }
         parts.push(cached.markup);
@@ -655,7 +703,7 @@ export function createPersonalAgentView({
     // The reply as it was written, Markdown and all, as Formicand copies its own.
     const id = button.closest(".chat-message.main")?.dataset.viewKey?.split(":")[1];
     const turn = id && turns.turns.get(id);
-    const text = turn ? settledReply(turn) : "";
+    const text = turn ? (lastStep(turn)?.answer?.trim() ?? "") : "";
     await copyFromButton(button, text);
   });
   list.addEventListener("click", (event) => {
@@ -802,18 +850,18 @@ export function createPersonalAgentView({
   }
 
   /** Send a message, and the files kept for it, to the brain; false when it was refused, after saying why. */
-  async function post(text, files = []) {
+  async function post(text, files = [], choice) {
     const target = pairing;
     try {
       const { id } = await client.request("/brain/messages", {
         method: "POST",
-        body: files.length ? { text, files: files.map((file) => file.path) } : { text }
+        body: files.length ? { text, files: files.map((file) => file.path) } : { text, choice }
       });
       if (target !== pairing) return false;
-      turns.sent(id, text, files);
+      const pending = turns.sent(id, text, files, choice);
       schedulePaint();
       list.scrollTop = list.scrollHeight;
-      return true;
+      return choice && pending ? "queued" : true;
     } catch (error) {
       if (target === pairing) showToast(error.message);
       return false;
@@ -823,13 +871,14 @@ export function createPersonalAgentView({
   // A button in a reply's view sends its choice as the owner's next message.
   list.addEventListener("genui-send", (event) => {
     const text = String(event.detail.text).trim();
-    if (!text || offline || mismatch || brain?.state === "unconfigured") return;
-    event.detail.result = post(text);
+    if (!event.detail.choice || !text || offline || mismatch || brain?.state === "unconfigured") return;
+    event.detail.result = post(text, [], event.detail.choice);
   });
 
   function event(value) {
     if (value.type === "state") {
       brain = value;
+      if (turns.apply(value)) schedulePaint();
       paintBanner();
       paintComposer();
       renderSidebar();

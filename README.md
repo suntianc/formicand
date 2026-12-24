@@ -114,6 +114,8 @@ Open **Files** at the top of a conversation to find attachments, deliverables, p
 
 Queen is your personal assistant. Run it on a computer you leave on. Connect from another computer to continue the same conversation with the same memory, models and tools. For example, ask Queen to plot latency from a log, then drag the slider to compare alert thresholds.
 
+Sliders, charts and drawings can update each other within a reply. Try the controls as they appear. Send buttons become available when the block is complete. While Queen is busy, the buttons show your choice as queued. Once Queen starts the message, your choice stays visible when you reopen the conversation. If Queen shuts down before starting it, you can choose again after reconnecting. Custom JSX demonstrations run in a local sandbox and keep their results on the current page.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en.png">

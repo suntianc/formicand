@@ -419,6 +419,17 @@ formicand-thinking.thinking-spinner {
 }
 
 /* Interactive reply views (genui.css). */
+.genui-block.is-streaming .gu-root {
+  animation: none;
+}
+.genui-block [data-gu-motion="spin"] {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ui-spin calc(var(--motion-spin) * 5) linear infinite;
+}
+.genui-block [data-gu-motion="pulse"] {
+  animation: genui-breathe var(--motion-sweep) ease-in-out infinite;
+}
 @keyframes genui-arrive {
   from {
     opacity: 0;

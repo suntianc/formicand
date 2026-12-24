@@ -30,6 +30,7 @@ const storage = {
 /** A reply view: a slider driving a number and a chart, a part the client does not know, and a choice to send. */
 const VIEW = {
   state: { rate: 3 },
+  share: ["rate"],
   computed: { doubled: "rate * 2" },
   body: [
     { type: "slider", bind: "rate", label: "利率", min: 1, max: 10, step: 1 },
@@ -76,6 +77,21 @@ const VIEW = {
     }
   ]
 };
+
+const LINKED = {
+  state: { rate: 3 },
+  share: ["rate"],
+  body: [
+    {
+      type: "drawing",
+      label: "利率图",
+      viewBox: [0, 0, 200, 32],
+      shapes: [{ type: "rect", x: 0, y: 4, width: "{{rate*20}}", height: 24, fill: "warn" }]
+    }
+  ]
+};
+
+const COUNTER = "const [n,set] = useState(0); return <button onClick={() => set(n+1)}>本地试算 {n}</button>";
 
 function startService(env) {
   const child = spawn(process.execPath, [cli, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -210,6 +226,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   };
   const firstAnswer = Promise.withResolvers();
   const continueVisits = Promise.withResolvers();
+  const finishCalculation = Promise.withResolvers();
   const model = await modelProtocolFixture(
     "openai-completions",
     async (body) => {
@@ -224,22 +241,29 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       }
       if (last.role === "tool" && JSON.stringify(last.content).includes("queen-source-42"))
         return { text: "已读取设备文件" };
-      if (last.role === "tool")
+      const chartGuide =
+        last.role === "tool" && JSON.stringify(last.content).includes("standard Vega-Lite spec");
+      if (last.role === "tool" && !chartGuide)
         return {
           text: /Fetched source evidence/.test(JSON.stringify(last.content)) ? "资料读完了" : "目录看完了"
         };
       const text =
         typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
       if (text.includes("在吗")) await firstAnswer.promise;
+      if (text.includes("先核算成本")) {
+        await finishCalculation.promise;
+        return { text: "成本已核算。" };
+      }
       if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
-      // The view's block arrives in two pieces, and the reply goes on writing for a while after it.
-      if (/画个图/.test(text)) {
+      if (/画个图/.test(text)) return { name: "ui_reference", arguments: { topic: "charts" } };
+      // Only a fragment of the chart follows the first three usable parts.
+      if (chartGuide) {
         const source = JSON.stringify(VIEW, null, 2);
-        const half = source.length >> 1;
+        const half = source.indexOf('"mark"');
         return {
           parts: [
             `拖一拖看：\n\n\`\`\`ui\n${source.slice(0, half)}`,
-            `${source.slice(half)}\n\`\`\`\n\n`,
+            `${source.slice(half)}\n\`\`\`\n\n联动：\n\n\`\`\`ui\n${JSON.stringify(LINKED)}\n\`\`\`\n\n\`\`\`queen-jsx\n${COUNTER}\n\`\`\`\n\n`,
             "图在上面。"
           ],
           gap: 3000
@@ -488,9 +512,15 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // A reply's view: the slider drives the number and the chart, an unknown part stays a note.
     await input.fill("画个图");
     await input.press("Enter");
-    const view = conversation.locator(".genui-block .gu-root");
-    // It is drawn as soon as its block closes, while the reply is still being written.
-    await expect(conversation.locator('[data-answer-kind="pending"] .genui-block .gu-root')).toBeVisible({
+    const view = conversation
+      .locator(".genui-block .gu-root")
+      .filter({ has: page.getByLabel("利率", { exact: true }) });
+    const linked = conversation.locator(".gu-drawing rect");
+    const sandbox = conversation.locator('[data-genui-kind="sandbox"]');
+    // Operate the slider before the chart is even complete.
+    await expect(
+      conversation.locator('[data-answer-kind="pending"] [data-genui-kind="draft"] .gu-root')
+    ).toBeVisible({
       timeout: 30_000
     });
     const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
@@ -508,6 +538,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(view.getByLabel("利率")).toHaveValue("4");
     await expect(metric).toHaveText("8%");
     await expect(original).toHaveText("4 档");
+    await expect(linked).toHaveAttribute("width", "80");
+    // The sandbox only boots when its part of the answer scrolls into view.
+    await sandbox.scrollIntoViewIfNeeded();
+    await expect(sandbox.getByRole("button", { name: "本地试算 0" })).toBeVisible();
+    await sandbox.getByRole("button", { name: "本地试算 0" }).click();
+    await expect(conversation.getByRole("button", { name: "本地试算 1" })).toBeVisible();
     // The view spans the reply's column, as its tables and text do.
     const widths = await view.evaluate((el) => {
       const body = el.closest(".markdown-body");
@@ -539,16 +575,27 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(tip).toContainText("合计");
     await expect(tip).not.toContainText("_start");
     await page.mouse.move(0, 0);
-    // A theme change draws the view again with what the reader set.
-    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
-    await expect(view.getByLabel("利率")).toHaveValue("5");
-    await expect(metric).toHaveText("10%");
-    await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-    // The choice goes back as the owner's message and the buttons fold into what was chosen.
+    // Hold the next turn open so a choice must pass through the real queue.
+    await input.fill("先核算成本");
+    await input.press("Enter");
+    await expect(thinking).toBeVisible();
+    // Send before any theme redraw: the live controls have moved from the streaming
+    // reply to the final one, and must send through the current conversation.
+    const choiceMessages = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/brain/messages"))
+        choiceMessages.push(request.postDataJSON());
+    });
     await view.getByRole("button", { name: "就 5%" }).click();
-    await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
+    await expect(view.locator(".gu-sent")).toHaveText("排队中：就 5%");
     await expect(view.getByRole("button", { name: "再想想" })).toHaveCount(0);
     await expect(conversation.locator(".chat-message.user").last()).toHaveText("我选了 5%");
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.locator(".pa-heading").click();
+    await expect(view.locator(".gu-sent")).toHaveText("排队中：就 5%");
+    await expect(view.getByLabel("利率")).toHaveValue("5");
+    finishCalculation.resolve();
     await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
       "好，就按这个。",
       {
@@ -557,6 +604,26 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     );
     await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
     expect(blocked).toEqual([]);
+    expect(choiceMessages.map((entry) => entry.text)).toEqual(["我选了 5%"]);
+
+    // The chosen state follows the message through redraws and a fresh history load.
+    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+    await expect(view.getByLabel("利率")).toHaveValue("5");
+    await expect(metric).toHaveText("10%");
+    await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
+    await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.locator(".pa-heading").click();
+    await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
+    await expect(view.getByRole("button", { name: "再想想" })).toHaveCount(0);
+    await expect(view.getByLabel("利率")).toHaveValue("5");
+    await expect(metric).toHaveText("10%");
+    await expect(conversation.locator(".chat-message.user").last()).toHaveText("我选了 5%");
+    await expect(linked).toHaveAttribute("width", "100");
+    await sandbox.scrollIntoViewIfNeeded();
+    await expect(conversation.getByRole("button", { name: "本地试算 0" })).toBeVisible();
+    expect(choiceMessages).toHaveLength(1);
 
     // A proposal is shown by the program and approved with its secret.
     await control(home, "/proposals", "POST", {
@@ -583,7 +650,14 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       }
     );
     // The program's note to the brain is not shown as the owner's words.
-    await expect(conversation.locator(".chat-message.user")).toHaveCount(5);
+    await expect(conversation.locator(".chat-message.user")).toHaveText([
+      "在吗",
+      /看看目录/,
+      "查一下资料",
+      "画个图",
+      "先核算成本",
+      "我选了 5%"
+    ]);
 
     // A Queen's @ completion reads only the Agent's working folder. This runs over the device link.
     await writeFile(join(home, "brain", "work", "report.md"), "queen-source-42");
@@ -1121,6 +1195,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   } finally {
     firstAnswer.resolve();
     continueVisits.resolve();
+    finishCalculation.resolve();
     host.close();
     bridge.close();
     await dashboard.stop();

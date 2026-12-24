@@ -327,7 +327,7 @@ html[data-theme="light"] {
 }
 
 /* Slider: the reasoning slider's rail, a filled pill with a white knob. */
-.gu-slider input {
+:is(.gu-slider, .gu-sandbox) input[type="range"] {
   --ratio: 0;
   display: block;
   width: 100%;
@@ -339,7 +339,7 @@ html[data-theme="light"] {
   appearance: none;
   cursor: pointer;
 }
-.gu-slider input::-webkit-slider-runnable-track {
+:is(.gu-slider, .gu-sandbox) input[type="range"]::-webkit-slider-runnable-track {
   height: 24px;
   border-radius: 12px;
   background:
@@ -347,7 +347,7 @@ html[data-theme="light"] {
       calc(12px + (100% - 24px) * var(--ratio)) 100% no-repeat,
     var(--genui-rail);
 }
-.gu-slider input::-webkit-slider-thumb {
+:is(.gu-slider, .gu-sandbox) input[type="range"]::-webkit-slider-thumb {
   width: 24px;
   height: 24px;
   border: 0;
@@ -358,10 +358,10 @@ html[data-theme="light"] {
     radial-gradient(circle, var(--color-hot) 0 11.5px, transparent 12px);
   appearance: none;
 }
-.gu-slider input:focus {
+:is(.gu-slider, .gu-sandbox) input[type="range"]:focus {
   outline: none;
 }
-.gu-slider input:focus-visible {
+:is(.gu-slider, .gu-sandbox) input[type="range"]:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -1725,9 +1725,83 @@ html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td.num {
   text-align: right;
 }
 
+/* Local simulations and drawings share the reply's palette and controls. */
+.gu-sandbox {
+  contain: paint;
+  max-height: min(70vh, 720px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.gu-sandbox :where(section, div) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.gu-sandbox :where(p, h3, h4, ul, ol) {
+  margin: 0;
+}
+.gu-sandbox :where(output, strong) {
+  font-variant-numeric: tabular-nums;
+}
+.gu-sandbox label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gu-sandbox input {
+  accent-color: var(--color-hot);
+}
+.gu-sandbox input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+.gu-sandbox button {
+  justify-self: start;
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--genui-inset);
+  padding: 7px 14px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+.gu-sandbox button:not(:disabled):hover {
+  background: var(--genui-rail);
+}
+.gu-sandbox button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gu-drawing > svg,
+.gu-sandbox svg {
+  display: block;
+  width: 100%;
+  max-height: 440px;
+  overflow: hidden;
+  font: inherit;
+}
+.gu-drawing [role="slider"] {
+  touch-action: none;
+  cursor: grab;
+}
+.gu-drawing [role="slider"]:active {
+  cursor: grabbing;
+}
+.genui-block svg [role="button"] {
+  cursor: pointer;
+}
+.genui-block svg [tabindex]:focus-visible,
+.gu-chart.gu-selectable:focus-visible {
+  outline: 2px solid var(--color-hot);
+  outline-offset: 3px;
+}
 /* Charts: the old frame fades out over the new one on discrete changes. */
 .gu-chart {
   position: relative;
+}
+.gu-chart.gu-selectable .role-mark > * {
+  cursor: pointer;
 }
 .gu-chart-host {
   width: 100%;

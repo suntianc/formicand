@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
+import { createConversationActivityView } from "../web/assets/controllers/conversation-activity-view.js";
 import { renderMarkdown } from "../web/assets/markdown.js";
 import {
   chartConfig,
@@ -10,6 +11,8 @@ import {
   isNumericCell,
   loadsUrl,
   parseUiSource,
+  previewUiSource,
+  submittedValues,
   renameIdentifiers,
   renameInSpec
 } from "../web/assets/genui/spec.js";
@@ -55,7 +58,86 @@ test("a ```ui block still being written shows the skeleton, not half a JSON", ()
   const figure = view.querySelector("figure.genui-block.is-streaming");
   assert.ok(figure.querySelector(".gu-skeleton"));
   assert.doesNotMatch(figure.textContent, /state/);
-  assert.equal(figure.hasAttribute("data-genui"), false, "nothing to draw until the fence closes");
+  assert.equal(figure.hasAttribute("data-genui"), false, "no complete part yet");
+});
+
+test("only explicit, closed Queen JSX fences run as local views", () => {
+  const source = "```queen-jsx\nreturn <button>1</button>";
+  const complete = source + "\n```";
+  for (const markdown of [
+    source,
+    complete.replace("queen-jsx", "jsx"),
+    complete.replace("queen-jsx", "html")
+  ])
+    assert.ok(!dom(renderMarkdown(markdown, { genui: true })).querySelector("[data-genui]"));
+  assert.ok(!dom(renderMarkdown(complete)).querySelector("[data-genui]"));
+  const view = dom(renderMarkdown(complete, { genui: true }));
+  assert.ok(view.querySelector('[data-genui-kind="sandbox"]'));
+  assert.equal(view.querySelector("button"), null);
+  const incomplete = dom(
+    renderMarkdown('```ui\n{"body":[{"type":"button","send":"wait"}]}', { genui: true })
+  );
+  assert.ok(incomplete.querySelector('[data-genui-kind="draft"]'));
+});
+
+test("examples in Queen's thinking stay code, including a complete local program and an action", () => {
+  const view = createConversationActivityView({
+    markdown: (text, options) => renderMarkdown(text, { genui: true, ...options }),
+    activityContext: () => ({ detail: { events: [] } }),
+    answerHeading: "Queen",
+    isHistoryOpen: () => true,
+    isActivityOpen: () => true
+  });
+  const examples =
+    "方案\n\n```queen-jsx\nreturn <button>1</button>\n```\n\n" +
+    reply('{"body":[{"type":"button","label":"发送","send":"go"}]}');
+  const update = (type, delta) => ({
+    type: "message_update",
+    assistantMessageEvent: { type, contentIndex: 0, delta }
+  });
+  const { markup } = view.renderLiveActivity(
+    [
+      { type: "turn_start" },
+      { type: "message_start", message: { role: "assistant", content: [] } },
+      update("thinking_start"),
+      update("thinking_delta", examples)
+    ],
+    true
+  );
+  const thinking = dom(markup).querySelector(".reasoning-copy");
+  assert.equal(thinking.querySelectorAll("[data-genui]").length, 0);
+  assert.equal(thinking.querySelectorAll("pre code").length, 2);
+});
+
+test("streaming previews end at a complete part even inside a layout", () => {
+  const item = { type: "text", text: 'braces }] " and \\ {{x}}' };
+  const start = '{"state":{"x":3},"body":[{"type":"card","children":[';
+  const previous = start + JSON.stringify(item);
+  assert.equal(previewUiSource(start + '{"type":"tex'), undefined);
+  assert.equal(previewUiSource('{"state":{"body":[{"type":"text"}]}}'), undefined);
+  for (const tail of [
+    "",
+    ",",
+    ',{"type":"text","text":"ab',
+    ",broken}",
+    ',{"type":nop},{"type":"text"}',
+    ',{"type":"chart","spec":{"data":{}}'
+  ]) {
+    assert.deepEqual(JSON.parse(previewUiSource(previous + tail)), {
+      state: { x: 3 },
+      body: [{ type: "card", children: [item] }]
+    });
+  }
+});
+
+test("only state explicitly sent as text is eligible for choice recovery", () => {
+  const state = { label: "B", days: [1, 2], enabled: false, draft: "private", notes: "x".repeat(5000) };
+  const saved = submittedValues(
+    "{{ label }} {{days}} {{enabled}} {{length(draft)}} {{notes}}",
+    state,
+    (k) => state[k]
+  );
+  assert.deepEqual(saved, { label: "B", days: [1, 2], enabled: false });
 });
 
 test("the same block keeps its key across repaints and a changed one does not", () => {

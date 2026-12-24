@@ -32,6 +32,7 @@ import { registerAttachmentTool } from "./attachments.js";
 import { JOB_TOOLS, registerNodeTools } from "./node-tools.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
+import { registerUiReference } from "./ui-reference.js";
 
 /** Pi's own tools the brain works with; on Windows the shell is PowerShell where bash is missing. */
 const BRAIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find"];
@@ -46,6 +47,7 @@ const OWN_TOOLS = [
   "visit",
   "memory",
   "load_skill",
+  "ui_reference",
   "read_attachment",
   "install_skill",
   "remove_skill",
@@ -115,6 +117,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
   registerFileSearch(pi, work);
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
+  registerUiReference(pi);
   registerSetupTools(pi, home, work);
   registerNodeTools(pi, home);
   registerComputer(pi, home, work);
@@ -175,7 +178,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
     ];
     return { systemPrompt: sections.join("\n\n") };
   });
-  registerToolResultTrim(pi, { refetchable: ["read_attachment"] });
+  registerToolResultTrim(pi, { refetchable: ["read_attachment", "ui_reference"] });
   registerContextWindows(pi, {
     summaryInstructions: summaryInstructions("every message it received, verbatim and with its source"),
     handoff: async ({ ctx, ...rest }) => {

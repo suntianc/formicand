@@ -25,6 +25,61 @@ export function parseUiSource(source) {
 
 const CLOSERS = { "{": "}", "[": "]" };
 
+/**
+ * The prefix of a streaming block ending at a complete body/children item.
+ * Only close its surrounding containers. A partial string, chart datum or
+ * button is never made into a part by guessing what the model will write.
+ */
+export function previewUiSource(source) {
+  const stack = [];
+  const ends = [];
+  let key;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '"') {
+      const start = ++i;
+      for (; i < source.length && source[i] !== '"'; i++) if (source[i] === "\\") i++;
+      key = source.slice(start, i);
+    } else if (ch === "{" || ch === "[") {
+      const parent = stack.at(-1);
+      const list = ch === "[" && ((parent?.root && key === "body") || (parent?.part && key === "children"));
+      stack.push({
+        close: CLOSERS[ch],
+        root: stack.length === 0 && ch === "{",
+        list,
+        part: parent?.list && ch === "{"
+      });
+      key = undefined;
+    } else if (ch === "}" || ch === "]") {
+      const frame = stack.pop();
+      if (frame?.close !== ch) break;
+      if (frame.part) ends.push({ end: i + 1, depth: stack.length / 2 });
+      key = undefined;
+    }
+  }
+  // Each nested children list has one surrounding part, just as the body
+  // has the root object. Usually one parse suffices. If the tail is broken,
+  // find the last valid prefix without parsing every sibling again.
+  let low = 0;
+  let high = ends.length - 1;
+  let preview;
+  let index = high;
+  while (low <= high) {
+    const { end, depth } = ends[index];
+    const candidate = source.slice(0, end) + "]}".repeat(depth);
+    try {
+      JSON.parse(candidate);
+      preview = candidate;
+      low = index + 1;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      high = index - 1;
+    }
+    index = Math.floor((low + high) / 2);
+  }
+  return preview;
+}
+
 /** Drop closing brackets that close nothing open, commas before a closer, and close what is left open. */
 export function balanceBrackets(source) {
   const open = [];
@@ -53,6 +108,35 @@ export function balanceBrackets(source) {
 }
 
 export const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function sliderRatio(value, min, max) {
+  const start = Number(min || 0);
+  const span = Number(max === "" ? 100 : max) - start;
+  return String(span > 0 ? Math.max(0, Math.min(1, (Number(value) - start) / span)) : 0);
+}
+
+// Save only direct substitutions in the outgoing message. In particular, a
+// private draft in another field must never hitch a ride on a button click.
+export function submittedValues(send, state, read) {
+  const values = {};
+  const scalar = (value) =>
+    Number.isFinite(value) ||
+    typeof value === "boolean" ||
+    (typeof value === "string" && value.length <= 2048);
+  for (const [, name] of String(send).matchAll(/\{\{\s*([A-Za-z_]\w{0,127})\s*\}\}/g)) {
+    if (!Object.hasOwn(state, name) || Object.hasOwn(Object.prototype, name) || name === "prototype")
+      continue;
+    const value = read(name);
+    if (scalar(value) || (Array.isArray(value) && value.length <= 128 && value.every(scalar))) {
+      values[name] = value;
+      if (new TextEncoder().encode(JSON.stringify(values)).length > 8192) {
+        delete values[name];
+        break;
+      }
+    }
+  }
+  return values;
+}
 // Names expressions themselves use; a variable can never take them.
 export const FORBIDDEN = new Set(["datum", "event", "item", "parent"]);
 // Names Vega keeps for its own signals. A variable may use them: it is renamed

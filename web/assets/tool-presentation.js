@@ -50,7 +50,8 @@ const titles = {
   web_fetch: ui("读取网页"),
   fetch: ui("读取网页"),
   publish_artifact: ui("发布产出物"),
-  load_skill: ui("读取操作指南")
+  load_skill: ui("读取操作指南"),
+  ui_reference: ui("查阅交互组件")
 };
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
-import { parseMessageText } from "./brain/incoming.js";
+import { parseChoice, parseMessageText } from "./brain/incoming.js";
 import { brainPaths } from "./brain/launch.js";
 import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
@@ -474,7 +474,14 @@ export async function startAgentService(options: {
       const body = await readBody(request);
       const files = await attachedFiles(options.home, body.files);
       const text = parseMessageText(body.text, { withFiles: files.length > 0 });
-      json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }, files));
+      if (body.choice !== undefined && (!device || files.length))
+        throw new RequestInputError("选择记录须由配对客户端随文字消息提交");
+      const choice = body.choice === undefined ? undefined : parseChoice(body.choice);
+      json(
+        response,
+        200,
+        brain.send(text, { from: "owner", via: device ? "client" : "terminal", choice }, files)
+      );
     } else if (request.method === "POST" && request.url === "/brain/retry") {
       const body = await readBody(request);
       if (typeof body.id !== "string") throw new RequestInputError("须给出要重试的一轮的 id");

@@ -16,6 +16,37 @@ const job = (state, steps, more = {}) => ({
 });
 const at = (minutes, what, text) => ({ at: ago(minutes), what, text });
 
+test("state replay restores a queued choice before its message is kept, then deduplicates it", () => {
+  const turns = createTurns();
+  const choice = {
+    turnId: "origin",
+    block: "abc.0",
+    path: "body[0]",
+    group: "body[0]",
+    caption: "A",
+    values: { plan: "A" }
+  };
+  turns.apply({ type: "message", id: "origin", text: "选择", seq: 1 });
+  assert.equal(turns.apply({ type: "state", pendingChoices: [choice] }), true);
+  assert.deepEqual(turns.turns.get("origin").choices, [{ ...choice, pending: true }]);
+  assert.equal(turns.apply({ type: "state", pendingChoices: [choice] }), false);
+  assert.equal(turns.apply({ type: "state", queued: 0 }), true);
+  assert.equal(turns.turns.get("origin").choices, undefined);
+  turns.sent("chosen", "A", [], choice);
+  assert.deepEqual(turns.turns.get("origin").choices, [{ ...choice, pending: true }]);
+  turns.apply({
+    type: "message",
+    id: "chosen",
+    text: "A",
+    source: { from: "owner", via: "client", choice },
+    seq: 2
+  });
+  assert.deepEqual(turns.turns.get("origin").choices, [choice]);
+  assert.equal(turns.apply({ type: "state", pendingChoices: [choice] }), false);
+  assert.equal(turns.apply({ type: "state", queued: 0 }), false);
+  assert.deepEqual(turns.turns.get("origin").choices, [choice]);
+});
+
 test("a job's time runs from when it was last taken up, and one never taken up has none", () => {
   const since = ago(62);
   assert.equal(jobDuration(job("working", [], { since }), NOW), "1 小时 2 分钟");
