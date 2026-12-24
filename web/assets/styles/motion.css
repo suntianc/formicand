@@ -71,7 +71,7 @@
   }
   html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar > * {
     flex-shrink: 0;
-    min-width: calc(var(--sidebar-width, 248px) - 24px);
+    min-width: calc(var(--sidebar-open-width, 248px) - 24px);
   }
   html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar {
     animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;

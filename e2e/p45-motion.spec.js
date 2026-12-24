@@ -206,6 +206,62 @@ for (const source of ["system", "setting"])
     }
   });
 
+test("a folding project keeps its rows in view until they fade, and opening one from search shows them at once", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { projectId } = dashboard;
+    await createTask(page, dashboard, { taskId: "fold-a", goal: "第一个会话", projectId });
+    await createTask(page, dashboard, { taskId: "fold-b", goal: "第二个会话", projectId });
+    await page.goto(dashboard.base);
+    const project = page.locator(`[data-project="${projectId}"]`);
+    const rows = project.locator(".conversation-row");
+    await expect(rows).toHaveCount(2);
+
+    // The folded project is only as tall as its heading, so its rows leave from
+    // outside it. Hold the first frame and hit-test them: a clipped row is not there.
+    const drawn = await project.evaluate((node) => {
+      node.querySelector("[data-project-id]").click();
+      const list = node.querySelector(".conversation-list");
+      const motions = node.getAnimations({ subtree: true });
+      for (const motion of motions) motion.pause();
+      list.inert = false;
+      const seen = [...list.querySelectorAll(".conversation-row")].map((row) => {
+        const { x, y, width, height } = row.getBoundingClientRect();
+        return row.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+      list.inert = true;
+      for (const motion of motions) motion.play();
+      return seen;
+    });
+    expect(drawn).toEqual([true, true]);
+    await expect(rows).toHaveCount(0);
+
+    // Its rows were there all along, so they do not grow in like new sessions.
+    await page.keyboard.press("ControlOrMeta+p");
+    const found = page.locator('.search-result[data-task="fold-a"]');
+    await expect(found).toBeVisible();
+    const heights = await found.evaluate(async (result) => {
+      result.click();
+      const seen = new Set();
+      for (let frame = 0; frame < 30; frame += 1) {
+        await new Promise(requestAnimationFrame);
+        const row = document
+          .querySelector('.conversation-item[data-task="fold-a"]')
+          ?.closest(".conversation-row");
+        if (row) seen.add(Math.round(row.getBoundingClientRect().height));
+      }
+      return [...seen];
+    });
+    expect(heights).toHaveLength(1);
+    expect(heights[0]).toBeGreaterThan(20);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("the side panel opens in one motion and does not replay its entrance", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {

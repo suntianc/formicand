@@ -374,4 +374,14 @@ test("projects show latest 5 unpinned conversations, paginate by 5, hide arrows 
   f.$('[data-project-more="a"]').click();
   assert.equal(visibleIds().length, 12);
   assert.equal(f.$('[data-project-more="a"]'), null);
+
+  // Collapsing omits hidden conversation rows while keeping the list container, then restores them on expand.
+  f.$('[data-project-id="a"]').click();
+  assert.match(f.$('[data-project="a"]').getAttribute("class"), /collapsed/);
+  assert.ok(f.$('[data-project="a"] .conversation-list'));
+  assert.equal(f.$('[data-project="a"] .conversation-row'), null);
+  assert.equal(f.$("#pinned-section .conversation-row"), null);
+
+  f.$('[data-project-id="a"]').click();
+  assert.equal(visibleIds().length, 12);
 });

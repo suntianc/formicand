@@ -1,5 +1,14 @@
 /* P4.5 entry shell: one 44 px title row across the window, then the sidebar
    and one main panel per entry starting right below it. */
+
+/* Owned by the elements that size to the sidebar; inherited, dragging the
+   divider would restyle every row inside the sidebar and conversation. */
+@property --sidebar-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 248px;
+}
+
 html[data-theme] .app-layout {
   /* Between two cards that read as one pair, narrower than the window edges. */
   --panel-gap: 6px;

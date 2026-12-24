@@ -180,6 +180,7 @@ export function createProjectController({
     );
 
   const foldAnimations = new Map();
+  const closingFolds = new Set();
   let switchingCatalog = false;
   const directoryMotions = createMotionGroup();
 
@@ -206,10 +207,15 @@ export function createProjectController({
 
   /** Lay out the destination once. Let rows fade past the heading without stretching the text. */
   function playFold({ key, fromHeight, start, following, collapsed, findTarget, folder }) {
-    if (reducedMotion() || iconRail.matches) return;
+    if (reducedMotion() || iconRail.matches) {
+      if (closingFolds.delete(key)) render({ skipRowAnimation: true });
+      return;
+    }
     const target = findTarget?.();
-    if (!target) return;
-    if (collapsed ? !fromHeight : !target.offsetHeight) return;
+    if (!target || (collapsed ? !fromHeight : !target.offsetHeight)) {
+      if (closingFolds.delete(key)) render({ skipRowAnimation: true });
+      return;
+    }
     if (collapsed) {
       // Keep the outgoing rows visible without reserving space for them.
       target.style.display = "flex";
@@ -241,6 +247,7 @@ export function createProjectController({
       target.style.removeProperty("display");
       target.style.removeProperty("margin-bottom");
       target.inert = false;
+      if (closingFolds.delete(key)) render({ skipRowAnimation: true });
     };
     list.finished.then(clear, clear);
   }
@@ -248,13 +255,14 @@ export function createProjectController({
    * A conversation that joins the list grows into place and one that leaves
    * (archived, deleted) shrinks away, as a still copy of its row, instead of
    * the rows below jumping. Only a change of one or two rows moves: switching
-   * projects or filters swaps many rows at once and stays instant.
+   * projects or filters swaps many rows at once and stays instant, and so do
+   * the rows of a list in `folded`, which held none until it unfolded.
    */
-  function animateRowChanges(root, before) {
+  function animateRowChanges(root, before, folded) {
     // The first rendering lays the list out; nothing joins or leaves it.
     if (!before || reducedMotion()) return;
     const after = rowsById(root);
-    const added = [...after.keys()].filter((id) => !before.has(id));
+    const added = [...after].filter(([id, row]) => !before.has(id) && !folded.has(row.parentElement));
     const removed = [...before.keys()].filter((id) => !after.has(id));
     if (!added.length && !removed.length) return;
     if (added.length + removed.length > 2) return;
@@ -268,7 +276,7 @@ export function createProjectController({
       const animation = playMotion(row, "fold", { frames: open ? frames : frames.reverse() });
       return animation.finished.then(() => row.style.removeProperty("overflow"));
     };
-    for (const id of added) resize(after.get(id), true);
+    for (const [, row] of added) resize(row, true);
     for (const id of removed) {
       const { row: old, previousId, projectId } = before.get(id);
       const anchor = previousId ? after.get(previousId) : undefined;
@@ -360,6 +368,8 @@ export function createProjectController({
         const snapshot = captureFold("pinned", pinnedRoot.querySelector(".pinned-list"));
         pinnedCollapsed = !pinnedCollapsed;
         rememberPinnedCollapsed();
+        if (pinnedCollapsed && snapshot) closingFolds.add("pinned");
+        else closingFolds.delete("pinned");
         render({
           fold: snapshot && {
             ...snapshot,
@@ -375,6 +385,8 @@ export function createProjectController({
       if (iconRail.matches) return;
       const snapshot = captureFold("browser", browserList());
       setBrowserCollapsed(!browserCollapsed);
+      if (browserCollapsed && snapshot) closingFolds.add("browser");
+      else closingFolds.delete("browser");
       render({ fold: snapshot && { ...snapshot, collapsed: browserCollapsed, findTarget: browserList } });
     });
     on("click", "[data-browser-more]", () => {
@@ -424,12 +436,15 @@ export function createProjectController({
       const id = node.dataset.projectId;
       select(id);
       if (!state.selected) beginConversation(id);
+      const key = `project:${id}`;
       const findTarget = listFor(id);
-      const snapshot = captureFold(`project:${id}`, findTarget());
+      const snapshot = captureFold(key, findTarget());
       if (state.collapsedProjects.has(id)) state.collapsedProjects.delete(id);
       else state.collapsedProjects.add(id);
       rememberCollapsed();
       const collapsed = state.collapsedProjects.has(id);
+      if (collapsed && snapshot) closingFolds.add(key);
+      else closingFolds.delete(key);
       render({
         fold: snapshot && {
           ...snapshot,
@@ -441,7 +456,7 @@ export function createProjectController({
     });
   }
 
-  function render({ fold } = {}) {
+  function render({ fold, skipRowAnimation = false } = {}) {
     const root = $("#project-list");
     const pinnedRoot = $("#pinned-section");
     const browserRoot = $("#browser-section");
@@ -474,7 +489,7 @@ export function createProjectController({
     // Folded, 置顶 counts its unseen sessions the way a folded project does.
     const pinnedUnseen = pinnedCollapsed ? pinned.filter((task) => isUnread(task.taskId)).length : 0;
     const pinnedMarkup = pinned.length
-      ? `<button class="pinned-heading" type="button" data-pinned-toggle aria-expanded="${!pinnedCollapsed}"><span>${esc(ui("置顶"))}</span><span class="pinned-chevron" aria-hidden="true">${icon(pinnedCollapsed ? "chevron-right" : "chevron-down")}</span>${pinnedUnseen ? `<span class="pinned-unseen" ${unseenMark(pinnedUnseen)}</span>` : ""}</button><div class="pinned-list">${pinned.map(taskRow).join("")}</div>`
+      ? `<button class="pinned-heading" type="button" data-pinned-toggle aria-expanded="${!pinnedCollapsed}"><span>${esc(ui("置顶"))}</span><span class="pinned-chevron" aria-hidden="true">${icon(pinnedCollapsed ? "chevron-right" : "chevron-down")}</span>${pinnedUnseen ? `<span class="pinned-unseen" ${unseenMark(pinnedUnseen)}</span>` : ""}</button><div class="pinned-list">${!pinnedCollapsed || closingFolds.has("pinned") ? pinned.map(taskRow).join("") : ""}</div>`
       : "";
 
     const temporary = state.tasks
@@ -490,7 +505,8 @@ export function createProjectController({
       limit: browserLimit,
       row: taskRow,
       unseen: unread ? unseenMark(unread) : "",
-      rail: iconRail.matches
+      rail: iconRail.matches,
+      keepRows: closingFolds.has("browser")
     });
     const browserMarkup = iconRail.matches ? "" : group;
     const loose = temporary.filter((task) => !task.browserSession);
@@ -529,15 +545,17 @@ export function createProjectController({
             limit = Math.ceil((selectedIndex + 1) / PROJECT_PAGE_SIZE) * PROJECT_PAGE_SIZE;
             projectLimits.set(id, limit);
           }
-          const shown = projectTasks.slice(0, limit);
-          const remaining = projectTasks.length - shown.length;
+          const showRows = !collapsed || iconRail.matches || closingFolds.has(`project:${id}`);
+          const shown = showRows ? projectTasks.slice(0, limit) : [];
+          const remaining = showRows ? projectTasks.length - shown.length : 0;
           const moreButton =
             remaining > 0
               ? `<button class="project-more" type="button" data-project-more="${esc(id)}" aria-label="${esc(ui("展开剩余会话"))}" title="${esc(ui`还有 ${remaining} 个会话`)}">${esc(ui("展开剩余"))}</button>`
               : "";
-          const listBody =
-            shown.map(taskRow).join("") + moreButton ||
-            (allVisible.length ? "" : ui('<div class="project-empty" data-project-empty>还没有对话</div>'));
+          const listBody = showRows
+            ? shown.map(taskRow).join("") + moreButton ||
+              (allVisible.length ? "" : ui('<div class="project-empty" data-project-empty>还没有对话</div>'))
+            : "";
           const question =
             (collapsed || railWindow.matches) && projectTasks.some((task) => task.pendingQuestion);
           // Shown on a folded project, a rail icon or a list beside the
@@ -548,7 +566,7 @@ export function createProjectController({
             : `${question ? `<span class="project-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}${collapsed && projectTasks.length ? `<span class="project-count">${projectTasks.length}</span>` : ""}`;
           return ui`<section data-view-key="project:${esc(id)}" class="project-group ${collapsed ? "collapsed" : ""} ${state.selectedProjectId === id ? "is-selected" : ""}" data-project="${esc(id)}">
         <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${marks}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
-        <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话"><div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}</div></section>`;
+        <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话">${showRows ? `<div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}` : ""}</div></section>`;
         })
         .join("") ||
         (temporary.length || cloneMarkup || !state.projectsLoaded
@@ -562,7 +580,7 @@ export function createProjectController({
     const showCatalog = switchingCatalog && state.projectsLoaded;
     if (!rootChanged && !pinnedChanged && !browserChanged && !showCatalog) return;
     const rowsBefore =
-      switchingCatalog || root.conversationMarkup === undefined
+      fold || skipRowAnimation || switchingCatalog || root.conversationMarkup === undefined
         ? undefined
         : new Map(
             [...rowsById(scrollHost)].map(([id, row]) => [
@@ -575,6 +593,11 @@ export function createProjectController({
               }
             ])
           );
+    const foldedBefore = new Set(
+      [...scrollHost.querySelectorAll(".conversation-list, .pinned-list")].filter(
+        (list) => !list.childElementCount
+      )
+    );
     if (pinnedChanged) {
       pinnedRoot.pinnedMarkup = pinnedMarkup;
       pinnedRoot.hidden = !pinned.length;
@@ -599,7 +622,7 @@ export function createProjectController({
         if (!section || section.hidden) continue;
         directoryMotions.play(section, iconRail.matches ? "fade" : "directory");
       }
-    } else if (!fold) animateRowChanges(scrollHost, rowsBefore);
+    } else if (!fold && !skipRowAnimation) animateRowChanges(scrollHost, rowsBefore, foldedBefore);
 
     bindTree(root, root, pinnedRoot);
     bindTree(pinnedRoot, root, pinnedRoot);
@@ -951,6 +974,7 @@ export function createProjectController({
       switchingCatalog ||= Boolean($("#project-list")?.conversationMarkup);
       directoryMotions.cancel();
       for (const motions of foldAnimations.values()) motions.cancel();
+      closingFolds.clear();
       localProjects.clear();
       localTasks.clear();
       projectLimits.clear();

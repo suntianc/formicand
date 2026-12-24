@@ -18,13 +18,15 @@ export function browserMark(page) {
   return `<span class="browser-site-mark" aria-hidden="true">${image}</span>`;
 }
 
-export function browserGroup({ tasks, collapsed, limit, row, unseen, rail }) {
+export function browserGroup({ tasks, collapsed, limit, row, unseen, rail, keepRows = false }) {
   if (!tasks.length) return "";
   const heading = esc(ui("浏览器"));
   const label = esc(ui("新建浏览器会话"));
   const expanded = !collapsed || rail;
+  const renderRows = expanded || keepRows;
+  const shown = renderRows ? tasks.slice(0, limit) : [];
   const more =
-    tasks.length > limit
+    renderRows && tasks.length > limit
       ? `<button type="button" class="project-more browser-more" data-browser-more>${esc(ui("展开更多"))}${icon("chevron-down")}</button>`
       : "";
   let badge = "";
@@ -42,11 +44,15 @@ export function browserGroup({ tasks, collapsed, limit, row, unseen, rail }) {
       <button class="project-create" type="button" data-browser-new aria-label="${label}" title="${label}">${icon("plus")}</button>
     </div>
     <div class="conversation-list" aria-label="${esc(ui("浏览器会话"))}">
-      <div class="project-rail-head">
+      ${
+        renderRows
+          ? `<div class="project-rail-head">
         <span class="project-rail-name">${heading}</span>
         <button class="project-rail-action" data-browser-new type="button" aria-label="${label}">${icon("plus")}</button>
       </div>
-      ${tasks.slice(0, limit).map(row).join("")}${more}
+      ${shown.map(row).join("")}${more}`
+          : ""
+      }
     </div>
   </section>`;
 }
