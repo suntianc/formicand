@@ -781,14 +781,14 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
         (name) => `https://github.com/${repository}/releases/download/${tag}/${name}`
       ),
       ...["安装到没有桌面的服务器", "用命令安装-queen"].map(
-        (heading) => `https://github.com/${repository}/blob/${tag}/README.zh-CN.md#${heading}`
+        (heading) => `https://github.com/${repository}/blob/${tag}/docs/guide.md#${heading}`
       )
     ]
   );
   assert.ok(links.every((link) => !link.text.includes(version)));
   assert.match(notes, /Windows.*未签名/);
   assert.match(notes, /Formicand Queen\.app/);
-  assert.match(notes, /README\.zh-CN\.md#用命令安装-queen/);
+  assert.match(notes, /docs\/guide\.md#用命令安装-queen/);
 
   await writeFile(join(f.root, "release", tarball), "changed archive");
   await assert.rejects(verifyReleaseArtifacts(options), /differs from its provenance/);

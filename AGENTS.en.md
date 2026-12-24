@@ -2,7 +2,7 @@
 
 [中文](AGENTS.md) | English
 
-This guide is for contributors and coding agents. [AGENTS.md](AGENTS.md) is the authoritative Chinese version. For installation and usage, see the [product guide](README.md). The product's own agent prompts and skills live in `.pi/`.
+This guide is for contributors and coding agents. [AGENTS.md](AGENTS.md) is the authoritative Chinese version. For installation, see the [product page](README.md). For usage, see the [user guide](docs/en/guide.md). The product's own agent prompts and skills live in `.pi/`.
 
 ## Start a change
 
@@ -100,7 +100,7 @@ Changes touching any path below require an independent Reviewer. Maestro's own c
 Whenever you finish a feature, update and organize its documentation in the same change. Follow the [documentation conventions](docs/development.md#文档约定).
 
 - Check the final implementation, fill gaps in instructions and examples, remove obsolete content and fix broken links. Consolidate duplicate explanations and link to the shared text. Update the [document registry](AGENTS.md#文档) when adding, moving or deleting documents.
-- When user workflows change, update both editions of the product guide and the [formicand-docs](.pi/skills/formicand-docs/SKILL.md) skill. Keep the [code map](docs/development.md#代码地图) in sync with changes to features, commands, configuration, paths and interfaces.
+- When user workflows change, update both editions of the [user guide](docs/en/guide.md) and the [formicand-docs](.pi/skills/formicand-docs/SKILL.md) skill. Keep the [code map](docs/development.md#代码地图) in sync with changes to features, commands, configuration, paths and interfaces.
 - Keep remaining work and next steps in the requirement ledger’s development records, outside the repository documentation.
 
 ### Choose checks by scope

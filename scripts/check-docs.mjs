@@ -14,6 +14,7 @@ export const maintainedDocumentation = [
   "CONTRIBUTING.en.md",
   "THIRD_PARTY_NOTICES.md",
   "docs/README.md",
+  "docs/guide.md",
   "docs/AGENTS.md",
   "docs/development.md",
   "docs/testing.md",

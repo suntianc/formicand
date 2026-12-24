@@ -4,7 +4,8 @@ export const navigation = [
     en: "Use",
     pages: [
       ["docs/README.md", "概览", "Overview"],
-      ["README.zh-CN.md", "产品说明与上手", "Product guide"]
+      ["README.zh-CN.md", "安装与上手", "Get started"],
+      ["docs/guide.md", "使用手册", "User guide"]
     ]
   },
   {
@@ -33,5 +34,7 @@ export const userGuideFiles = new Set([
   "README.md",
   "README.zh-CN.md",
   "docs/README.md",
-  "docs/en/README.md"
+  "docs/en/README.md",
+  "docs/guide.md",
+  "docs/en/guide.md"
 ]);

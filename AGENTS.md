@@ -2,7 +2,7 @@
 
 中文 | [English](AGENTS.en.md)
 
-本指南供开发者和编码 Agent 使用。安装与使用见[产品说明](README.zh-CN.md)。产品内 Agent 的提示词和技能在 `.pi/` 中维护。
+本指南供开发者和编码 Agent 使用。安装见[产品说明](README.zh-CN.md)，用法见[使用手册](docs/guide.md)。产品内 Agent 的提示词和技能在 `.pi/` 中维护。
 
 ## 开始一项修改
 
@@ -22,7 +22,7 @@
 | `src/cli/`、`src/server-edition/`               | 后端和服务器版 `formicand` 命令入口        | [代码地图](docs/development.md#代码地图) |
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排         | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话       | [运行时指引](src/runtime/AGENTS.md)      |
-| `src/gui/`、`src/security/`                     | 原生小程序与执行权限                       | [窗口访问](README.zh-CN.md#操作本机窗口) |
+| `src/gui/`、`src/security/`                     | 原生小程序与执行权限                       | [窗口访问](docs/guide.md#操作本机窗口)   |
 | `src/kit/`                                      | 两个应用共用的能力包，不导入应用代码       | [代码地图](docs/development.md#代码地图) |
 | `agent/`                                        | personal Agent 独立应用，只导入 `src/kit/` | [代码地图](docs/development.md#代码地图) |
 | `src/domain/`、`src/storage/`、`src/workspace/` | 领域类型、事件、工作区与产出物             | [数据布局](docs/development.md#数据布局) |
@@ -100,7 +100,7 @@
 每次功能开发完成后，都要在同一变更中按[文档约定](docs/development.md#文档约定)更新并整理对应文档。
 
 - 对照最终实现补齐说明和示例，删除过时内容，修正失效链接。重复说明合并到一处，其他地方链接过去。新增、移动或删除文档时，同步更新[文档登记表](#文档)。
-- 涉及用户操作时，同步更新中英文产品说明和产品说明技能 [formicand-docs](.pi/skills/formicand-docs/SKILL.md)。功能、命令、配置、路径或接口有变动时，同步更新[代码地图](docs/development.md#代码地图)。
+- 涉及用户操作时，同步更新中英文[使用手册](docs/guide.md)和产品说明技能 [formicand-docs](.pi/skills/formicand-docs/SKILL.md)。功能、命令、配置、路径或接口有变动时，同步更新[代码地图](docs/development.md#代码地图)。
 - 未完成的范围和下一步记在需求台账的开发记录里，不写进仓库文档。
 
 ### 按改动范围验证
@@ -133,7 +133,7 @@
 
 程序按第一个匹配的路径确定文档类型和[所属领域](GLOSSARY.md#文档领域)。逐项列出路径，不设兜底行。新文档未登记时，程序会阻止冻结终审候选。根目录的 `AGENTS.md`、`CLAUDE.md` 和 `docs/pitfalls/` 下的文档默认已登记。
 
-根目录的 [README.zh-CN.md](README.zh-CN.md) 和 [README.md](README.md) 是同一份产品说明的中英文版本，修改时保持同步。[docs/en/README.md](docs/en/README.md) 是英文文档入口。
+根目录的 [README.zh-CN.md](README.zh-CN.md) 和 [README.md](README.md) 是同一份产品说明的中英文版本，只写产品概览、安装和第一次使用。详细用法写在[使用手册](docs/guide.md)和[英文手册](docs/en/guide.md)。修改时保持中英文同步。[docs/en/README.md](docs/en/README.md) 是英文文档入口。
 
 | 路径                                | 类型         | 领域         |
 | ----------------------------------- | ------------ | ------------ |
@@ -159,6 +159,8 @@
 | `README.md`                         | product      | 英文产品说明 |
 | `THIRD_PARTY_NOTICES.md`            | product      | global       |
 | `docs/en/README.md`                 | product      | 英文文档     |
+| `docs/guide.md`                     | product      | 使用手册     |
+| `docs/en/guide.md`                  | product      | 英文使用手册 |
 | `docs/README.md`                    | product      | 文档         |
 | `docs/browser-extension-privacy.md` | product      | 浏览器扩展   |
 | `docs/hero/README.md`               | product      | 界面         |

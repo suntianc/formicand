@@ -1,6 +1,6 @@
 # 开发
 
-改代码前先读 [AGENTS](../AGENTS.md) 和目标目录的开发指引。下文命令从仓库根目录运行。安装与使用见[产品说明](../README.zh-CN.md)。
+改代码前先读 [AGENTS](../AGENTS.md) 和目标目录的开发指引。下文命令从仓库根目录运行。安装见[产品说明](../README.zh-CN.md)，用法见[使用手册](guide.md)。
 
 - **第一次运行**　[环境](#环境) · [运行和调试](#运行和调试) · [定位故障](#定位故障)
 - **找改动位置**　[代码地图](#代码地图) · [各层职责](#各层职责) · [后端接口](#后端接口) · [页面约定](#页面约定)
@@ -149,7 +149,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 - **派活。** 大脑通过[派活工具](../agent/brain/node-tools.ts)调用[派活记录](../agent/node-jobs.ts)，由[目标后端](../src/dashboard/node-jobs.ts)按同一任务编号去重。Queen 只能跟进自己派出的活，不能代答 `ownerOnly` 提案。结果和提问通过原连接回传。
 - **执行名额。** 新活和后续回答、补充分别使用[常驻与接续名额](../src/domain/main-capacity.ts)，默认 3 和 2。接续设为 0 时共用常驻名额。本机主动开的会话不计入。只剩提问待答时释放名额。复用会话时，未合入的工作树和提问仍归原任务，见[常驻会话测试](../test/node-job-residents.test.js)。
-- **Queen 对话。** [命令与设置](../agent/commands/)和[大脑进程](../agent/brain/)各有入口。回复中的产出由[产出记录](../agent/outputs.ts)登记。交互卡片的显示、提交与恢复见[页面约定](#页面约定)。配对、撤销授权和切换设备的操作见 [Queen 使用说明](../README.zh-CN.md#formicand-queen)。
+- **Queen 对话。** [命令与设置](../agent/commands/)和[大脑进程](../agent/brain/)各有入口。回复中的产出由[产出记录](../agent/outputs.ts)登记。交互卡片的显示、提交与恢复见[页面约定](#页面约定)。配对、撤销授权和切换设备的操作见 [Queen 使用说明](guide.md#formicand-queen)。
 
 ## 需求交付流程
 
@@ -235,7 +235,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - 共享部署先升级持有台账的服务，再升级客户端后端。迁移旧记录时保留项目和会话归属，覆盖旧目录已被复用、远端断线和恢复原项目的[测试](../test/project-catalog.test.js)。
 - 合入记录的路径取自合并提交相对第一父提交的差异。`NULL` 表示尚待[从 Git 补录](../src/workspace/merge-path-backfill.ts)，`[]` 表示已核实为空。缺失提交时保留待补录状态。
 
-**备份与恢复。** 在源码目录用 `npm run data -- paths` 核对目标库。项目库快照用 `npm run data -- backup --to PATH`，恢复用 `npm run data -- restore --from PATH`。恢复前确认目标和现有备份。任务、附件、模型设置和 Queen 数据另按[数据与备份](../README.zh-CN.md#数据与备份)处理。维护入口见 [project-data.mjs](../scripts/project-data.mjs)。
+**备份与恢复。** 在源码目录用 `npm run data -- paths` 核对目标库。项目库快照用 `npm run data -- backup --to PATH`，恢复用 `npm run data -- restore --from PATH`。恢复前确认目标和现有备份。任务、附件、模型设置和 Queen 数据另按[数据与备份](guide.md#数据与备份)处理。维护入口见 [project-data.mjs](../scripts/project-data.mjs)。
 
 ## 后端接口
 
@@ -480,7 +480,7 @@ npm run server:package
 
 每条规则只在一处维护，其他文档用相对链接引用。修改功能、命令、配置、路径或接口时，在同一改动里按最终实现更新说明和示例，删除失效步骤。示例使用占位符和通用路径。未完成范围与下一步留在开发记录。
 
-- **产品操作** 同步[中文](../README.zh-CN.md)和[英文](../README.md)说明及[产品说明技能](../.pi/skills/formicand-docs/SKILL.md)。浏览器、窗口操作、CUA 脚本与恢复的英文正文保留在 [docs/en/README.md](en/README.md#built-in-capabilities)，确保安装态的技能可以读取。
+- **产品操作** 同步[中文](guide.md)和[英文](en/guide.md)手册及[产品说明技能](../.pi/skills/formicand-docs/SKILL.md)。浏览器、窗口操作、CUA 脚本与恢复的英文正文保留在 [docs/en/README.md](en/README.md#built-in-capabilities)，确保安装态的技能可以读取。
 - **开发和测试** 只维护中文标准。代码地图写清「改哪里、谁调用、跑哪个测试」。参数、默认值和平台差异优先链接实际实现。测试步骤写在[测试指南](testing.md)，可复现的环境问题写进[坑点索引](pitfalls/README.md)。
 - **架构选择** 影响长期兼容性的决定写入 [ADR](adr/)，被取代的决定和删除的文档记在[架构决定历史](adr-history.md)。
 - **新增、移动或删除文档** 同步[文档登记表](../AGENTS.md#文档)、[文档入口](README.md)和受影响的链接。核对[链接检查范围](../scripts/check-docs.mjs)及[站点导航](site/navigation.mjs)。改动安装包内的阅读入口时，运行[随包指南回归](../test/shipped-guides.test.js)。

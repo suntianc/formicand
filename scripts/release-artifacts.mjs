@@ -604,14 +604,14 @@ function downloads(manifest, macNotice) {
   if (files.has(appImage)) {
     const queen = files.has(agent);
     rows.push(["Linux · x64（实验性）", link("AppImage", appImage), queen ? link("tar.gz", agent) : ""]);
-    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md#用命令安装-queen`;
+    const guide = `https://github.com/${source.repository}/blob/${source.tag}/docs/guide.md#用命令安装-queen`;
     instructions.push(
       "- **Linux** 为 AppImage 添加执行权限，放在可写目录以便应用内更新。" +
         (queen ? `[安装 Queen](${guide})` : "")
     );
   }
   if (files.has(`formicand-server-${version}-linux-x64.tar.gz`)) {
-    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md`;
+    const guide = `https://github.com/${source.repository}/blob/${source.tag}/docs/guide.md`;
     rows.push([
       "没有桌面的服务器 · Linux、macOS、Windows",
       `[安装命令](${guide}#安装到没有桌面的服务器)`,

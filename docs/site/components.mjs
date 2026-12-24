@@ -19,7 +19,7 @@ function home(html, en) {
             ? "square-terminal"
             : "file-text";
         const install = kind === "laptop";
-        const meta = install ? "macOS 14+ · Linux · Node.js 22.19+" : "";
+        const meta = install ? "macOS 14+ · Windows 10+ · Linux" : "";
         return `<li${install ? "" : ' class="entry-settings"'}><a ${attributes} class="entry-card ${install ? "entry-install" : "entry-route"}"><span class="entry-symbol">${icon(kind)}</span><strong>${title}</strong>${meta ? `<span class="entry-meta">${meta}</span>` : ""}${arrow}</a></li>`;
       }
     );

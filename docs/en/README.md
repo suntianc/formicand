@@ -2,7 +2,8 @@
 
 [简体中文](../README.md) | English
 
-- [Product guide](../../README.md)
+- [Install and get started](../../README.md)
+- [User guide](guide.md)
 - [Development and architecture](../development.md)
 - [Testing](../testing.md)
 

@@ -421,7 +421,7 @@ const REMOVED = [
   docFile("docs/workloop-comparison.md"),
   docFile("docs/workloop-followups.md"),
 
-  // Retired product guides: their content moved into README.md / README.zh-CN.md
+  // Retired product guides: their content moved into docs/guide.md, docs/en/guide.md
   // and docs/development.md; docs/adr-history.md records each one.
   docFile("docs/getting-started.md"),
   docFile("docs/configuration.md"),
@@ -478,14 +478,21 @@ const DOCUMENTED = [
     patterns: [/Task、Run、Agent、Watch、Job/]
   },
   {
-    files: ["docs/development.md", "docs/testing.md", "README.zh-CN.md", "README.md"],
+    files: [
+      "docs/development.md",
+      "docs/testing.md",
+      "README.zh-CN.md",
+      "README.md",
+      "docs/guide.md",
+      "docs/en/guide.md"
+    ],
     phrases: ["RETIRED_SYSTEM_SECTIONS", "退役段落", "旧快照没有 `piVersion`"],
     patterns: [/pi_version_missing|model-request-retry|retry-request\.json|legacyPending/]
   },
   {
     // The retired product guide split into the Chinese pair and the English
     // entry; both English bodies carry the same constraint.
-    files: ["README.zh-CN.md", "README.md", "docs/en/README.md"],
+    files: ["docs/guide.md", "docs/en/guide.md", "docs/en/README.md"],
     phrases: ["结果缓存"],
     patterns: [/analysis[- ]result cache/i]
   }

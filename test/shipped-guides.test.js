@@ -69,7 +69,7 @@ test("a shipped statement only links guides the desktop package ships", async ()
 
 /**
  * The entries a reader of an install follows: the root README pair, the docs
- * index in both languages, the development guide and the evaluation page. The
+ * index and user guide in both languages, the development guide and the evaluation page. The
  * per-directory AGENTS.md files stay beside sources an install never carries, so
  * only the root guides are part of this chain.
  */
@@ -78,6 +78,8 @@ const ENTRY_DOCUMENTS = [
   "README.zh-CN.md",
   "docs/README.md",
   "docs/en/README.md",
+  "docs/guide.md",
+  "docs/en/guide.md",
   "docs/development.md",
   "scripts/eval/README.md"
 ];
@@ -152,11 +154,11 @@ test("the CUA guide carries the browser, window and script text an install can r
     assert.ok(rest.startsWith(`docs${sep}`), `${rest} is inside the readable part of an install`);
     assert.equal(await shipped(rest), true, `${rest} ships with the desktop package`);
   }
-  const readme = await readFile("README.md", "utf8");
+  const userGuide = await readFile("docs/en/guide.md", "utf8");
   assert.match(
-    readme,
-    /\(docs\/en\/README\.md#built-in-capabilities\)/,
-    "the product guide points at the CUA guide instead of repeating it"
+    userGuide,
+    /\(README\.md#built-in-capabilities\)/,
+    "the user guide points at the CUA guide instead of repeating it"
   );
 });
 
@@ -207,5 +209,5 @@ test("the English home still marks the product guide as the install card", () =>
   const html = '<ul><li><a href="../../README.html">Product guide</a></li></ul>';
   const decorated = decorateArticle({ file: "docs/en/README.md", english: true }, html);
   assert.match(decorated, /entry-install/, "the card is the install entry");
-  assert.match(decorated, /macOS 14\+ · Linux · Node\.js 22\.19\+/, "the card states the platforms");
+  assert.match(decorated, /macOS 14\+ · Windows 10\+ · Linux/, "the card states the platforms");
 });
