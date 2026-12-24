@@ -187,6 +187,8 @@ export class LinkListener {
     const servers = new Map<string, Server>();
     let taken = false;
     for (const host of hosts) {
+      // Whoever comes after this one may be waiting for its port.
+      if (this.closed) break;
       const server = createServer((socket) => this.arrive(socket));
       try {
         await listenOn(server, host, port);

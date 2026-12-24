@@ -395,7 +395,7 @@ test("all addresses change to another port when it is taken at one, and a link t
   // An address that refuses every port leaves those that work where they are.
   const { port: working } = listener;
   const { listen } = Server.prototype;
-  t.mock.method(Server.prototype, "listen", function (options, ready) {
+  const refusing = t.mock.method(Server.prototype, "listen", function (options, ready) {
     if (options.host !== "127.0.0.2") return listen.call(this, options, ready);
     process.nextTick(() => this.emit("error", Object.assign(new Error("not allowed"), { code: "EACCES" })));
     return this;
@@ -405,6 +405,15 @@ test("all addresses change to another port when it is taken at one, and a link t
     assert.deepEqual([listener.port, listener.addresses], [working, ["127.0.0.1", "::1"]]);
   }
   assert.deepEqual(moves, [working]);
+  refusing.mock.restore();
+
+  // Once closed it takes no port again, not even for a moment.
+  listener.close();
+  const asked = t.mock.method(Server.prototype, "listen", () => assert.fail("it is closed"));
+  await listener.setAddresses(["::1"]);
+  assert.equal(asked.mock.callCount(), 0);
+  assert.deepEqual(listener.addresses, []);
+  asked.mock.restore();
 
   const links = new OpenLinks();
   for (let count = 0; count < 40; count += 1)
