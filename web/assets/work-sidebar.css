@@ -63,7 +63,7 @@ html[data-theme] .new-conversation .new-label {
   flex: 1;
 }
 html[data-theme] .new-conversation .shortcut {
-  margin-left: auto;
+  margin: 0 -1px 0 auto;
   flex-shrink: 0;
   color: var(--color-text-3);
   font-family: var(--ui-font);
@@ -160,11 +160,13 @@ html[data-theme] .sidebar-section-title {
   align-items: center;
   gap: 6px;
 }
+/* Whatever ends a row of the sidebar ends 10px from its edge: a plus, a pin, a time, a shortcut. */
 html[data-theme] #new-project {
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
+  margin-right: -1px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -252,7 +254,7 @@ html[data-theme] .project-group.is-selected .project-name {
 /* Centred in the same 20px column as the section's new-project button. */
 html[data-theme] .project-count {
   position: absolute;
-  right: 8px;
+  right: 7px;
   top: 50%;
   width: 20px;
   min-width: 0;
@@ -287,10 +289,10 @@ html[data-theme] .project-heading :is(.project-settings, .project-create) {
   border-radius: 6px;
 }
 html[data-theme] .project-heading .project-settings {
-  right: 28px;
+  right: 29px;
 }
 html[data-theme] .project-heading .project-create {
-  right: 4px;
+  right: 5px;
 }
 html[data-theme] .project-heading .project-create .ui-icon,
 html[data-theme] .project-heading .project-settings .ui-icon {
@@ -395,9 +397,9 @@ html[data-theme] .conversation-toggle {
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
-  /* Takes the indent's 15px in the row, so a session with Subagents lines its
-     title up with one without; the button reaches 2.5px past each side. */
-  margin-inline: -2.5px;
+  /* Takes the indent's 16px in the row, so a session with Subagents lines its
+     title up with one without; the button reaches 2px past each side. */
+  margin-inline: -2px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -415,8 +417,8 @@ html[data-theme] .conversation-toggle .ui-icon {
 }
 html[data-theme] .conversation-indent {
   display: block;
-  flex: 0 0 15px;
-  width: 15px;
+  flex: 0 0 16px;
+  width: 16px;
   height: 20px;
 }
 html[data-theme] .conversation-sidebar .conversation-row .conversation-item {
@@ -434,7 +436,7 @@ html[data-theme] .conversation-sidebar .conversation-row .conversation-item {
   line-height: 20px;
 }
 /* Place the running spinner, or the waiting question's dot in its stead,
-   inside the empty 15px indent slot beneath the project folder icon so the
+   inside the empty 16px indent slot beneath the project folder icon so the
    session title never shifts right when running.
    Rows inside Pinned (no indent) keep it inline; rows with a subagent toggle
    show it in the toggle's place, below. */
@@ -443,7 +445,7 @@ html[data-theme]
   > .conversation-item
   > :is(.conversation-activity, .conversation-question) {
   position: absolute;
-  left: -11.5px;
+  left: -12px;
   top: 0;
   bottom: 0;
   margin-block: auto;
@@ -466,7 +468,7 @@ html[data-theme]
   > .conversation-item
   > :is(.conversation-activity, .conversation-question) {
   position: absolute;
-  left: -11.5px;
+  left: -12px;
   top: 0;
   bottom: 0;
   margin-block: auto;
@@ -519,7 +521,7 @@ html[data-theme] .conversation-item > .conversation-question {
 html[data-theme] :is(.conversation-pin, .conversation-quick) {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 5.5px;
   display: flex;
   align-items: center;
   gap: 2px;

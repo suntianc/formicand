@@ -17,20 +17,19 @@ export const providerState = (provider) =>
 const formatTokens = (value) =>
   !value ? "" : value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1000)}K`;
 
+/** What a model can do, in columns: what one lacks still takes its place, so a list of them lines up. */
 export function capabilityTags(model) {
-  const tags = [];
-  if (
+  const reasoning =
     model.reasoning ??
-    (model.supportsReasoningEffort || (model.reasoningLevels || []).some((l) => l !== "off"))
-  )
-    tags.push(`<span class="model-tag is-reasoning">${ui("推理")}</span>`);
-  if (model.supportsImages ?? model.images)
-    tags.push(`<span class="model-tag is-images">${ui("视觉")}</span>`);
+    (model.supportsReasoningEffort || (model.reasoningLevels || []).some((l) => l !== "off"));
   // The new-model default says nothing about the model; only a known window is shown.
   const context =
     model.contextWindow === 256000 && !model.autoLimits?.length ? "" : formatTokens(model.contextWindow);
-  if (context) tags.push(`<span class="model-tag">${esc(context)} ${ui("上下文")}</span>`);
-  return tags.join("");
+  const tag = (kind, label, present) =>
+    present
+      ? `<span class="model-tag is-${kind}">${label}</span>`
+      : `<span class="model-tag is-${kind}" data-absent="${esc(label)}"></span>`;
+  return `<span class="model-tags">${tag("reasoning", ui("推理"), reasoning)}${tag("images", ui("视觉"), model.supportsImages ?? model.images)}${tag("context", `${esc(context)} ${ui("上下文")}`, context)}</span>`;
 }
 
 function emptyProviderMarkup() {
@@ -154,8 +153,7 @@ export function modelRowsMarkup(provider, models, locked) {
             return `<div class="provider-model-row" data-model-id="${esc(model.id)}">
                   ${providerLogo(provider, 16, model.id)}
                   <span class="provider-model-text" title="${esc(model.id)}"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name && model.name !== model.id ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>
-                  <span class="model-tags">${capabilityTags(model)}</span>
-                  <span class="settings-row-spacer"></span>
+                  ${capabilityTags(model)}
                   <button type="button" class="settings-icon-button" data-model-settings="${esc(model.id)}" aria-label="${esc(ui`${model.id} 的参数`)}" title="${esc(ui("模型参数"))}"${locked ? " disabled" : ""}><span>${ui("参数")}</span>${icon("sliders")}</button>
                   <button type="button" class="settings-icon-button" data-model-remove="${esc(model.id)}" aria-label="${esc(ui`移除 ${model.id}`)}" title="${esc(ui("移除模型"))}"${locked ? " disabled" : ""}>${icon("minus")}</button>
                 </div>`;

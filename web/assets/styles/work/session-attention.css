@@ -6,7 +6,7 @@
 html[data-theme] .conversation-item > .conversation-unread {
   position: absolute;
   top: 50%;
-  right: 12px;
+  right: 14px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -45,7 +45,7 @@ html[data-theme] :is(.project-unseen, .pinned-unseen) {
 html[data-theme] .project-unseen {
   position: absolute;
   top: 50%;
-  right: 8px;
+  right: 9px;
   transform: translateY(-50%);
 }
 html[data-theme] .pinned-unseen {

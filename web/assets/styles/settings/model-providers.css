@@ -386,21 +386,19 @@
 }
 .provider-model-text {
   display: flex;
-  flex: 0 1 260px;
+  flex: 1 1 0;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 @media (min-width: 1220px) {
   .provider-model-text {
-    flex: 1 1 auto;
     flex-direction: row;
     align-items: baseline;
-    gap: 10px;
+    gap: 12px;
   }
-  .provider-model-text .provider-model-id {
-    flex: 0 1 auto;
-    max-width: 49%;
+  .provider-model-text > * {
+    flex: 1 1 0;
   }
 }
 .provider-model-name {
@@ -417,10 +415,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Every row reserves the same columns, so they line up down the list. */
 .model-tags {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: 5px;
+}
+[data-absent] {
+  visibility: hidden;
+}
+[data-absent]::before {
+  content: attr(data-absent);
+}
+.model-tag.is-context {
+  min-width: 7.5em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .model-tag {
   padding: 1px 7px;
@@ -614,6 +624,7 @@
   border-radius: 0;
 }
 .provider-models .provider-model-row {
+  flex: none;
   content-visibility: auto;
   contain-intrinsic-block-size: auto 0px;
   gap: 12px;
@@ -633,15 +644,24 @@
   padding-inline: 2px;
   color: var(--color-text-3);
 }
-.provider-model-row .model-tags {
-  flex-wrap: wrap;
-}
 .provider-model-row [data-model-remove] {
   flex: none;
 }
 @media (min-width: 1024px) and (hover: hover) {
   .provider-model-row:not(:hover, :focus-within) [data-model-remove] {
     opacity: 0;
+  }
+}
+/* Too narrow for the columns beside a name: they go under it, still in line. */
+@media (max-width: 639px) {
+  :is(.provider-model-row, .fetch-item) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  :is(.provider-model-row, .fetch-item) > .model-tags {
+    order: 1;
+    flex: 1 0 100%;
+    padding-left: 26px;
   }
 }
 @media (max-width: 1160px) {

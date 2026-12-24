@@ -493,6 +493,7 @@ export function installModelProviders({
           (filter.kind === "reasoning" && model.reasoning) ||
           (filter.kind === "images" && model.images))
     );
+    const someAdded = shown.some((model) => model.added);
     const total = fetchDialog.body.querySelector("[data-fetch-total]");
     total.hidden = listingLoading || !shown.length;
     total.textContent = ui`共 ${shown.length} 个`;
@@ -505,9 +506,8 @@ export function installModelProviders({
               (model) => `<label class="fetch-item${model.added ? " is-added" : ""}">
               <input type="checkbox" value="${esc(model.id)}"${model.added || picked.has(model.id) ? " checked" : ""}${model.added ? " disabled" : ""}>
               <span class="fetch-item-text"><span class="provider-model-id">${esc(model.id)}</span>${model.name ? `<small>${esc(model.name)}</small>` : ""}</span>
-              <span class="model-tags">${capabilityTags({ ...model, supportsImages: model.images })}</span>
-              <span class="settings-row-spacer"></span>
-              ${model.added ? `<small>${ui("已加入")}</small>` : ""}
+              ${capabilityTags({ ...model, supportsImages: model.images })}
+              ${model.added ? `<small>${ui("已加入")}</small>` : someAdded ? `<small data-absent="${esc(ui("已加入"))}"></small>` : ""}
             </label>`
             )
             .join("")

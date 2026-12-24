@@ -478,6 +478,14 @@ html[data-theme] .agent-pane {
   font-size: 12px;
   line-height: 17px;
 }
+/* Two columns down a list of files, whatever the number of digits. */
+.rp-add,
+.rp-del {
+  flex: none;
+  min-width: 5ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
 
 .rp-attachments {
   display: flex;

@@ -28,11 +28,6 @@ html[data-theme] .browser-group .browser-chevron {
 html[data-theme] [data-browser-toggle]:is(:hover, :focus-visible) .browser-chevron {
   opacity: 1;
 }
-html[data-theme] .browser-group .project-create {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
 html[data-theme] .browser-icon {
   flex: none;
   width: 16px;
@@ -57,9 +52,6 @@ html[data-theme] .browser-site-mark :is(img, .letter-mark) {
   object-fit: contain;
   font-size: 10px;
   font-weight: 600;
-}
-html[data-theme] .conversation-row > :is(.browser-site-mark, .browser-icon) {
-  margin-left: 1px;
 }
 html[data-theme] .conversation-row:has(> :is(.browser-site-mark, .browser-icon)) {
   padding-left: 8px;

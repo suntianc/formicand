@@ -220,6 +220,7 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
 }
 
 .oo-matrix-name {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -227,7 +228,7 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
 }
 
 .oo-matrix-node {
-  flex: 0 1 auto;
+  flex: 0 0 35%;
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-3);
@@ -650,6 +651,11 @@ html[data-theme] .observe-view[data-observe-panel="overview"] {
 }
 .oo-load .oo-stat-value {
   font: 600 28px/35px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+/* A second digit leaves the next figure where it is, card under card. */
+.oo-load .oo-stat:not(:last-child) {
+  min-width: 88px;
 }
 .oo-load .oo-stat-key {
   white-space: normal;

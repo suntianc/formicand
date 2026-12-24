@@ -331,6 +331,11 @@ html[data-theme="light"] .observe-view[data-observe-panel="runs"] {
   font-weight: 600;
 }
 
+/* At the end of the label, where the lanes' stages line up. */
+.runs-lane-head > .runs-pill {
+  order: 1;
+  margin-left: auto;
+}
 .runs-pill {
   display: inline-flex;
   flex: 0 0 auto;

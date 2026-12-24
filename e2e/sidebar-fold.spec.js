@@ -28,6 +28,8 @@ async function openPage(page, { rail, sessions = 3 } = {}) {
   await page.goto(here.base);
   await page.locator(".conversation-item").first().click();
   await expect(page.locator(".composer").first()).toBeVisible();
+  // These sessions are empty: the composer rises to meet the welcome once they are read.
+  await expect(page.locator("#conversation .welcome-empty")).toBeVisible();
   // Long enough that no step below can run past its end.
   await page.addStyleTag({ content: ":root { --motion-fold: 20000ms !important; }" });
   await page.evaluate(() => {

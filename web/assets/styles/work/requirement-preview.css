@@ -468,9 +468,6 @@ html[data-theme="dark"] .office-doc {
 .drawer-change :is(.rp-add, .rp-del) {
   font-size: 13px;
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  min-width: 34px;
 }
 .drawer-change-name {
   overflow: hidden;

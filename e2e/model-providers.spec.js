@@ -733,6 +733,81 @@ test("a delayed provider model list cannot replace a second provider's choices",
   }
 });
 
+test("a model list keeps its columns whatever each model can do", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  const model = (id, name, reasoning, images, contextWindow) => ({
+    id,
+    name,
+    reasoning,
+    images,
+    contextWindow,
+    autoLimits: ["contextWindow"]
+  });
+  const models = [
+    model("codex/sol", "Sol", true, true, 500_000),
+    model(
+      "workbuddy/a-very-long-model-identifier-for-this-list",
+      "A much longer model name",
+      true,
+      false,
+      1e6
+    ),
+    model("plain", undefined, false, true, 272_000),
+    model("bare", "Bare", false, false, 400_000)
+  ];
+  const provider = {
+    id: "a",
+    name: "a",
+    preset: "custom",
+    configured: true,
+    enabled: true,
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:1",
+    models
+  };
+  const expectColumns = async (rows, columns) => {
+    await expect(rows).toHaveCount(models.length);
+    const edges = await rows.evaluateAll(
+      (nodes, selectors) =>
+        selectors.map((selector) =>
+          nodes.map((node) => {
+            const { left, right } = node.querySelector(selector).getBoundingClientRect();
+            return [left, right];
+          })
+        ),
+      columns
+    );
+    for (const [index, column] of edges.entries())
+      for (const edge of [0, 1]) {
+        const at = column.map((row) => row[edge]);
+        expect(Math.max(...at) - Math.min(...at), columns[index]).toBeLessThan(1);
+      }
+  };
+  const tags = [".is-reasoning", ".is-images", ".is-context"];
+  try {
+    await page.route("**/api/model-settings", (route) => route.fulfill({ json: { providers: [provider] } }));
+    await page.route("**/api/model-settings/models/list", (route) =>
+      route.fulfill({ json: { models: models.map((entry, index) => ({ ...entry, added: index === 1 })) } })
+    );
+    await page.goto(dashboard.base);
+    await openModelSettings(page);
+    const configured = page.locator("[data-configured-models] [data-model-id]");
+    for (const width of [1440, 1100, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectColumns(configured, [...tags, "[data-model-settings]"]);
+      await expect(configured.first().locator(".is-context")).toBeInViewport();
+    }
+    // What a model lacks keeps its place without saying anything.
+    await expect(configured.nth(3).locator(".model-tags")).toHaveText("400K 上下文");
+    await expect(configured.nth(3).locator(".is-images")).toBeHidden();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator("[data-models-fetch]").click();
+    await expectColumns(page.locator("[data-fetch-list] .fetch-item"), tags);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("large provider and model directories scroll and keep keyboard selections through search", async ({
   page
 }) => {

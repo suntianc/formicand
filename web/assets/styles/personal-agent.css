@@ -93,7 +93,7 @@ html[data-theme]
 }
 /* The group has one action, in the place a project's last action takes. */
 html[data-theme] .pa-group .project-heading .project-settings {
-  right: 4px;
+  right: 5px;
 }
 .pa-badge {
   flex: 0 0 auto;
@@ -1004,14 +1004,14 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
 }
 .pa-memory-name {
   order: -1;
+  flex: 0 0 34%;
   font: 500 14px/20px var(--ui-font);
-  max-width: 45%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .pa-memory-row-top {
-  margin-left: auto;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   gap: 20px;
@@ -1020,6 +1020,7 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
   font-size: 13px;
 }
 .pa-memory-desc {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

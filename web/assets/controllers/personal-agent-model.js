@@ -49,7 +49,7 @@ function listMarkup(listed, chosen, query, preset) {
   return `<div class="settings-rows provider-model-rows pa-model-list" role="listbox" aria-label="${esc(ui("模型列表"))}">${rows
     .map((model) => {
       const selected = model.id === chosen;
-      return `<button type="button" class="provider-model-row pa-model-option" role="option" aria-selected="${selected}" data-pa-pick="${esc(model.id)}">${providerLogo({ preset }, 18, model.id)}<span class="provider-model-text"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span><span class="model-tags">${capabilityTags(model)}</span><span class="settings-row-spacer"></span><span class="pa-model-check" aria-hidden="true">${selected ? icon("check") : icon("chevron-right")}</span></button>`;
+      return `<button type="button" class="provider-model-row pa-model-option" role="option" aria-selected="${selected}" data-pa-pick="${esc(model.id)}">${providerLogo({ preset }, 18, model.id)}<span class="provider-model-text"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>${capabilityTags(model)}<span class="pa-model-check" aria-hidden="true">${selected ? icon("check") : icon("chevron-right")}</span></button>`;
     })
     .join("")}</div>`;
 }

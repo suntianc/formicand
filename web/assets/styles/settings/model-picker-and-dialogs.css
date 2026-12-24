@@ -352,6 +352,7 @@
 }
 .fetch-item-text {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
 }
@@ -359,6 +360,11 @@
 .fetch-item > small {
   color: var(--color-text-3);
   font: 400 11px/1.4 var(--ui-font);
+}
+.fetch-item-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* Model parameters: grouped fields, a level bar and the reasoning switch that gates it. */
 .provider-dialog.is-model {

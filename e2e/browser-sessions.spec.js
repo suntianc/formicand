@@ -70,9 +70,27 @@ test("browser threads stay on this computer, carry page references and move into
     const toggle = group.getByRole("button", { name: "浏览器", exact: true });
     const chevron = toggle.locator(".browser-chevron");
     await page.mouse.move(800, 300);
+    const create = group.locator(".project-create");
     await expect(chevron).toHaveCSS("opacity", "0");
+    await expect(create).toHaveCSS("opacity", "0");
     await toggle.hover();
     await expect(chevron).toHaveCSS("opacity", "1");
+    await expect(create).toHaveCSS("opacity", "1");
+    // Every row of the sidebar ends on one line, and every title starts on one.
+    const edges = await page.locator("#conversation-sidebar").evaluate((sidebar) => {
+      const boxes = (selector) =>
+        [...sidebar.querySelectorAll(selector)]
+          .map((node) => node.getBoundingClientRect())
+          .filter((box) => box.width);
+      return {
+        ends: boxes(".session-date, .project-create .ui-icon, #new-project .ui-icon, .shortcut").map(
+          (box) => box.right
+        ),
+        starts: boxes("#browser-section :is(.project-name, .conversation-title-text)").map((box) => box.left)
+      };
+    });
+    expect(edges.ends.length).toBeGreaterThan(4);
+    for (const line of Object.values(edges)) expect(Math.max(...line) - Math.min(...line)).toBeLessThan(0.75);
     await toggle.click();
     await expect(item).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
