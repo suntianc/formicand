@@ -24,7 +24,7 @@ metadata:
 | 接入 Queen、跨设备配对、远端模型列表、Queen 会话与附件、设备管理、`queen` 命令、升级或断线          | [Queen](references/queen.md)                                    |
 | 让 Queen 往某台电脑派活、看派出去的活、调整名额、在侧栏切换并操作另一台电脑                         | [派活与操作其他电脑](references/other-computers.md)             |
 | 在没有桌面的服务器上安装 Formicand、`formicand` 命令、服务器接入 Queen                              | [服务器版](references/server-edition.md)                        |
-| 用已登录的网页、扩展一直在等待、隔离浏览器、桌面窗口权限、操作范围                                  | [浏览器与窗口](references/computer-and-browser.md)              |
+| 用已登录的网页、在浏览器侧栏对话、扩展一直在等待、隔离浏览器、桌面窗口权限、操作范围                | [浏览器与窗口](references/computer-and-browser.md)              |
 | 找设置、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复                              | [设置、数据与排障](references/settings-data-troubleshooting.md) |
 
 - 先用已有信息判断用户在工作区还是 Queen。涉及 Queen 的操作先读 Queen 说明。远程使用还要区分当前电脑和运行 Queen 的电脑。
