@@ -212,7 +212,8 @@ test("attachment previews scroll through the whole file at desktop and narrow wi
         await dialog.locator("[data-retry-artifact]").click();
       }
       await expect(dialog.locator(".drawer-content")).toContainText("第 1 行：预览正文");
-      await contained(dialog, page);
+      // The drawer slides in; measure where it settles.
+      await expect(() => contained(dialog, page)).toPass({ timeout: 3_000 });
       const content = dialog.locator(".drawer-content");
       await expect(dialog.getByRole("button", { name: /^(上|下)一页$/ })).toHaveCount(0);
       await expect(dialog.locator("[data-close-drawer]")).toBeInViewport();
