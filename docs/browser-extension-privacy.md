@@ -30,7 +30,7 @@ Formicand can include browser observations, including selected text and requeste
 
 ### Storage and controls
 
-You can turn off automatic connection in **Connection settings** in the side panel menu. Manual interaction in a working tab can invalidate an observation or yield control. The extension uses a signal that indicates only that you interacted with the page. Chrome manages the local settings stored by the extension. Formicand’s desktop session history and local model request records may retain browser observations as part of your task history. Manage those records in Formicand and consult your chosen model provider for its retention policy.
+To turn off automatic connection, open the Formicand extension options in your browser and clear **Automatically connect to local sessions**. Manual interaction in a working tab can invalidate an observation or yield control. The extension uses a signal that indicates only that you interacted with the page. Chrome manages the local settings stored by the extension. Formicand’s desktop session history and local model request records may retain browser observations as part of your task history. Manage those records in Formicand and consult your chosen model provider for its retention policy.
 
 ### Limited Use
 
@@ -68,7 +68,7 @@ Formicand 可能把网页观察结果加入发往你配置的模型服务的请�
 
 ### 存储与控制
 
-你可以在侧栏菜单的「连接设置」里关闭自动连接。手动操作工作标签页时，扩展会用一个信号标记用户介入，使此前观察失效或交还控制权。Chrome 管理扩展的本机设置。网页观察结果可能随任务保存在 Formicand 桌面会话和本机模型请求记录中，可在桌面端管理相应记录。模型服务的数据保留方式以所选服务商的政策为准。
+要关闭自动连接，请在浏览器中打开 Formicand 的扩展选项，取消勾选「自动连接本机会话」。手动操作工作标签页时，扩展会用一个信号标记用户介入，使此前观察失效或交还控制权。Chrome 管理扩展的本机设置。网页观察结果可能随任务保存在 Formicand 桌面会话和本机模型请求记录中，可在桌面端管理相应记录。模型服务的数据保留方式以所选服务商的政策为准。
 
 ### 有限使用
 

@@ -5,13 +5,12 @@ import { ui } from "./language.js";
 import { copyFromButton } from "./copy.js";
 import { fingerprint } from "./fingerprint.js";
 
-export const browserLogo =
-  '<img class="browser-logo" src="/assets/brand/browser-extension.png" alt="" width="17" height="17">';
+const browserIcon = icon("browser-tabs", "browser-icon");
 
 export function browserMark(page) {
-  if (!page) return browserLogo;
+  if (!page) return browserIcon;
   const host = URL.parse(page.url)?.hostname;
-  if (!host) return browserLogo;
+  if (!host) return browserIcon;
   const image =
     typeof page.icon === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(page.icon)
       ? `<img src="${esc(page.icon)}" alt="">`
@@ -37,7 +36,7 @@ export function browserGroup({ tasks, collapsed, limit, row, unseen, rail }) {
   return `<section data-view-key="browser" class="project-group browser-group${expanded ? "" : " collapsed"}">
     <div class="project-heading">
       <button class="project-row" type="button" data-browser-toggle aria-expanded="${expanded}" aria-label="${heading}">
-        <span class="project-disclosure">${browserLogo}</span><span class="project-name">${heading}</span>
+        <span class="project-disclosure">${browserIcon}</span><span class="project-name">${heading}</span>
         ${icon(collapsed ? "chevron-right" : "chevron-down", "browser-chevron")}${badge}
       </button>
       <button class="project-create" type="button" data-browser-new aria-label="${label}" title="${label}">${icon("plus")}</button>

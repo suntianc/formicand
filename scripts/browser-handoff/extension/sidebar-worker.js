@@ -4,7 +4,7 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
   const panels = new Map();
   const connections = new Map();
   const requests = new Map();
-  let available = new Set();
+  let available;
   let warning = "";
   const profile = chrome.storage.local.get("sidebarProfile").then(async ({ sidebarProfile }) => {
     if (sidebarProfile) return sidebarProfile;
@@ -15,13 +15,12 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
   const panelUrl = chrome.runtime.getURL("sidebar.html");
   const pendingKey = (windowId) => "sidebarTarget:" + windowId;
   function clients(port) {
-    const known = new Map();
-    for (const entry of connections.values()) if (entry.backendId) known.set(entry.backendId, entry.name);
-    const clients = [...known].map(([id, name]) => ({
-      id,
-      name: known.size > 1 ? name + " · " + id.slice(-5) : name
-    }));
-    port.postMessage({ type: "clients", clients, warning });
+    // Wait for discovery and the local handshake before reporting an offline desktop.
+    if (!available) return;
+    const ids = new Set();
+    for (const entry of connections.values()) if (entry.backendId) ids.add(entry.backendId);
+    if (connections.size && !ids.size) return;
+    port.postMessage({ type: "clients", clients: Array.from(ids, (id) => ({ id })), warning });
   }
   function broadcast() {
     for (const port of panels.keys()) clients(port);
@@ -58,12 +57,11 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
   function start(id) {
     if (!available.has(id) || connections.has(id)) return;
     const port = chrome.runtime.connectNative(host);
-    const entry = { port, name: "" };
+    const entry = { port };
     connections.set(id, entry);
     port.onMessage.addListener((message) => {
       if (connections.get(id) !== entry) return;
       if (message.type === "ready") {
-        entry.name = message.name;
         entry.backendId = message.backendId;
         broadcast();
       } else if (message.type === "response" && requests.get(message.requestId)?.entry === entry) {
@@ -145,7 +143,7 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
       }
       if (msg.type !== "request") return;
       const entry = [...connections.values()].find((entry) => entry.backendId === msg.id);
-      if (!entry?.name) {
+      if (!entry?.backendId) {
         port.postMessage({
           type: "response",
           requestId: msg.requestId,
@@ -174,12 +172,11 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
     chrome.action.onClicked.addListener(() => void chrome.tabs.create({ url: panelUrl }));
   }
   return (ids, reason = "") => {
-    if (warning !== reason) {
-      warning = reason;
-      broadcast();
-    }
+    const changed = !available || warning !== reason;
+    warning = reason;
     available = new Set(ids);
     for (const [id, entry] of connections) if (!available.has(id)) entry.close();
     for (const id of available) start(id);
+    if (changed) broadcast();
   };
 }

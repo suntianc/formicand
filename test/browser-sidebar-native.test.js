@@ -111,27 +111,79 @@ test(
     const errors = [];
     panel.on("pageerror", (error) => errors.push(error.message));
     panel.setDefaultTimeout(12000);
+    // Chrome can lay out the side panel while it is still sliding open.
+    await panel.setViewportSize({ width: 74, height: layout.viewport.height });
     await panel.goto(extension + "sidebar.html");
-    await panel.locator("#dot.online").waitFor();
+    await panel.locator("#suggestions button").first().waitFor({ state: "attached" });
+    const input = panel.locator("#prompt");
+    const height = () => input.evaluate((node) => node.clientHeight);
+    const opening = await height();
+    await panel.setViewportSize(layout.viewport);
+    const empty = await height();
+    assert.equal(opening, empty, "the placeholder must not stretch the prompt while sliding open");
+    assert.ok(empty < 60, "the empty prompt should fit a single line after the panel opens");
+    await input.fill("确认回调地址和登录状态。".repeat(7));
+    const wrapped = await height();
+    assert.ok(wrapped > empty);
+    await panel.setViewportSize({ width: 640, height: layout.viewport.height });
+    assert.ok((await height()) < wrapped, "the prompt should shrink when its text reflows");
+    await input.fill("");
+    await panel.setViewportSize(layout.viewport);
+    assert.equal(await height(), empty);
+    await panel.locator("#desktop").waitFor();
+    assert.equal(await panel.locator("header button").count(), 3);
+    assert.equal(await panel.locator("footer").innerText(), await panel.locator("#desktop").innerText());
+    await panel.locator("#more").click();
+    assert.equal(
+      await panel
+        .locator("#menu")
+        .getByText(/连接设置|Connection settings/i)
+        .count(),
+      0
+    );
+    await panel.keyboard.press("Escape");
     const toolbar = await panel.evaluate(() => chrome.sidePanel.getPanelBehavior());
     assert.equal(toolbar.openPanelOnActionClick, true);
+    await panel.locator("#model-name").filter({ hasText: "fixture" }).waitFor();
+    await panel.locator("#model").click();
+    const modelMenu = panel.locator("#model-menu");
+    await modelMenu.locator(".effort-model").click();
+    await modelMenu.locator('[data-model="fixture"][aria-selected="true"]').waitFor();
+    await modelMenu.locator(".picker-back").click();
+    await panel.keyboard.press("Escape");
+    assert.ok(await modelMenu.isHidden());
+    assert.ok(await panel.locator("#model").evaluate((el) => el === document.activeElement));
     await panel.locator("#add").click();
     await panel.locator("#menu button").nth(1).click();
     await panel.locator("#tabs label").filter({ hasText: "单点登录接入指南" }).click();
     await panel.locator("#tabs label").filter({ hasText: "应用管理" }).click();
     assert.equal(await panel.locator("#tabs :checked").count(), 2);
     await panel.locator("#done").click();
-    await panel.locator("#files").setInputFiles({
-      name: "review.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("Review the checklist")
-    });
+    const title = "2026年度个人工作小结.docx";
+    await panel.locator("#files").setInputFiles([
+      { name: title, mimeType: "application/octet-stream", buffer: Buffer.from("sample") },
+      { name: "review.txt", mimeType: "text/plain", buffer: Buffer.from("Review the checklist") },
+      { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("notes") }
+    ]);
+    const attachments = panel.locator("#composer #file-list li:visible");
+    assert.equal(await attachments.count(), 2);
+    const word = attachments.filter({ hasText: title });
+    assert.equal(await word.locator("svg use").first().getAttribute("href"), "#i-type-word");
+    await word.locator(".file-name").click();
+    await panel.locator("#files-toggle").click();
+    assert.equal(await attachments.count(), 3);
+    await attachments.filter({ hasText: "notes.md" }).getByRole("button").click();
+    assert.ok(await panel.locator("#files-toggle").isHidden());
+    await word.getByRole("button").click();
+    assert.equal(await attachments.count(), 1);
+    assert.equal(provider.requests.length, 0);
     await panel.locator("#prompt").fill(question);
     await panel.locator("#submit").click();
     await panel.locator(".source-quote").waitFor({ timeout: 30000 });
     assert.equal(await panel.locator(".quote-text").innerText(), quote);
     assert.ok((await panel.locator(".user").innerText()).startsWith(question));
     assert.equal(await panel.locator(".message-file").innerText(), "review.txt");
+    assert.ok(await panel.locator("#chips").isHidden());
     assert.doesNotMatch(
       await panel.locator("#messages").innerText(),
       /formicand_uploaded_files|\/inputs\/|upload-[a-f0-9]{8}/
@@ -172,29 +224,45 @@ test(
     await panel.locator("#menu button").nth(1).click();
     await panel.locator("#tabs label").filter({ hasText: "应用管理" }).click();
     await panel.locator("#done").click();
-    const sibling = await startBridge("other");
-    try {
-      await panel.locator("#device-name").filter({ hasText: "xture" }).waitFor();
-      await panel.locator("#connection").click();
-      await panel.locator('#menu button[aria-pressed="false"]').click();
-      assert.equal(await panel.locator("#prompt").inputValue(), "");
-      assert.equal(await panel.locator("#chips").isHidden(), true);
-      assert.equal(await panel.locator("#context").isHidden(), true);
-      await panel.locator("#connection").click();
-      await panel.locator('#menu button[aria-pressed="false"]').click();
-      assert.equal(await panel.locator("#prompt").inputValue(), "本机草稿");
-      assert.match(await panel.locator("#chips").innerText(), /draft.txt/);
-      assert.equal(await panel.locator("#page-title").innerText(), "应用管理");
-    } finally {
-      await sibling.close();
-    }
+    // Only the local desktop is connected. Reconnecting to a different data
+    // directory must not carry the previous draft, files or selected pages over.
+    const reconnect = async (id) => {
+      await bridge.close();
+      bridge = undefined;
+      const hint = await panel.evaluate(() => chrome.i18n.getMessage("disconnected"));
+      await panel.locator("#offline").filter({ hasText: hint }).waitFor();
+      assert.ok(await panel.locator("#submit").isDisabled());
+      assert.ok(await panel.locator("#desktop").isHidden());
+      bridge = await startBridge(id);
+      await panel.locator("#desktop").waitFor();
+      assert.ok(await panel.locator("#offline").isHidden());
+    };
+    await reconnect("other");
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await panel.locator("#chips").isHidden(), true);
+    assert.equal(await panel.locator("#context").isHidden(), true);
+    await reconnect("fixture");
+    const preferences = await context.newPage();
+    await preferences.goto(extension + "popup.html");
+    const automatic = preferences.locator("#automatic");
+    await preferences.locator("#automatic:enabled:checked").waitFor();
+    await automatic.uncheck();
+    const disabled = await panel.evaluate(() => chrome.i18n.getMessage("automatic_disabled"));
+    await panel.locator("#offline").filter({ hasText: disabled }).waitFor();
+    await automatic.check();
+    await panel.locator("#desktop").waitFor();
+    await preferences.close();
+    await panel.bringToFront();
+    assert.equal(await input.inputValue(), "本机草稿");
+    assert.equal(await attachments.locator(".file-name").textContent(), "draft.txt");
+    assert.equal(await panel.locator("#page-title").innerText(), "应用管理");
     // A navigation after tab selection must leave the draft and attachment intact.
     await other.goto(origin + "/changed");
     await panel.locator("#submit").click();
     const updated = await panel.evaluate(() => chrome.i18n.getMessage("updated_page"));
     await panel.locator("#notice:not([hidden])").filter({ hasText: updated }).waitFor();
     assert.equal(await panel.locator("#prompt").inputValue(), "本机草稿");
-    assert.match(await panel.locator("#chips").innerText(), /draft.txt/);
+    assert.equal(await attachments.locator(".file-name").textContent(), "draft.txt");
     assert.equal(provider.requests.length, 1);
     await other.goto(origin + "/other");
     await panel.close();

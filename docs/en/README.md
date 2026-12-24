@@ -16,9 +16,17 @@ Install the Formicand browser extension from the [Chrome Web Store](https://chro
 
 #### Browser side panel
 
-With Formicand running on the same computer, click the toolbar icon in an extension that supports the side panel. The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To discuss just a passage, highlight text on the page and click **Select**. You can attach up to five files totaling 2 MiB. Page contents and attachments go to the model used for the conversation.
+Click the Formicand toolbar icon to open the side panel. It connects automatically to the desktop app on this computer. If the app is closed, start it and the panel reconnects. If automatic connection is off, open the Formicand extension options in your browser and enable **Automatically connect to local sessions**.
 
-Choose **Open in desktop app** to open the same chat, or find it in **Browser** on the desktop. You can move an idle chat into a project from its menu. Desktop follow-ups refer to the saved page. Click a citation to see its excerpt. **Locate in browser** switches to the original tab or reopens its URL and highlights a unique match. The excerpt stays available even if the page has changed. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.
+The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To discuss just a passage, highlight text on the page and click **Select**.
+
+Click **+** to attach up to five files totaling 2 MiB. The composer shows file names and sizes. If there are more than two files, click **Show more** to see the rest. Click × beside a file to remove it. Page contents and attachments go to the model used for the conversation.
+
+Click the model name at the bottom of the composer to adjust reasoning effort with the slider or arrow keys. Click the model name inside the popover to browse models by provider. Longer lists let you search by model or provider. If you switch to a model that lacks your chosen effort level, the slider moves to the nearest supported level.
+
+Choose **Open in desktop app** to open the same chat. In the desktop sidebar, click **Browser** to expand or collapse the group. The arrow appears when you hover over the heading or focus it with the keyboard. You can move an idle chat into a project from its menu.
+
+Desktop follow-ups refer to the saved page. Click a citation to see its excerpt. **Locate in browser** switches to the original tab or reopens its URL and highlights a unique match. The excerpt stays available even if the page has changed. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.
 
 #### Browser tasks
 

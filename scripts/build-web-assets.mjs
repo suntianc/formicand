@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildMath } from "./build-math.mjs";
 
 const web = fileURLToPath(new URL("../web/", import.meta.url));
+const pickerStyles = resolve(web, "../scripts/browser-handoff/extension/model-picker.css");
 // The shell uses px for both text and geometry. Scale just its type tokens and
 // explicit text metrics. Relative sizes already follow their parent, and the
 // generated math styles own their own proportions.
@@ -65,7 +66,8 @@ const options = {
       setup(builder) {
         builder.onLoad({ filter: /\.css$/ }, async ({ path }) => {
           const file = relative(web, path);
-          if (file.startsWith("..") || file.split(sep).includes("generated")) return;
+          if ((file.startsWith("..") && path !== pickerStyles) || file.split(sep).includes("generated"))
+            return;
           return { contents: scaleTextMetrics(await readFile(path, "utf8")), loader: "css" };
         });
         // Keep fonts and the working indicator at their shipped URLs.

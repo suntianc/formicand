@@ -25,9 +25,6 @@ function embed(source, names) {
   return source.replace(block, () => `<!-- ui-icons -->\n        ${markup}\n        <!-- /ui-icons -->`);
 }
 
-await sync("scripts/browser-handoff/extension/sidebar.html", (html) =>
-  embed(html, Object.values(sidebarIcons))
-);
 await sync("site/index.html", (html) => {
   const names = Array.from(html.matchAll(/data-icon="([\w-]+)"/g), (match) => match[1]);
   return embed(
@@ -44,6 +41,26 @@ const filesBlock = /<!-- file-icons -->[\s\S]*?<!-- \/file-icons -->/;
 const fileSprite = (await readFile(new URL("../web/assets/file-icons.svg", import.meta.url), "utf8"))
   .trim()
   .replaceAll("\r\n", "\n");
+// Unpacked extensions can only load their own assets. Embed the desktop's
+// full-size file glyphs and keep the suffix lookup on each symbol.
+await sync("scripts/browser-handoff/extension/sidebar.html", (html) => {
+  if (!filesBlock.test(html)) throw new Error("侧栏缺少 file-icons 标记");
+  const suffixes = new Map(fileTypes.map(({ id, extensions }) => [id, extensions]));
+  const sprite = fileSprite
+    .replace("<svg ", '<svg class="icon-defs" aria-hidden="true" ')
+    .replace(/\s*<(g|symbol) id="[\w-]+-small"[^>]*>[\s\S]*?<\/\1>/g, "")
+    .replace(
+      /<symbol id="i-type-([\w-]+)"/g,
+      (match, id) => `${match} data-extensions="${escapeHtml(suffixes.get(id))}"`
+    )
+    .replace(/>\n +</g, "><")
+    .replace(/<(g|symbol) id=/g, "\n      <$1 id=");
+  return embed(html, Object.values(sidebarIcons)).replace(
+    filesBlock,
+    () => `<!-- file-icons -->\n    <!-- prettier-ignore -->\n    ${sprite}\n    <!-- /file-icons -->`
+  );
+});
+
 function fileGallery() {
   const symbols = new Set(Array.from(fileSprite.matchAll(/<symbol id="([\w-]+)"/g), (m) => m[1]));
   const buttons = fileTypes.map(({ id, label, extensions, names }) => {

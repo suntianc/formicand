@@ -37,7 +37,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
   }
   async function connect(refreshDiscovery = false) {
     await ready;
-    if (!automatic) return;
+    if (!automatic) return sidebars?.([], chrome.i18n.getMessage("automatic_disabled"));
     // An older watcher keeps running across a desktop upgrade. Reopen only
     // discovery, leaving the independent tab-control grants intact.
     if (watcher && legacy && refreshDiscovery) {
@@ -66,6 +66,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
       const error = chrome.runtime.lastError?.message;
       if (watcher !== port) return;
       watcher = undefined;
+      if (!live) sidebars?.([]);
       live = false;
       reason = error || reason || chrome.i18n.getMessage("host_disconnected");
       if (automatic) retry();
@@ -104,7 +105,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         live = false;
         for (const scope of scopes.values()) scope.end();
         tasks.clear();
-        sidebars?.([]);
+        sidebars?.([], chrome.i18n.getMessage("automatic_disabled"));
         reason = "";
         await chrome.alarms.clear(retryAlarm);
       }

@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>Formicand</title>
     <link rel="stylesheet" href="sidebar.css" />
+    <link rel="stylesheet" href="model-picker.css" />
     <link rel="stylesheet" href="sidebar-messages.css" />
   </head>
   <body>
@@ -17,6 +18,13 @@
         </symbol>
         <symbol id="i-chevron-right" viewBox="0 0 24 24">
           <path d="m9.2 5.5 5.6 5.4q1.1 1.1 0 2.2l-5.6 5.4" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24">
+          <path d="m14.8 5.5-5.6 5.4q-1.1 1.1 0 2.2l5.6 5.4" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-rotate-ccw" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3.6 9a9 9 0 1 1 0 6" stroke="currentColor" stroke-width="2.6" fill="none" />
+          <path d="M2 10V3.6q0-1.8 1.4-.5L10 9.7q1.1 1.3-.7 1.3H3q-1 0-1-1Z" />
         </symbol>
         <symbol id="i-history" viewBox="0 0 24 24">
           <path d="M3.8 8.5a9 9 0 1 1-.4 6M3 3v6h6" stroke-width="2.4" />
@@ -107,11 +115,139 @@
         <!-- /ui-icons -->
       </defs>
     </svg>
+    <!-- file-icons -->
+    <!-- prettier-ignore -->
+    <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+      <g id="paper"><path d="M3 6.4Q3 1.5 7.9 1.5h5.4v4.65q0 3.05 3.05 3.05H21v8.45q0 4.85-4.85 4.85h-8.3Q3 22.5 3 17.65Z"/><path d="M15.15 1.75a4.3 4.3 0 0 1 1.72 1.09l2.79 2.79a4.3 4.3 0 0 1 1.09 1.72H16.6q-1.45 0-1.45-1.45Z" opacity=".58"/></g>
+      <g id="mark-word"><path d="M.5.65 3 7.52l3-5.04 3 5.04L11.5.65" fill="none" stroke="#fff" stroke-width="2.24"/></g>
+      <g id="mark-excel"><path d="M2.67 .64 9.33 7.36M9.33 .64 2.67 7.36" fill="none" stroke="#fff" stroke-width="2.48"/></g>
+      <g id="mark-powerpoint"><path d="M3 7.64V.48h3.5q3.1 0 3.1 2.54T6.5 5.56H3" fill="none" stroke="#fff" stroke-width="2.25"/></g>
+      <g id="mark-pdf"><path d="M-.76 7.7V.3h2.05q2.27 0 2.27 2.4 0 2.45-2.22 2.45H.77V7.7ZM.77 1.72v2.04h.51q.84 0 .84-1.05 0-.99-.84-.99ZM4.2.3h1.87q2.6 0 2.6 3.2v1q0 3.2-2.6 3.2H4.2Zm1.5 1.45v4.5h.35q1.1 0 1.1-1.87v-.76q0-1.87-1.1-1.87ZM9.54.3h3.57v1.46H11v1.66h1.82v1.44H11V7.7H9.54Z" fill="#fff" fill-rule="evenodd"/></g>
+      <g id="mark-markdown"><path d="M-.2 7.32V.68l2.98 3.65L5.72.68v6.64m4.16-6.6v6.5m-2.05-2.1 2.05 2.1 2.05-2.1" fill="none" stroke="#fff" stroke-width="1.78"/></g>
+      <g id="mark-text"><path d="M1 1.05h10M1 4h10M1 6.95h5.85" fill="none" stroke="#fff" stroke-width="1.75"/></g>
+      <g id="mark-rich-text"><path d="M.45.7h6.1M3.5.7v6.6M1.98 7.3h3.04M8.3 1.2h3.25M8.3 4h3.25M8.3 6.8h2.15" fill="none" stroke="#fff" stroke-width="1.67"/></g>
+      <g id="mark-tex"><path d="M-.2.55h4.6M2.1.55V6.4M6.8 2.54H4.42v5.28H6.8m-2.38-2.7h2M8.45.5 12.3 6.33m0-5.83L8.45 6.33" fill="none" stroke="#fff" stroke-width="1.35"/></g>
+      <g id="mark-csv"><path d="M1.82.55h8.36q1.36 0 1.36 1.36v4.18q0 1.36-1.36 1.36H1.82Q.46 7.45.46 6.09V1.91Q.46.55 1.82.55ZM.46 3.65h11.08M4.58 3.65v3.8" fill="none" stroke="#fff" stroke-width="1.55"/></g>
+      <g id="mark-tsv"><path d="M1.82.55h8.36q1.36 0 1.36 1.36v4.18q0 1.36-1.36 1.36H1.82Q.46 7.45.46 6.09V1.91Q.46.55 1.82.55ZM4.16.55v6.9M7.84.55v6.9" fill="none" stroke="#fff" stroke-width="1.55"/></g>
+      <g id="mark-json"><path d="M4 .5Q2 .5 2 2.35 2 4 .25 4 2 4 2 5.65q0 1.85 2 1.85m4-7q2 0 2 1.85Q10 4 11.75 4 10 4 10 5.65q0 1.85-2 1.85" fill="none" stroke="#fff" stroke-width="1.85"/></g>
+      <g id="mark-json-lines"><path d="M2.64.55H.7v6.9h1.94m6.72-6.9h1.94v6.9H9.36M4.72 2.43h2.56M4.72 5.57h2.56" fill="none" stroke="#fff" stroke-width="1.64"/></g>
+      <g id="mark-xml"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M0 .7 4.53 7.3M4.53.7 0 7.3" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M.1 7.3V.7l2.2 3.7L4.5.7v6.6" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M.4.7v6.6h4" fill="none" stroke="#fff" stroke-width="1.78"/></g></g>
+      <g id="mark-yaml"><path d="M.65.65 4.02 4.8 7.39.65M4.02 4.8v2.65" fill="none" stroke="#fff" stroke-width="2.02"/><circle cx="10.58" cy="2.04" r="1.27" fill="#fff"/><circle cx="10.58" cy="5.96" r="1.27" fill="#fff"/></g>
+      <g id="mark-toml"><path d="M2.1.35H.1v7.3h2m7.8-7.3h2v7.3h-2M3.98 1.55h4.04M6 1.55v4.9" fill="none" stroke="#fff" stroke-width="1.55"/></g>
+      <g id="mark-ini"><path d="M.75 1.78h10.5M.75 6.22h10.5" fill="none" stroke="#fff" stroke-width="1.66"/><circle cx="3.42" cy="1.78" r="1.85" fill="#fff"/><circle cx="8.58" cy="6.22" r="1.85" fill="#fff"/></g>
+      <g id="mark-sql"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M4.52 2.98Q4.52.58 2.32.58T.12 2.98V4.6q0 2.4 2.2 2.4t2.2-2.4ZM2.8 5.56l2.1 2.13" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M.4.7v6.6h4" fill="none" stroke="#fff" stroke-width="1.78"/></g></g>
+      <g id="mark-database"><path d="M.65 1.68C.65-.8 11.35-.8 11.35 1.68c0 2.5-10.7 2.5-10.7 0ZM.65 3.74c2.46 1.69 8.24 1.69 10.7 0V6c0 2.9-10.7 2.9-10.7 0Z" fill="#fff"/></g>
+      <g id="mark-graphql"><path d="M.88 2.28 5.95 6.58 11.21 1.26M.88 2.28l10.33-1.02" fill="none" stroke="#fff" stroke-width="1.28"/><circle cx="0.88" cy="2.28" r="1.87" fill="#fff"/><circle cx="5.95" cy="6.58" r="1.89" fill="#fff"/><circle cx="11.21" cy="1.26" r="1.76" fill="#fff"/></g>
+      <g id="mark-protobuf"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M.3 7.3V.7H2.35q2.1 0 2.1 2.02t-2.1 2.02H.3" fill="none" stroke="#fff" stroke-width="1.76"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M.25.7h2.27q1.82 0 1.82 1.61T2.52 3.92H.25M2.52 3.92q2.03 0 2.03 1.69T2.52 7.3H.25V3.92" fill="none" stroke="#fff" stroke-width="1.76"/></g></g>
+      <g id="mark-typescript"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M.1.7h4.6M2.4.7v6.6" fill="none" stroke="#fff" stroke-width="1.84"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.84"/></g></g>
+      <g id="mark-javascript"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M1.8.7h2.5v4.34q0 2.31-2.16 2.31Q.61 7.35.1 5.94" fill="none" stroke="#382703" stroke-width="1.9"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#382703" stroke-width="1.9"/></g></g>
+      <g id="mark-python"><path d="M.16 7.31V.44h2.24q2.15 0 2.15 2.07t-2.15 2.07H.16M7.04 2.25l2.5 4.4m2.23-4.4-2.3 4.52Q8.69 8.4 7.19 8.4" fill="none" stroke="#fff" stroke-width="1.78"/></g>
+      <g id="mark-go"><g transform="translate(-0.12 0.05) scale(1.04 1)"><path d="M4.38 1.32C3.5.35.12.08.12 3.47v1.02C.12 7.75 3.17 7.81 4.5 6.83V4.27H2.78" fill="none" stroke="#fff" stroke-width="1.78"/></g><path d="M12 4.72a2.45 2.68 0 1 0-4.9 0 2.45 2.68 0 1 0 4.9 0Z" fill="none" stroke="#fff" stroke-width="1.76"/></g>
+      <g id="mark-rust"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M.25 7.3V.7h2.16q1.97 0 1.97 1.9T2.41 4.5H.25M2.25 4.5l2.4 2.8" fill="none" stroke="#fff" stroke-width="1.76"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.76"/></g></g>
+      <g id="mark-java"><path d="M.45 2.97h10v1.69q0 3.35-3.36 3.35H3.8Q.45 8.01.45 4.66Z" fill="#fff"/><path d="M9.31 3.72h1.55q1.44 0 1.44 1.14t-1.73 1.36H9.24M3.54 1.05Q2.9.21 3.93-.61M7 1.05Q6.36.21 7.39-.61" fill="none" stroke="#fff" stroke-width="1.34"/></g>
+      <g id="mark-kotlin"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M.32.7v6.6M4.55.7.32 4.68M2.25 2.97l2.5 4.33" fill="none" stroke="#fff" stroke-width="1.76"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M.1.7h4.6M2.4.7v6.6" fill="none" stroke="#fff" stroke-width="1.76"/></g></g>
+      <g id="mark-swift"><g transform="translate(-0.27 0) scale(0.96 1)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.83"/></g><g transform="translate(7.15 0) scale(0.97 1)"><path d="M-.76.7.6 7.3l1.6-4.4 1.56 4.4L5.18.7" fill="none" stroke="#fff" stroke-width="1.75"/></g></g>
+      <g id="mark-c"><g transform="translate(2.24 -0.3) scale(1.64 1.075)"><path d="M4.35 1.44C3.28.02.12.4.12 3.22v1.56c0 2.82 3.16 3.2 4.23 1.78" fill="none" stroke="#fff" stroke-width="1.65"/></g></g>
+      <g id="mark-cpp"><g transform="translate(-0.27 -0.3) scale(0.97 1.075)"><path d="M4.35 1.44C3.28.02.12.4.12 3.22v1.56c0 2.82 3.16 3.2 4.23 1.78" fill="none" stroke="#fff" stroke-width="1.82"/></g><path d="M5.81 4H8.3M7.05 2.52v2.96M9.88 4h2.49m-1.25-1.48v2.96" fill="none" stroke="#fff" stroke-width="1.25"/></g>
+      <g id="mark-csharp"><g transform="translate(-0.27 -0.3) scale(0.97 1.075)"><path d="M4.35 1.44C3.28.02.12.4.12 3.22v1.56c0 2.82 3.16 3.2 4.23 1.78" fill="none" stroke="#fff" stroke-width="1.82"/></g><path d="M7.37 1.5 6.76 6.64M10.67 1.5l-.61 5.14M5.78 2.93h6M5.4 5.25h6" fill="none" stroke="#fff" stroke-width="1.14"/></g>
+      <g id="mark-header"><g transform="translate(2.02 -0.3) scale(1.74 1.075)"><path d="M.27.7v6.6m4.02-6.6v6.6M.27 3.88h4" fill="none" stroke="#fff" stroke-width="1.65"/></g></g>
+      <g id="mark-ruby"><path d="M.22 2.5 2.66.06h6.68l2.44 2.44L6 8ZM.22 2.5h11.56M3.87 2.5 6 8l2.13-5.5M3.87 2.5 6 .06 8.13 2.5" fill="none" stroke="#fff" stroke-width="1.24"/></g>
+      <g id="mark-php"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M.3 7.3V.7H2.35q2.1 0 2.1 2.02t-2.1 2.02H.3" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M.27.7v6.6m4.02-6.6v6.6M.27 3.88h4" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M.3 7.3V.7H2.35q2.1 0 2.1 2.02t-2.1 2.02H.3" fill="none" stroke="#fff" stroke-width="1.78"/></g></g>
+      <g id="mark-dart"><path d="M-.39.18q-.4-1.14.84-.75L12 3.4q1.13.43.03 1.06L.42 8.43q-1.12.39-.79-.7l1.5-2.76L7.8 4 1.13 3.03Z" fill="#fff"/></g>
+      <g id="mark-lua"><path d="M7.86.34A4.42 4.42 0 1 0 9.13 6.75 4.52 4.52 0 0 1 7.86.34Z" fill="#fff"/><circle cx="10.23" cy="1.42" r="1.55" fill="#fff"/></g>
+      <g id="mark-zig"><path d="M1.77 1.44.9 2.85M1.77 1.44 9.71.48 2.56 7.58 10.22 6.57l.96-1.38" fill="none" stroke="#fff" stroke-width="1.98"/></g>
+      <g id="mark-r"><g transform="translate(2.24 -0.3) scale(1.64 1.075)"><path d="M.25 7.3V.7h2.16q1.97 0 1.97 1.9T2.41 4.5H.25M2.25 4.5l2.4 2.8" fill="none" stroke="#fff" stroke-width="1.65"/></g></g>
+      <g id="mark-html"><path d="M3.35 1 .25 4l3.1 3m5.3-6 3.1 3-3.1 3" fill="none" stroke="#fff" stroke-width="1.94"/></g>
+      <g id="mark-css"><path d="M4.66.3 2.87 7.7M9.13.3 7.34 7.7M1.59 2.45h9.7M.71 5.55h9.7" fill="none" stroke="#fff" stroke-width="1.8"/></g>
+      <g id="mark-vue"><path d="M1.24.64 5.74 7.48 10.74.64" fill="none" stroke="#fff" stroke-width="2.19"/><circle cx="5.86" cy="1.21" r="1.21" fill="#fff"/></g>
+      <g id="mark-svelte"><g transform="translate(0.16 0) scale(0.96 1)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.76"/></g><g transform="translate(7.42 0) scale(0.96 1)"><path d="M-.1.7 2.22 7.28 4.62.7" fill="none" stroke="#fff" stroke-width="1.76"/></g></g>
+      <g id="mark-tsx"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M.1.7h4.6M2.4.7v6.6" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M0 .7 4.53 7.3M4.53.7 0 7.3" fill="none" stroke="#fff" stroke-width="1.78"/></g></g>
+      <g id="mark-jsx"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M1.8.7h2.5v4.34q0 2.31-2.16 2.31Q.61 7.35.1 5.94" fill="none" stroke="#382703" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M4.15 1.1C2.95.1.15.42.15 2.28c0 2.27 4.12 1.12 4.12 3.32 0 1.93-2.71 2.29-4.27 1.1" fill="none" stroke="#382703" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M0 .7 4.53 7.3M4.53.7 0 7.3" fill="none" stroke="#382703" stroke-width="1.78"/></g></g>
+      <g id="mark-shell"><path d="M.8.9 4.25 4 .8 7.1M6.15 7.1H11.2" fill="none" stroke="#fff" stroke-width="2.05"/></g>
+      <g id="mark-env"><path d="M5.19 1.69C3.7.37.59.98.59 2.57c0 2.1 4.86.78 4.86 2.95 0 1.76-3.54 2.14-5.23.82M3 .01v7.98M7.94 6.83h3.91" fill="none" stroke="#fff" stroke-width="1.56"/></g>
+      <g id="mark-git"><path d="M2.4 1.18v5.64m0-1.38q7.23 0 7.23-3.9" fill="none" stroke="#fff" stroke-width="1.73"/><circle cx="2.4" cy="1.18" r="1.74" fill="#fff"/><circle cx="2.4" cy="6.82" r="1.74" fill="#fff"/><circle cx="9.63" cy="1.54" r="1.86" fill="#fff"/></g>
+      <g id="mark-container"><rect x="0.3" y="4.4" width="11.4" height="3.8" rx="1.56" fill="#fff"/><rect x="0.97" y="-0.14" width="4.29" height="3.12" rx="0.81" fill="#fff"/><rect x="6.74" y="-0.14" width="4.29" height="3.12" rx="0.81" fill="#fff"/></g>
+      <g id="mark-lock"><path d="M3.57 3.58V2.41a2.43 2.43 0 1 1 4.86 0v1.17" fill="none" stroke="#fff" stroke-width="1.72"/><rect x="1.24" y="2.68" width="9.52" height="5.62" rx="1.66" fill="#fff"/><rect x="5.08" y="4.03" width="1.84" height="2.83" rx="0.92" fill="currentColor"/></g>
+      <g id="mark-diff"><path d="M6 .05v4.7M3.52 2.4h4.96M2.1 7.25h7.8" fill="none" stroke="#fff" stroke-width="1.91"/></g>
+      <g id="mark-log"><circle cx="0.87" cy="1.02" r="0.99" fill="#fff"/><circle cx="0.87" cy="4" r="0.99" fill="#fff"/><circle cx="0.87" cy="6.98" r="0.99" fill="#fff"/><path d="M4.18 1.02h7M4.18 4h5.16M4.18 6.98h6.07" fill="none" stroke="#fff" stroke-width="1.51"/></g>
+      <g id="mark-notebook"><rect x="0.87" y="0.09" width="10.3" height="7.82" rx="1.8" fill="#fff"/><rect x="3.46" y="0.09" width="1.46" height="7.82" rx="0" fill="currentColor"/><rect x="6.15" y="2.27" width="3.42" height="1.39" rx="0.6" fill="currentColor"/></g>
+      <g id="mark-diagram"><rect x="3.48" y="-0.42" width="5.04" height="3.46" rx="0.87" fill="#fff"/><rect x="0.05" y="5.22" width="4.84" height="3.12" rx="0.8" fill="#fff"/><rect x="7.11" y="5.22" width="4.84" height="3.12" rx="0.8" fill="#fff"/><path d="M6 2.3v2.04M2.47 5.25v-.42q0-.49.59-.49h5.88q.59 0 .59.49v.42" fill="none" stroke="#fff" stroke-width="1.18"/></g>
+      <g id="mark-nix"><g transform="translate(-0.11 0.65) scale(0.64 0.84)"><path d="M.2 7.3V.7l4.1 6.6V.7" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(4.48 0.65) scale(0.64 0.84)"><path d="M.82.7h2.94M2.29.7v6.6M.82 7.3h2.94" fill="none" stroke="#fff" stroke-width="1.78"/></g><g transform="translate(9.07 0.65) scale(0.64 0.84)"><path d="M0 .7 4.53 7.3M4.53.7 0 7.3" fill="none" stroke="#fff" stroke-width="1.78"/></g></g>
+      <g id="mark-code"><path d="M2.32 1.68.04 4l2.28 2.32M9.68 1.68 11.96 4 9.68 6.32M7.2.49 4.8 7.51" fill="none" stroke="#fff" stroke-width="1.73"/></g>
+      <g id="mark-binary"><g transform="translate(0.28 0) scale(1.02 1)"><path d="M4.52 3.05Q4.52.65 2.32.65T.12 3.05v1.9q0 2.4 2.2 2.4t2.2-2.4Z" fill="none" stroke="#fff" stroke-width="1.65"/></g><path d="M7.54 2.48 9.85.72v6.56M7.8 7.28h4.09" fill="none" stroke="#fff" stroke-width="1.77"/></g>
+      <g id="mark-image"><circle cx="2.82" cy="1.4" r="1.57" fill="#fff"/><path d="M-.24 6.82 2.52 4.2q.74-.7 1.52 0l1.51 1.38L8.57 2q.83-.98 1.65.07l2.08 2.81V6.9q0 1.05-1.13 1.05H.33q-1.26 0-.57-1.13Z" fill="#fff"/></g>
+      <g id="mark-svg"><path d="M.72 5.85C.72-.46 11.28-.46 11.28 5.85M1.2 1.13h9.6" fill="none" stroke="#fff" stroke-width="1.24"/><rect x="4.57" y="-0.28" width="2.86" height="2.86" rx="0.48" fill="#fff"/><circle cx="0.8" cy="1.13" r="1.02" fill="#fff"/><circle cx="11.2" cy="1.13" r="1.02" fill="#fff"/><rect x="-0.49" y="5.1" width="2.66" height="2.66" rx="0.55" fill="#fff"/><rect x="9.83" y="5.1" width="2.66" height="2.66" rx="0.55" fill="#fff"/></g>
+      <g id="mark-audio"><path d="M3.73 5.38V.96L11.02-.36v6.33q0 1.56-2.07 1.56-1.94 0-1.94-1.61 0-1.79 2.55-1.79V2.2l-4.29.77v4q0 1.58-2.14 1.58-2.04 0-2.04-1.62 0-1.55 2.66-1.55Z" fill="#fff"/></g>
+      <g id="mark-video"><path d="M2.36 1.32Q2.36-.9 4.36.07l6.23 2.87q2.17 1.05 0 2.12L4.36 7.93q-2 .97-2-1.25Z" fill="#fff"/></g>
+      <g id="mark-archive"><rect x="3.6" y="-0.58" width="2.53" height="1.44" rx="0.2" fill="#fff"/><rect x="5.87" y="0.86" width="2.53" height="1.44" rx="0.2" fill="#fff"/><rect x="3.6" y="2.3" width="2.53" height="1.44" rx="0.2" fill="#fff"/><path d="M4.62 4.16h2.76q1.11 0 1.33.91L9.2 7.1q.26 1.09-1.1 1.09H3.9q-1.36 0-1.1-1.09l.49-2.03q.22-.91 1.33-.91Z" fill="#fff"/><rect x="4.28" y="5.99" width="3.44" height="1.11" rx="0.4" fill="currentColor"/></g>
+      <g id="mark-font"><path d="M-.25 7.32 2.3.76q.22-.53.54-.53t.56.53L6.04 7.32M.9 5h3.95M11.79 2.58v4.74m0-2.37a2.1 2.36 0 1 1-4.2 0 2.1 2.36 0 1 1 4.2 0Z" fill="none" stroke="#fff" stroke-width="1.54"/></g></defs>
+      <symbol id="i-type-word" data-extensions="doc docx odt pages" viewBox="0 0 24 24" color="#2E70D1" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-word" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-excel" data-extensions="xls xlsx xlsm ods numbers" viewBox="0 0 24 24" color="#13855B" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-excel" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-powerpoint" data-extensions="ppt pptx odp key" viewBox="0 0 24 24" color="#CF512F" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-powerpoint" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-pdf" data-extensions="pdf" viewBox="0 0 24 24" color="#D73B45" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-pdf" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-markdown" data-extensions="md mdx markdown" viewBox="0 0 24 24" color="#E35A20" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-markdown" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-text" data-extensions="txt text rst" viewBox="0 0 24 24" color="#687993" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-text" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-rich-text" data-extensions="rtf rtfd" viewBox="0 0 24 24" color="#5478AF" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-rich-text" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-tex" data-extensions="tex latex bib sty" viewBox="0 0 24 24" color="#137D82" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-tex" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-csv" data-extensions="csv" viewBox="0 0 24 24" color="#188467" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-csv" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-tsv" data-extensions="tsv" viewBox="0 0 24 24" color="#157C88" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-tsv" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-json" data-extensions="json json5 jsonc geojson" viewBox="0 0 24 24" color="#7056C3" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-json" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-json-lines" data-extensions="jsonl ndjson" viewBox="0 0 24 24" color="#8155B3" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-json-lines" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-xml" data-extensions="xml xsd xsl rss atom plist" viewBox="0 0 24 24" color="#C16A23" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-xml" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-yaml" data-extensions="yaml yml" viewBox="0 0 24 24" color="#C53B50" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-yaml" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-toml" data-extensions="toml" viewBox="0 0 24 24" color="#A0593B" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-toml" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-ini" data-extensions="ini conf config cfg properties editorconfig" viewBox="0 0 24 24" color="#61708B" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-ini" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-sql" data-extensions="sql ddl dml" viewBox="0 0 24 24" color="#2675A9" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-sql" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-database" data-extensions="db sqlite sqlite3 db3 mdb" viewBox="0 0 24 24" color="#248DA5" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-database" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-graphql" data-extensions="gql graphql graphqls" viewBox="0 0 24 24" color="#C7428E" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-graphql" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-protobuf" data-extensions="proto" viewBox="0 0 24 24" color="#5063B8" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-protobuf" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-typescript" data-extensions="ts mts cts" viewBox="0 0 24 24" color="#3478CB" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-typescript" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-javascript" data-extensions="js mjs cjs" viewBox="0 0 24 24" color="#F1C733" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-javascript" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-python" data-extensions="py pyi pyw" viewBox="0 0 24 24" color="#326EA8" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-python" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-go" data-extensions="go" viewBox="0 0 24 24" color="#058DA9" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-go" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-rust" data-extensions="rs" viewBox="0 0 24 24" color="#A65334" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-rust" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-java" data-extensions="java jar class" viewBox="0 0 24 24" color="#BC5938" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-java" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-kotlin" data-extensions="kt kts" viewBox="0 0 24 24" color="#8752D6" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-kotlin" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-swift" data-extensions="swift" viewBox="0 0 24 24" color="#E75934" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-swift" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-c" data-extensions="c" viewBox="0 0 24 24" color="#607E9F" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-c" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-cpp" data-extensions="cc cpp cxx hpp hh hxx" viewBox="0 0 24 24" color="#1766A6" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-cpp" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-csharp" data-extensions="cs csx" viewBox="0 0 24 24" color="#754DAC" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-csharp" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-header" data-extensions="h" viewBox="0 0 24 24" color="#647398" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-header" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-ruby" data-extensions="rb rake" viewBox="0 0 24 24" color="#BF3450" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-ruby" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-php" data-extensions="php phtml php8" viewBox="0 0 24 24" color="#6C63B4" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-php" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-dart" data-extensions="dart" viewBox="0 0 24 24" color="#0686BE" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-dart" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-lua" data-extensions="lua" viewBox="0 0 24 24" color="#4A60AB" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-lua" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-zig" data-extensions="zig" viewBox="0 0 24 24" color="#BB7429" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-zig" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-r" data-extensions="r rmd" viewBox="0 0 24 24" color="#4277AE" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-r" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-html" data-extensions="html htm xhtml" viewBox="0 0 24 24" color="#D94D27" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-html" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-css" data-extensions="css scss sass less styl" viewBox="0 0 24 24" color="#2C68C2" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-css" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-vue" data-extensions="vue" viewBox="0 0 24 24" color="#198962" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-vue" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-svelte" data-extensions="svelte" viewBox="0 0 24 24" color="#E34E23" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-svelte" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-tsx" data-extensions="tsx" viewBox="0 0 24 24" color="#306AC2" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-tsx" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-jsx" data-extensions="jsx" viewBox="0 0 24 24" color="#F2C635" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-jsx" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-shell" data-extensions="sh bash zsh ksh fish ps1 bat cmd bats" viewBox="0 0 24 24" color="#247A69" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-shell" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-env" data-extensions="env" viewBox="0 0 24 24" color="#80724A" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-env" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-git" data-extensions="" viewBox="0 0 24 24" color="#D45635" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-git" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-container" data-extensions="dockerfile" viewBox="0 0 24 24" color="#2478BB" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-container" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-lock" data-extensions="lock" viewBox="0 0 24 24" color="#647086" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-lock" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-diff" data-extensions="diff patch" viewBox="0 0 24 24" color="#167F78" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-diff" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-log" data-extensions="log out trace" viewBox="0 0 24 24" color="#766372" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-log" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-notebook" data-extensions="ipynb" viewBox="0 0 24 24" color="#C16A23" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-notebook" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-diagram" data-extensions="mmd mermaid" viewBox="0 0 24 24" color="#AF4E91" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-diagram" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-nix" data-extensions="nix" viewBox="0 0 24 24" color="#4C75B0" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-nix" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-code" data-extensions="scala m mm pl ex exs erl hs clj nim d groovy asm pas f90 cljc gradle elm wasm prisma" viewBox="0 0 24 24" color="#6852B6" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-code" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-binary" data-extensions="bin exe dylib dll so o obj dat" viewBox="0 0 24 24" color="#69707F" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-binary" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-image" data-extensions="png jpg jpeg gif bmp ico webp tif tiff heic heif avif raw psd" viewBox="0 0 24 24" color="#168687" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-image" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-svg" data-extensions="svg svgz eps ai pen fig" viewBox="0 0 24 24" color="#B57614" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-svg" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-audio" data-extensions="mp3 m4a ogg opus wav flac aac aiff wma" viewBox="0 0 24 24" color="#B34687" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-audio" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-video" data-extensions="mp4 m4v mov webm avi mkv mpg mpeg wmv" viewBox="0 0 24 24" color="#914FC1" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-video" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-archive" data-extensions="zip tar gz tgz rar 7z bz2 xz zst dmg" viewBox="0 0 24 24" color="#AB7520" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-archive" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-font" data-extensions="otf ttf ttc woff woff2 eot" viewBox="0 0 24 24" color="#824E82" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/><use href="#mark-font" transform="translate(6 11) scale(1 1)"/></symbol>
+      <symbol id="i-type-folder" data-extensions="" viewBox="0 0 24 24" color="#D08A26" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8.13V7.3q0-4.09 4.09-4.09h2.93c2.71 0 3.04 2.84 5.76 2.84h3.88q3.28 0 3.99 2.08Z" fill="currentColor" opacity=".61"/><path d="M1.5 10h21v5.93q0 4.86-4.86 4.86H6.36q-4.86 0-4.86-4.86Z" fill="currentColor"/></symbol>
+      <symbol id="i-type-file" data-extensions="" viewBox="0 0 24 24" color="#8590A3" fill="currentColor" stroke="none" stroke-linecap="round" stroke-linejoin="round"><use href="#paper"/></symbol>
+</svg>
+    <!-- /file-icons -->
     <header class="toolbar">
-      <button id="brand" data-label="device" aria-haspopup="true">
-        <img src="icon-48.png" width="27" height="27" alt="" /><strong>Formicand</strong
-        ><span data-icon="down"></span>
-      </button>
       <button id="history" data-label="history" data-icon="history"></button>
       <button id="new" data-label="new_chat" data-icon="edit"></button>
       <button id="more" data-label="more" data-icon="more" aria-haspopup="true"></button>
@@ -144,7 +280,6 @@
     </main>
     <section id="dock">
       <div id="notice" role="status" hidden></div>
-      <div id="chips" hidden></div>
       <div id="context" hidden>
         <button id="pick" data-label="choose_tabs" aria-haspopup="dialog">
           <span id="page-title"></span><span data-icon="down"></span>
@@ -152,6 +287,12 @@
         <button id="remove" data-label="remove" data-icon="x"></button>
       </div>
       <form id="composer">
+        <div id="chips" hidden>
+          <ul id="file-list" data-label="attachments"></ul>
+          <button type="button" id="files-toggle" aria-controls="file-list" hidden>
+            <span id="file-count"></span><span data-icon="down"></span>
+          </button>
+        </div>
         <textarea id="prompt" data-placeholder="ask" maxlength="32000" rows="1"></textarea>
         <div class="controls">
           <button type="button" id="add" data-label="attach" data-icon="plus"></button>
@@ -159,19 +300,26 @@
           <button type="button" id="select" data-label="select_title">
             <span data-icon="select"></span><span data-text="select"></span>
           </button>
-          <button type="button" id="model" data-label="models" aria-haspopup="true">
+          <button
+            type="button"
+            id="model"
+            data-label="models"
+            aria-haspopup="dialog"
+            aria-controls="model-menu"
+          >
             <span id="model-name"></span><span data-icon="down"></span>
           </button>
           <button type="submit" id="submit" data-label="send" data-icon="send"></button>
         </div>
       </form>
       <footer>
-        <button id="connection" data-label="device" aria-haspopup="true">
-          <i id="dot"></i><span id="device-name" data-text="offline"></span><span data-icon="down"></span>
+        <span id="offline" role="status" hidden></span>
+        <button id="desktop" hidden>
+          <span data-text="open_desktop"></span><span data-icon="external"></span>
         </button>
-        <button id="desktop"><span data-text="open_desktop"></span><span data-icon="external"></span></button>
       </footer>
       <div id="menu" hidden></div>
+      <section id="model-menu" class="model-picker" role="dialog" data-label="models" hidden></section>
       <section id="picker" role="dialog" data-label="choose_tabs" hidden>
         <div class="search">
           <span data-icon="search"></span

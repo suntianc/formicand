@@ -22,16 +22,23 @@ html[data-theme] .browser-group .browser-chevron {
   width: 13px;
   height: 13px;
   color: var(--color-text-3);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-default);
+}
+html[data-theme] [data-browser-toggle]:is(:hover, :focus-visible) .browser-chevron {
+  opacity: 1;
 }
 html[data-theme] .browser-group .project-create {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
 }
-.browser-logo {
-  object-fit: contain;
-  border-radius: 50%;
+html[data-theme] .browser-icon {
   flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-2);
+  pointer-events: none;
 }
 .browser-site-mark {
   display: inline-flex;
@@ -51,10 +58,10 @@ html[data-theme] .browser-site-mark :is(img, .letter-mark) {
   font-size: 10px;
   font-weight: 600;
 }
-html[data-theme] .conversation-row > :is(.browser-site-mark, .browser-logo) {
+html[data-theme] .conversation-row > :is(.browser-site-mark, .browser-icon) {
   margin-left: 1px;
 }
-html[data-theme] .conversation-row:has(> :is(.browser-site-mark, .browser-logo)) {
+html[data-theme] .conversation-row:has(> :is(.browser-site-mark, .browser-icon)) {
   padding-left: 8px;
 }
 html[data-theme] .browser-more {

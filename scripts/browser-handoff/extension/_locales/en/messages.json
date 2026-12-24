@@ -77,6 +77,15 @@
   "attach": {
     "message": "Attach files"
   },
+  "attachments": {
+    "message": "Attachments"
+  },
+  "more_files": {
+    "message": "Show more ($1)"
+  },
+  "collapse_files": {
+    "message": "Show fewer ($1 total)"
+  },
   "select": {
     "message": "Select"
   },
@@ -125,6 +134,30 @@
   "effort": {
     "message": "Reasoning effort"
   },
+  "choose_model": {
+    "message": "Choose model"
+  },
+  "search_models": {
+    "message": "Search models or providers"
+  },
+  "no_models": {
+    "message": "No matching models"
+  },
+  "back_effort": {
+    "message": "Back to reasoning effort"
+  },
+  "reset_effort": {
+    "message": "Restore default"
+  },
+  "default_effort": {
+    "message": "Default"
+  },
+  "auto_effort": {
+    "message": "Auto"
+  },
+  "effort_adjusted": {
+    "message": "This model doesn't support $1. Switched to $2."
+  },
   "default_model": {
     "message": "Default model"
   },
@@ -144,19 +177,13 @@
     "message": "High"
   },
   "level_xhigh": {
-    "message": "Extra high"
+    "message": "XHigh"
   },
-  "connections": {
-    "message": "Connection settings"
+  "level_max": {
+    "message": "Max"
   },
-  "device": {
-    "message": "Local connections"
-  },
-  "offline": {
-    "message": "Desktop offline"
-  },
-  "reconnect": {
-    "message": "Reconnect"
+  "automatic_disabled": {
+    "message": "Turn on automatic connection in the extension options."
   },
   "page_changed": {
     "message": "This page has changed. The saved excerpt is still here."
@@ -226,7 +253,7 @@
     "message": "Close"
   },
   "disconnected": {
-    "message": "Open the Formicand desktop app to start chatting."
+    "message": "Open the Formicand desktop app."
   },
   "follow_tab": {
     "message": "Follow active tab"

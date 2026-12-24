@@ -77,6 +77,15 @@
   "attach": {
     "message": "添加附件"
   },
+  "attachments": {
+    "message": "附件"
+  },
+  "more_files": {
+    "message": "还有 $1 个文件"
+  },
+  "collapse_files": {
+    "message": "共 $1 个文件 · 收起"
+  },
   "select": {
     "message": "选取"
   },
@@ -123,7 +132,31 @@
     "message": "模型"
   },
   "effort": {
-    "message": "思考深度"
+    "message": "推理强度"
+  },
+  "choose_model": {
+    "message": "选择模型"
+  },
+  "search_models": {
+    "message": "搜索模型或供应商"
+  },
+  "no_models": {
+    "message": "没有匹配的模型"
+  },
+  "back_effort": {
+    "message": "返回推理强度"
+  },
+  "reset_effort": {
+    "message": "恢复默认"
+  },
+  "default_effort": {
+    "message": "默认"
+  },
+  "auto_effort": {
+    "message": "自动"
+  },
+  "effort_adjusted": {
+    "message": "此模型不支持「$1」，已改为「$2」。"
   },
   "default_model": {
     "message": "默认模型"
@@ -132,7 +165,7 @@
     "message": "关闭"
   },
   "level_minimal": {
-    "message": "极低"
+    "message": "最少"
   },
   "level_low": {
     "message": "低"
@@ -146,17 +179,11 @@
   "level_xhigh": {
     "message": "极高"
   },
-  "connections": {
-    "message": "连接设置"
+  "level_max": {
+    "message": "最大"
   },
-  "device": {
-    "message": "本机连接"
-  },
-  "offline": {
-    "message": "未连接桌面端"
-  },
-  "reconnect": {
-    "message": "重新连接"
+  "automatic_disabled": {
+    "message": "请在扩展选项中开启自动连接"
   },
   "page_changed": {
     "message": "网页内容已变化，已保留发送时的摘录。"
@@ -224,7 +251,7 @@
     "message": "关闭"
   },
   "disconnected": {
-    "message": "打开 Formicand 桌面端后即可对话。"
+    "message": "请打开 Formicand 桌面端"
   },
   "follow_tab": {
     "message": "跟随当前标签页"

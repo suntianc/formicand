@@ -10,6 +10,8 @@ export function node(tag, className = "", text = "") {
 export const sidebarIcons = {
   down: "chevron-down",
   next: "chevron-right",
+  back: "chevron-left",
+  reset: "rotate-ccw",
   history: "history",
   edit: "square-pen",
   more: "more",
@@ -30,15 +32,24 @@ export const sidebarIcons = {
   book: "book-open",
   file: "file-text"
 };
-export function icon(name) {
+function symbol(id) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS(svg.namespaceURI, "use");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  use.setAttribute("href", "#i-" + sidebarIcons[name]);
-  if (name === "fill") use.setAttribute("transform", "translate(24 0) scale(-1 1)");
+  use.setAttribute("href", "#" + id);
   svg.append(use);
   return svg;
+}
+export function icon(name) {
+  const svg = symbol("i-" + sidebarIcons[name]);
+  if (name === "fill") svg.firstElementChild.setAttribute("transform", "translate(24 0) scale(-1 1)");
+  return svg;
+}
+export function fileIcon(name) {
+  const suffix = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  const type = suffix && document.querySelector(`symbol[data-extensions~="${suffix}"]`);
+  return symbol(type?.id || "i-type-file");
 }
 export function label(el, title) {
   el.title = title;

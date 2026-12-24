@@ -139,7 +139,7 @@ test("a late model list respects the chat provider and the user's effort choice"
   };
   t.after(() => Object.assign(globalThis, before));
   const { document, window } = parseHTML(
-    '<html><body><button id="model"><span id="model-name"></span></button><div id="menu" hidden></div></body></html>'
+    await readFile(new URL("../scripts/browser-handoff/extension/sidebar.html", import.meta.url), "utf8")
   );
   Object.assign(globalThis, {
     document,
@@ -148,7 +148,7 @@ test("a late model list respects the chat provider and the user's effort choice"
     innerWidth: 400,
     innerHeight: 824
   });
-  const { modelPicker } = await import("../scripts/browser-handoff/extension/sidebar-menu.js");
+  const { modelPicker } = await import("../scripts/browser-handoff/extension/sidebar-model.js");
   const picker = modelPicker();
   const providers = ["A", "B"].map((name) => ({
     name,
@@ -159,15 +159,61 @@ test("a late model list respects the chat provider and the user's effort choice"
   picker.load(data);
   assert.match(document.querySelector("#model-name").textContent, /high/);
   document.querySelector("#model").click();
-  const selected = () =>
-    [...document.querySelectorAll('#menu [aria-pressed="true"]')].map((el) => el.textContent);
-  assert.deepEqual(selected(), ["m · B", "high"]);
-  const low = [...document.querySelectorAll("#menu button")].find((el) => el.textContent === "low");
-  low.click();
+  const panel = document.querySelector("#model-menu");
+  const rail = () => panel.querySelector('[role="slider"]');
+  const selected = () => panel.querySelector('[aria-selected="true"]').dataset.profile;
+  assert.equal(rail().getAttribute("aria-valuenow"), "1");
+  panel.querySelector(".effort-model").click();
+  assert.deepEqual(
+    [...panel.querySelectorAll(".picker-group")].map((el) => el.textContent),
+    ["A", "B"]
+  );
+  assert.equal(selected(), "B#m");
+  panel.querySelector(".picker-back").click();
+  const press = (key) =>
+    rail().dispatchEvent(
+      Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key })
+    );
+  press("Home");
   picker.load(data);
   assert.deepEqual(picker.values(), { model: "m", profileId: "B#m", thinkingLevel: "low" });
   picker.reset();
   picker.load(data);
   document.querySelector("#model").click();
-  assert.deepEqual(selected(), ["m · A", "low"]);
+  assert.deepEqual(picker.values(), {});
+  assert.equal(rail().getAttribute("aria-valuenow"), "0");
+  panel.querySelector(".effort-model").click();
+  assert.equal(selected(), "A#m");
+  panel.querySelector('[data-profile="B#m"]').click();
+  press("End");
+  assert.deepEqual(picker.values(), { model: "m", profileId: "B#m", thinkingLevel: "high" });
+  panel.querySelector("[data-effort-reset]").click();
+  assert.deepEqual(picker.values(), { model: "m", profileId: "B#m", thinkingLevel: "low" });
+  // Refreshing the catalog replaces the model objects but keeps the user's
+  // selection. A repeated display name still needs two distinguishable rows.
+  const updated = structuredClone(data);
+  updated.providers[1].models.push(
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: "version-" + i,
+      name: "Same alias",
+      profileId: "B#version-" + i,
+      levels: ["medium"]
+    }))
+  );
+  picker.load(updated);
+  panel.querySelector(".effort-model").click();
+  assert.equal(selected(), "B#m");
+  const search = panel.querySelector('input[type="search"]');
+  search.value = "same alias";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.deepEqual(
+    [...panel.querySelectorAll(".model-option-name")].map((el) => el.textContent),
+    ["version-0", "version-1", "version-2", "version-3"]
+  );
+  panel.querySelector('[data-profile="B#version-2"]').click();
+  assert.deepEqual(picker.values(), {
+    model: "version-2",
+    profileId: "B#version-2",
+    thinkingLevel: "medium"
+  });
 });

@@ -124,25 +124,14 @@ a {
   gap: 3px;
   align-items: center;
   padding: 0 calc(var(--pad) - 7px);
-  flex: 0 0 60px;
+  flex: 0 0 48px;
 }
 .toolbar > button {
   height: 32px;
   min-width: 32px;
 }
-#brand {
-  padding: 0 7px;
-  color: var(--ink);
+#history {
   margin-right: auto;
-  gap: 8px;
-}
-#brand strong {
-  font-size: 16px;
-  letter-spacing: -0.3px;
-  font-weight: 600;
-}
-#brand img {
-  border-radius: 50%;
 }
 main {
   flex: 1;
@@ -206,7 +195,6 @@ main {
 }
 .chat-row > span,
 .truncate,
-#connection > span:first-of-type,
 #page-title,
 #model-name {
   white-space: nowrap;
@@ -222,7 +210,7 @@ main {
 #history-view {
   padding: 0 var(--pad);
 }
-body:has(#history-view:not([hidden])) :is(#chips, #context, #picker) {
+body:has(#history-view:not([hidden])) :is(#context, #picker) {
   display: none;
 }
 #history-view .search {
@@ -261,22 +249,88 @@ body:has(#history-view:not([hidden])) :is(#chips, #context, #picker) {
   box-shadow: 0 4px 16px #0001;
 }
 #chips {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  margin: 0 5px 6px;
-  scrollbar-width: thin;
-}
-#chips button {
-  font-size: 12px;
+  margin: 9px 9px 0;
+  padding: 0 7px;
+  background: var(--card);
   border: 1px solid var(--line);
-  padding: 4px 8px;
-  max-width: 75%;
-  background: var(--soft);
+  border-radius: 14px;
 }
-#chips svg {
-  width: 13px;
-  height: 13px;
+#file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+#chips li {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+#chips li + li {
+  border-top: 1px solid var(--line);
+}
+#file-list:has(li:nth-child(3)) li {
+  height: 38px;
+}
+#chips li > svg,
+#chips li > img {
+  width: 24px;
+  height: 24px;
+}
+#chips li > img {
+  border-radius: 5px;
+  object-fit: cover;
+}
+.file-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  margin-right: auto;
+  font-weight: 500;
+}
+#chips small {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#chips li button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+#chips button svg {
+  width: 14px;
+  height: 14px;
+}
+#files-toggle {
+  width: 100%;
+  min-height: 26px;
+  margin-bottom: 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+#files-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+@media (max-height: 610px) {
+  #file-list {
+    max-height: 114px;
+  }
+}
+@media (max-height: 480px) {
+  #file-list {
+    max-height: 76px;
+  }
+  #chips li {
+    height: 38px;
+  }
 }
 #context {
   display: flex;
@@ -336,6 +390,14 @@ body:has(#history-view:not([hidden])) :is(#chips, #context, #picker) {
   max-height: min(178px, 25vh);
   caret-color: var(--accent);
 }
+#prompt:not(:placeholder-shown) {
+  field-sizing: content;
+}
+#prompt::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .controls {
   display: flex;
   align-items: center;
@@ -376,7 +438,12 @@ body:has(#history-view:not([hidden])) :is(#chips, #context, #picker) {
   border-radius: 50%;
 }
 #model-name {
+  display: flex;
   max-width: 38vw;
+}
+#model-name .model-effort {
+  flex: none;
+  white-space: pre;
 }
 #submit,
 #done {
@@ -399,33 +466,23 @@ body:has(#history-view:not([hidden])) :is(#chips, #context, #picker) {
 }
 footer {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   height: 48px;
-  gap: 8px;
   margin: 0 -4px;
+  font-size: 12px;
 }
 footer button {
   height: 30px;
   padding: 0 5px;
-  font-size: 12px;
 }
-#connection {
-  flex: 0 1 auto;
-  font-weight: 500;
-}
-#dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  flex: none;
-  background: var(--muted);
-  border-radius: 50%;
-}
-#dot.online {
-  background: light-dark(#127b56, #45c994);
+#offline {
+  margin: 0 auto;
+  text-align: center;
+  color: var(--muted);
 }
 #menu,
+#model-menu,
 #picker {
   position: absolute;
   z-index: 3;
@@ -434,6 +491,74 @@ footer button {
   box-shadow:
     0 8px 28px #00000017,
     0 2px 6px #0000000b;
+}
+#model-menu {
+  --color-text: var(--ink);
+  --color-text-2: var(--sub);
+  --color-text-3: var(--muted);
+  --color-line: var(--line);
+  --color-action: var(--accent);
+  --color-hot: var(--accent);
+  --control-fill: var(--soft);
+  --side-fill-solid: var(--soft);
+  --hover-fill: var(--hover);
+  --focus-ring: var(--accent);
+  --ui-font: var(--sans);
+  --motion-fast: 100ms;
+  --motion-glide: 180ms;
+  --ease-glide: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: ease-out;
+  position: fixed;
+  right: var(--pad);
+  bottom: var(--anchor);
+  width: min(288px, 100% - 2 * var(--pad));
+  max-height: calc(100dvh - var(--anchor) - 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 12px 14px;
+  border-radius: 14px;
+}
+#model-menu .picker-group {
+  padding: 4px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+#model-menu .picker-search {
+  border-radius: 9px;
+}
+#model-menu .picker-search svg {
+  width: 15px;
+  height: 15px;
+}
+#model-menu .picker-models {
+  max-height: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+  overscroll-behavior: contain;
+}
+#model-menu:has(.picker-search) {
+  height: 412px;
+}
+#model-menu .picker-results {
+  flex: 1;
+}
+#model-menu .model-option {
+  justify-content: flex-start;
+}
+#model-menu .model-option:focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #model-menu {
+    --motion-fast: 0s;
+    --motion-glide: 0s;
+  }
 }
 #menu {
   width: max-content;
@@ -571,23 +696,18 @@ input[type="checkbox"] {
   font-size: 13px;
   padding: 5px 17px;
 }
-@media (max-width: 340px) {
+@media (max-width: 390px) {
+  #model img {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
   .toolbar {
     gap: 0;
   }
   .controls {
     padding: 10px;
     gap: 4px;
-  }
-  #select [data-text],
-  #model img {
-    display: none;
-  }
-  #brand {
-    gap: 6px;
-  }
-  #brand strong {
-    font-size: 15px;
   }
   #model-name {
     max-width: 41vw;
@@ -597,12 +717,17 @@ input[type="checkbox"] {
     padding: 0 6px;
   }
 }
+@media (max-width: 340px) {
+  #select [data-text] {
+    display: none;
+  }
+}
 @media (max-height: 675px) {
   #home {
     gap: 12px;
   }
   .toolbar {
-    flex-basis: 49px;
+    flex-basis: 42px;
   }
   .hero {
     height: clamp(78px, 16vh, 122px);

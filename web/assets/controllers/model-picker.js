@@ -1,275 +1,34 @@
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
 import { language, ui } from "../ui/language.js";
-
-/**
- * The composer's model and reasoning control (#27). One button opens a
- * popover whose first page sets the reasoning effort on a rail of the
- * levels this model accepts, and whose second page picks the model. Choices
- * apply at once and the popover stays open; Esc or a click outside closes it.
- */
-
-/** Pi's levels, low to high: the order the rail runs in. */
-export const LEVEL_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-/** Offered when nothing says which levels a model accepts. */
-export const DEFAULT_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
+import { createPicker } from "../../../scripts/browser-handoff/extension/model-picker.js";
+export {
+  DEFAULT_LEVELS,
+  LEVEL_ORDER,
+  nearestLevel
+} from "../../../scripts/browser-handoff/extension/model-picker.js";
 
 // English names stay short so six or seven fit under the rail without colliding.
 export const LEVEL_LABELS =
   language === "en"
     ? { off: "Off", minimal: "Min", low: "Low", medium: "Med", high: "High", xhigh: "XHigh", max: "Max" }
     : { off: "关闭", minimal: "最少", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最大" };
-
-/** The accepted level nearest to `level`; a tie goes to the lower, cheaper one. */
-export function nearestLevel(level, levels) {
-  if (!level || levels.includes(level) || !levels.length) return level;
-  const at = LEVEL_ORDER.indexOf(level);
-  return levels.reduce((best, next) =>
-    Math.abs(LEVEL_ORDER.indexOf(next) - at) < Math.abs(LEVEL_ORDER.indexOf(best) - at) ? next : best
-  );
-}
-
-/**
- * `view()` returns what to draw: { model, defaultModel, models, levels,
- * chosen (a level or null for the connection's default), fallback (the level
- * used when nothing is chosen), notice, modelsNote (a line under the model
- * list, such as that it is still being read) }.
- */
-export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
-  let page = "effort";
-  let query = "";
-
-  // "Off" is not offered on the rail: a run either reasons at some level or
-  // follows the connection's own setting.
-  const railLevels = () => view().levels.filter((value) => value !== "off");
-  const levelLabel = (level) => LEVEL_LABELS[level] || level || ui("自动");
-
-  const effortPage = () => {
-    const { model, chosen, fallback, notice } = view();
-    const levels = railLevels();
-    const level = chosen || fallback;
-    const at = Math.max(0, levels.indexOf(level));
-    const label = levelLabel(level);
-    const reset = ui("恢复默认");
-    const rail = levels.length
-      ? `<div class="effort-rail" role="slider" tabindex="0" aria-label="${esc(ui("推理强度"))}" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-valuenow="${at}" aria-valuetext="${esc(label)}" style="--steps: ${levels.length}; --at: ${at}">
-        <span class="effort-fill" aria-hidden="true"></span>
-        ${levels.map((value, index) => `<span class="effort-notch${index < at ? " is-passed" : ""}" data-thinking-level="${esc(value)}" style="--i: ${index}" aria-hidden="true"></span>`).join("")}
-        <span class="effort-knob" aria-hidden="true"></span>
-      </div>`
-      : "";
-    return `<div class="effort-head">
-        <span class="effort-level"><span class="effort-level-name">${esc(label)}</span>${chosen ? "" : `<small>${esc(ui("默认"))}</small>`}</span>
-        <button type="button" class="effort-reset" data-effort-reset aria-label="${esc(reset)}" title="${esc(reset)}"${chosen ? "" : " hidden"}>${icon("rotate-ccw")}</button>
-        <button type="button" class="effort-model" data-picker-page="models" aria-label="${esc(ui`选择模型，当前 ${model}`)}"><span>${esc(model)}</span>${icon("chevron-right")}</button>
-      </div>
-      ${rail}${notice ? `<p class="effort-foot" role="status">${esc(notice)}</p>` : ""}`;
-  };
-
-  /**
-   * Models grouped by provider. `groups` lists every usable provider with each
-   * model's profile id; without it the Main connection's models form one group.
-   */
-  const modelsPage = () => {
-    const { model, defaultModel, models, provider, groups, modelsNote } = view();
-    const sections = groups?.length
-      ? groups
-      : [
-          {
-            name: provider?.name,
-            mark: provider?.mark,
-            models: models.map((id) => ({ id, active: id === model, isDefault: id === defaultModel }))
-          }
-        ];
-    const all = sections.flatMap((group) => group.models.map((entry) => ({ group, entry })));
-    const term = query.trim().toLowerCase();
-    const matches = term
-      ? all.filter(({ group, entry }) => `${group.name ?? ""} ${entry.id}`.toLowerCase().includes(term))
-      : all;
-    const option = (group, entry) =>
-      `<button type="button" class="model-option${entry.active ? " active" : ""}" data-model="${esc(entry.id)}"${entry.profileId ? ` data-profile="${esc(entry.profileId)}"` : ""} role="option" aria-selected="${entry.active}">${entry.mark ?? group.mark ?? ""}<span class="model-option-name">${esc(entry.id)}</span>${entry.isDefault ? `<small>${esc(ui("默认"))}</small>` : ""}<span class="model-option-check">${entry.active ? icon("check") : ""}</span></button>`;
-    const rows = matches
-      .map(({ group, entry }, i) => {
-        const heading =
-          group.name && matches[i - 1]?.group !== group
-            ? `<div class="picker-group" role="presentation">${esc(group.name)}</div>`
-            : "";
-        return heading + option(group, entry);
-      })
-      .join("");
-    const results = `<div class="picker-models" role="listbox" aria-label="${esc(ui("选择模型"))}">${rows}</div>
-      ${!rows && term ? `<p class="picker-note" role="status">${esc(ui("没有匹配的模型"))}</p>` : ""}`;
-    const search =
-      all.length > 7 || query
-        ? `<label class="picker-search">${icon("search")}<input type="search" aria-label="${esc(ui("搜索模型"))}" placeholder="${esc(ui("搜索模型或供应商"))}" value="${esc(query)}" /></label>`
-        : "";
-    return {
-      results,
-      markup: `<div class="picker-head">
-        <button type="button" class="picker-back" data-picker-page="effort" aria-label="${esc(ui("返回推理强度"))}">${icon("chevron-left")}</button>
-        <span class="picker-title">${esc(ui("选择模型"))}</span>
-      </div>${search}<div class="picker-results">${results}</div>${modelsNote ? `<p class="picker-note" role="status">${esc(modelsNote)}</p>` : ""}`
-    };
-  };
-
-  function render({ focus = false } = {}) {
-    // A new level re-renders the page; the knob glides there from where it
-    // was (a notch, or wherever a drag let go) instead of appearing at it.
-    const before =
-      panel.dataset.page === "effort" && page === "effort"
-        ? panel.querySelector(".effort-rail")?.style.getPropertyValue("--at")
-        : "";
-    panel.dataset.page = page;
-    if (page === "effort") {
-      query = "";
-      panel.innerHTML = effortPage();
-    } else {
-      const searchFocused = panel.querySelector(".picker-search input:focus");
-      const catalog = modelsPage();
-      if (searchFocused && !focus) {
-        panel.querySelector(".picker-results").innerHTML = catalog.results;
-        return;
-      }
-      panel.innerHTML = catalog.markup;
-      panel.querySelector(".model-option.active")?.scrollIntoView({ block: "nearest" });
+export function createModelPicker(options) {
+  return createPicker({
+    ...options,
+    esc,
+    icon,
+    levelLabel: (level) => LEVEL_LABELS[level] || level || ui("自动"),
+    labels: {
+      reset: ui("恢复默认"),
+      effort: ui("推理强度"),
+      default: ui("默认"),
+      current: (model) => ui`选择模型，当前 ${model}`,
+      choose: ui("选择模型"),
+      empty: ui("没有匹配的模型"),
+      search: ui("搜索模型"),
+      placeholder: ui("搜索模型或供应商"),
+      back: ui("返回推理强度")
     }
-    const rail = panel.querySelector(".effort-rail");
-    const goal = rail?.style.getPropertyValue("--at");
-    if (rail && before !== "" && before !== goal) {
-      rail.style.setProperty("--at", before);
-      rail.getBoundingClientRect();
-      rail.style.setProperty("--at", goal);
-    }
-    if (!focus) return;
-    const target =
-      page === "effort"
-        ? panel.querySelector(".effort-rail")
-        : panel.querySelector(".picker-search input") ||
-          panel.querySelector(".model-option.active") ||
-          panel.querySelector(".model-option") ||
-          panel.querySelector(".picker-back");
-    target?.focus();
-  }
-
-  const levels = railLevels;
-  /** Where the pointer sits on the rail, in levels: 0 to the last, unrounded. */
-  const positionAt = (box, count, clientX) => {
-    const knob = box.height;
-    const share = (clientX - box.left - knob / 2) / Math.max(1, box.width - knob);
-    return Math.min(1, Math.max(0, share)) * (count - 1);
-  };
-  // While dragging the knob stays under the pointer; the choice is made when
-  // the pointer lets go, at the nearest notch. The heading names that notch as it moves.
-  const preview = (rail, choices, position) => {
-    const index = Math.round(position);
-    rail.style.setProperty("--at", String(Number(position.toFixed(4))));
-    const name = panel.querySelector(".effort-level-name");
-    if (name) name.textContent = levelLabel(choices[index]);
-    rail
-      .querySelectorAll(".effort-notch")
-      .forEach((notch, at) => notch.classList.toggle("is-passed", at < index));
-  };
-  const commit = (index) => {
-    const level = levels()[index];
-    if (level) chooseLevel(level);
-  };
-
-  panel.addEventListener("input", (event) => {
-    if (!event.target.matches(".picker-search input")) return;
-    query = event.target.value;
-    // Keep the input node alive for IME composition.
-    panel.querySelector(".picker-results").innerHTML = modelsPage().results;
   });
-  panel.addEventListener("click", (event) => {
-    const target = event.target.closest("button");
-    if (!target || !panel.contains(target)) return;
-    if (target.dataset.pickerPage) {
-      page = target.dataset.pickerPage;
-      render({ focus: true });
-    } else if (target.dataset.model) {
-      chooseModel(target.dataset.model, target.dataset.profile || null);
-      page = "effort";
-      render({ focus: true });
-    } else if (target.hasAttribute("data-effort-reset")) chooseLevel(null);
-  });
-
-  panel.addEventListener("pointerdown", (event) => {
-    const rail = event.target.closest(".effort-rail");
-    if (!rail || event.button !== 0) return;
-    event.preventDefault();
-    rail.focus();
-    rail.setPointerCapture(event.pointerId);
-    // A press glides to the notch under it; moving after that drags.
-    const box = rail.getBoundingClientRect();
-    const choices = levels();
-    let position = positionAt(box, choices.length, event.clientX);
-    preview(rail, choices, Math.round(position));
-    const move = (next) => {
-      rail.classList.add("is-dragging");
-      position = positionAt(box, choices.length, next.clientX);
-      preview(rail, choices, position);
-    };
-    const done = () => {
-      rail.removeEventListener("pointermove", move);
-      rail.classList.remove("is-dragging");
-      commit(Math.round(position));
-    };
-    rail.addEventListener("pointermove", move);
-    rail.addEventListener("lostpointercapture", done, { once: true });
-  });
-
-  panel.addEventListener("keydown", (event) => {
-    if (event.target.matches(".picker-search input")) {
-      if (event.key === "Escape") return;
-      event.stopImmediatePropagation();
-      if (event.isComposing) return;
-      if (["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
-        event.preventDefault();
-        const options = panel.querySelectorAll(".model-option");
-        if (event.key === "Enter") options[0]?.click();
-        else options[event.key === "ArrowUp" ? options.length - 1 : 0]?.focus();
-      }
-      return;
-    }
-    if (
-      event.key === "ArrowLeft" &&
-      panel.dataset.page === "models" &&
-      !event.target.closest(".effort-rail")
-    ) {
-      event.preventDefault();
-      page = "effort";
-      render({ focus: true });
-      return;
-    }
-    const rail = event.target.closest(".effort-rail");
-    if (!rail) return;
-    const count = levels().length;
-    const at = Number(rail.getAttribute("aria-valuenow"));
-    const next = {
-      ArrowLeft: at - 1,
-      ArrowDown: at - 1,
-      ArrowRight: at + 1,
-      ArrowUp: at + 1,
-      Home: 0,
-      End: count - 1
-    }[event.key];
-    if (next === undefined) return;
-    // The menu's own keys (on this same panel, added after this one) move between
-    // items; on the rail they move the level, so the menu never sees them.
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    commit(Math.min(count - 1, Math.max(0, next)));
-  });
-
-  return {
-    render,
-    open(start = "effort") {
-      query = "";
-      page = start;
-      render({ focus: true });
-    },
-    get page() {
-      return page;
-    }
-  };
 }

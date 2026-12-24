@@ -1,6 +1,8 @@
 import { connect } from "./sidebar-channel.js";
 import { createPageContext } from "./sidebar-context.js";
-import { dismiss, modelPicker, show } from "./sidebar-menu.js";
+import { renderFiles } from "./sidebar-files.js";
+import { dismiss, show } from "./sidebar-menu.js";
+import { modelPicker } from "./sidebar-model.js";
 import { renderTranscript } from "./sidebar-messages.js";
 import { $, button, icon, label, node, notify, report, savedIcon, setup, t, when } from "./sidebar-ui.js";
 
@@ -40,25 +42,20 @@ function paintControls() {
   const stop = active && Boolean(taskId);
   $("submit").replaceChildren(icon(stop ? "stop" : "send"));
   label($("submit"), t(stop ? "stop" : "send"));
-  $("submit").disabled = busy || queued;
+  $("submit").disabled = busy || queued || !client;
   $("add").disabled = busy;
+  for (const remove of $("chips").querySelectorAll("button")) remove.disabled = busy;
   $("model").disabled = busy;
   $("new").disabled = busy;
   $("history").disabled = busy;
+  $("desktop").hidden = !client;
   $("desktop").disabled = busy;
   prompt.placeholder = t(taskId ? "followup" : "ask");
-  $("device-name").textContent = client?.name || t("offline");
-  $("dot").classList.toggle("online", Boolean(client));
   $("composer").setAttribute("aria-busy", String(busy));
-}
-function resize() {
-  prompt.style.height = "auto";
-  prompt.style.height = prompt.scrollHeight + "px";
 }
 function showMain(which) {
   for (const id of ["conversation", "history-view", "home"]) $(id).hidden = id !== which;
   $("composer").hidden = which === "history-view";
-  if (!$("composer").hidden) resize();
   main.scrollTop = which === "conversation" ? main.scrollHeight : 0;
 }
 function historyRows(items) {
@@ -180,7 +177,6 @@ function switchChat(next, endpoint = client, reset = false) {
     files = draft?.files ?? [];
     context.restore(draft?.page);
     paintFiles();
-    resize();
     checks.clear();
     messages = [];
     $("messages").replaceChildren();
@@ -202,24 +198,23 @@ function switchChat(next, endpoint = client, reset = false) {
   prompt.focus();
 }
 function continueChat(target) {
-  const found = clients.find((c) => c.id === target.id);
-  if (!found || busy) {
-    pendingTarget = target;
-    return;
+  if (target) pendingTarget = target;
+  if (busy) return;
+  const found = pendingTarget && clients.find((c) => c.id === pendingTarget.id);
+  if (found) {
+    const { taskId } = pendingTarget;
+    pendingTarget = undefined;
+    switchChat(taskId, found, !taskId);
+  } else if (!client && clients.length === 1) {
+    // The desktop changed its local data directory. Restore only that backend's own draft.
+    switchChat(undefined, clients[0]);
   }
-  pendingTarget = undefined;
-  switchChat(target.taskId, found, !target.taskId);
-}
-function selectClient(next) {
-  if (busy || !next) return;
-  pendingTarget = undefined;
-  if (next.id !== endpointId) switchChat(undefined, next);
 }
 function onClients(next, warning) {
-  if (warning) notify(warning);
+  const offline = $("offline");
+  offline.hidden = next.length > 0;
+  offline.textContent = offline.hidden ? "" : warning || t("disconnected");
   clients = next;
-  // Only pick a default before the first connection. If the active backend
-  // drops, keep this draft offline until it returns or a user switches.
   const available = endpointId ? clients.find((c) => c.id === endpointId) : clients[0];
   if (client?.id !== available?.id) {
     client = available;
@@ -233,25 +228,14 @@ function onClients(next, warning) {
       getModels();
       void refresh();
     }
-  } else if (available && client.name !== available.name) {
-    client = available;
-    paintControls();
   }
-  if (pendingTarget) continueChat(pendingTarget);
-}
-function chooseDevice(anchor) {
-  show(anchor, [
-    t("device"),
-    ...clients.map((item) => [item.name, () => selectClient(item), item.id === client?.id]),
-    [t("connections"), () => chrome.runtime.openOptionsPage().catch(report)]
-  ]);
+  continueChat();
 }
 function options() {
   const theme = document.documentElement.dataset.theme;
   show($("more"), [
     [t("choose_tabs"), () => context.open().catch(report)],
     [t("follow_tab"), () => context.follow().catch(report), context.following],
-    [t("connections"), () => chrome.runtime.openOptionsPage().catch(report)],
     t("appearance"),
     ...["system", "light", "dark"].map((value) => [
       t(value),
@@ -264,17 +248,14 @@ function options() {
   ]);
 }
 
-function paintFiles() {
-  $("chips").hidden = !files.length;
-  $("chips").replaceChildren(
-    ...files.map((file) => {
-      const chip = button(t("remove") + " " + file.name, () => {
-        files = files.filter((f) => file !== f);
-        paintFiles();
-      });
-      chip.replaceChildren(node("span", "truncate", file.name), icon("x"));
-      return chip;
-    })
+function paintFiles(expanded) {
+  renderFiles(
+    files,
+    (file, keepOpen) => {
+      files = files.filter((f) => f !== file);
+      paintFiles(keepOpen);
+    },
+    expanded
   );
 }
 function readFile(file) {
@@ -286,8 +267,7 @@ function readFile(file) {
   });
 }
 async function submit() {
-  if (busy || queued) return;
-  if (!client) return notify(t("disconnected"));
+  if (busy || queued || !client) return;
   const question = prompt.value.trim();
   if (!active && !question) return prompt.focus();
   notify();
@@ -341,7 +321,6 @@ async function submit() {
     model.accepted();
     stamp = undefined;
     if (prompt.value.trim() === question) prompt.value = "";
-    resize();
     files = files.filter((file) => !submittedFiles.includes(file));
     paintFiles();
     $("messages").append(node("div", "user", question));
@@ -353,7 +332,7 @@ async function submit() {
   } finally {
     busy = false;
     paintControls();
-    if (pendingTarget) continueChat(pendingTarget);
+    continueChat();
     void refresh();
   }
 }
@@ -369,7 +348,6 @@ $("composer").onsubmit = (e) => {
   e.preventDefault();
   void submit();
 };
-prompt.oninput = resize;
 prompt.onkeydown = (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
@@ -384,8 +362,6 @@ $("add").onclick = () =>
   ]);
 $("new").onclick = () => switchChat(undefined, client, !taskId);
 $("desktop").onclick = () => request(taskId ? { action: "open", taskId } : { action: "focus" }).catch(report);
-$("connection").onclick = () => chooseDevice($("connection"));
-$("brand").onclick = () => chooseDevice($("brand"));
 $("more").onclick = options;
 $("earlier").onclick = () => {
   limit = Math.min(100, limit + 16);
@@ -416,7 +392,6 @@ for (const [key, image] of [
     () => {
       dismiss();
       prompt.value = t(key);
-      resize();
       prompt.focus();
       if (key === "compare") context.open().catch(report);
       else if (!context.count) context.follow().catch(report);

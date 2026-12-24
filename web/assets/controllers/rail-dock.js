@@ -274,14 +274,15 @@ export function createRailDock({
       .filter((group) => group.tasks.length);
     const loose = live.filter((task) => task.temporaryWorkspaceRoot && !task.browserSession);
     const browser = live.filter((task) => task.temporaryWorkspaceRoot && task.browserSession);
-    if (loose.length) groups.unshift({ id: "", name: ui("临时会话"), tasks: loose });
-    if (browser.length) groups.unshift({ id: "browser", name: ui("浏览器"), tasks: browser });
+    if (loose.length) groups.unshift({ id: "", name: ui("临时会话"), tasks: loose, mark: "history" });
+    if (browser.length)
+      groups.unshift({ id: "browser", name: ui("浏览器"), tasks: browser, mark: "browser-tabs" });
     if (!groups.length) return `${head}<div class="sidebar-empty-state">${esc(ui("还没有对话"))}</div>`;
     return `${head}<div class="project-list">${groups
-      .map(({ id, name, tasks }) => {
+      .map(({ id, name, tasks, mark = "folder-open" }) => {
         const shown = tasks.slice(0, limits.get(`${computer.id}:${id}`) ?? PROJECT_PAGE);
         const more = tasks.length - shown.length;
-        return `<section class="project-group" data-view-key="project:${esc(id)}"><div class="project-heading"><div class="project-row"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(id ? "folder-open" : "history")}</span></span><span class="project-name">${esc(name)}</span></div></div><div class="conversation-list">${shown.map(rowMarkup).join("")}${more > 0 ? `<button class="project-more" type="button" data-computer-more="${esc(id)}" title="${esc(ui`还有 ${more} 个会话`)}">${esc(ui("展开剩余"))}</button>` : ""}</div></section>`;
+        return `<section class="project-group" data-view-key="project:${esc(id)}"><div class="project-heading"><div class="project-row"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(mark)}</span></span><span class="project-name">${esc(name)}</span></div></div><div class="conversation-list">${shown.map(rowMarkup).join("")}${more > 0 ? `<button class="project-more" type="button" data-computer-more="${esc(id)}" title="${esc(ui`还有 ${more} 个会话`)}">${esc(ui("展开剩余"))}</button>` : ""}</div></section>`;
       })
       .join("")}</div>`;
   }
