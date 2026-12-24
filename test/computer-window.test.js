@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
+import { createServer, Server } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
@@ -391,6 +391,20 @@ test("all addresses change to another port when it is taken at one, and a link t
   assert.deepEqual(listener.addresses, ["127.0.0.1", "::1"]);
   assert.deepEqual(moves, [listener.port]);
   assert.notEqual(listener.port, port);
+
+  // An address that refuses every port leaves those that work where they are.
+  const { port: working } = listener;
+  const { listen } = Server.prototype;
+  t.mock.method(Server.prototype, "listen", function (options, ready) {
+    if (options.host !== "127.0.0.2") return listen.call(this, options, ready);
+    process.nextTick(() => this.emit("error", Object.assign(new Error("not allowed"), { code: "EACCES" })));
+    return this;
+  });
+  for (let round = 0; round < 2; round += 1) {
+    await listener.setAddresses(["::1", "127.0.0.2"]);
+    assert.deepEqual([listener.port, listener.addresses], [working, ["127.0.0.1", "::1"]]);
+  }
+  assert.deepEqual(moves, [working]);
 
   const links = new OpenLinks();
   for (let count = 0; count < 40; count += 1)
