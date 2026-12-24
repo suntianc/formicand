@@ -1,0 +1,306 @@
+/* Both palettes keep light document surfaces and native controls. Only the
+   window frame, navigation and selected chart cards use their own contrast. */
+html[data-appearance="ecosia"] {
+  --shell-fill: #235041;
+  --shell-ink: #f6f7e8;
+  --shell-copy: #e4f0e4;
+  --shell-muted: #c5dfcf;
+  --shell-line: #487865;
+  --shell-control: #316553;
+  --shell-new: #2d614e;
+  --shell-tab: #f6f7e8;
+  --shell-selected: #a2d04c;
+  --shell-selected-ink: #102f27;
+  --shell-selected-muted: #264b2a;
+  --folder-first: #f4bb00;
+  --folder-second: #fdae86;
+  --folder-third: #a2d04c;
+
+  --color-bg: #f3f5ea;
+  --panel-fill: #f9f9f3;
+  --color-card: #fffffd;
+  --color-raised: #e9ede1;
+  --color-line: #dce3d6;
+  --color-line-strong: #c9d4c8;
+  --color-text: #14372b;
+  --color-text-2: #315646;
+  --color-text-3: #516e5d;
+  --color-action: #167349;
+  --color-hot: #167349;
+  --color-action-soft: #e0efce;
+  --color-ok: #09652f;
+  --color-ok-soft: #dbf0be;
+  --color-warn: #9d490c;
+  --color-danger: #a42f30;
+  --color-review: #9d490c;
+  --color-review-soft: #ffe2cb;
+  --selected-fill: #dae9cb;
+  --reply-ink: #194332;
+  --code-bg: #ebefe3;
+  --message-fill: #fdae86;
+  --message-ink: #3d2a19;
+  --composer-edge: #bccabb;
+  --attach-fill: #e7eedc;
+  --send-fill: #235041;
+  --send-ink: #f8fbea;
+  --tag-fill: #f4bb00;
+  --tag-ink: #3d3105;
+}
+
+html[data-appearance="yuna"] {
+  --shell-fill: #3b1971;
+  --shell-image: linear-gradient(#3b1971, #482182 55%, #2e165e);
+  --shell-ink: #fff8eb;
+  --shell-copy: #efe4ff;
+  --shell-muted: #d6c2ed;
+  --shell-line: #68499d;
+  --shell-control: #51368a;
+  --shell-new: #50318c;
+  --shell-tab: #fceeba;
+  --shell-selected: #debbde;
+  --shell-selected-ink: #36175d;
+  --shell-selected-muted: #583b7d;
+  --folder-first: #fceeba;
+  --folder-second: #eeafcb;
+  --folder-third: #a6ceff;
+
+  --color-bg: #fbf6fd;
+  --panel-fill: #fffaf7;
+  --color-card: #fff;
+  --color-raised: #f0e7f7;
+  --color-line: #ece2ee;
+  --color-line-strong: #d8cae4;
+  --color-text: #301a56;
+  --color-text-2: #5a4877;
+  --color-text-3: #6e5987;
+  --color-action: #7447ba;
+  --color-hot: #7447ba;
+  --color-action-soft: #ead8fd;
+  --color-ok: #166b5b;
+  --color-ok-soft: #daeee7;
+  --color-warn: #986003;
+  --color-danger: #b43857;
+  --color-review: #7a3ab4;
+  --color-review-soft: #ead8fd;
+  --selected-fill: #ebddfa;
+  --reply-ink: #3b1971;
+  --code-bg: #f5eef9;
+  --message-fill: #f3daeb;
+  --message-ink: #421e67;
+  --composer-edge: #d9c7e7;
+  --attach-fill: #f3e8fa;
+  --send-fill: #51298b;
+  --send-ink: #fceeba;
+  --tag-fill: #fceeba;
+  --tag-ink: #63365f;
+}
+
+html:is([data-appearance="ecosia"], [data-appearance="yuna"]) {
+  background-color: var(--shell-fill);
+  --side-fill: var(--color-bg);
+  --side-fill-solid: var(--side-fill);
+  --reply-emphasis: var(--reply-ink);
+  --reply-muted: var(--color-text-3);
+  --reply-code-fill: var(--color-raised);
+  --composer-shadow: 0 5px 18px color-mix(in srgb, var(--color-text) 7%, transparent);
+
+  & body,
+  & .settings-entry {
+    background-color: var(--shell-fill);
+    background-image: var(--shell-image, none);
+  }
+
+  & :is(.app-titlebar, .conversation-sidebar, .settings-nav, .settings-back) {
+    --color-bg: var(--shell-fill);
+    --color-text: var(--shell-ink);
+    --color-text-2: var(--shell-copy);
+    --color-text-3: var(--shell-muted);
+    --color-line: var(--shell-line);
+    --color-line-strong: var(--shell-line);
+    --color-surface-2: #ffffff14;
+    --color-surface-3: #ffffff22;
+    --color-action: var(--folder-first);
+    --color-accent: var(--shell-ink);
+    --color-warn: var(--folder-first);
+    --color-ok: #ace5ae;
+    --color-danger: #ffb5ac;
+    --ui-text: var(--color-text);
+    --ui-secondary: var(--color-text-2);
+    --ui-muted: var(--color-text-3);
+    --ui-faint: var(--color-text-3);
+    --focus-ring: var(--shell-tab);
+    --hover-fill: #ffffff14;
+    --pressed-fill: #ffffff24;
+    --selected-fill: var(--shell-selected);
+    --segmented-fill: var(--shell-control);
+    --segmented-active: var(--shell-tab);
+    --scope-current: #ffffff1c;
+    --panel-fill: var(--shell-new);
+    --panel-edge: var(--shell-line);
+    --popover-fill: var(--shell-fill);
+    --popover-edge: var(--shell-line);
+    --settings-glass-fill: var(--shell-control);
+    --settings-glass-fill-hover: var(--shell-new);
+    --settings-glass-edge: #ffffff24;
+    --settings-glass-shine: transparent;
+    --settings-glass-lift: 0 4px 12px #0002;
+    --liquid-top: var(--shell-control);
+    --liquid-bottom: var(--shell-new);
+    color: var(--color-text);
+  }
+  & .entry-switch-option[aria-selected="true"] {
+    color: var(--shell-fill);
+  }
+  & .new-conversation:not(.sidebar-search):not(:hover) {
+    background: var(--shell-new);
+  }
+  & .conversation-sidebar :is(.new-conversation .shortcut, .sidebar-section-label, .observe-group-title) {
+    color: var(--shell-muted);
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    & .computer-tab[aria-selected="true"] {
+      --color-text: var(--shell-selected-ink);
+    }
+  }
+  & .project-group:nth-child(3n + 1) .project-disclosure .project-folder .ui-icon {
+    color: var(--folder-first);
+  }
+  & .project-group:nth-child(3n + 2) .project-disclosure .project-folder .ui-icon {
+    color: var(--folder-second);
+  }
+  & .project-group:nth-child(3n) .project-disclosure .project-folder .ui-icon {
+    color: var(--folder-third);
+  }
+
+  /* Selected rows use dark labels, dates and icons on a light fill. */
+  &
+    :is(
+      .conversation-row:has(.conversation-item.active),
+      .pa-group .project-heading:has(.pa-heading[aria-current]),
+      .observe-nav .nav-item[aria-current="page"],
+      .rail-item[aria-expanded="true"],
+      .rail-dock > button[aria-current="true"],
+      .settings-nav-item[aria-current="page"]
+    ) {
+    --color-text: var(--shell-selected-ink);
+    --color-text-2: var(--shell-selected-ink);
+    --color-text-3: var(--shell-selected-muted);
+    --color-action: var(--shell-selected-ink);
+    --color-warn: var(--shell-selected-ink);
+    --ui-text: var(--color-text);
+    --ui-secondary: var(--color-text-2);
+    --ui-muted: var(--color-text-3);
+    --ui-faint: var(--color-text-3);
+    --color-surface-2: #0000000d;
+    --color-surface-3: #0000001a;
+    color: var(--color-text);
+  }
+
+  & .chat-pane .chat-message.user:not(.is-editing) .user-message-bubble {
+    background: var(--message-fill);
+    color: var(--message-ink);
+  }
+  /* A welcome title ends at the bottom of the scroll area, where the
+     transcript normally fades into the composer. */
+  & .chat-scroll:has(> :is(.new-session-start, .welcome-empty, .welcome-loading, .first-use, .pa-welcome)) {
+    mask-image: none;
+  }
+  & .composer {
+    background-image: none;
+  }
+  & .composer .send-button:not(.stop-button) {
+    --color-text: var(--send-fill);
+    --color-on-accent: var(--send-ink);
+  }
+  & .composer .attach-button:not(:hover) {
+    background-color: var(--attach-fill);
+    color: var(--send-fill);
+  }
+  & .rp-identity .rp-tag:first-child {
+    background: var(--tag-fill);
+    color: var(--tag-ink);
+  }
+  & .rp-phase {
+    --color-action: var(--color-review);
+    --color-action-soft: var(--color-review-soft);
+  }
+  & .rp-diff-card {
+    background: var(--code-bg);
+  }
+  & .rp-diff-commit {
+    margin: -12px -12px 0;
+    padding: 12px;
+    border-radius: 11px 11px 0 0;
+    background: var(--selected-fill);
+  }
+}
+
+/* Vega reads the canvas tokens before drawing. Keep the special backgrounds
+   on chart cards, leaving forms and the welcome surface on plain paper. */
+html[data-appearance="ecosia"] .genui-canvas:has(.gu-chart):not(:has(input, select, textarea, button)) {
+  --genui-block-bg: #235041;
+  --genui-block: #235041;
+  --color-text: #f8f9ed;
+  --color-text-2: #d5e8d6;
+  --color-text-3: #d5e8d6;
+  --color-line: #ffffff2d;
+  --color-ok: #a2d04c;
+  --color-warn: #f4bb00;
+  --color-danger: #ffa7a4;
+  --color-review: #ace3ff;
+  --genui-grid: #ffffff2d;
+  --genui-domain: #afccb7;
+  --genui-rule: #afccb7;
+  --genui-series-1: #a2d04c;
+  --genui-series-2: #fdae86;
+  --genui-series-3: #9bd4ff;
+  --genui-series-4: #f4bb00;
+  --genui-series-5: #e2c6ff;
+  --genui-series-6: #64d7b5;
+  --genui-series-7: #ff99bd;
+  --genui-ramp-1: #34634e;
+  --genui-ramp-2: #8bbf55;
+  --genui-ramp-3: #f6f7ba;
+  --genui-ok: var(--color-ok);
+  --genui-warn: var(--color-warn);
+  --genui-danger: var(--color-danger);
+  --genui-info: #91ad9e;
+  --genui-muted: var(--color-text-3);
+  --metric-first: #f4bb00;
+  --metric-second: #fdae86;
+  color: var(--color-text);
+}
+html[data-appearance="yuna"] .genui-canvas:has(.gu-chart):not(:has(input, select, textarea, button)) {
+  --genui-block-bg:
+    radial-gradient(ellipse 48% 110% at 64% 57%, #fff1bf, #f8b7d26f 49%, #fdd2dd00),
+    linear-gradient(#e7d5f4, #afa0de);
+  --genui-block: #dcc6ed;
+  --color-text: #34165d;
+  --color-text-2: #3a285d;
+  --color-text-3: #3a285d;
+  --color-line: #39205638;
+  --genui-grid: #39205638;
+  --genui-domain: #604882;
+  --genui-rule: #604882;
+  --genui-series-1: #482475;
+  --genui-series-2: #085e61;
+  --genui-series-3: #8f4109;
+  --genui-series-4: #153f8b;
+  --genui-series-5: #306524;
+  --genui-series-6: #8d2156;
+  --genui-series-7: #006480;
+  --genui-ramp-1: #fdf1fb;
+  --genui-ramp-2: #8a65b0;
+  --genui-ramp-3: #36175d;
+  --metric-first: #381863;
+  --metric-second: #553782;
+  color: var(--color-text);
+}
+html:is([data-appearance="ecosia"], [data-appearance="yuna"]) .gu-row {
+  & > .gu-metric:first-child .gu-metric-value {
+    color: var(--metric-first, var(--color-text));
+  }
+  & > .gu-metric:nth-child(2) .gu-metric-value {
+    color: var(--metric-second, var(--color-text));
+  }
+}

@@ -17,7 +17,7 @@ test("macOS uses inset traffic lights over an opaque painted window", () => {
     closeToTray: false,
     hideMenuBar: false
   });
-  assert.deepEqual(windowOptions(policy, { shouldUseDarkColors: false }), {
+  assert.deepEqual(windowOptions(policy, { effective: "light" }), {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 16 },
     backgroundColor: LIGHT_BACKGROUND
@@ -33,7 +33,7 @@ test("Windows keeps the caption overlay and hidden menu on an opaque window", ()
     closeToTray: true,
     hideMenuBar: true
   });
-  const options = windowOptions(policy, { shouldUseDarkColors: true });
+  const options = windowOptions(policy, { effective: "dark" });
   assert.equal(options.titleBarStyle, "hidden");
   assert.equal(options.titleBarOverlay.symbolColor, "#ffffff");
   assert.equal(options.backgroundColor, DARK_BACKGROUND);
@@ -49,15 +49,20 @@ test("every platform repaints its window background when the theme changes", () 
     closeToTray: false,
     hideMenuBar: false
   });
-  assert.deepEqual(windowOptions(linux, { shouldUseDarkColors: false }), {
+  assert.deepEqual(windowOptions(linux, { effective: "light" }), {
     backgroundColor: LIGHT_BACKGROUND
   });
-  const listeners = new Map();
+  let update;
   const colors = [];
-  const nativeTheme = {
-    shouldUseDarkColors: false,
-    on: (event, listener) => listeners.set(event, listener),
-    removeListener: (event) => listeners.delete(event)
+  let effective;
+  const appearance = {
+    snapshot: () => ({ effective }),
+    onChange(listener) {
+      update = listener;
+      return () => {
+        update = undefined;
+      };
+    }
   };
   const window = {
     isDestroyed: () => false,
@@ -66,11 +71,11 @@ test("every platform repaints its window background when the theme changes", () 
   };
   for (const policy of [windowPolicy("darwin"), linux]) {
     colors.length = 0;
-    nativeTheme.shouldUseDarkColors = false;
-    followNativeTheme(window, nativeTheme, policy);
+    effective = "light";
+    followNativeTheme(window, appearance, policy);
     assert.deepEqual(colors, [LIGHT_BACKGROUND]);
-    nativeTheme.shouldUseDarkColors = true;
-    listeners.get("updated")();
+    effective = "dark";
+    update();
     assert.deepEqual(colors, [LIGHT_BACKGROUND, DARK_BACKGROUND]);
   }
 });

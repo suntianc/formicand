@@ -7,7 +7,10 @@ import { sourceKey } from "../rich-blocks.js";
 // reply, so even its original event handlers reach the current conversation.
 const replies = new WeakMap();
 const blocks = new WeakMap();
-const theme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const theme = () => {
+  const { appearance = "system", theme: scheme = "dark" } = document.documentElement.dataset;
+  return ["system", "light", "dark"].includes(appearance) ? scheme : appearance;
+};
 const owner = (figure) => figure.closest("[data-genui-turn]") ?? figure.closest(".markdown-body") ?? figure;
 
 let rendererLoad;
@@ -327,6 +330,8 @@ export function installGenuiBlocks(root) {
     collect(target, dirty);
     schedule();
   };
-  new MutationObserver(all).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  new MutationObserver(all).observe(document.documentElement, {
+    attributeFilter: ["data-theme", "data-appearance"]
+  });
   all();
 }

@@ -383,6 +383,59 @@ test("tool outcomes and recovery summaries stay readable in both neutral themes"
   }
 });
 
+test("Ecosia and Yuna keep a plain welcome page and readable selections across palette changes", async ({
+  page
+}) => {
+  const provider = await modelProtocolFixture("openai-completions", () => ({ text: "导出完成" }));
+  const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
+  try {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.goto(dashboard.base);
+    const input = page.locator("#composer-input");
+    await input.fill("导出 CSV");
+    await input.press("Enter");
+    await expect(page.locator('#conversation [data-answer-kind="final"]')).toContainText("导出完成", {
+      timeout: 30_000
+    });
+    for (const [name, frame, paper, message] of [
+      ["ecosia", "#235041", "rgb(249, 249, 243)", "rgb(253, 174, 134)"],
+      ["yuna", "#3b1971", "rgb(255, 250, 247)", "rgb(243, 218, 235)"]
+    ]) {
+      await chooseAppearance(page, name);
+      await expect(page.locator("#appearance-choices [aria-checked=true]")).toHaveCount(1);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", frame);
+      await closeSettings(page);
+      const bubble = page.locator(".user-message-bubble");
+      await expect(bubble).toHaveCSS("background-color", message);
+      const selected = page.locator(".conversation-item.active .conversation-item-title");
+      for (const label of [selected, bubble.locator(".markdown-body"), page.locator("#topbar-task")]) {
+        await expect(label).toBeVisible();
+        expect((await textContrast(label)).ratio).toBeGreaterThanOrEqual(4.5);
+      }
+      await page.locator("#new-conversation").click();
+      await expect(page.locator(".welcome-art")).toBeVisible();
+      await expect(page.locator("#work-entry")).toHaveCSS("background-color", paper);
+      for (const selector of [
+        "#work-entry",
+        "#conversation-pane",
+        "#conversation",
+        ".welcome-art",
+        "#conversation-pane .composer"
+      ])
+        await expect(page.locator(selector)).toHaveCSS("background-image", "none");
+      await page.locator(".conversation-item").first().click();
+    }
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "yuna");
+    await chooseAppearance(page, "system");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  } finally {
+    await dashboard.stop();
+    await provider.close();
+  }
+});
+
 test("manual appearance persists, ignores OS overrides and can return to system without losing drafts", async ({
   page
 }) => {

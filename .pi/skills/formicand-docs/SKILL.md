@@ -1,6 +1,6 @@
 ---
 name: formicand-docs
-description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、项目与会话、开发工作流、Direct 试改、需求台账、审查与交付、模型、Agent、技能、MCP、记忆、浏览器、窗口、配对、派活、切换电脑、服务器版、更新和数据管理。
+description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、外观主题、项目与会话、开发工作流、Direct 试改、需求台账、审查与交付、模型、Agent、技能、MCP、记忆、浏览器、窗口、配对、派活、切换电脑、服务器版、更新和数据管理。
 metadata:
   summary-zh: 查询 Formicand 与 Queen 的使用说明、配置与排查指引
   summary-en: Guide users on how to use, configure and troubleshoot Formicand and Queen
@@ -25,7 +25,7 @@ metadata:
 | 让 Queen 往某台电脑派活、看派出去的活、调整名额、在侧栏切换并操作另一台电脑                         | [派活与操作其他电脑](references/other-computers.md)             |
 | 在没有桌面的服务器上安装 Formicand、`formicand` 命令、服务器接入 Queen                              | [服务器版](references/server-edition.md)                        |
 | 用已登录的网页、在浏览器侧栏对话、扩展一直在等待、隔离浏览器、桌面窗口权限、操作范围                | [浏览器与窗口](references/computer-and-browser.md)              |
-| 找设置、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复                              | [设置、数据与排障](references/settings-data-troubleshooting.md) |
+| 切换主题或字号、找设置、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复              | [设置、数据与排障](references/settings-data-troubleshooting.md) |
 
 - 先用已有信息判断用户在工作区还是 Queen。涉及 Queen 的操作先读 Queen 说明。远程使用还要区分当前电脑和运行 Queen 的电脑。
 - 用户问“为什么没合入”时，结合实际开发记录解释当前状态。用户要求实际改项目代码时，按 `requirement-delivery` 执行，沿用已说明的提交、合入和发布范围。

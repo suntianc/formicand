@@ -253,7 +253,8 @@ function launchWindowBackend(window) {
     language: language.get(),
     launch: (trace) => launchBackend({ trace, window }),
     openLog: (file) => shell.showItemInFolder(file),
-    showView: (options) => showStartupView({ ...options, WebContentsView }),
+    showView: (options) =>
+      showStartupView({ ...options, WebContentsView, preference: appearance.snapshot().preference }),
     cancelled: () => closing || quitting
   }).then((result) => {
     if (result === "quit") app.quit();
@@ -270,7 +271,7 @@ function createWindow() {
     minHeight: 700,
     title: PRODUCT_NAME,
     ...(icon ? { icon } : {}),
-    ...windowOptions(mainWindowPolicy, nativeTheme),
+    ...windowOptions(mainWindowPolicy, appearance.snapshot()),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -292,7 +293,7 @@ function createWindow() {
   mainWindow.on("leave-full-screen", publishWindowState);
   mainWindow.on("focus", refreshApplicationIcon);
   mainWindow.webContents.on("did-finish-load", publishWindowState);
-  followNativeTheme(mainWindow, nativeTheme, mainWindowPolicy, trust);
+  followNativeTheme(mainWindow, appearance, mainWindowPolicy, trust);
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isDashboardUrl(url, selectedBackend?.url || backend?.url)) {
       event.preventDefault();

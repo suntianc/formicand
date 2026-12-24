@@ -1,7 +1,9 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { assertTrustedSender } = require("./trusted-content.cjs");
-const valid = (value) => ["system", "light", "dark"].includes(value);
+const { paletteBackground } = require("./system-theme.cjs");
+const nativeSource = (value) => (paletteBackground(value) ? "light" : value);
+const valid = (value) => ["system", "light", "dark"].includes(nativeSource(value));
 async function exists(file) {
   try {
     await fs.access(file);
@@ -15,6 +17,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
   const file = path.join(userData, "appearance.json");
   let warning;
   let preference = "system";
+  const listeners = new Set();
   /** @type {Promise<unknown>} The queue keeps each pending preference save. */
   let writes = Promise.resolve();
   const snapshot = () => ({
@@ -23,6 +26,8 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
     ...(warning ? { warning } : {})
   });
   const publish = () => {
+    // Two palettes can share the same native theme without Electron emitting "updated".
+    for (const listener of listeners) listener();
     const window = getWindow();
     if (window && !window.isDestroyed()) window.webContents.send("formicand:appearance-changed", snapshot());
   };
@@ -35,6 +40,10 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
   }
   return {
     snapshot,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     async load() {
       try {
         const saved = JSON.parse(await fs.readFile(file, "utf8"));
@@ -50,7 +59,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
           await write(preference);
         }
       }
-      nativeTheme.themeSource = preference;
+      nativeTheme.themeSource = nativeSource(preference);
     },
     register() {
       nativeTheme.on("updated", publish);
@@ -73,7 +82,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
             await write(value);
             warning = undefined;
             preference = value;
-            nativeTheme.themeSource = value;
+            nativeTheme.themeSource = nativeSource(value);
             publish();
             return snapshot();
           });

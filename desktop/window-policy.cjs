@@ -29,14 +29,14 @@ function windowPolicy(platform = process.platform) {
   }
 }
 
-function windowOptions(policy, nativeTheme) {
-  const options = { backgroundColor: windowBackground(nativeTheme) };
+function windowOptions(policy, appearance) {
+  const options = { backgroundColor: windowBackground(appearance) };
   if (policy.titleBar === "inset") {
     options.titleBarStyle = "hiddenInset";
     options.trafficLightPosition = { x: 18, y: 16 };
   } else if (policy.titleBar === "overlay") {
     options.titleBarStyle = "hidden";
-    options.titleBarOverlay = titleBarOverlay(nativeTheme);
+    options.titleBarOverlay = titleBarOverlay(appearance);
   }
   return options;
 }

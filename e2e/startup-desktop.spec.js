@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
@@ -58,6 +58,8 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
   await once(occupied, "listening");
   let native;
   try {
+    // The startup view is transparent over the purple window despite light native controls.
+    await writeFile(join(root, "appearance.json"), JSON.stringify({ preference: "yuna" }));
     await withFileLock(join(root, "runtime", "backend-lifecycle"), async () => {
       native = await launchDesktop({
         executablePath: await developmentExecutable(),
@@ -80,6 +82,7 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
         };
       });
       const loading = await waitForStartupPage(native, "正在连接本地服务");
+      await expect(loading.locator("h1")).toHaveCSS("color", "rgb(255, 255, 255)");
       await loading.emulateMedia({ reducedMotion: "no-preference" });
       await expect.poll(() => relayAnimations(loading)).toBeGreaterThan(0);
       const log = loading.getByRole("link", { name: "查看启动日志" });
@@ -96,6 +99,7 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
         .toBe(join(root, "logs", "desktop-startup.jsonl"));
     });
     const failedView = await waitForStartupPage(native, "无法连接本地服务");
+    await expect(failedView.locator("h1")).toHaveCSS("color", "rgb(255, 255, 255)");
     await expect.poll(() => relayAnimations(failedView)).toBe(0);
     await new Promise((resolveClose) => occupied.close(resolveClose));
     await clickStartupLink(native, "retry");

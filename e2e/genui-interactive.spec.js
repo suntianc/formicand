@@ -158,6 +158,43 @@ test("a chart writes back only to opted-in parts of the same answer", async ({ p
   expect(await page.evaluate(() => window.sent)).toEqual([]);
 });
 
+test("a chart redraws between light palettes while keeping the reader's input", async ({ page }) => {
+  const input = fence({ state: { note: "" }, body: [{ type: "input", label: "备注", bind: "note" }] });
+  const plot = fence({
+    body: [
+      {
+        type: "chart",
+        height: 120,
+        spec: {
+          data: {
+            values: [
+              { x: 1, y: 2 },
+              { x: 2, y: 4 }
+            ]
+          },
+          mark: "line",
+          encoding: {
+            x: { field: "x", type: "quantitative" },
+            y: { field: "y", type: "quantitative" }
+          }
+        }
+      }
+    ]
+  });
+  await show(page, input + plot);
+  const field = page.getByLabel("备注");
+  await field.fill("保留");
+  const line = page.locator("#examples .mark-line path");
+  for (const [name, color] of [
+    ["ecosia", "rgb(162, 208, 76)"],
+    ["yuna", "rgb(72, 36, 117)"]
+  ]) {
+    await page.evaluate((name) => window.formicandAppearance.set(name), name);
+    await expect(line).toHaveCSS("stroke", color);
+    await expect(field).toHaveValue("保留");
+  }
+});
+
 test("custom drawings respond to controls, keyboard, dragging and motion preferences", async ({ page }) => {
   const drawing = {
     type: "drawing",

@@ -2,7 +2,11 @@
 (() => {
   const host = window.formicandDesktop.appearance;
   const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const valid = (value) => ["system", "light", "dark"].includes(value);
+  const palettes = new Map([
+    ["ecosia", "#235041"],
+    ["yuna", "#3b1971"]
+  ]);
+  const valid = (value) => ["system", "light", "dark"].includes(value) || palettes.has(value);
   const validTheme = (value) => ["light", "dark"].includes(value);
   let preference = valid(host.initial?.preference) ? host.initial.preference : "system";
   let hostEffective = validTheme(host.initial?.effective) ? host.initial.effective : undefined;
@@ -14,8 +18,11 @@
   // The theme change in flight; only the latest one removes the overlay.
   let sweep;
   let capturePending = false;
-  const resolved = () =>
-    preference === "system" ? (hostEffective ?? (media.matches ? "dark" : "light")) : preference;
+  const resolved = () => {
+    if (preference === "system") return hostEffective ?? (media.matches ? "dark" : "light");
+    return palettes.has(preference) ? "light" : preference;
+  };
+  const shellColor = (choice, theme) => palettes.get(choice) ?? (theme === "dark" ? "#101113" : "#f3f2ee");
   function reducedMotion() {
     const choice = document.documentElement.dataset.reducedMotion;
     if (choice === "reduce") return true;
@@ -23,7 +30,7 @@
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   /**
-   * Paint the preference. With `animate`, a change of light or dark spreads
+   * Paint the preference. With `animate`, a change of palette spreads
    * from the top-left corner over a snapshot of the old theme (a short fade
    * when motion is reduced); a hidden page or one still loading changes at once.
    */
@@ -36,7 +43,7 @@
     if (animate && preference === root.dataset.appearance && resolved() === effective) return;
     if (
       !animate ||
-      resolved() === effective ||
+      shellColor(preference, resolved()) === shellColor(root.dataset.appearance, effective) ||
       typeof document.startViewTransition !== "function" ||
       document.visibilityState !== "visible" ||
       document.readyState === "loading"
@@ -71,7 +78,7 @@
       button.setAttribute("aria-checked", String(button.dataset.appearanceValue === preference));
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.removeAttribute("media");
-      meta.content = effective === "dark" ? "#101113" : "#f3f2ee";
+      meta.content = shellColor(preference, effective);
     });
     window.dispatchEvent(new CustomEvent("formicand:appearance", { detail: { preference, effective } }));
   }

@@ -66,6 +66,7 @@
 }
 /* Live theme previews keep a fixed palette while the surrounding controls react. */
 .settings-panel-body > .appearance-gallery {
+  container-type: inline-size;
   margin-top: 48px;
   gap: 31px;
 }
@@ -77,8 +78,18 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: clamp(8px, 1.32vw, 19px);
+}
+@container (max-width: 540px) {
+  .theme-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 310px) {
+  .theme-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .theme-choices button {
   display: flex;
@@ -111,6 +122,47 @@
   --sample-side: #ebeae7;
   --sample-body: var(--light-panel-fill);
   --sample-composer: #e8e7e4;
+}
+[data-appearance-value="ecosia"] .theme-preview {
+  --sample-side: #235041;
+  --sample-body: #f9f9f3;
+  --sample-composer: #e7eedc;
+  --sample-message: #fdae86;
+  --sample-selected: #a2d04c;
+  --sample-send: #235041;
+}
+[data-appearance-value="yuna"] .theme-preview {
+  --sample-side: linear-gradient(#3b1971, #482182, #2e165e);
+  --sample-body: #fffaf7;
+  --sample-composer: #f3e8fa;
+  --sample-message: #f3daeb;
+  --sample-selected: #debbde;
+  --sample-send: #51298b;
+}
+:is([data-appearance-value="ecosia"], [data-appearance-value="yuna"]) .theme-preview {
+  &::after {
+    background: repeating-linear-gradient(#ffffff99 0 7%, transparent 7% 42%);
+  }
+  & i::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 200%;
+    width: 69%;
+    height: 80%;
+    border-radius: 6px;
+    background: var(--sample-message);
+  }
+  & .theme-outline::before {
+    content: "";
+    position: absolute;
+    left: 3%;
+    top: 57%;
+    width: 16%;
+    height: 10%;
+    border-radius: 3px;
+    background: var(--sample-selected);
+  }
 }
 .theme-preview::before {
   content: "";
@@ -145,7 +197,7 @@
   top: 31%;
   height: 38%;
   aspect-ratio: 1;
-  background: #ff6525;
+  background: var(--sample-send, #ff6525);
   border-radius: 50%;
 }
 .theme-choices button[aria-checked="true"] {

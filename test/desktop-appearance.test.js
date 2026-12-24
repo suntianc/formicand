@@ -83,6 +83,15 @@ test("appearance persists independently of dashboard origin, validates IPC and a
     assert.deepEqual(restarted.calls, ["system"]);
     restarted.events.get("formicand:appearance")(restarted.event);
     assert.deepEqual(restarted.event.returnValue, { preference: "system", effective: "dark" });
+    for (const preference of ["ecosia", "yuna"]) {
+      const saved = await restarted.events.get("formicand:set-appearance")(restarted.event, preference);
+      assert.deepEqual(saved, { preference, effective: "light" });
+      assert.equal(restarted.calls.at(-1), "light");
+      const reopened = fixture(7890, true);
+      await reopened.host.load();
+      assert.deepEqual(reopened.host.snapshot(), saved);
+      assert.deepEqual(reopened.calls, ["light"]);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

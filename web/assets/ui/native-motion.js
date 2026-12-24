@@ -250,6 +250,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
           "aria-expanded",
           "aria-hidden",
           "data-theme",
+          "data-appearance",
           "data-layout-animating"
         ]
       });

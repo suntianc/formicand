@@ -213,7 +213,7 @@ The workspace supports Chat Completions, Responses and Anthropic Messages. For a
 | Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                                  |
 | Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                                     |
 | Prompt polishing, automatic titles and summaries      | All three share the **Utility model** in **Settings → General**. The default follows the conversation model.                          |
-| Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese.                 |
+| Appearance and language                               | In **Settings → General**, choose System, Light, Dark, Ecosia or Yuna and switch between English and Simplified Chinese.              |
 | Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%. |
 
 <details>

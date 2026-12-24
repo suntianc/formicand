@@ -3,6 +3,7 @@ const { appendFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const { performance } = require("node:perf_hooks");
 const { relay, relayStyle } = require("./startup-relay.cjs");
+const { paletteBackground } = require("./system-theme.cjs");
 
 const copy = {
   en: {
@@ -105,6 +106,7 @@ const fadeMs = 150;
 // Without scripts, every state is a whole page and timing lives in CSS: the log link appears after 10 seconds.
 const style = `:root{color-scheme:light dark;--ink:#18181b;--ink2:#52525b;--ink3:#64646d;--line:#0000001f;--soft:#0000000a;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--ink:#ededef;--ink2:#a1a1a8;--ink3:#8a8a92;--line:#ffffff26;--soft:#ffffff0d;--on:#111113}}
+:root.colored{--ink:#fff;--ink2:#ffffffed;--ink3:#ffffffd9;--line:#ffffff40;--soft:#ffffff14;--on:#171717}
 html,body{height:100%;margin:0;background:transparent}
 body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink2);display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:0 16px 44px;box-sizing:border-box;transition:opacity ${fadeMs}ms ease-out;-webkit-user-select:none;user-select:none}
 .drag{position:fixed;inset:0 0 auto;height:44px;-webkit-app-region:drag}
@@ -143,7 +145,7 @@ function failurePage(labels, detail) {
  * A separate sandboxed view leaves dashboard navigation and its trusted preload untouched.
  * Its links are intercepted here, so the page needs no script.
  */
-function showStartupView({ window, WebContentsView, labels, openLog }) {
+function showStartupView({ window, WebContentsView, labels, openLog, preference }) {
   const view = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false }
   });
@@ -169,7 +171,8 @@ function showStartupView({ window, WebContentsView, labels, openLog }) {
     answer?.(undefined);
   };
   const render = (body, failed = false) => {
-    const html = `<!doctype html><html lang="${labels === copy.en ? "en" : "zh-CN"}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><style>${style}</style><body${failed ? ' class="failed"' : ""}>${body}</body></html>`;
+    const surface = paletteBackground(preference) ? ' class="colored"' : "";
+    const html = `<!doctype html><html lang="${labels === copy.en ? "en" : "zh-CN"}"${surface}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><style>${style}</style><body${failed ? ' class="failed"' : ""}>${body}</body></html>`;
     void contents.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch((error) => {
       if (!contents.isDestroyed() && error.code !== "ERR_ABORTED")
         console.warn("Could not show startup status", error.code);

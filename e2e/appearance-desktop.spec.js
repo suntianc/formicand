@@ -125,6 +125,27 @@ test("desktop appearance applies natively and preserves the live backend across 
     await page.locator("#composer-input").fill("跟随系统后保留的外观草稿");
     const systemOrigin = page.url();
     await page.locator("#user-menu-button").click();
+    for (const [preference, background] of [
+      ["ecosia", "#235041"],
+      ["yuna", "#3b1971"]
+    ]) {
+      await page.locator(`[data-appearance-value="${preference}"]`).click();
+      await expect.poll(nativeState).toEqual({ source: "light", dark: false, background });
+      await expect(page.locator("html")).toHaveAttribute("data-appearance", preference);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      await page.locator("#settings-back").click();
+      await native.close();
+      native = undefined;
+      page = await launch();
+      await expect.poll(nativeState).toEqual({ source: "light", dark: false, background });
+      await expect(page.locator("html")).toHaveAttribute("data-appearance", preference);
+      await expect(page.locator("#composer-input")).toHaveValue("跟随系统后保留的外观草稿");
+      await page.locator("#user-menu-button").click();
+      await expect(page.locator(`[data-appearance-value="${preference}"]`)).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+    }
     await page.locator('[data-appearance-value="system"]').click();
     await expectSystemAppearance(page);
     await expect(page.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");

@@ -1,28 +1,35 @@
-// Appearance owns Electron's selected theme. Each colour matches that theme's --color-bg,
-// so the window's first paint has no seam with the page.
+// Match the outer shell on first paint. Coloured shells have light content and dark title bars.
 const DARK_BACKGROUND = "#101113";
 const LIGHT_BACKGROUND = "#f3f2ee";
 
-function windowBackground(nativeTheme) {
-  return nativeTheme.shouldUseDarkColors ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+function paletteBackground(preference) {
+  if (preference === "ecosia") return "#235041";
+  if (preference === "yuna") return "#3b1971";
 }
-function titleBarOverlay(nativeTheme, covered = false) {
+function windowBackground({ preference, effective }) {
+  return paletteBackground(preference) ?? (effective === "dark" ? DARK_BACKGROUND : LIGHT_BACKGROUND);
+}
+function titleBarOverlay(appearance, covered = false) {
   return {
     height: 44,
     color: "#00000000",
-    symbolColor: covered ? "#00000000" : nativeTheme.shouldUseDarkColors ? "#ffffff" : "#171717"
+    symbolColor: covered
+      ? "#00000000"
+      : windowBackground(appearance) === LIGHT_BACKGROUND
+        ? "#171717"
+        : "#ffffff"
   };
 }
-function followNativeTheme(window, nativeTheme, policy, trust) {
+function followNativeTheme(window, appearance, policy, trust) {
   let savedButtons;
   const update = () => {
     if (window.isDestroyed()) return;
+    const state = appearance.snapshot();
     if (policy.titleBar === "overlay")
-      window.setTitleBarOverlay(titleBarOverlay(nativeTheme, Boolean(savedButtons)));
-    window.setBackgroundColor(windowBackground(nativeTheme));
+      window.setTitleBarOverlay(titleBarOverlay(state, Boolean(savedButtons)));
+    window.setBackgroundColor(windowBackground(state));
   };
-  nativeTheme.on("updated", update);
-  window.once("closed", () => nativeTheme.removeListener("updated", update));
+  window.once("closed", appearance.onChange(update));
   update();
   if (policy.titleBar !== "overlay") return;
 
@@ -50,4 +57,11 @@ function followNativeTheme(window, nativeTheme, policy, trust) {
   contents.on("did-navigate", () => coverButtons(false));
   contents.on("render-process-gone", () => coverButtons(false));
 }
-module.exports = { DARK_BACKGROUND, LIGHT_BACKGROUND, windowBackground, titleBarOverlay, followNativeTheme };
+module.exports = {
+  DARK_BACKGROUND,
+  LIGHT_BACKGROUND,
+  paletteBackground,
+  windowBackground,
+  titleBarOverlay,
+  followNativeTheme
+};
