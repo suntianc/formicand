@@ -13,24 +13,83 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/suntianc/formicand/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/suntianc/formicand/releases">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/download-en-dark.webp">
+      <img src="docs/assets/readme/download-en-light.webp" width="332" alt="Download Formicand for macOS, Windows and Linux">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <a href="#getting-started">Start</a> ·
-  <a href="#browser-side-panel">Browser</a> ·
+  <a href="#formicand-queen">Queen</a> ·
+  <a href="#command-line-installation">Command line</a> ·
   <a href="docs/en/README.md">Docs</a>&nbsp;·&nbsp;<a href="README.zh-CN.md">中文</a>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-en-dark.webp">
-    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Maestro explains offline search in the Atlas project on a MacBook Pro. The panel shows the independent review, completion criteria, changed files and benchmark report.">
+    <img src="docs/assets/screenshots/workspace-en-light.webp" width="100%" alt="Maestro explains offline search in the Atlas project on a MacBook Pro. The panel shows the independent review, completion criteria, changed files and benchmark report.">
   </picture>
 </p>
 
-<p align="center">
-  <a href="docs/assets/screenshots/workspace-en.png">Ecosia workspace</a> ·
-  <a href="docs/assets/screenshots/queen-en-light.webp">Yuna charts</a> ·
-  <a href="docs/assets/screenshots/observe-en.webp">Observe</a>
-</p>
+<p align="center"><sub>Screenshots use sample projects and illustrative measurements.</sub></p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-delivery.svg" width="28" alt=""><br>
+      <a href="#from-a-draft-to-delivery"><strong>From a draft to delivery</strong></a><br>
+      Try a change, inspect the diff and get a review in one conversation. Merge when you’re happy with it.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-files.svg" width="28" alt=""><br>
+      <a href="#file-preview"><strong>Read files as you chat</strong></a><br>
+      Open reports, documents and code on the right and keep asking questions on the left.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-computers.svg" width="28" alt=""><br>
+      <a href="#send-work-to-a-computer-or-switch-to-it"><strong>Work across computers</strong></a><br>
+      Ask Queen to send a task to another computer, or switch to it yourself.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-browser.svg" width="28" alt=""><br>
+      <a href="#browser-side-panel"><strong>Ask about web pages</strong></a><br>
+      Ask about several pages at once, then follow each citation to the original text.
+    </td>
+  </tr>
+</table>
+
+## Meet the team
+
+<table>
+  <tr>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-maestro.webp" width="72" alt=""><br>
+      <strong>Maestro</strong><br>
+      Leads each project. Talks with you, edits code and runs checks
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-executor.webp" width="72" alt=""><br>
+      <strong>Executor</strong><br>
+      Takes development tasks from Maestro in a separate process
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-reviewer.webp" width="72" alt=""><br>
+      <strong>Reviewer</strong><br>
+      Read-only. Examines the full change independently
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-queen.webp" width="72" alt=""><br>
+      <strong>Queen</strong><br>
+      Stays on one computer, remembers what you tell her and sends work to the others
+    </td>
+  </tr>
+</table>
 
 ## Getting started
 
@@ -89,7 +148,7 @@ In **Settings → General → Appearance**, follow the system or choose Light, D
 
 ## From a draft to delivery
 
-Imagine you're building Atlas, a map app. You want people to find their saved places offline. In **one conversation**, you can try the change, inspect the diff and read the benchmark report before deciding whether to merge. The screenshots use sample projects and illustrative measurements.
+Imagine you're building Atlas, a map app. You want people to find their saved places offline. In **one conversation**, you can try the change, inspect the diff and read the benchmark report before deciding whether to merge.
 
 | Goal        | What to ask                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -116,7 +175,7 @@ Open `benchmark.html` under **Attachments** in the progress panel. While reading
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/files-en-dark.webp">
-    <img src="docs/assets/screenshots/files-en.png" width="100%" alt="The Atlas HTML report opens beside Maestro’s answer and compares remote and local search times for five collection sizes.">
+    <img src="docs/assets/screenshots/files-en-light.webp" width="100%" alt="The Atlas HTML report opens beside Maestro’s answer and compares remote and local search times for five collection sizes.">
   </picture>
 </p>
 
@@ -140,7 +199,7 @@ Queen is a personal assistant that runs on one of your computers. Connect from a
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en-dark.webp">
     <img src="docs/assets/screenshots/queen-en-light.webp" width="100%" alt="Queen plots both Atlas search methods with a slider for the alert threshold. The Activity panel shows jobs on two computers and a question waiting for an answer.">
   </picture>
 </p>
@@ -166,21 +225,33 @@ Sliders, charts and drawings can update each other while a reply is still arrivi
 2. On the other computer, select **Connect Queen → Use a pairing code for another computer**. Paste the full code and select **Pair**.
 3. Compare the host fingerprints across both screens, then the device fingerprints. Approve the request on the host. Computer tabs appear in the sidebar once more than one computer is connected to the same Queen.
 
-A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
+**Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**.
 
-**Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Choosing or dropping a file starts uploading a copy. Each message accepts up to 10 files of up to 20 MiB each. Use `@` to reference items in Queen’s working folder. References to local originals are available only when the desktop verifies that Queen runs on this computer. If you hold `Option` or `Alt` while dropping a file on a remote Queen, the transfer waits for you to click **Upload a copy**.
+<details>
+<summary>Pairing codes, ports and sending files to Queen</summary>
+
+- **Pairing codes** expire after five minutes and work once. They prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
+- **Port.** Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it.
+- **Uploading copies.** Choosing or dropping a file starts uploading a copy. Each message accepts up to 10 files of up to 20 MiB each. If you hold `Option` or `Alt` while dropping a file on a remote Queen, the transfer waits for you to click **Upload a copy**.
+- **Referencing files.** Use `@` to reference items in Queen’s working folder. References to local originals are available only when the desktop verifies that Queen runs on this computer.
+
+</details>
 
 ### Send work to a computer, or switch to it
 
 Open Formicand on the target computer, connect a model and add the project there. Use version 0.2.0 or later for Queen and every computer.
 
-**Ask Queen to send work.** Name the computer, the project and the result you want. For example, you might be reading a report on your workstation while the repository is on your laptop.
+#### Ask Queen to send work
+
+Name the computer, the project and the result you want. For example, you might be reading a report on your workstation while the repository is on your laptop.
 
 > Add offline search to Atlas on my MacBook Pro. Check that P95 stays below 100 ms for 10,000 saved places. Get an independent review and wait before merging.
 
 Maestro uses the target computer’s models, skills and project rules. By default, work stops when the change is ready to merge. Tell Queen if you want to revise, stop or merge it. She’ll let you know when a job finishes or needs input. In **Settings → Queen → Devices**, rename a computer or set its separate limits for new jobs and follow-ups.
 
-**Switch computers yourself.** In **Work**, select a computer tab above the project list. With the sidebar collapsed, select **Computers**, then a computer and a session. To resize the expanded sidebar, drag its right edge above the tabs. Double-click that edge to reset the width.
+#### Switch computers yourself
+
+In **Work**, select a computer tab above the project list. With the sidebar collapsed, select **Computers**, then a computer and a session. To resize the expanded sidebar, drag its right edge above the tabs. Double-click that edge to reset the width.
 
 - Projects, sessions, models, skills and memory belong to the **selected computer**. Settings shows its name. For remote sessions, upload a copy of each attachment. You can only reference a local original when working on that computer.
 - Appearance, language and Queen settings stay with the **current window**. Select your own computer’s tab to return.
@@ -194,7 +265,7 @@ Queen needs to be online to send work. Paired computers connect directly, so you
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/observe-en-dark.webp">
-    <img src="docs/assets/screenshots/observe-en.webp" width="100%" alt="Observe lists three running tasks across a MacBook Pro and a Studio PC. The Reply button opens a session waiting for an answer on the Studio PC.">
+    <img src="docs/assets/screenshots/observe-en-light.webp" width="100%" alt="Observe lists three running tasks across a MacBook Pro and a Studio PC. The Reply button opens a session waiting for an answer on the Studio PC.">
   </picture>
 </p>
 
@@ -287,9 +358,14 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 
 The workspace supports Chat Completions, Responses and Anthropic Messages. For a local model, start its server and make sure the computer running the backend can reach it.
 
+<details>
+<summary>Using the official OpenAI API, or reaching a spending limit</summary>
+
 Choose Responses for the official OpenAI API. For GPT-5.4 and later at `https://api.openai.com/v1`, Formicand sends requests with tools through Responses to keep your reasoning effort, even if you selected Chat Completions. Click **Retry** to resume an affected conversation.
 
 If you reach a spend limit, the error tells you whether it applies to the API key, project or organization. Check that limit in your provider’s dashboard. Once it resets or is raised, click **Retry** in the original conversation.
+
+</details>
 
 | What to change                                        | Where to change it                                                                                                                    |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -402,11 +478,17 @@ Maestro can read and edit files, run commands, inspect and crop images, search c
 
 - **Browser.** Both Formicand and Queen include Chromium for isolated sessions. If a click inside an embedded page has an uncertain outcome, the Agent looks at the page again before continuing. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). Ordinary actions use a background copy under your account. Sending a message or deleting data takes effect on the site.
 - **[Browser side panel](#browser-side-panel).** Discuss pages and passages, check citations and continue the same conversation on the desktop.
+- **Text models** can use semantic controls in windows and web pages. Screenshots and coordinate actions require image input.
+- **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-with-a-command).
+
+<details>
+<summary>Reading the original tab, finding records and multi-step interactions</summary>
+
 - **Reading the original tab.** With a compatible extension, Formicand can read visible main-frame text, a selection or a named ordinary draft field in place. No per-tab confirmation is needed after connection. This read leaves the tab untouched. A URL copy does not include unsaved edits. Results may reach the configured model and session records. See the [extension privacy policy](docs/browser-extension-privacy.md#english).
 - **Finding records.** A compatible extension can search a working tab by row heading or by a named column, such as order number `00120`, and read the selected row’s text and controls. Lists and details page independently. Virtual lists cover only rendered records.
 - **Multi-step interactions.** Maestro can fill several fields, read a named text field or single-select dropdown in the working tab and wait for the next control by full or partial name in a single script. Compatible extensions can wake a pending check when the working page changes. If a filtered view omitted a neighboring control, the script looks again once within the same scope. If the page still shows the old text or the button becomes disabled after a click, the script can refresh the observation once without clicking again.
-- **Text models** can use semantic controls in windows and web pages. Screenshots and coordinate actions require image input.
-- **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-with-a-command).
+
+</details>
 
 The [built-in capabilities guide](docs/en/README.md#built-in-capabilities) covers [browsers](docs/en/README.md#browser), [native windows and permissions](docs/en/README.md#native-windows), [QuickJS scripts](docs/en/README.md#cua-scripts) and [recovery after interruption](docs/en/README.md#resuming-after-an-interruption).
 

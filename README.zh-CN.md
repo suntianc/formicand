@@ -13,9 +13,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/suntianc/formicand/releases"><strong>下载</strong></a> ·
+  <a href="https://github.com/suntianc/formicand/releases">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/download-zh-dark.webp">
+      <img src="docs/assets/readme/download-zh-light.webp" width="288" alt="下载 Formicand，支持 macOS、Windows 和 Linux">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <a href="#上手">上手</a> ·
-  <a href="#浏览器侧栏">浏览器</a> ·
+  <a href="#formicand-queen">Queen</a> ·
+  <a href="#命令行安装">命令行安装</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="README.md">English</a>
 </p>
@@ -23,15 +32,65 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-zh-dark.webp">
-    <img src="docs/assets/screenshots/workspace-zh.png" width="100%" alt="在 MacBook Pro 的 Atlas 项目中，Maestro 展示离线搜索的实现。右侧列出独立审查进度、完成标准、文件差异和性能报告。">
+    <img src="docs/assets/screenshots/workspace-zh-light.webp" width="100%" alt="在 MacBook Pro 的 Atlas 项目中，Maestro 展示离线搜索的实现。右侧列出独立审查进度、完成标准、文件差异和性能报告。">
   </picture>
 </p>
 
-<p align="center">
-  <a href="docs/assets/screenshots/workspace-zh.png">Ecosia 工作区</a> ·
-  <a href="docs/assets/screenshots/queen-zh-light.webp">Yuna 图表</a> ·
-  <a href="docs/assets/screenshots/observe-zh.webp">观测总览</a>
-</p>
+<p align="center"><sub>截图中的项目和测量数据均为示例。</sub></p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-delivery.svg" width="28" alt=""><br>
+      <a href="#从试改到交付"><strong>从试改到交付</strong></a><br>
+      同一条会话里试改、看差异、做审查，满意再合入。
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-files.svg" width="28" alt=""><br>
+      <a href="#文件预览"><strong>边看文件边聊</strong></a><br>
+      报告、文档和代码在右侧打开，左边接着追问。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-computers.svg" width="28" alt=""><br>
+      <a href="#派活和切换电脑"><strong>跨电脑派活</strong></a><br>
+      让 Queen 把任务交给另一台电脑，也可以自己切过去。
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/icon-browser.svg" width="28" alt=""><br>
+      <a href="#浏览器侧栏"><strong>在浏览器里提问</strong></a><br>
+      选几个网页一起问，点引用编号就能核对原文。
+    </td>
+  </tr>
+</table>
+
+## 四个角色
+
+<table>
+  <tr>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-maestro.webp" width="72" alt=""><br>
+      <strong>Maestro</strong><br>
+      项目里的主助手，和你对话、改代码、跑验证
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-executor.webp" width="72" alt=""><br>
+      <strong>Executor</strong><br>
+      在独立进程里完成 Maestro 分出的开发任务
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-reviewer.webp" width="72" alt=""><br>
+      <strong>Reviewer</strong><br>
+      只读，独立核对完整改动
+    </td>
+    <td align="center" width="25%" valign="top">
+      <img src="docs/assets/readme/role-queen.webp" width="72" alt=""><br>
+      <strong>Queen</strong><br>
+      常驻一台电脑，记得你说过的事，给各台电脑派活
+    </td>
+  </tr>
+</table>
 
 ## 上手
 
@@ -90,7 +149,7 @@
 
 ## 从试改到交付
 
-假设你在做一个地图应用 Atlas，想让用户断网时也能找到收藏的地点。可以在**同一条会话**里先试改，看过差异和性能报告后再决定是否合入。本文截图中的项目和测量数据均为示例。
+假设你在做一个地图应用 Atlas，想让用户断网时也能找到收藏的地点。可以在**同一条会话**里先试改，看过差异和性能报告后再决定是否合入。
 
 | 想做什么 | 可以这样说                                                       |
 | -------- | ---------------------------------------------------------------- |
@@ -112,12 +171,12 @@
 
 ## 文件预览
 
-打开上图「附件」里的 `benchmark.html`，就能一边看报告，一边追问 Maestro “为什么收藏地点越多，离线搜索的优势越明显？” 点会话顶部的「文件」，还可以按名称或路径查找附件、交付物、项目文件和改动。
+打开会话附件里的 `benchmark.html`，就能一边看报告，一边追问 Maestro “为什么收藏地点越多，离线搜索的优势越明显？” 点会话顶部的「文件」，还可以按名称或路径查找附件、交付物、项目文件和改动。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/files-zh-dark.webp">
-    <img src="docs/assets/screenshots/files-zh.png" width="100%" alt="左侧保留 Maestro 的回答，右侧预览 Atlas 性能报告，按收藏地点数量对比远程查询与本地索引的耗时。">
+    <img src="docs/assets/screenshots/files-zh-light.webp" width="100%" alt="左侧保留 Maestro 的回答，右侧预览 Atlas 性能报告，按收藏地点数量对比远程查询与本地索引的耗时。">
   </picture>
 </p>
 
@@ -141,7 +200,7 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-zh.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-zh-dark.webp">
     <img src="docs/assets/screenshots/queen-zh-light.webp" width="100%" alt="Queen 用两条曲线对比 Atlas 的搜索延迟。下方的滑块调节预警线，右侧的动态列出两台电脑上的任务和待回答的问题。">
   </picture>
 </p>
@@ -167,21 +226,33 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 2. 在另一台电脑上点 **接入 Queen → 用配对码接入其他电脑**，粘贴完整配对码并发起配对。
 3. 分别比对两端显示的主机指纹和设备指纹，再到主机上确认。接入同一个 Queen 的电脑超过一台时，侧栏会出现电脑标签。
 
-配对码 5 分钟内有效，限成功使用一次。连接端到端加密，可以在「设置 → Queen → 设备」撤销访问。Queen 默认监听端口为 `47821`，可用 `FORMICAND_AGENT_LINK_PORT` 修改。配对码优先使用 Tailscale IPv4，只有使用机器名且解析失败时才需要检查 MagicDNS。
+**Queen 在主机上读写文件、运行命令、操作浏览器并调用模型。** 例如，模型地址里的 `localhost` 指向那台主机。连接端到端加密，可以在「设置 → Queen → 设备」撤销访问。
 
-**Queen 在主机上读写文件、运行命令、操作浏览器并调用模型。** 例如，模型地址里的 `localhost` 指向那台主机。普通拖入或选择文件即上传副本，每条最多 10 个文件，每个最大 20 MiB。用 `@` 引用 Queen 工作目录中的文件。仅在确认 Queen 与桌面端同机时可引用本机原件。连接远程 Queen 时按住 `Option` / `Alt` 拖入文件，要点「上传副本」才会传输。
+<details>
+<summary>配对码、端口和给 Queen 传文件</summary>
+
+- **配对码** 5 分钟内有效，限成功使用一次。优先使用 Tailscale IPv4，只有使用机器名且解析失败时才需要检查 MagicDNS。
+- **端口** 默认为 `47821`，可用 `FORMICAND_AGENT_LINK_PORT` 修改。
+- **上传副本**。普通拖入或选择文件即上传副本，每条最多 10 个文件，每个最大 20 MiB。连接远程 Queen 时按住 `Option` / `Alt` 拖入文件，要点「上传副本」才会传输。
+- **引用文件**。用 `@` 引用 Queen 工作目录中的文件。仅在确认 Queen 与桌面端同机时可引用本机原件。
+
+</details>
 
 ### 派活和切换电脑
 
 先在目标电脑上打开 Formicand，连好模型并添加项目。Queen 和各台电脑都需要 0.2.0 或更高版本。
 
-**让 Queen 派活**。在 Queen 主会话里说明电脑、项目和完成标准。比如，你在工作站上看报告，代码在笔记本上，可以把任务交给笔记本上的 Maestro。
+#### 让 Queen 派活
+
+在 Queen 主会话里说明电脑、项目和完成标准。比如，你在工作站上看报告，代码在笔记本上，可以把任务交给笔记本上的 Maestro。
 
 > 让 MacBook Pro 上的 Atlas 支持离线搜索。用 1 万个收藏地点验证 P95 低于 100 ms，交给独立审查，先别合入。
 
 目标电脑上的 Maestro 会用那里的模型、技能和项目规则执行。默认做到可以合入就停下，等你决定。要补充要求、返工或停止，直接告诉 Queen。任务有问题或结束时，她会在主会话里通知你。在 **设置 → Queen → 设备** 可以给电脑改名，调整每台电脑同时处理的新任务和后续修改数量。
 
-**自己切过去**。在「工作」里点项目列表上方的电脑标签。侧栏收起时，点「电脑」图标，选择电脑和会话。展开时，拖动标签上方的侧栏右边缘调整宽度，双击复位。
+#### 自己切过去
+
+在「工作」里点项目列表上方的电脑标签。侧栏收起时，点「电脑」图标，选择电脑和会话。展开时，拖动标签上方的侧栏右边缘调整宽度，双击复位。
 
 - 项目、会话、模型、技能和记忆都来自**选中的电脑**。设置页会标出电脑名。远程会话只能上传附件副本，不能引用本机原件。
 - 外观、语言和 Queen 设置保留在**当前窗口**。点回本机标签即可返回。
@@ -195,7 +266,7 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/observe-zh-dark.webp">
-    <img src="docs/assets/screenshots/observe-zh.webp" width="100%" alt="观测总览同时显示 MacBook Pro 和工作站上运行的三个任务。顶部的「去回答」打开工作站上等待回复的会话。">
+    <img src="docs/assets/screenshots/observe-zh-light.webp" width="100%" alt="观测总览同时显示 MacBook Pro 和工作站上运行的三个任务。顶部的「去回答」打开工作站上等待回复的会话。">
   </picture>
 </p>
 
@@ -303,9 +374,14 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 
 工作区支持 Chat Completions、Responses 和 Anthropic Messages 接口。用本地模型时，先确认服务已启动，且运行后端的电脑能访问模型地址。
 
+<details>
+<summary>使用 OpenAI 官方 API，或提示达到消费上限</summary>
+
 使用 OpenAI 官方 API 时，建议选 Responses。连接到 `https://api.openai.com/v1` 的 GPT-5.4 及更新型号时，即使选择了 Chat Completions，Formicand 也会通过 Responses 发送带工具的请求，以保留推理强度。旧会话可直接点「重试」。
 
 如果对话提示已达到消费上限，请按提示在模型服务商的控制台核对 API Key、项目或组织的限额。额度恢复后，回到原会话点「重试」。
+
+</details>
 
 | 想调整什么                     | 在哪里改                                                                     |
 | ------------------------------ | ---------------------------------------------------------------------------- |
@@ -421,9 +497,15 @@ Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史
 - **隔离浏览器**。Formicand 和 Queen 都随包提供 Chromium，使用独立的临时会话，不读取个人浏览器的登录状态。在嵌入页面中点击后，如果无法核实点击位置，Agent 会先重新查看这一页，再决定下一步。
 - **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。普通操作在独立标签组的后台副本中进行，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
 - **在浏览器里对话**。用[浏览器侧栏](#浏览器侧栏)选择多个网页、追问和定位引文，也可回到桌面端继续同一条会话。
+
+<details>
+<summary>读取当前页、查找记录和连续操作</summary>
+
 - **读取当前页**时，支持原页读取的扩展可以直接读取主文档当前可见的正文、选区或你点名的普通草稿字段。连接后无需逐个标签页确认。原页保持只读，未保存的内容不会同步到按网址打开的副本。读取结果可能进入模型请求和会话记录，详见[扩展隐私政策](docs/browser-extension-privacy.md#简体中文)。
 - **查找工作页上的记录**时，支持区域查询的扩展可以按行标题或指定列查找，例如按「订单号」查找 `00120`，再只读选中行的正文和控件。列表和详情可以分别翻页。虚拟列表只覆盖网页已经显示或加载到页面里的记录。
 - **连续操作**时，Maestro 可以在一次脚本调用中填写多个字段、按完整名称回读工作页上的普通文本框或单选下拉框，再按完整或部分名称等待目标控件出现。等待控件时，支持变化通知的扩展可在工作页更新后提前复查。局部查询漏掉相邻控件时，脚本会在原范围内补查一次。点击按钮后若页面仍显示旧内容或按钮暂时禁用，脚本可再读一次页面，不会重复点击。
+
+</details>
 
 ### 操作本机窗口
 
