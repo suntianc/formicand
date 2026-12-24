@@ -309,7 +309,7 @@ export function createObserveRunMarkup(subsShown) {
     }">
       <header class="runs-node-head">
         ${computerIcon(node)}
-        <span class="runs-node-name">${esc(node.name)}</span>
+        <span class="runs-node-name" title="${esc(node.name)}">${esc(node.name)}</span>
         <span class="runs-role-chip">${esc(ui(external ? "对外" : "对内"))}</span>
         <span class="runs-node-dot is-ok" aria-hidden="true"></span>
       </header>
@@ -321,10 +321,11 @@ export function createObserveRunMarkup(subsShown) {
     const status = ui(NODE_STATUS_LABEL[node.status]);
     const seen = node.lastSeen ? `${status} · ${formatStamp(node.lastSeen, "relative", at)}` : status;
     return `<section class="runs-node is-offline" data-view-key="node:${esc(node.origin)}" data-runs-node="${esc(node.origin)}">
-      ${computerIcon(node)}
-      <span class="runs-node-name">${esc(node.name)}</span>
-      <span class="runs-node-dot" aria-hidden="true"></span>
-      <span class="runs-spacer"></span>
+      <header class="runs-node-head">
+        ${computerIcon(node)}
+        <span class="runs-node-name" title="${esc(node.name)}">${esc(node.name)}</span>
+        <span class="runs-node-dot" aria-hidden="true"></span>
+      </header>
       <span class="runs-offline">${esc(seen)}</span>
     </section>`;
   }

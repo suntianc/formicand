@@ -60,6 +60,8 @@ export class ComputerAwayError extends LinkError {
  */
 export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   private entries: DirectoryEntry[] = [];
+  /** What the owner calls this computer, once Queen has said. */
+  name: string | undefined;
   private online = new Set<string>();
   private key: KeyObject | undefined;
   /** This computer's links to the others, by their id. */
@@ -102,8 +104,9 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   }
 
   /** Go by this directory from now on: whoever it no longer names is cut off at once. */
-  adopt({ computers, online }: Directory, key: KeyObject) {
+  adopt({ name, computers, online }: Directory, key: KeyObject) {
     if (this.closed) return;
+    this.name = name;
     this.entries = computers;
     this.key = key;
     this.visitors.drop((id) => !this.guests().some((guest) => guest.id === id), "这台设备已被移除");
@@ -122,6 +125,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
 
   /** Know nobody: this computer has no Queen, or she removed it. */
   clear() {
+    this.name = undefined;
     this.entries = [];
     this.online.clear();
     this.key = undefined;

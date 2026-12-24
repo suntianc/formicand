@@ -11,7 +11,9 @@ import type { LinkServer } from "./link-server.js";
  * to each other; nothing of what they say passes through here.
  */
 function directoryFor(asking: Device, from: string, devices: Devices, links: LinkServer): Directory {
-  const others = devices.list().filter(({ id }) => id !== asking.id);
+  const all = devices.list();
+  const name = all.find(({ id }) => id === asking.id)?.name;
+  const others = all.filter(({ id }) => id !== asking.id);
   // A server works in no other computer, so it only hears whose links to take.
   if (asking.kind === "server")
     return {
@@ -32,7 +34,11 @@ function directoryFor(asking: Device, from: string, devices: Devices, links: Lin
       ...(reach === undefined ? {} : { port: reach.port })
     };
   });
-  return { computers, online: others.map(({ id }) => id).filter((id) => links.linkOf(id) !== undefined) };
+  return {
+    ...(name === undefined ? {} : { name }),
+    computers,
+    online: others.map(({ id }) => id).filter((id) => links.linkOf(id) !== undefined)
+  };
 }
 
 /** Tell a device its directory now and whenever it changes, one JSON object per line, until it leaves. */

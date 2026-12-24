@@ -5,7 +5,7 @@ import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixt
 import { fixtureFetch } from "../test/fixtures/backend-credentials.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
-import { chooseAppearance, closeSettings } from "./settings-helper.js";
+import { chooseAppearance, closeSettings, openSettings } from "./settings-helper.js";
 import { seedRequirement } from "./p45-requirement-fixture.js";
 import { createProject, createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
@@ -431,6 +431,54 @@ test("a computer that answers late neither holds back the opened requirement nor
     await Promise.all(waiting.map(async (request) => (await request.response()).finished()));
     await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
     await expect(layout).toHaveAttribute("data-observe-detail", "closed");
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("a computer is renamed in settings, and the dots in the pulse line up whatever the names", async ({
+  page
+}) => {
+  const computers = await twoComputers(page, {
+    more: [{ id: HOME, name: "instance-20260724-1617.lan.example", online: false, system: "linux" }]
+  });
+  try {
+    await page.goto(computers.here.base);
+    await expect(tab(page, "公司电脑")).toBeVisible();
+    const settings = await openSettings(page, "personal-agent");
+    await settings.getByRole("navigation").getByRole("button", { name: /^设备/ }).click();
+    await settings.getByRole("button", { name: "重命名 公司电脑" }).click();
+    const dialog = page.getByRole("dialog", { name: "重命名设备" });
+    await expect(dialog.getByLabel("设备名称")).toHaveValue("公司电脑");
+    await dialog.getByLabel("设备名称").fill("工作站");
+    await page.screenshot({ path: test.info().outputPath("rename.png") });
+    await dialog.getByRole("button", { name: "保存" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(settings.locator(".pa-device", { hasText: "工作站" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("devices.png") });
+    await closeSettings(page);
+    await expect(tab(page, "工作站")).toBeVisible();
+
+    await page.locator("#entry-observe").click();
+    await page.locator('[data-observe-view="runs"]').click();
+    const heads = page.locator("[data-runs-node] .runs-node-head");
+    await expect(heads).toHaveCount(3);
+    await expect(heads.nth(1)).toContainText("工作站");
+    for (const width of [1440, 900]) {
+      await page.setViewportSize({ width, height: 900 });
+      const dots = await page
+        .locator(".runs-node-dot")
+        .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right));
+      expect(new Set(dots).size).toBe(1);
+      // They stay in the column of names, clear of the chart.
+      const chart = await page
+        .locator(".runs-nodes")
+        .evaluate(
+          (node) => node.getBoundingClientRect().x + parseFloat(getComputedStyle(node, "::before").left)
+        );
+      expect(dots[0]).toBeLessThan(chart);
+      await page.screenshot({ path: test.info().outputPath(`pulse-${width}.png`) });
+    }
   } finally {
     await computers.stop();
   }

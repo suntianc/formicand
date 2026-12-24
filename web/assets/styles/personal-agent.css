@@ -1140,6 +1140,28 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
 .pa-device-self {
   color: var(--color-ok);
 }
+.pa-rename {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0 -4px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-3);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.pa-rename:hover {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+.pa-rename .ui-icon {
+  width: 14px;
+  height: 14px;
+}
 .pa-presence {
   display: inline-flex;
   align-items: center;

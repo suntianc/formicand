@@ -558,6 +558,20 @@ test("a message that may not have arrived is heard of when the job comes to the 
   assert.equal(side.jobs.list().find(({ id }) => id === last.id).state, "unpaired");
 });
 
+test("jobs go by the name their computer has now", async (t) => {
+  const side = await jobsSide(t);
+  const job = await side.send("修一下");
+  const heard = [];
+  side.jobs.on("job", (card) => heard.push(card.computerName));
+  await side.devices.rename(side.computer, "公司电脑");
+  await side.jobs.renamed(side.computer, "公司电脑");
+  assert.deepEqual(heard, ["公司电脑"]);
+  Object.assign(side.has.get(job.id), { state: "done", reply: "好了" });
+  await side.until(() => side.told.length, "its end");
+  assert.match(side.told[0], /computer="公司电脑"/);
+  assert.equal((await side.open()).list()[0].computerName, "公司电脑");
+});
+
 test("questions are passed on once, and what Queen already knows is not reported", async (t) => {
   const side = await jobsSide(t);
   const job = await side.send("修一下");

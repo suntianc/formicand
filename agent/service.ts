@@ -160,8 +160,19 @@ function streamEvents(
   });
 }
 
+/** A device's name from a request, which says what is wrong with one that will not do. */
+function givenName(raw: unknown): string {
+  try {
+    return checkDeviceName(raw);
+  } catch (error) {
+    if (error instanceof LinkError) throw new RequestInputError(error.message);
+    throw error;
+  }
+}
+
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
+const DEVICE_NAME = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/name$/;
 const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
 const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop|reply))?$/;
 const MEMORY = /^\/memory\/([^/?]+)$/;
@@ -211,7 +222,8 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", DEVICE_RESOURCES],
   // Sending, answering and stopping are the brain's; the owner does these in the conversation itself.
   ["GET", /^\/jobs\/[^/?]+\/reply$/],
-  // Every computer with a client is the owner's, so any of them may remove any other, as on this machine.
+  // Every computer with a client is the owner's, so any of them may name or remove any other, as on this machine.
+  ["PUT", DEVICE_NAME],
   ["DELETE", DEVICE]
 ];
 
@@ -354,13 +366,7 @@ export async function startAgentService(options: {
         typeof body.publicKey === "string" ? Buffer.from(body.publicKey, "base64url") : undefined;
       if (publicKey?.length !== 32 || publicKey.toString("base64url") !== body.publicKey)
         throw new RequestInputError("publicKey 须为 32 字节 X25519 公钥的 base64url");
-      let name: string;
-      try {
-        name = checkDeviceName(body.name);
-      } catch (error) {
-        if (error instanceof LinkError) throw new RequestInputError(error.message);
-        throw error;
-      }
+      const name = givenName(body.name);
       // A device this Queen cannot hold to what it is must not become one that may do anything.
       if (body.kind !== undefined && body.kind !== "server")
         throw new RequestInputError("不认识这种设备，请升级 Queen");
@@ -430,6 +436,18 @@ export async function startAgentService(options: {
         json(response, 200, await jobs.answer(id, await readBody(request)));
       else if (request.method === "POST" && what === "stop") json(response, 200, await jobs.stop(id));
       else json(response, 404, { error: "没有这个接口" });
+    } else if (request.method === "PUT" && DEVICE_NAME.test(request.url ?? "")) {
+      const id = DEVICE_NAME.exec(request.url ?? "")?.[1] ?? "";
+      const { name } = await readBody(request);
+      // An empty name gives it back its own.
+      const device = await devices.rename(id, name === "" ? undefined : givenName(name));
+      if (!device) {
+        json(response, 404, { error: "没有这台设备" });
+        return;
+      }
+      link.emit("presence");
+      await jobs.renamed(id, device.name);
+      json(response, 200, { device: { id, name: device.name } });
     } else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
       const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";
       if (!(await devices.remove(id))) {

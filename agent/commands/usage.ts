@@ -34,6 +34,7 @@ const GROUPS: [string, [string, string][]][] = [
     [
       ["pair [--wait]", "生成配对码，等设备来请求并问你是否允许；--wait 在输入不是终端时也等"],
       ["devices", "查看已配对设备"],
+      ["devices rename <指纹> [名称]", "给设备改名，各台电脑和 Queen 都用新名字；不写名称就恢复系统名称"],
       ["devices remove <指纹>", "移除一台设备，它正连着也会立刻断开"]
     ]
   ],
