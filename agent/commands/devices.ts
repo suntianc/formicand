@@ -65,15 +65,22 @@ export function deviceLines(device: DeviceView): string {
 
 export async function devicesCommand(ctx: CommandContext, args: string[]) {
   const words: Words = args;
-  const [action, id, ...extra] = words;
+  const [action, id, ...rest] = words;
   if (action === undefined) {
     const { devices } = await ctx.request<DeviceList>("/devices");
     ctx.print(devices.length ? devices.map(deviceLines).join("\n") : "还没有已配对设备");
     return;
   }
-  if (action !== "remove" || !id || extra.length) throw new UsageError("devices");
+  if (!id || !(action === "rename" || (action === "remove" && !rest.length))) throw new UsageError("devices");
   if (!/^[0-9a-f]{4}(?:-[0-9a-f]{4}){3}$/.test(id))
     throw new RequestInputError("指纹格式不对，应像 9f4a-2b18-e7c3-01d5；用 queen devices 查看");
+  if (action === "rename") {
+    const { device } = await ctx.request<{ device: { name: string } }>(`/devices/${id}/name`, "PUT", {
+      name: rest.join(" ")
+    });
+    ctx.print(`${id} 现在叫 ${device.name}`);
+    return;
+  }
   await ctx.request(`/devices/${encodeURIComponent(id)}`, "DELETE");
   ctx.print(`已移除 ${id}，它要再连需要重新配对`);
 }

@@ -5,9 +5,10 @@ import { dirname, isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AgentClient, LOOPBACK, pairDevice, type AgentAddress, type DeviceSelf } from "./client.js";
 import { Computers, computerPort, type ComputerState } from "./computers.js";
-import { directories, parseEntries, type DirectoryEntry } from "./directory.js";
+import { directories, parseEntries, type Directory } from "./directory.js";
 import {
   AGENT_BEFORE_SERVERS,
+  checkDeviceName,
   deviceName,
   LINK_VERSION,
   LinkError,
@@ -65,8 +66,8 @@ interface PairingRecord {
   agent?: PairedAgent;
   /** Agents still to be told that this device left. */
   leaving?: PairedAgent[];
-  /** What the Agent with this public key last said of the owner's other computers. */
-  directory?: { agent: string; computers: unknown };
+  /** What the Agent with this public key last said of the owner's computers: this one's name, and the others. */
+  directory?: { agent: string; name?: unknown; computers: unknown };
 }
 
 /** How the device's key is kept in the record. */
@@ -146,15 +147,20 @@ const withLeaving = (
   { leaving: _leaving, ...record }: PairingRecord,
   leaving: PairedAgent[]
 ): PairingRecord => (leaving.length ? { ...record, leaving } : record);
-/** The computers a record keeps from this Agent; what another version wrote and this one cannot read is asked for again. */
-function keptComputers({ directory }: PairingRecord, { publicKey }: PairedAgent): DirectoryEntry[] {
-  if (directory?.agent !== publicKey) return [];
+type KeptDirectory = Pick<Directory, "name" | "computers">;
+/** What a record keeps of this Agent's directory; what another version wrote and this one cannot read is asked for again. */
+function keptDirectory({ directory }: PairingRecord, { publicKey }: PairedAgent): KeptDirectory {
+  if (directory?.agent !== publicKey) return { computers: [] };
   try {
-    return parseEntries(directory.computers);
+    const { name, computers } = directory;
+    return {
+      ...(name === undefined ? {} : { name: checkDeviceName(name) }),
+      computers: parseEntries(computers)
+    };
   } catch (error) {
     if (!(error instanceof LinkError)) throw error;
     console.warn("保存的通讯录读不出来，等 Queen 重新发来", error.message);
-    return [];
+    return { computers: [] };
   }
 }
 const without = (agents: PairedAgent[] = [], { publicKey }: PairedAgent) =>
@@ -511,12 +517,12 @@ export function createPairedDevice({
     if (closed) next.close();
     else {
       client?.close();
-      attach(next, agent, [], privateKey);
+      attach(next, agent, { computers: [] }, privateKey);
     }
     return { fingerprint: agent.fingerprint, version: next.version ?? null };
   }
 
-  function attach(next: AgentClient, agent: PairedAgent, before: DirectoryEntry[], privateKey: KeyObject) {
+  function attach(next: AgentClient, agent: PairedAgent, before: KeptDirectory, privateKey: KeyObject) {
     peer.set(next, agent);
     client = next;
     closedReason = undefined;
@@ -534,10 +540,10 @@ export function createPairedDevice({
       // was removed, which then has no business with the owner's other computers either.
       if (mine() && error instanceof LinkRefusedError && error.version === LINK_VERSION) {
         computers.clear();
-        void keepDirectory(next, agent, []);
+        void keepDirectory(next, agent, { computers: [] });
       }
     });
-    computers.adopt({ computers: before, online: [] }, privateKey);
+    computers.adopt({ ...before, online: [] }, privateKey);
     if (next.connected) void followDirectory(next, agent, privateKey);
     // The Agent can only reach this computer while the link is up.
     next.keepConnected();
@@ -583,7 +589,7 @@ export function createPairedDevice({
           for await (const directory of directories(response.body)) {
             if (!mine()) return;
             computers.adopt(directory, privateKey);
-            await keepDirectory(from, agent, directory.computers);
+            await keepDirectory(from, agent, directory);
           }
         else {
           response.body.resume();
@@ -598,15 +604,22 @@ export function createPairedDevice({
     }
   }
 
-  /** Write down the computers Queen named, for when she is away. */
-  async function keepDirectory(from: AgentClient, { publicKey }: PairedAgent, named: DirectoryEntry[]) {
+  /** Write down what Queen said of the computers, for when she is away. */
+  async function keepDirectory(
+    from: AgentClient,
+    { publicKey }: PairedAgent,
+    { name, computers: named }: KeptDirectory
+  ) {
     try {
       await serial(async () => {
         const record = await read();
         // Unpairing or another Agent came first.
         if (client !== from || record.agent?.publicKey !== publicKey) return;
         const { directory: before, ...rest } = record;
-        const directory = named.length ? { agent: publicKey, computers: named } : undefined;
+        const directory =
+          named.length || name !== undefined
+            ? { agent: publicKey, ...(name === undefined ? {} : { name }), computers: named }
+            : undefined;
         if (JSON.stringify(before) !== JSON.stringify(directory))
           await write(directory ? { ...rest, directory } : rest);
       });
@@ -637,7 +650,7 @@ export function createPairedDevice({
         attach(
           new AgentClient(addressOf(agent), privateKey, self()),
           agent,
-          keptComputers(record, agent),
+          keptDirectory(record, agent),
           privateKey
         );
       return held().client;
@@ -874,7 +887,7 @@ export function createPairedDevice({
     computers: (): KnownComputers => ({
       known,
       id: deviceKey?.fingerprint ?? null,
-      name: introduction().name,
+      name: computers.name ?? introduction().name,
       others: computers.list()
     }),
     /** Hear whenever `computers` may say something else; the answer stops that. */

@@ -219,6 +219,10 @@ html[data-theme="light"] .observe-view[data-observe-panel="runs"] {
   font-weight: 600;
   line-height: 22px;
   white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .runs-role-chip {
@@ -234,6 +238,7 @@ html[data-theme="light"] .observe-view[data-observe-panel="runs"] {
 }
 
 .runs-node-dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -623,6 +628,7 @@ html[data-theme="light"] .observe-view[data-observe-panel="runs"] {
 .runs-node.is-offline {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   height: 50px;
   padding: 0 18px;
@@ -772,7 +778,9 @@ html[data-theme] .observe-view[data-observe-panel="runs"] {
   background: transparent;
   border-radius: 0;
 }
+/* A computer's dot ends the label column, so the dots line up whatever the names. */
 .runs-node .runs-node-head {
+  width: var(--runs-label);
   height: 62px;
   gap: 16px;
 }
@@ -781,9 +789,6 @@ html[data-theme] .observe-view[data-observe-panel="runs"] {
 }
 .runs-node .runs-node-name {
   font-size: 16px;
-}
-.runs-node .runs-node-dot {
-  margin-left: 65px;
 }
 .runs-node .runs-lane {
   min-height: 62px;
@@ -942,6 +947,9 @@ html[data-theme] .observe-view[data-observe-panel="runs"] {
   .runs-node .runs-lane,
   .runs-node .runs-sublane,
   .observe-view .runs-axis {
+    gap: 6px;
+  }
+  .runs-node .runs-node-head {
     gap: 6px;
   }
   .runs-nodes::before {

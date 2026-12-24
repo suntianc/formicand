@@ -1,8 +1,8 @@
-import { icon } from "../ui/icons.js";
 import { deleteWithDirect } from "./direct-deletion.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
+import { openRenameDialog } from "../ui/rename-dialog.js";
 
 /** The context menu and row quick actions; each keeps the conversation it was opened for. */
 export function createConversationOperations({
@@ -62,44 +62,15 @@ export function createConversationOperations({
     );
   }
 
-  function renameConversation(task) {
-    const panel = document.createElement("div");
-    panel.className = "modal-backdrop app-dialog-backdrop";
-    panel.hidden = true;
-    panel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-conversation-title"><header class="dialog-head"><span class="dialog-mark">${icon("pencil")}</span><h2 id="rename-conversation-title">重命名会话</h2></header><form novalidate><label class="dialog-field">会话名称<input name="title" maxlength="100" required autocomplete="off" aria-describedby="rename-conversation-error" value="${esc(titleFor(task))}"></label><p class="dialog-error" role="alert" id="rename-conversation-error" hidden></p><div class="dialog-actions"><button class="app-button is-secondary" type="button" data-close>取消</button><button class="app-button is-primary" type="submit">保存</button></div></form></section>`;
-    document.body.append(panel);
-    const dialog = createModal(panel, panel.querySelector("[data-close]"), { onClose: () => panel.remove() });
-    panel.querySelector("form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const button = panel.querySelector("[type=submit]");
-      const input = panel.querySelector("input");
-      const errorMessage = panel.querySelector("[role=alert]");
-      input.removeAttribute("aria-invalid");
-      errorMessage.hidden = true;
-      errorMessage.textContent = "";
-      if (!input.value.trim()) {
-        errorMessage.textContent = ui("请输入会话名称");
-        errorMessage.hidden = false;
-        input.setAttribute("aria-invalid", "true");
-        input.focus();
-        return;
-      }
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
-      try {
-        await updateConversation({ title: input.value.trim() }, task.taskId);
-        dialog.close();
-      } catch (error) {
-        errorMessage.textContent = error.message;
-        errorMessage.hidden = false;
-      } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
-      }
+  const renameConversation = (task) =>
+    openRenameDialog({
+      title: ui("重命名会话"),
+      label: ui("会话名称"),
+      value: titleFor(task),
+      maxLength: 100,
+      missing: ui("请输入会话名称"),
+      save: (title) => updateConversation({ title }, task.taskId)
     });
-    dialog.open();
-    panel.querySelector("input").select();
-  }
 
   return async (action, taskId, task, projectId) => {
     if (!task || task.taskId !== taskId) return;

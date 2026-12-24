@@ -36,7 +36,7 @@ export interface JobStep {
 /** Work the brain sent to a paired computer. */
 export interface Job {
   id: string;
-  /** The device it went to, and the names it and the project had then. */
+  /** The device it went to and what the owner calls it, and the name the project had then. */
   computer: string;
   computerName: string;
   project: string;
@@ -219,6 +219,14 @@ export class NodeJobs extends EventEmitter<{ job: [JobCard]; gone: [string] }> {
       .catch((error: unknown) => console.error("[jobs] 核对派出去的活时出错：", error))
       .finally(() => this.checks.delete(check));
     this.checks.add(check);
+  }
+
+  /** The owner calls a computer something else now, and so do the jobs on it. */
+  async renamed(computer: string, name: string): Promise<void> {
+    const there = this.jobs.filter((job) => job.computer === computer && job.computerName !== name);
+    if (!there.length) return;
+    for (const job of there) job.computerName = name;
+    await this.save();
   }
 
   private save(): Promise<void> {

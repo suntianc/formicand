@@ -32,11 +32,12 @@ export async function pairComputers(
     replies = {}
   }
 ) {
+  let ownName = name;
   const computers = new Map(others.map((computer) => [computer.id, { online: true, ...computer }]));
   const streams = new Set();
   let reachable = true;
   const devices = () => [
-    { id: HERE, name, online: true, pairedAt: "2026-12-20T08:00:00.000Z" },
+    { id: HERE, name: ownName, online: true, pairedAt: "2026-12-20T08:00:00.000Z" },
     ...[...computers.values()].map(({ id, name: label, online }) => ({
       id,
       name: label,
@@ -48,7 +49,7 @@ export async function pairComputers(
   const reached = () => ({
     known: true,
     id: HERE,
-    name,
+    name: ownName,
     others: [...computers.values()].map(({ id, name: label, online, controllable = online, problem }) => ({
       id,
       name: label,
@@ -92,6 +93,14 @@ export async function pairComputers(
     if (path === "/model") return json(outgoing, { model: null });
     if (path === "/model/thinking") return json(outgoing, { level: "medium", levels: ["medium"] });
     if (path === "/proposals") return json(outgoing, { proposals: [] });
+    const renamed = /^\/devices\/([^/]+)\/name$/.exec(path)?.[1];
+    if (renamed && incoming.method === "PUT") {
+      const { name: to } = JSON.parse(Buffer.concat(await incoming.toArray()).toString());
+      if (renamed === HERE) ownName = to;
+      else computers.get(renamed).name = to;
+      announce();
+      return json(outgoing, { device: { id: renamed, name: to } });
+    }
     const measured = /^\/devices\/([^/]+)\/resources$/.exec(path);
     if (measured) return json(outgoing, { system: computers.get(measured[1])?.system ?? "macos" });
     if (!id) return json(outgoing, { error: "没有这个地址" }, 404);

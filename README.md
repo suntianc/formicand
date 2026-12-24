@@ -178,7 +178,7 @@ Open Formicand on the target computer, connect a model and add the project there
 
 > Add offline search to Atlas on my MacBook Pro. Check that P95 stays below 100 ms for 10,000 saved places. Get an independent review and wait before merging.
 
-Maestro uses the target computer’s models, skills and project rules. By default, work stops when the change is ready to merge. Tell Queen if you want to revise, stop or merge it. She’ll let you know when a job finishes or needs input. In **Settings → Queen → Devices**, set separate limits on each computer for new jobs and follow-ups.
+Maestro uses the target computer’s models, skills and project rules. By default, work stops when the change is ready to merge. Tell Queen if you want to revise, stop or merge it. She’ll let you know when a job finishes or needs input. In **Settings → Queen → Devices**, rename a computer or set its separate limits for new jobs and follow-ups.
 
 **Switch computers yourself.** In **Work**, select a computer tab above the project list. With the sidebar collapsed, select **Computers**, then a computer and a session. To resize the expanded sidebar, drag its right edge above the tabs. Double-click that edge to reset the width.
 
@@ -240,7 +240,7 @@ Run these commands on the Queen host. A running Queen picks up changes immediate
 | `queen model`                            | Enter an endpoint and key, pick a model, test it and save |
 | `queen search`                           | Choose web search services and enter their keys           |
 | `queen profile edit`, `queen memory`     | Edit instructions and manage memories                     |
-| `queen pair`, `queen devices`            | Pair a computer, list devices or remove a device          |
+| `queen pair`, `queen devices`            | Pair a computer; list, rename or remove devices           |
 | `queen config`, `queen doctor`           | List settings or diagnose configuration issues            |
 | `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log           |
 

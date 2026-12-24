@@ -5,6 +5,7 @@ import { systemMark, usageMarkup } from "../ui/computer-usage.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createModal } from "../ui/modal.js";
+import { openRenameDialog } from "../ui/rename-dialog.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
@@ -257,13 +258,17 @@ export function installPersonalAgentSettings({
     const listed = [...devices.devices].sort((left, right) => (right.id === self) - (left.id === self));
     const measured = offers("device-resources");
     const counted = new Set(askable().map(({ id }) => id));
+    const named = offers("device-names");
     const rows = listed.map((device) => {
       const mine = device.id === self;
       const meta = `${mine ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}${device.kind === "server" ? `${ui("服务器")} · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}`;
       const revoke = mine
         ? ""
         : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`;
-      return `<div class="settings-row pa-device" data-pa-device="${esc(device.id)}"><span class="pa-device-mark">${deviceMark(device.id)}</span><span class="settings-row-copy"><span><strong>${esc(device.name)}${presence(device)}</strong><small>${meta}</small></span></span>${measured && device.online ? `<span class="pa-usage">${usageMarkup(usage.get(device.id))}</span>` : ""}${revoke}${counted.has(device.id) ? quotas.markup(device.id) : ""}</div>`;
+      const rename = named
+        ? `<button type="button" class="pa-rename" data-pa-rename="${esc(device.id)}" aria-label="${esc(ui`重命名 ${device.name}`)}" title="${esc(ui("重命名"))}">${icon("pencil")}</button>`
+        : "";
+      return `<div class="settings-row pa-device" data-pa-device="${esc(device.id)}"><span class="pa-device-mark">${deviceMark(device.id)}</span><span class="settings-row-copy"><span><strong>${esc(device.name)}${rename}${presence(device)}</strong><small>${meta}</small></span></span>${measured && device.online ? `<span class="pa-usage">${usageMarkup(usage.get(device.id))}</span>` : ""}${revoke}${counted.has(device.id) ? quotas.markup(device.id) : ""}</div>`;
     });
     return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows pa-devices">${rows.join("")}</div></div>`;
   }
@@ -874,6 +879,25 @@ export function installPersonalAgentSettings({
           () => upgrade({ confirmed: true })
         );
       else void upgrade({ confirmed: true });
+      return;
+    }
+    const rename = event.target.closest("[data-pa-rename]");
+    if (rename) {
+      const { id, name, hostName = name } = devices.devices.find(({ id }) => id === rename.dataset.paRename);
+      openRenameDialog({
+        title: ui("重命名设备"),
+        label: ui("设备名称"),
+        value: name,
+        maxLength: 64,
+        placeholder: hostName,
+        async save(to) {
+          await client.request(`/devices/${encodeURIComponent(id)}/name`, {
+            method: "PUT",
+            body: { name: to }
+          });
+          await render();
+        }
+      });
       return;
     }
     const revoke = event.target.closest("[data-pa-revoke]");

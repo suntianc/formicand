@@ -455,6 +455,12 @@ test(
       const { stdout: listed } = await run("devices");
       assert.match(listed, new RegExp(`^Work Laptop\\n  指纹 ${keyFingerprint(laptop.raw)}  配对于 `));
       await assert.rejects(run("devices", "remove", "nope"), /指纹格式不对/);
+      const own = keyFingerprint(laptop.raw);
+      assert.match((await run("devices", "rename", own, "公司", "电脑")).stdout, /现在叫 公司 电脑/);
+      assert.match((await run("devices")).stdout, /^公司 电脑\n/);
+      assert.match((await run("devices", "rename", own)).stdout, /现在叫 Work Laptop/);
+      await assert.rejects(run("devices", "rename", own, "名".repeat(65)), /1 到 64 个字/);
+      await assert.rejects(run("devices", "rename", "0000-0000-0000-0000", "x"), /没有这台设备/);
       const dropped = nextEvent(link, "control");
       assert.match((await run("devices", "remove", keyFingerprint(laptop.raw))).stdout, /已移除/);
       assert.deepEqual(await dropped, [{ type: "closed", reason: "这台设备已被移除" }]);
@@ -546,6 +552,7 @@ test(
       }
       const publicKey = (key) => key.raw.toString("base64url");
       assert.deepEqual(await directory(laptop.link), {
+        name: "Mac",
         computers: [
           {
             id: boxId,
@@ -577,6 +584,8 @@ test(
           ["GET", `/computers/${boxId}/api/state`],
           ["GET", "/devices"],
           ["DELETE", `/devices/${macId}`],
+          ["PUT", `/devices/${macId}/name`, { name: "x" }],
+          ["PUT", `/devices/${boxId}/name`, { name: "x" }],
           ["GET", `/devices/${macId}/resources`],
           ["GET", "/brain/history"],
           ["GET", "/brain/events"],
@@ -667,6 +676,29 @@ test("a kind of device this Agent does not know is refused, and a record of one 
     assert.equal(JSON.parse(saved).devices[0].kind, "server");
     await writeFile(file, saved.replace('"server"', '"phone"'));
     await assert.rejects(new Devices(root).open(), /记录损坏/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the owner's name for a device outlasts pairing again and a restart, until it is cleared", async () => {
+  const root = await shortRoot();
+  try {
+    const devices = new Devices(root);
+    await devices.open();
+    const mac = keyPair();
+    const { id } = await devices.add(mac.raw, "MacBook-Pro-3.local");
+    assert.equal((await devices.rename(id, "家里的 Mac")).name, "家里的 Mac");
+    // It pairs again under a host name that has changed meanwhile.
+    assert.equal((await devices.add(mac.raw, "MacBook-Pro-4.local")).name, "家里的 Mac");
+    const again = new Devices(root);
+    await again.open();
+    assert.equal(again.list()[0].name, "家里的 Mac");
+    const cleared = await again.rename(id, undefined);
+    assert.equal(cleared.name, "MacBook-Pro-4.local");
+    assert.equal(cleared.hostName, undefined);
+    assert.equal((await again.add(mac.raw, "MacBook-Pro-5.local")).name, "MacBook-Pro-5.local");
+    assert.equal(await again.rename("0000-0000-0000-0000", "x"), undefined);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

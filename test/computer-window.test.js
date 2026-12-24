@@ -226,6 +226,49 @@ test(
   }
 );
 
+test(
+  "a computer renamed in one window has that name in every window, also while Queen is away",
+  { skip: !unix },
+  async (t) => {
+    const queen = await ownQueen(t);
+    const here = queen.computer("Here");
+    const there = queen.computer("There");
+    await here.host.pairLocal();
+    await there.host.pairLocal();
+    const { id } = await here.reaches("There");
+    const own = (await there.reaches("Here")).id;
+    const rename = async (device, name) => {
+      const url = new URL(`http://127.0.0.1/personal-agent/devices/${device}/name`);
+      const body = JSON.stringify({ name });
+      const headers = { "content-type": "application/json" };
+      return here.host.forward(new Request(url, { method: "PUT", headers, body }), url);
+    };
+    const named = (computer, name) =>
+      waitFor(async () => (await computer.host.computers()).name === name, `it is ${name}`);
+
+    assert.equal((await rename(id, "公司电脑")).status, 200);
+    assert.equal((await rename(own, "家里的 Mac")).status, 200);
+    await here.reaches("公司电脑");
+    await named(there, "公司电脑");
+    await there.reaches("家里的 Mac");
+    await named(here, "家里的 Mac");
+    assert.equal((await rename(id, "a\u202eb")).status, 400);
+    assert.equal((await rename(id, 7)).status, 400);
+
+    await queen.stop();
+    here.host.close();
+    const again = queen.computer("Here");
+    await again.host.start();
+    await again.reaches("公司电脑");
+    await named(again, "家里的 Mac");
+
+    await queen.start();
+    await waitFor(async () => (await there.host.status()).agent.connected, "Queen is back", 1200);
+    await control(queen.home, `/devices/${id}/name`, "PUT", { name: "" });
+    await named(there, "There");
+  }
+);
+
 test("only the owner's computers with a client are let in, and why one cannot be reached is said", async (t) => {
   const people = Object.fromEntries(
     ["mac", "pc", "box", "stranger"].map((name) => {

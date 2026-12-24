@@ -135,7 +135,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 [设备协议](../src/kit/link/api.ts)分开维护 Queen 接口 `AGENT_API`、可选能力 `AGENT_FEATURES` 和节点接口 `NODE_API`。新增能力先协商，再启用。接口不兼容时同步客户端版本判断，保留状态查询和升级路径。
 
-**配对与通讯录。** 同机通过[本机通道](../src/kit/link/local.ts)核对身份。跨机由 [Queen 监听](../agent/link-server.ts)和[配对流程](../agent/pairing.ts)处理。[服务](../agent/service.ts)按设备类型限制接口。设备通过 `PUT /computers/self` 上报直连端口，Queen 根据连接来源确定地址。`GET /computers` 持续下发[通讯录](../agent/directory.ts)，每行一份完整清单。[设备端](../src/kit/link/paired-device.ts)把它存到 `personal-agent.json` 的 `directory`，Queen 离线或应用重启后仍可使用。
+**配对与通讯录。** 同机通过[本机通道](../src/kit/link/local.ts)核对身份。跨机由 [Queen 监听](../agent/link-server.ts)和[配对流程](../agent/pairing.ts)处理。[服务](../agent/service.ts)按设备类型限制接口。用户给设备起的名字存在 `devices.json`，经 `PUT /devices/<指纹>/name` 修改，随通讯录下发。设备通过 `PUT /computers/self` 上报直连端口，Queen 根据连接来源确定地址。`GET /computers` 持续下发[通讯录](../agent/directory.ts)，每行一份完整清单。[设备端](../src/kit/link/paired-device.ts)把它存到 `personal-agent.json` 的 `directory`，Queen 离线或应用重启后仍可使用。
 
 #### 直接操作另一台电脑
 

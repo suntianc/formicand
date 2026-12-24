@@ -179,7 +179,7 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 
 > 让 MacBook Pro 上的 Atlas 支持离线搜索。用 1 万个收藏地点验证 P95 低于 100 ms，交给独立审查，先别合入。
 
-目标电脑上的 Maestro 会用那里的模型、技能和项目规则执行。默认做到可以合入就停下，等你决定。要补充要求、返工或停止，直接告诉 Queen。任务有问题或结束时，她会在主会话里通知你。在 **设置 → Queen → 设备** 可以调整每台电脑同时处理的新任务和后续修改数量。
+目标电脑上的 Maestro 会用那里的模型、技能和项目规则执行。默认做到可以合入就停下，等你决定。要补充要求、返工或停止，直接告诉 Queen。任务有问题或结束时，她会在主会话里通知你。在 **设置 → Queen → 设备** 可以给电脑改名，调整每台电脑同时处理的新任务和后续修改数量。
 
 **自己切过去**。在「工作」里点项目列表上方的电脑标签。侧栏收起时，点「电脑」图标，选择电脑和会话。展开时，拖动标签上方的侧栏右边缘调整宽度，双击复位。
 
@@ -249,14 +249,14 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-inst
 
 在 Queen 主机上运行以下命令。修改设置后，运行中的 Queen 会直接使用新设置。
 
-| 命令                                     | 用途                                     |
-| ---------------------------------------- | ---------------------------------------- |
-| `queen model`                            | 填地址和 Key，从列表里选模型，试连后保存 |
-| `queen search`                           | 选用哪几家联网搜索，填各家的 Key         |
-| `queen profile edit`、`queen memory`     | 修改个性化说明，查看、修改或删除记忆     |
-| `queen pair`、`queen devices`            | 接入电脑（终端开着等待确认），查看和移除 |
-| `queen config`、`queen doctor`           | 列出设置，诊断配置问题并给出修复建议     |
-| `queen start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志                   |
+| 命令                                     | 用途                                           |
+| ---------------------------------------- | ---------------------------------------------- |
+| `queen model`                            | 填地址和 Key，从列表里选模型，试连后保存       |
+| `queen search`                           | 选用哪几家联网搜索，填各家的 Key               |
+| `queen profile edit`、`queen memory`     | 修改个性化说明，查看、修改或删除记忆           |
+| `queen pair`、`queen devices`            | 接入电脑（终端开着等待确认），查看、改名和移除 |
+| `queen config`、`queen doctor`           | 列出设置，诊断配置问题并给出修复建议           |
+| `queen start`、`stop`、`restart`、`logs` | 启停后台服务、查看日志                         |
 
 不带参数运行 `queen` 列出全部命令。提示找不到 `queen` 时，Linux 和 Mac 把 `~/.local/bin` 加进 `PATH`，Windows 重开一个终端。Linux 没有 `systemd` 用户服务时，可运行 `queen serve` 并保持进程运行。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
 

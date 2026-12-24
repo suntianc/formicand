@@ -25,6 +25,8 @@ export interface DirectoryEntry {
  * also who may work in it, and which of them are connected to her now.
  */
 export interface Directory {
+  /** What the owner calls the computer it is told to; a Queen from before names does not say. */
+  name?: string;
   computers: DirectoryEntry[];
   online: string[];
 }
@@ -63,10 +65,14 @@ function parseDirectory(line: string): Directory {
     if (error instanceof SyntaxError) throw new LinkError("通讯录不是 JSON");
     throw error;
   }
-  const { computers, online } = (value ?? {}) as Record<string, unknown>;
+  const { name, computers, online } = (value ?? {}) as Record<string, unknown>;
   if (!Array.isArray(online) || !online.every((id) => typeof id === "string"))
     throw new LinkError("通讯录的格式不对");
-  return { computers: parseEntries(computers), online };
+  return {
+    ...(name === undefined ? {} : { name: checkDeviceName(name) }),
+    computers: parseEntries(computers),
+    online
+  };
 }
 
 /** Each directory as Queen sends it: whole, one JSON object per line, again whenever it changes. */
