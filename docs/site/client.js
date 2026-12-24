@@ -1,3 +1,5 @@
+import { icon } from "./components.mjs";
+
 const english = document.documentElement.lang === "en";
 const labels = english
   ? {
@@ -12,10 +14,8 @@ const labels = english
       failed: "请选择并复制",
       empty: "无结果"
     };
-const copyIcon =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4"/></svg>';
-const copiedIcon =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+const copyIcon = icon("copy");
+const copiedIcon = icon("check");
 
 const menu = document.querySelector(".mobile-menu");
 menu?.addEventListener("click", () => {

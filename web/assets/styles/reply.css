@@ -904,33 +904,6 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   height: 13px;
   color: var(--color-text-2, var(--ui-muted));
 }
-/* Each kind keeps one colour; code files carry their language's own mark,
-   drawn filled in its brand colour. */
-.file-icon.is-language {
-  stroke: none;
-}
-.file-icon.is-image {
-  color: var(--color-ok, #4cc38a);
-}
-.file-icon.is-table {
-  color: #3fb8a9;
-}
-.file-icon.is-archive,
-.file-icon.is-json {
-  color: var(--color-warn, #e8b04b);
-}
-.file-icon.is-text {
-  color: var(--color-review, #6cb0f0);
-}
-.file-icon.is-shell {
-  color: var(--color-ok, #4cc38a);
-}
-.file-icon.is-json {
-  width: auto;
-  height: auto;
-  font-size: 11px;
-  letter-spacing: -0.5px;
-}
 /* The chip sits on the sentence's baseline through its name: with the icon
    first, the icon's bottom edge would stand in for the baseline and lift the
    whole chip above the surrounding text. */

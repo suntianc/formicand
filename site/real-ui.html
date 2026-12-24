@@ -16,7 +16,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css?v=3" />
-    <link rel="stylesheet" href="./real-ui.css?v=2" />
+    <link rel="stylesheet" href="./real-ui.css?v=3" />
     <script>
       (function () {
         var params = new URLSearchParams(location.search);
@@ -31,6 +31,79 @@
     </script>
   </head>
   <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <!-- ui-icons -->
+        <symbol id="i-moon" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M10.2 2.4q1.4-.24.94 1.1a8 8 0 0 0 9.36 9.94q1.51-.35 1.1 1.2A10 10 0 1 1 10.2 2.4Z" />
+          <path
+            d="M17.5 2.5q.5-1.5 1 0c.58 2.1 1.14 2.7 3.28 3.22q1.5.52 0 1.06c-2.1.55-2.71 1.19-3.28 3.24q-.5 1.5-1 0c-.53-2.1-1.2-2.69-3.25-3.24q-1.5-.56 0-1.06c2.1-.55 2.7-1.15 3.25-3.22Z"
+            opacity=".56"
+          />
+        </symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="12" cy="12" r="5.55" />
+          <path
+            d="M12 2v1.8m0 16.4V22M2 12h1.8m16.4 0H22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            opacity=".64"
+          />
+          <g opacity=".64">
+            <circle cx="5.45" cy="5.45" r="1.42" />
+            <circle cx="5.45" cy="18.55" r="1.42" />
+            <circle cx="18.55" cy="5.45" r="1.42" />
+            <circle cx="18.55" cy="18.55" r="1.42" />
+          </g>
+        </symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M8.6 2.6Q5.5 6 5.5 11H2a10 10 0 0 1 6.6-8.4ZM2 13h3.5q0 5 3.1 8.4A10 10 0 0 1 2 13Zm13.4-10.4Q18.5 6 18.5 11H22a10 10 0 0 0-6.6-8.4ZM22 13h-3.5q0 5-3.1 8.4A10 10 0 0 0 22 13Z"
+            opacity="0.6"
+          />
+          <path d="M7.5 11q.5-7 4.5-9 4 2 4.5 9Zm0 2h9q-.5 7-4.5 9-4-2-4.5-9Z" />
+        </symbol>
+        <symbol id="i-download" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 14q2-1.2 4 .8l1.6 2H16l2-2q2-2 4-.8v3q0 4.5-5 4.5H7Q2 21.5 2 17Z" opacity="0.5" />
+          <path
+            d="M12 2.7v11m-4.6-4.4 4.6 4.6 4.6-4.6"
+            stroke="currentColor"
+            stroke-width="2.65"
+            fill="none"
+          />
+        </symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24">
+          <path d="m4 6 6.4 6L4 18" stroke-width="3" />
+          <path d="M13 18h7" stroke-width="3" opacity="0.56" />
+        </symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+          <path d="M5.3 18.7 18.6 5.4M8 5.4h9q1.6 0 1.6 1.6v9" stroke-width="2.6" />
+        </symbol>
+        <symbol id="i-check" stroke-width="2.6" viewBox="0 0 24 24">
+          <path d="M3.5 12.25 9.25 18 20.5 6.25" />
+        </symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="2" y="8.5" width="3.5" height="7" rx="1.75" opacity="0.55" />
+          <rect x="7.5" y="2" width="3.5" height="20" rx="1.75" />
+          <rect x="13" y="5.5" width="3.5" height="13" rx="1.75" opacity="0.75" />
+          <circle cx="20.25" cy="12" r="1.85" />
+        </symbol>
+        <symbol id="i-shield-check" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M12 1.3c2.8 2 5.9 2.7 9.3 3.3 0 10.3-2.4 14.5-9.3 18.1C5.1 19.1 2.7 14.9 2.7 4.6 6.1 4 9.2 3.3 12 1.3ZM6.4 12l4.4 4.4 7.3-7.3-1.9-1.9-5.4 5.4-2.5-2.5Z"
+          />
+        </symbol>
+        <symbol id="i-book-open" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M11 6C8.2 4 5.7 3.4 2.8 3.6c-1 0-1.3.6-1.3 1.5v12c0 .9.5 1.5 1.5 1.5 3.2 0 5.2.6 8 2.4Z"
+            opacity="0.55"
+          />
+          <path d="M13 6c2.8-2 5.3-2.6 8.2-2.4 1 0 1.3.6 1.3 1.5v12c0 .9-.5 1.5-1.5 1.5-3.2 0-5.2.6-8 2.4Z" />
+        </symbol>
+        <!-- /ui-icons -->
+      </defs>
+    </svg>
     <!-- Band 0 · Topbar -->
     <header class="topbar" id="top">
       <div class="container topbar__inner">
@@ -80,19 +153,7 @@
               aria-label="Dark theme"
               aria-pressed="true"
             >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
+              <svg class="ui-icon" aria-hidden="true" width="13" height="13"><use href="#i-moon" /></svg>
             </button>
             <button
               type="button"
@@ -101,57 +162,17 @@
               aria-label="Light theme"
               aria-pressed="false"
             >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="4" />
-                <path
-                  d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
-                />
-              </svg>
+              <svg class="ui-icon" aria-hidden="true" width="13" height="13"><use href="#i-sun" /></svg>
             </button>
           </div>
 
           <button type="button" class="lang-btn" id="lang-toggle" aria-label="Switch language">
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" />
-            </svg>
+            <svg class="ui-icon" aria-hidden="true" width="13" height="13"><use href="#i-globe" /></svg>
             <span data-i18n="navLang">中 / EN</span>
           </button>
 
           <a class="btn-primary btn-primary--compact" href="#quickstart">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-            </svg>
+            <svg class="ui-icon" aria-hidden="true" width="14" height="14"><use href="#i-download" /></svg>
             <span data-i18n="navDownload">下载桌面端</span>
           </a>
         </div>
@@ -171,36 +192,15 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                <svg class="ui-icon" aria-hidden="true" width="16" height="16">
+                  <use href="#i-download" />
                 </svg>
                 <span data-i18n="hero.ctaPrimary">下载 macOS Beta</span>
               </a>
 
               <button type="button" class="btn-secondary btn-secondary--mono" data-copy="npm run desktop">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="4 17 10 11 4 5" />
-                  <line x1="12" y1="19" x2="20" y2="19" />
+                <svg class="ui-icon" aria-hidden="true" width="15" height="15">
+                  <use href="#i-terminal" />
                 </svg>
                 <span data-copy-label>npm run desktop</span>
               </button>
@@ -212,18 +212,8 @@
                 rel="noreferrer"
               >
                 <span>GitHub</span>
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M7 7h10v10M7 17 17 7" />
+                <svg class="ui-icon" aria-hidden="true" width="15" height="15">
+                  <use href="#i-arrow-up-right" />
                 </svg>
               </a>
             </div>
@@ -548,9 +538,24 @@
 
                 <div class="wb-list">
                   <strong style="color: var(--ink-2)" data-i18n="lightUi.criteriaTitle">完成标准</strong>
-                  <span data-i18n="lightUi.criteria.0">✓ 10 万行导出内存峰值低于 128 MiB</span>
-                  <span data-i18n="lightUi.criteria.1">✓ 取消后自动清理临时文件句柄</span>
-                  <span data-i18n="lightUi.criteria.2">✓ 核验通过后发布到产出物列表</span>
+                  <span
+                    ><svg class="ui-icon" aria-hidden="true" width="12" height="12">
+                      <use href="#i-check" />
+                    </svg>
+                    <span data-i18n="lightUi.criteria.0">10 万行导出内存峰值低于 128 MiB</span></span
+                  >
+                  <span
+                    ><svg class="ui-icon" aria-hidden="true" width="12" height="12">
+                      <use href="#i-check" />
+                    </svg>
+                    <span data-i18n="lightUi.criteria.1">取消后自动清理临时文件句柄</span></span
+                  >
+                  <span
+                    ><svg class="ui-icon" aria-hidden="true" width="12" height="12">
+                      <use href="#i-check" />
+                    </svg>
+                    <span data-i18n="lightUi.criteria.2">核验通过后发布到产出物列表</span></span
+                  >
                 </div>
 
                 <hr class="wb-rule" />
@@ -883,20 +888,8 @@
               </div>
 
               <div class="pulse-caption" id="stage-caption">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--ok)"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
-                  />
+                <svg class="ui-icon" aria-hidden="true" width="15" height="15">
+                  <use href="#i-activity" />
                 </svg>
                 <span id="stage-caption-title" data-i18n="delivery.pulseTitle"
                   >实时运行脉冲 · Worktree 开发</span
@@ -1070,22 +1063,8 @@ state.tab = <span class="tok-kw">await</span> <span class="tok-fn">cua.chrome.op
               </div>
 
               <div class="safety-note">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--ok)"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  style="flex-shrink: 0; margin-top: 2px"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
-                  />
-                  <path d="m9 12 2 2 4-4" />
+                <svg class="ui-icon" aria-hidden="true" width="16" height="16">
+                  <use href="#i-shield-check" />
                 </svg>
                 <span data-i18n="blueprint.cuaSafe"
                   >硬安全边界：本机终端、钥匙串、密码管理器与系统授权弹窗永久禁访。</span
@@ -1209,18 +1188,8 @@ state.tab = <span class="tok-kw">await</span> <span class="tok-fn">cua.chrome.op
                 target="_blank"
                 rel="noreferrer"
               >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                <svg class="ui-icon" aria-hidden="true" width="16" height="16">
+                  <use href="#i-download" />
                 </svg>
                 <span data-i18n="closing.ctaPrimary">下载 macOS Beta</span>
               </a>
@@ -1230,20 +1199,8 @@ state.tab = <span class="tok-kw">await</span> <span class="tok-fn">cua.chrome.op
                 target="_blank"
                 rel="noreferrer"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
-                  />
+                <svg class="ui-icon" aria-hidden="true" width="15" height="15">
+                  <use href="#i-book-open" />
                 </svg>
                 <span data-i18n="closing.ctaSecondary">查看完整文档</span>
               </a>
@@ -1364,6 +1321,6 @@ state.tab = <span class="tok-kw">await</span> <span class="tok-fn">cua.chrome.op
       </section>
     </main>
 
-    <script defer src="./real-ui.js?v=2"></script>
+    <script defer src="./real-ui.js?v=3"></script>
   </body>
 </html>

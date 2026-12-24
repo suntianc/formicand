@@ -6,38 +6,38 @@ export function node(tag, className = "", text = "") {
   if (text) el.textContent = text;
   return el;
 }
-const paths = {
-  down: "m6 9 6 6 6-6",
-  next: "m9 6 6 6-6 6",
-  history: "M3 4v6h6 M3.7 10A9 9 0 1 1 3 14m9-7v5l3 2",
-  edit: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 3l4 4m-13 9 1-4L18.5 2.5a2.1 2.1 0 0 1 3 3L12 15z",
-  more: "M5 12h.01M12 12h.01M19 12h.01",
-  summary: "M4 5h16M4 12h12M4 19h14",
-  todos: "m3 6 2 2 3-4m-5 13 2 2 3-4M12 6h9M12 17h9",
-  tabs: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M3 9h18M9 9v12",
-  fill: "M18 18 6 6m0 10V6h10",
-  external: "M5 19 19 5M6 5h13v13",
-  x: "M6 6l12 12M18 6 6 18",
-  plus: "M5 12h14M12 5v14",
-  check: "m4 12 5 5L20 6",
-  select: "M7 3H5q-2 0-2 2v2m14-4h2q2 0 2 2v2M3 17v2q0 2 2 2h2m10 0h2q2 0 2-2v-2",
-  send: "M12 21V4m-8 8 8-8 8 8",
-  stop: "M5 5h14v14H5z",
-  locate: "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v3m0 16v3M1 12h3m16 0h3",
-  search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0m-2 5.5 5 5",
-  copy: "M8 9q0-2 2-2h9q2 0 2 2v11q0 2-2 2h-9q-2 0-2-2zM14 3H5Q3 3 3 5v11",
-  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
-  file: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6"
+// Used both at runtime and to collect the standalone extension sprite.
+export const sidebarIcons = {
+  down: "chevron-down",
+  next: "chevron-right",
+  history: "history",
+  edit: "square-pen",
+  more: "more",
+  summary: "text",
+  todos: "list-checks",
+  tabs: "browser-tabs",
+  fill: "arrow-up-right",
+  external: "arrow-up-right",
+  x: "close",
+  plus: "plus",
+  check: "check",
+  select: "text-select",
+  send: "arrow-up",
+  stop: "stop",
+  locate: "locate",
+  search: "search",
+  copy: "copy",
+  book: "book-open",
+  file: "file-text"
 };
 export function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const path = document.createElementNS(svg.namespaceURI, "path");
+  const use = document.createElementNS(svg.namespaceURI, "use");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  path.setAttribute("d", paths[name]);
-  if (name === "more") path.setAttribute("stroke-width", "3.7");
-  if (name === "stop") path.setAttribute("fill", "currentColor");
-  svg.append(path);
+  use.setAttribute("href", "#i-" + sidebarIcons[name]);
+  if (name === "fill") use.setAttribute("transform", "translate(24 0) scale(-1 1)");
+  svg.append(use);
   return svg;
 }
 export function label(el, title) {

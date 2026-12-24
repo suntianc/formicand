@@ -158,7 +158,7 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
 .reader-type:has(.is-text) {
   background: color-mix(in srgb, var(--color-review) 10%, transparent);
 }
-.reader-type:has([data-language="html5"]) {
+.reader-type:has(.is-language) {
   background: var(--color-action-soft);
 }
 .reader-type:has(.is-image) {

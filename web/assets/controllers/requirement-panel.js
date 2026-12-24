@@ -284,7 +284,7 @@ export function createRequirementPanel({
     }
     for (const [name, count] of folders)
       rows.push(
-        `<button type="button" class="rp-folder" data-catalog="${esc(name)}">${icon("chevron-right")}${icon("folder")}<span class="rp-attachment-name">${esc(name)}</span><span class="rp-spacer"></span><span class="rp-folder-count">${count}</span></button>`
+        `<button type="button" class="rp-folder" data-catalog="${esc(name)}">${icon("chevron-right")}${fileIcon(name, { directory: true })}<span class="rp-attachment-name">${esc(name)}</span><span class="rp-spacer"></span><span class="rp-folder-count">${count}</span></button>`
       );
     return rows;
   }
