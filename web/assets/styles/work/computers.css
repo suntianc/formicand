@@ -255,12 +255,14 @@ html[data-theme] .computer-tab > .computer-dot {
       right: 12px;
     }
     .sidebar-scroll {
-      /* To the panel's border: the sidebar's padding, the column gap and that border. */
-      margin-right: -21px;
-      padding-right: 18px;
+      /* Over the panel's border: the sidebar's padding, the column gap, that border and
+         two pixels more. The clip cuts through the fill, a pixel past the border and a pixel
+         before the shadow: a sidebar of fractional width would show a hairline of either. */
+      margin-right: -23px;
+      padding-right: 20px;
       border-right: 0;
       border-radius: 10px 0 0 var(--radius-panel);
-      clip-path: inset(-1px 0 -24px -24px);
+      clip-path: inset(-1px 1px -24px -24px);
     }
     .computer-tabs[data-first] + .sidebar-scroll {
       border-top-left-radius: 0;
@@ -271,8 +273,8 @@ html[data-theme] .computer-tab > .computer-dot {
 
       position: absolute;
       top: calc(36px - var(--turn));
-      right: -21px;
-      width: var(--turn);
+      right: -22px;
+      width: calc(var(--turn) + 1px);
       height: var(--turn);
       background: radial-gradient(
         circle at 0 0,

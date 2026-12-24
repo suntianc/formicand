@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { PNG } from "pngjs";
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
@@ -191,6 +192,36 @@ test("the page works in another computer and comes back, each with its own sessi
   }
 });
 
+// At 1.5, a Windows display at 150%, the panel's edge falls between two of its pixels.
+for (const scale of [1.5, 2])
+  test.describe(`on a display at ${scale}`, () => {
+    test.use({ deviceScaleFactor: scale });
+    test("no hairline shows where the list meets the conversation", async ({ page }) => {
+      const computers = await twoComputers(page);
+      try {
+        // A dragged width, kept as a share of the window: 280.5 pixels of this one.
+        const share = 280.5 / page.viewportSize().width;
+        await page.addInitScript((value) => localStorage.setItem("formicand.sidebar-share", value), share);
+        await page.goto(computers.here.base);
+        await expect(row(page, "here-one")).toBeVisible();
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+          const pane = await box(page.locator("#work-entry"));
+          expect(Number.isInteger(pane.left)).toBe(true);
+          const seam = { x: pane.left - 6, y: pane.top + pane.height / 2, width: 14, height: 1 };
+          await expect(async () => {
+            const { data } = PNG.sync.read(await page.screenshot({ clip: seam }));
+            const reds = data.filter((_, index) => index % 4 === 0);
+            // One step is rounding where the sheet ends between two pixels.
+            expect(Math.max(...reds) - Math.min(...reds)).toBeLessThanOrEqual(1);
+          }).toPass({ timeout: 3_000 });
+        }
+      } finally {
+        await computers.stop();
+      }
+    });
+  });
+
 test("tab, list and conversation are one sheet, with Queen open as well", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const computers = await twoComputers(page);
@@ -199,15 +230,15 @@ test("tab, list and conversation are one sheet, with Queen open as well", async 
     await expect(tab(page, "公司电脑")).toBeVisible();
     const sheet = page.locator(".sidebar-scroll");
     const panel = await box(page.locator("#work-entry"));
-    // The sheet covers the panel's left border and both end at the same bottom.
-    expect((await box(sheet)).right).toBe(panel.left + 1);
+    // The sheet covers the panel's left border, two pixels past it, and both end at the same bottom.
+    expect((await box(sheet)).right).toBe(panel.left + 3);
     expect((await box(sheet)).bottom).toBe(panel.bottom);
     expect((await box(tab(page, "MacBook Pro"))).left).toBe((await box(sheet)).left);
     await expect(page.locator("#topbar-computer")).toBeHidden();
 
     await page.locator("[data-pa-open]").click();
     await expect(page.locator("#personal-agent-pane")).toBeVisible();
-    expect((await box(sheet)).right).toBe((await box(page.locator("#work-entry"))).left + 1);
+    expect((await box(sheet)).right).toBe((await box(page.locator("#work-entry"))).left + 3);
     // Another computer's list, with Queen's conversation where it was.
     await tab(page, "公司电脑").click();
     await expect(row(page, "office-one")).toBeVisible();

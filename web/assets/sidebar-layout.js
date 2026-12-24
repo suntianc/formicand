@@ -36,10 +36,9 @@ export function createSidebarLayout(layout, sidebar, divider) {
   const apply = () => {
     if (share && layout.clientWidth > 900) {
       const { min, max } = limits();
-      layout.style.setProperty(
-        "--sidebar-width",
-        `${Math.max(min, Math.min(max, layout.clientWidth * share))}px`
-      );
+      // Whole pixels, so what meets at the seam shares an edge.
+      const width = Math.round(Math.max(min, Math.min(max, layout.clientWidth * share)));
+      layout.style.setProperty("--sidebar-width", `${width}px`);
     }
   };
   const setWidth = (width) => {
