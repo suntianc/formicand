@@ -86,12 +86,9 @@ html[data-theme] .browser-project-menu:not([hidden]) {
   max-height: min(60vh, 340px);
   width: 208px;
   max-width: calc(100vw - 16px);
-  border: 1px solid var(--ui-border);
   border-radius: 14px;
   padding: 6px;
-  background: var(--ui-panel);
   color: var(--ui-secondary);
-  box-shadow: 0 6px 24px #0002;
   font: 13px/1.55 var(--ui-font);
 }
 .browser-project-menu [data-menu-label] {

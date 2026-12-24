@@ -398,6 +398,7 @@ html[data-theme]
   :is(
     .modal-card,
     .session-menu,
+    .browser-project-menu,
     .model-menu,
     .search-dialog,
     .artifact-drawer,
@@ -555,6 +556,7 @@ html[data-theme] .toast {
       .composer,
       .modal-card,
       .session-menu,
+      .browser-project-menu,
       .model-menu,
       .search-dialog,
       .artifact-drawer

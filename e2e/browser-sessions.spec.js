@@ -146,6 +146,15 @@ test("browser threads stay on this computer, carry page references and move into
     await page.keyboard.press("ArrowRight");
     const destination = page.locator('[data-destination="' + dashboard.projectId + '"]');
     await expect(destination).toBeFocused();
+    const menu = page.getByRole("menu", { name: "会话操作" });
+    const projects = page.getByRole("menu", { name: "移动到项目" });
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      const fill = await menu.evaluate((node) => getComputedStyle(node).backgroundColor);
+      expect(fill, "The menu must cover the conversation behind it").toMatch(/^rgb\(/);
+      await expect(projects).toHaveCSS("background-color", fill);
+    }
     await page.screenshot({ path: info.outputPath("browser-move.png") });
     await destination.click();
     await expect(page.locator("#project-list").locator(item)).toBeVisible();
