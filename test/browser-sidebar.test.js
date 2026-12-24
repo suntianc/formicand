@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { browserSidebar } from "../dist/src/dashboard/browser-sidebar.js";
+import { RuntimeOutputRecorder } from "../dist/src/runtime/runtime-output.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { browserPrompt, projectBrowserHistory } from "../dist/src/runtime/browser-pages.js";
@@ -13,6 +18,72 @@ const page = { url: "https://docs.example.test/login", title: "单点登录接�
 const captured = { ...page, text: quote };
 const question = "接入前有哪些待办？哪些细节容易漏？";
 const marker = (text) => text.match(/[a-f0-9]{12}-\d+/)?.[0];
+
+test("sidebar follows only the current run's text and tool state, resetting at a log boundary", async (t) => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "sidebar-deltas-"));
+  const runId = "main-3",
+    taskId = `task_${randomUUID()}`,
+    profile = randomUUID();
+  const dir = join(workspaceRoot, taskId, "runs", runId);
+  await mkdir(dir, { recursive: true });
+  const recorder = new RuntimeOutputRecorder(join(dir, "runtime-output.log"));
+  t.after(async () => {
+    await recorder.finish();
+    await rm(workspaceRoot, { recursive: true, force: true });
+  });
+  const delta = (type, value) => ({ type: "message_update", assistantMessageEvent: { type, delta: value } });
+  const tool = { toolName: "read", toolCallId: "1", args: { secret: "secret" }, result: "secret" };
+  const events = [];
+  function output(payload) {
+    events.push({ eventId: `runtime-${runId}-${events.length}`, runId, payload });
+    recorder.write(Buffer.from(JSON.stringify(payload) + "\n"));
+  }
+  let reads = 0;
+  const ports = {
+    locateTask: async () => ({ workspaceRoot, task: { activeRunId: runId, browserSession: { profile } } }),
+    taskDetails: async () => {
+      reads++;
+      return {
+        runtime: { active: true },
+        task: { status: "running" },
+        historyPage: { mode: "replace" },
+        messages: [],
+        runtimeEvents: [
+          { runId: "old", eventId: "runtime-old-8", payload: delta("text_delta", "secret") },
+          ...events
+        ]
+      };
+    }
+  };
+  const detail = (cursor) => browserSidebar(ports, { action: "detail", taskId, profile, cursor });
+  output({ type: "tool_execution_start", ...tool });
+  output({ type: "tool_execution_update", ...tool });
+  output(delta("thinking_delta", "secret"));
+  const initial = await detail();
+  assert.equal(initial.phase, "thinking");
+  assert.deepEqual(initial.tools, [{ name: "read", state: "running" }]);
+  assert.doesNotMatch(JSON.stringify(initial), /secret/);
+  for (let i = 0; i < events.length; i++) await recorder.followDeltas(i, 500);
+  const waiting = detail(initial.cursor);
+  output(delta("text_delta", "正文"));
+  const next = await waiting;
+  assert.equal(next.delta, "正文");
+  assert.doesNotMatch(JSON.stringify(next), /secret/);
+  assert.equal(reads, 1);
+  const thinking = detail(next.cursor);
+  output(delta("thinking_delta", "secret"));
+  const update = await thinking;
+  assert.equal(update.phase, "thinking");
+  assert.doesNotMatch(JSON.stringify(update), /secret/);
+  const complete = detail(update.cursor);
+  output({ type: "message_end" });
+  output({ type: "tool_execution_end", ...tool, isError: true });
+  const snapshot = await complete;
+  assert.equal(snapshot.partial, "");
+  assert.deepEqual(snapshot.tools, [{ name: "read", state: "failed" }]);
+  assert.equal(reads, 2);
+  assert.doesNotMatch(JSON.stringify(snapshot), /secret/);
+});
 
 test("browser references are scoped to existing captured passages and leave Pi history intact", () => {
   const prompt = browserPrompt([captured], question);

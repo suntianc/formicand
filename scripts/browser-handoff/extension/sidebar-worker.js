@@ -1,4 +1,5 @@
 import { focusOriginal } from "./sidebar-pages.js";
+import { tabSessionKey, saveConversation } from "./sidebar-session.js";
 
 export function connectSidebars({ host, version, isCopy, recordsReady, reconnect }) {
   const panels = new Map();
@@ -13,7 +14,6 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
     return value;
   });
   const panelUrl = chrome.runtime.getURL("sidebar.html");
-  const pendingKey = (windowId) => "sidebarTarget:" + windowId;
   function clients(port) {
     // Wait for discovery and the local handshake before reporting an offline desktop.
     if (!available) return;
@@ -42,16 +42,31 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
     const windowId = target.windowId ?? target.id;
     if (!Number.isInteger(windowId)) return "unavailable";
     if (!message.source) await chrome.windows.update(windowId, { focused: true });
-    const next = { type: "continue", id, taskId: message.action === "new" ? undefined : message.taskId };
-    for (const [port, window] of panels) {
-      if (window === windowId) {
+    const pageTabId = target.tabId ?? (await chrome.tabs.query({ windowId, active: true }))[0]?.id;
+    if (!Number.isInteger(pageTabId)) return "unavailable";
+    const next = {
+      type: "continue",
+      id,
+      taskId: message.action === "new" ? undefined : message.taskId,
+      tabId: pageTabId
+    };
+    // A continuation aimed at a specific page tab first prefers a sidebar that
+    // lives in that tab; otherwise the window's side panel shows it.
+    for (const [port, owner] of panels) {
+      if (owner?.tabId !== undefined && owner.tabId === pageTabId) {
         port.postMessage(next);
         return "continued";
       }
     }
-    // A native message has no Chrome user gesture. Remember the exact target
-    // until the toolbar action opens the side panel in this browser window.
-    await chrome.storage.session.set({ [pendingKey(windowId)]: next });
+    for (const [port, owner] of panels) {
+      if (owner?.windowId === windowId && !owner.tabId) {
+        port.postMessage(next);
+        return "continued";
+      }
+    }
+    // A native message has no Chrome user gesture. Restore this page's
+    // selection only when its panel opens, even if another tab opens first.
+    await saveConversation(pageTabId, id, next.taskId);
     return "panelClosed";
   }
   function start(id) {
@@ -116,16 +131,10 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
     });
     port.onMessage.addListener((msg) => {
       if (msg.type === "register" && Number.isInteger(msg.windowId)) {
-        panels.set(port, msg.windowId);
+        const owner = { windowId: msg.windowId, tabId: msg.tabId };
+        panels.set(port, owner);
         clients(port);
         if (!connections.size) void reconnect().catch((error) => console.warn(error.message));
-        const key = pendingKey(msg.windowId);
-        chrome.storage.session.get(key).then((value) => {
-          if (value[key] && panels.get(port) === msg.windowId) {
-            port.postMessage(value[key]);
-            return chrome.storage.session.remove(key);
-          }
-        });
         return;
       }
       if (msg.type === "locate") {
@@ -161,9 +170,9 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
       entry.port.postMessage({ type: "request", requestId, payload: msg.payload });
     });
   });
-  chrome.windows.onRemoved.addListener(
-    (id) => void chrome.storage.session.remove([pendingKey(id), "sidebarConversation:" + id])
-  );
+  chrome.tabs.onRemoved.addListener((id) => {
+    chrome.storage.session.remove(tabSessionKey(id)).catch((error) => console.warn(error.message));
+  });
   if (chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel
       .setPanelBehavior({ openPanelOnActionClick: true })

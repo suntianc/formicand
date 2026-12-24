@@ -54,14 +54,22 @@ test(
     const origin = "http://127.0.0.1:" + site.address().port;
     provider = await modelProtocolFixture("openai-completions", (body) => {
       const text = JSON.stringify(body.messages.filter((m) => m.role === "user").at(-1));
+      if (text.includes("桌面追问")) return { parts: ["桌面同步**开始**", "，回答完成。"], gap: 1800 };
       const id = text.match(/[a-f0-9]{12}-\d+/)?.[0];
       return {
-        text:
-          "最容易漏掉的是回调地址末尾的斜杠。哪怕只差这一个字符，校验也会失败。[[web:" +
-          id +
-          "]]\n\n### 接入前检查\n- [ ] 申请应用，记录 Client ID\n- [ ] 分别登记测试和生产环境的回调地址 [[web:" +
-          id +
-          "]]\n- [ ] 准备有权限和无权限的联调账号"
+        gap: 850,
+        parts: [
+          "最容易漏掉的是**回调地址**",
+          "末尾的斜杠。哪怕只差这一个字符，校验也会失败。[[we",
+          "b:" +
+            id +
+            "]]\n\n### 接入前检查\n- [ ] 申请应用，记录 Client ID\n- [ ] 分别登记测试和生产环境的回调地址 [[web:" +
+            id +
+            "]]\n- [ ] 准备有权限和无权限的联调账号\n\n|字段|值|\n|---|---|\n|`protocol`|https|\n\n" +
+            "核对路径与域名。\n".repeat(23),
+          "\n> 上线前再检查一次。",
+          "\n检查完成。"
+        ]
       };
     });
     dashboard = await startDashboard({
@@ -179,7 +187,42 @@ test(
     assert.equal(provider.requests.length, 0);
     await panel.locator("#prompt").fill(question);
     await panel.locator("#submit").click();
+    const live = panel.locator(".answer[aria-busy=true]");
+    await live.getByText("回调地址", { exact: true }).waitFor({ timeout: 30000 });
+    assert.equal(await live.locator("strong").last().innerText(), "回调地址");
+    const firstWord = await live.locator("strong").last().elementHandle();
+    await live.getByText(/末尾的斜杠/).waitFor();
+    assert.doesNotMatch(await live.innerText(), /\[\[we/);
+    assert.ok(await firstWord.evaluate((el) => el.isConnected));
+    await live.locator("td code").waitFor();
+    await panel.evaluate(() => {
+      const messages = document.getElementById("messages");
+      window.replyCounts = [];
+      window.replyWatcher = new MutationObserver(() =>
+        window.replyCounts.push(messages.querySelectorAll(".answer").length)
+      );
+      window.replyWatcher.observe(messages, { childList: true, subtree: true });
+    });
+    const scroll = panel.locator("main");
+    assert.ok(
+      await scroll.evaluate((el) => el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 2)
+    );
+    await scroll.evaluate((el) => {
+      el.scrollTop = 20;
+    });
+    await live.locator("blockquote").waitFor();
+    assert.equal(await scroll.evaluate((el) => el.scrollTop), 20);
     await panel.locator(".source-quote").waitFor({ timeout: 30000 });
+    assert.ok(
+      await panel.evaluate(() => {
+        window.replyWatcher.disconnect();
+        return window.replyCounts.length > 0 && window.replyCounts.every((n) => n === 1);
+      }),
+      "streaming to final must never display a blank or duplicate answer"
+    );
+    assert.equal(await scroll.evaluate((el) => el.scrollTop), 20);
+    assert.equal(await live.count(), 0);
+    assert.equal(await panel.locator(".answer").count(), 1);
     assert.equal(await panel.locator(".quote-text").innerText(), quote);
     assert.ok((await panel.locator(".user").innerText()).startsWith(question));
     assert.equal(await panel.locator(".message-file").innerText(), "review.txt");
@@ -301,23 +344,40 @@ test(
       );
     await waitPanel(".quote-text", quote);
     await waitPanel("#page-title", "单点登录接入指南");
+    const draft = async (value) =>
+      options.evaluate((text) => {
+        const prompt = window.panelDocument().querySelector("#prompt");
+        prompt.value = text;
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      }, value);
+    const readDraft = () => options.evaluate(() => window.panelDocument().querySelector("#prompt").value);
+    await draft("登录页的草稿");
     await other.bringToFront();
     await waitPanel("#page-title", "应用管理");
+    assert.equal(await readDraft(), "");
+    assert.equal(
+      await options.evaluate(() => window.panelDocument().querySelector("#messages").textContent),
+      ""
+    );
     await other.evaluate(() => {
       const node = document.querySelector("p").firstChild;
       window.getSelection().setBaseAndExtent(node, 0, node, 4);
     });
     await options.evaluate(() => window.panelDocument().querySelector("#select").click());
     await waitPanel("#page-title", "申请应用");
+    await draft("只解释我选中的这几个字");
     await replacement.bringToFront();
-    await options.evaluate(() => {
-      const panel = window.panelDocument();
-      panel.querySelector("#prompt").value = "只解释我选中的这几个字";
-      panel.querySelector("#submit").click();
-    });
+    await waitPanel(".quote-text", quote);
+    assert.equal(await readDraft(), "登录页的草稿");
+    await other.bringToFront();
+    await waitPanel("#page-title", "申请应用");
+    assert.equal(await readDraft(), "只解释我选中的这几个字");
+    await options.evaluate(() => window.panelDocument().querySelector("#submit").click());
     await waitPanel("#messages", "只解释我选中的这几个字");
     await options.waitForFunction(
-      () => window.panelDocument()?.querySelectorAll(".answer").length >= 2,
+      () =>
+        window.panelDocument()?.querySelectorAll(".answer .reply-actions").length === 1 &&
+        !window.panelDocument().querySelector("#progress").textContent,
       null,
       { polling: 100, timeout: 30000 }
     );
@@ -329,6 +389,26 @@ test(
     );
     assert.match(chosen, /申请应用/);
     assert.doesNotMatch(chosen, /Client ID|末尾的斜杠/);
+    const current = await (await fixtureFetch(dashboard.base + "/api/tasks")).json();
+    assert.equal(current.tasks.filter((item) => item.browserSession).length, 2);
+    await replacement.bringToFront();
+    await waitPanel(".quote-text", quote);
+    assert.equal(await readDraft(), "登录页的草稿");
+    // Follow a turn sent through the desktop API without reopening the panel.
+    const followup = await fixtureFetch(dashboard.base + "/api/tasks/" + task.taskId + "/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "桌面追问", body: "桌面追问" })
+    });
+    assert.equal(followup.status, 202);
+    await waitPanel(".answer[aria-busy=true] .reply-body strong", "开始");
+    await waitPanel("#messages", "回答完成。");
+    await options.waitForFunction(
+      () =>
+        window.panelDocument().querySelectorAll(".reply-actions").length === 2 &&
+        !window.panelDocument().querySelector("#progress").textContent
+    );
+    assert.equal(await readDraft(), "登录页的草稿");
     // Archiving the open task on the desktop must clear the extension's
     // saved chat and stop polling for it.
     const archive = await fixtureFetch(dashboard.base + "/api/tasks/" + task.taskId, {
@@ -353,8 +433,8 @@ test(
     );
     assert.equal(
       await options.evaluate(async () => {
-        const { id } = await chrome.windows.getCurrent();
-        const key = "sidebarConversation:" + id;
+        const [{ id }] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const key = "sidebarConversation:tab:" + id;
         return (await chrome.storage.session.get(key))[key]?.taskId;
       }),
       undefined

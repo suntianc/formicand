@@ -29,6 +29,8 @@ Click **+** to attach up to five files totaling 2 MiB. The composer shows file n
 
 Click the model name at the bottom of the composer to adjust reasoning effort with the slider or arrow keys. Click the model name inside the popover to browse models by provider. Longer lists let you search by model or provider. If you switch to a model that lacks your chosen effort level, the slider moves to the nearest supported level.
 
+The panel remembers the selected chat for each tab during the browser session. Reopening the panel in that tab brings the chat back. The desktop app keeps its own selection. Replies appear as they arrive, with formatted text and tool progress. Scroll up to pause automatic scrolling and return to the bottom to resume it.
+
 Choose **Open in desktop app** to open the same chat. In the desktop sidebar, click **Browser** to expand or collapse the group. The arrow appears when you hover over the heading or focus it with the keyboard. You can move an idle chat into a project from its menu.
 
 Desktop follow-ups refer to the saved page. Click a citation to see its excerpt. **Locate in browser** switches to the original tab or reopens its URL and highlights a unique match. The excerpt stays available even if the page has changed. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.

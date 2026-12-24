@@ -206,7 +206,7 @@ To research offline maps for Atlas, open the API docs for two providers in Chrom
 
 > What limits does each provider place on offline caching? Cite the passage that supports each conclusion.
 
-Continue the same conversation on the desktop and follow citations back to the original pages. The [side panel guide](docs/en/README.md#browser-side-panel) covers installation, choosing a model, attaching files and what to do if the extension still opens a popup.
+Each tab remembers its own chat. Switching tabs or choosing another chat on the desktop leaves the task running. Return to see the reply stream in and track tool progress. Scroll up to read earlier messages and return to the bottom to follow new text. Continue the same conversation on the desktop and follow citations back to the original pages. The [side panel guide](docs/en/README.md#browser-side-panel) covers installation, choosing a model, attaching files and what to do if the extension still opens a popup.
 
 ## Command-line installation
 
