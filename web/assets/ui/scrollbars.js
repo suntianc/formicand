@@ -20,11 +20,25 @@ const SETTLE_MS = 900;
 const INPUT_MS = 1000;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
+// Measure the host's scrollbar (zero for overlays) independently of transcript
+// size, so only a scrollbar style change can trigger another measurement.
+function trackScrollbarGutter(doc) {
+  const gauge = doc.createElement("div");
+  gauge.className = "scrollbar-gauge";
+  doc.body.append(gauge);
+  const observer = new ResizeObserver(([entry]) => {
+    const width = entry.borderBoxSize[0].inlineSize - entry.contentBoxSize[0].inlineSize;
+    doc.documentElement.style.setProperty("--scrollbar-gutter", `${width}px`);
+  });
+  observer.observe(gauge);
+}
+
 export function revealScrollbarsWhileScrolling(doc = document) {
   const view = doc.defaultView;
   if (isWindowsHost(doc) && doc.documentElement) {
     doc.documentElement.dataset.scrollbarStyle = "webkit";
   }
+  trackScrollbarGutter(doc);
   const timers = new WeakMap();
   const fades = new WeakMap();
   let inputAt = -Infinity;

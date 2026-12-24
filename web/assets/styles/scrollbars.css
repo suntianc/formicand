@@ -9,6 +9,14 @@
   inherits: false;
   initial-value: 0;
 }
+.scrollbar-gauge {
+  position: fixed;
+  visibility: hidden;
+  contain: strict;
+  width: 40px;
+  height: 0;
+  overflow-y: scroll;
+}
 :root[data-theme] *:not(.no-scroll-reveal) {
   scrollbar-color: color-mix(in srgb, var(--ui-border-hover) calc(var(--scroll-reveal) * 100%), transparent)
     transparent;

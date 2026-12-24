@@ -61,6 +61,8 @@ test("project rows keep disclosure, titles and actions aligned across widths and
           expect(create.x).toBe((await first.locator(".project-create").boundingBox()).x);
         }
         await first.hover();
+        const following = headings.nth(1);
+        const initialY = (await following.boundingBox()).y;
         await expect(first.locator(".project-chevron")).toHaveCount(0);
         await expect(first.locator(".project-folder svg use")).toHaveAttribute("href", "#i-folder-open");
         await first.locator(".project-row").click();
@@ -70,6 +72,11 @@ test("project rows keep disclosure, titles and actions aligned across widths and
         await expect(first.locator(".project-row")).toHaveAttribute("aria-expanded", "true");
         await first.locator(".project-row").press("Tab");
         await expect(first.locator(".project-settings")).toBeFocused();
+        // A fast keyboard reversal must restore both the list's hit area and the next heading.
+        const list = page.locator(".project-group > .conversation-list").first();
+        await expect(list).not.toHaveAttribute("inert");
+        await expect(list).toHaveCSS("transform", "none");
+        expect((await following.boundingBox()).y).toBeCloseTo(initialY, 0);
         await page.screenshot({ path: test.info().outputPath(`sidebar-${width}-${colorScheme}.png`) });
       }
     }

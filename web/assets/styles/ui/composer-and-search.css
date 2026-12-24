@@ -2,7 +2,14 @@
   border-color: transparent;
   transition: border-color var(--motion-fast);
 }
-.composer:focus-within {
+/* An outline on the composer itself tracks overflowing descendants. Draw the
+   same focus ring on a fixed box so the ant can move without repainting it. */
+.composer:focus-within::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
   outline: 1px solid var(--ui-border-hover);
   outline-offset: -1px;
 }

@@ -30,7 +30,8 @@
     .app-layout[data-view="personal-agent"][data-entry="work"][data-queen-pane] {
     grid-template-columns: 0 minmax(0, 1fr) minmax(0, var(--progress-column));
   }
-  html[data-theme]
+  /* A Windows overlay already ends at the caption buttons, independent of the grid. */
+  html[data-theme]:is(:not([data-title-bar="overlay"]), [data-desktop-fullscreen="true"])
     body
     .app-layout[data-view="personal-agent"][data-entry="work"][data-queen-pane]
     .app-titlebar {

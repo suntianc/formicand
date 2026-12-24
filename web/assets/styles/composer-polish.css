@@ -82,12 +82,22 @@ html[data-theme] #human-questions:not([hidden]) {
   inset: 0;
   pointer-events: none;
 }
+/* The head can duck behind the composer while the two feet grip its rim. */
+.polish-peek {
+  position: absolute;
+  inset: 0 0 4px;
+  overflow: hidden;
+}
 .polish-head {
   position: absolute;
   width: 39.5px;
   height: 31px;
   left: 2.25px;
-  bottom: 4px;
+  bottom: 0;
+  transform-origin: center bottom;
+  transition:
+    transform var(--motion-ant-enter) var(--ease-glide) var(--motion-stagger),
+    opacity var(--motion-base) var(--ease-out);
   background: url("../brand/polish-ant.png") center top / 188.2353% 268.5315% no-repeat;
   clip-path: polygon(
     0 0,
@@ -111,6 +121,10 @@ html[data-theme] #human-questions:not([hidden]) {
   top: 37.4px;
   width: 6.5px;
   height: 5.6px;
+  transform-origin: center bottom;
+  transition:
+    transform var(--motion-base) var(--ease-glide),
+    opacity var(--motion-hover) var(--ease-out);
   border-radius: 3.2px 3.2px 2.3px 2.3px;
   background: linear-gradient(#90959c, #3d4147 23%, #16181c 50%, #0e0f11);
   box-shadow:
@@ -119,13 +133,16 @@ html[data-theme] #human-questions:not([hidden]) {
 }
 .polish-ant::after {
   left: 29.5px;
+  transition-delay: var(--motion-stagger);
 }
 .polish-star,
 .polish-spark {
   position: absolute;
   overflow: visible;
   filter: drop-shadow(0 0 1.15px #f4ad3190) drop-shadow(0 0 2.55px #f4ad3190);
-  transition: transform var(--motion-fast);
+  transition:
+    transform var(--motion-base) var(--ease-glide),
+    opacity var(--motion-fade) var(--ease-out);
 }
 .polish-star {
   top: 7px;
@@ -158,19 +175,33 @@ html[data-theme="dark"] .polish-spark {
 #composer-polish[data-mode="busy"] .polish-star {
   transform: scale(0.82);
 }
-#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-head {
-  left: 4px;
-  width: 36px;
-  height: 19.25px;
-  background-size: 188.2353% 358.8785%;
-  clip-path: polygon(0 0, 100% 0, 100% 64.5%, 78.4% 86%, 78.4% 100%, 21.57% 100%, 21.57% 86%, 0 64.5%);
-  opacity: 0.56;
-}
-#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-ant::before,
-#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-ant::after,
-#composer-polish:is([data-mode="rest"], :not([data-mode])) svg,
 #composer-polish[data-mode="busy"] .polish-spark {
-  display: none;
+  opacity: 0;
+}
+#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-head {
+  transform: translateY(6.4px) scale(0.91, 0.83);
+  opacity: 0.56;
+  transition:
+    transform var(--motion-ant-return) var(--ease-in-out),
+    opacity var(--motion-base) var(--ease-in-out);
+}
+#composer-polish:is([data-mode="rest"], :not([data-mode])) .polish-ant {
+  &::before,
+  &::after {
+    transform: translateY(2px) scale(0.4);
+    opacity: 0;
+    transition-delay: var(--motion-stagger);
+  }
+  &::before {
+    transition-delay: var(--motion-hover);
+  }
+  & svg {
+    opacity: 0;
+    transform: translate(-4px, 9px) rotate(-36deg) scale(0.35);
+  }
+}
+#composer-polish[data-mode="ready"] .polish-ant svg {
+  transition-delay: var(--motion-hover);
 }
 .polish-dots {
   display: none;
@@ -188,24 +219,7 @@ html[data-theme="dark"] .polish-spark {
 }
 .polish-dots i:nth-child(2) {
   opacity: 0.6;
-  animation-delay: 0.16s;
 }
 .polish-dots i:nth-child(3) {
   opacity: 0.3;
-  animation-delay: 0.32s;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .polish-dots i {
-    animation: polish-dot 1.15s ease-in-out infinite;
-  }
-}
-@keyframes polish-dot {
-  0%,
-  65%,
-  100% {
-    opacity: 0.28;
-  }
-  28% {
-    opacity: 1;
-  }
 }

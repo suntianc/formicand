@@ -94,20 +94,18 @@ async function startQueen() {
 async function appPage(app) {
   const own = () => app.windows().find((page) => !/^(?:data:|about:|$)/.test(page.url()));
   await expect.poll(() => Boolean(own()), { timeout: 30000 }).toBe(true);
+  // Wait for this fresh computer's welcome. Its sidebar button disappears during startup.
+  await expect(own().locator(".first-use")).toBeVisible({ timeout: 30000 });
   return own();
 }
 
 async function addProject(page, name, directory) {
   await mkdir(directory, { recursive: true });
-  // Without a project the page turns into the welcome once it has loaded, which has its own button.
   await page.getByRole("button", { name: "添加项目", exact: true }).filter({ visible: true }).first().click();
   await page.locator("#add-project-name").fill(name);
   await page.locator("#add-project-directory").fill(directory);
-  // The dialog opens before the page has reached the backend, and says to try again until it has.
-  await expect(async () => {
-    await page.locator("#add-project-submit").click({ timeout: 1000 });
-    await expect(page.locator("#add-project-modal")).toBeHidden({ timeout: 1000 });
-  }).toPass({ timeout: 30000 });
+  await page.locator("#add-project-submit").click();
+  await expect(page.locator("#add-project-modal")).toBeHidden();
 }
 
 test("desktop app is a node of the Queen it joined, and comes back when it opens again", async () => {

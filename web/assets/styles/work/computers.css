@@ -121,6 +121,17 @@ html[data-theme] .computer-tab[aria-selected="true"] {
   color: var(--color-text);
   font-weight: 600;
 }
+.computer-tabs {
+  isolation: isolate;
+}
+.computer-tab-surface {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  transform-origin: left center;
+}
 .computer-tab-name {
   min-width: 0;
   overflow: hidden;
@@ -158,14 +169,16 @@ html[data-theme] .computer-tab > .computer-dot {
       flex: 0 1 auto;
       min-width: 0;
       padding: 0 10px;
-      border-color: var(--panel-edge);
-      border-bottom-color: var(--panel-fill);
       border-radius: 10px 10px 0 0;
+    }
+    .computer-tab-surface {
+      border: 1px solid var(--panel-edge);
+      border-bottom-color: var(--panel-fill);
       background: var(--panel-fill);
     }
     /* The tab's feet: the outline turns out of it into the sheet's top edge. */
-    .computer-tab[aria-selected="true"]::before,
-    .computer-tab[aria-selected="true"]::after {
+    .computer-tab-surface::before,
+    .computer-tab-surface::after {
       position: absolute;
       bottom: -1px;
       width: var(--sheet-foot);
@@ -173,7 +186,7 @@ html[data-theme] .computer-tab > .computer-dot {
       content: "";
       pointer-events: none;
     }
-    .computer-tab[aria-selected="true"]::before {
+    .computer-tab-surface::before {
       right: 100%;
       background: radial-gradient(
         circle at 0 0,
@@ -182,7 +195,7 @@ html[data-theme] .computer-tab > .computer-dot {
         var(--panel-fill) calc(var(--sheet-foot) + 0.2px)
       );
     }
-    .computer-tab[aria-selected="true"]::after {
+    .computer-tab-surface::after {
       left: 100%;
       background: radial-gradient(
         circle at 100% 0,
@@ -191,7 +204,7 @@ html[data-theme] .computer-tab > .computer-dot {
         var(--panel-fill) calc(var(--sheet-foot) + 0.2px)
       );
     }
-    .computer-tabs[data-first] .computer-tab[aria-selected="true"]::before {
+    .computer-tabs[data-first] .computer-tab-surface::before {
       content: none;
     }
     .sidebar-scroll {
@@ -294,7 +307,7 @@ html[data-theme] .computer-tab > .computer-dot {
     .computer-tab {
       width: 36px;
     }
-    .computer-tab[aria-selected="true"] {
+    .computer-tab-surface {
       background: var(--selected-fill);
     }
     .computer-tab-name {

@@ -57,6 +57,7 @@ test("new sessions start from the sidebar, the project plus and the keyboard sho
     await page.locator("#composer-project").click();
     await menu.locator(`[data-project-choice="${second.projectId}"]`).click();
     await expect(page.locator("#composer-project")).toContainText("第二个项目");
+    await expect(page.locator("#browser-restore")).toHaveText("引用网页");
 
     await page.locator("#composer-input").fill("为第二个项目写一份说明");
     await page.locator("#send-button").click();

@@ -27,6 +27,7 @@
   --motion-ant-enter: 260ms;
   --motion-ant-return: 320ms;
   --motion-ant-step: 420ms;
+  --motion-ant-work: calc(3 * var(--motion-ant-step));
   --motion-sweep: 2.2s;
   --motion-theme-sweep: 600ms;
   --motion-enter: var(--motion-base) var(--ease-standard);

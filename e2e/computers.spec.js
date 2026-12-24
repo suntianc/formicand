@@ -50,6 +50,48 @@ const tab = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`)
 const row = (page, taskId) => page.locator(`.conversation-item[data-task="${taskId}"]`);
 const box = (locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON());
 
+test("the selected tab and incoming projects move together and settle on the last computer", async ({
+  page
+}) => {
+  const computers = await twoComputers(page);
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(computers.here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    // Stretch the two short transitions so a reversal can land inside both.
+    await page.addStyleTag({ content: ":root { --motion-glide: 5s; --motion-layout: 5s; }" });
+    const home = tab(page, "MacBook Pro");
+    const office = tab(page, "公司电脑");
+    const surface = page.locator("#computer-tabs .computer-tab-surface");
+    const projects = page.locator("#project-list");
+    const start = await box(surface);
+    await office.click();
+    await expect(row(page, "office-one")).toBeVisible();
+    const midway = await surface.evaluate((node) => {
+      const [slide] = node.getAnimations();
+      slide.pause();
+      slide.currentTime = slide.effect.getTiming().duration / 5;
+      return node.getBoundingClientRect().x;
+    });
+    expect(midway).toBeGreaterThan(start.x);
+    expect(midway).toBeLessThan((await box(office)).x);
+    await expect(projects).not.toHaveCSS("transform", "none");
+    await home.click();
+    await expect(row(page, "here-one")).toBeVisible();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(home).toHaveAttribute("aria-selected", "true");
+    await expect(surface).toHaveCSS("transform", "none");
+    await expect(projects).toHaveCSS("transform", "none");
+    expect((await box(surface)).x).toBeCloseTo(start.x, 0);
+    await office.click();
+    await expect(row(page, "office-two")).toBeVisible();
+    expect(await surface.evaluate((node) => node.getAnimations().length)).toBe(0);
+    expect(await projects.evaluate((node) => node.getAnimations().length)).toBe(0);
+  } finally {
+    await computers.stop();
+  }
+});
+
 test("a prompt being polished as the page leaves for another computer changes neither draft", async ({
   page
 }) => {
@@ -232,8 +274,13 @@ test("until a computer has answered, its page claims nothing and shows nothing o
   const undecided = async () => {
     const art = page.locator("#conversation .welcome-loading .welcome-art");
     await expect(art).toBeVisible();
-    const [drawn, pane] = [await box(art), await box(page.locator("#conversation-pane"))];
-    expect(Math.abs(drawn.left + drawn.right - pane.left - pane.right)).toBeLessThan(24);
+    // The sidebar can still be opening. Compare both centers in the same frame.
+    const offset = await art.evaluate((node) => {
+      const drawn = node.getBoundingClientRect();
+      const pane = node.closest("#conversation-pane").getBoundingClientRect();
+      return Math.abs(drawn.left + drawn.width / 2 - pane.left - pane.width / 2);
+    });
+    expect(offset).toBeLessThan(12);
     await expect(page.locator(".first-use")).toHaveCount(0);
     await expect(page.locator("#model-select .model-name")).not.toHaveText("browser-fixture");
     await expect(composer).toBeHidden();

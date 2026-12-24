@@ -2,11 +2,48 @@ import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { ui } from "../ui/language.js";
 import { createMenu } from "../ui/menu.js";
+import { createMotionGroup, reducedMotion } from "../ui/motion.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { computerDot, computerIcon, computerLabel } from "./rail-dock.js";
 
 /** The most tabs the sidebar's row holds; further computers wait behind 更多. */
 const TABS = 4;
+
+// Only the sheet outline stretches. The marks keep their proportions and
+// buttons keep their final hit areas, even when another tab is chosen mid-glide.
+function tabLayout(root) {
+  const surface = root.querySelector(".computer-tab-surface");
+  const box = surface?.getBoundingClientRect();
+  if (!box?.width) return;
+  const marks = new Map();
+  for (const mark of root.querySelectorAll(".computer-tab > .ui-icon, .computer-dot")) {
+    marks.set(mark, mark.getBoundingClientRect());
+  }
+  const name = root.querySelector(".computer-tab-name");
+  return { surface, box, marks, name: name?.getClientRects().length ? name : null };
+}
+
+function moveTabs(moving, from, to) {
+  if (!to) return;
+  const glide = (node, frames) => moving.play(node, "selection", { frames, fill: "none" });
+  const shift = (a, b) => `translate(${a.left - b.left}px, ${a.top - b.top}px)`;
+  glide(to.surface, [
+    { transform: `${shift(from.box, to.box)} scaleX(${from.box.width / to.box.width})` },
+    { transform: "none" }
+  ]);
+  for (const [mark, end] of to.marks) {
+    const start = from.marks.get(mark);
+    if (!start || (start.left === end.left && start.top === end.top)) continue;
+    glide(mark, [{ transform: shift(start, end) }, { transform: "none", offset: 0.8 }]);
+  }
+  if (to.name) {
+    glide(to.name, [
+      { opacity: 0, transform: "translateX(5px)" },
+      { opacity: 0, transform: "translateX(5px)", offset: 0.74 },
+      { opacity: 1, transform: "none" }
+    ]);
+  }
+}
 
 /** The tabs that fit, the computer on screen always among them, and the rest. */
 export function tabsOf(computers, most = TABS) {
@@ -29,20 +66,28 @@ export function createComputerTabs({ root, topbar, computers, show, body = docum
   more.hidden = true;
   document.body.append(more);
   let menu;
+  const moving = createMotionGroup();
 
   const idOf = (node) => node?.closest?.("[data-computer]")?.dataset.computer;
 
   function tabMarkup(computer) {
     const label = esc(computerLabel(computer));
-    return `<button type="button" role="tab" class="computer-tab${computer.online ? "" : " is-offline"}" data-view-key="computer:${esc(computer.id)}" data-computer="${esc(computer.id)}" aria-selected="${computer.shown}" aria-controls="project-list" tabindex="${computer.shown ? 0 : -1}" aria-label="${label}" title="${label}">${computerIcon(computer)}${computer.shown ? `<span class="computer-tab-name">${esc(computer.name)}</span>` : ""}${computerDot(computer)}</button>`;
+    const title = computer.shown
+      ? `<span class="computer-tab-surface" aria-hidden="true"></span><span class="computer-tab-name">${esc(computer.name)}</span>`
+      : "";
+    return `<button type="button" role="tab" class="computer-tab${computer.online ? "" : " is-offline"}" data-view-key="computer:${esc(computer.id)}" data-computer="${esc(computer.id)}" aria-selected="${computer.shown}" aria-controls="project-list" tabindex="${computer.shown ? 0 : -1}" aria-label="${label}" title="${label}">${computerIcon(computer)}${computerDot(computer)}${title}</button>`;
   }
 
   function render() {
     const many = computers.many();
+    const shown = computers.shown();
+    const current = root.querySelector('[aria-selected="true"]');
+    const changed = many && !root.hidden && current && current.dataset.computer !== shown.id;
+    const before = changed && !document.hidden && !reducedMotion() && tabLayout(root);
+    if (!many || changed) moving.cancel();
     if (many) body.dataset.computers = "many";
     else delete body.dataset.computers;
     root.hidden = !many;
-    const shown = computers.shown();
     topbar.hidden = !many;
     if (!many) {
       menu?.close();
@@ -61,6 +106,7 @@ export function createComputerTabs({ root, topbar, computers, show, body = docum
     );
     // On the first tab the sheet's own left edge runs straight up the tab.
     root.toggleAttribute("data-first", tabs[0].shown);
+    if (before) moveTabs(moving, before, tabLayout(root));
     reconcileMarkup(
       more,
       rest
@@ -113,6 +159,7 @@ export function createComputerTabs({ root, topbar, computers, show, body = docum
     render,
     destroy() {
       off();
+      moving.cancel();
       menu?.close();
       more.remove();
     }

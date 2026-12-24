@@ -151,6 +151,23 @@ const effects = {
   copied: { duration: "copy", easing: "out", frames: check(0.6, 0.4, 1.12) },
   checked: { duration: "check", easing: "out", frames: check(0.5, 0.3, 1.15), fill: "backwards" },
   fold: { duration: "base" },
+  directory: { duration: "layout", frames: entrance("translateY(-7px)") },
+  folderOpen: {
+    duration: "base",
+    frames: [
+      { transform: "translateY(2px) scaleY(0.8)" },
+      { transform: "translateY(-1px) rotate(-5deg)", offset: 0.58 },
+      { transform: "none" }
+    ]
+  },
+  folderClose: {
+    duration: "base",
+    frames: [
+      { transform: "translateY(-2px) rotate(-6deg)" },
+      { transform: "scaleY(0.88)", offset: 0.58 },
+      { transform: "none" }
+    ]
+  },
   entry: { duration: "base", easing: "out", fill: "backwards" },
   move: { duration: "layout" },
   panelIn: { duration: "layout" },
@@ -191,6 +208,24 @@ export function playMotion(node, name, { frames, fill, order = 0, distance = 1, 
   const release = () => activeTransitions.delete(animation);
   animation.finished.then(release, release);
   return animation;
+}
+
+/** Multiple surfaces can belong to one interruption, such as a tab switch or a list fold. */
+export function createMotionGroup() {
+  const playing = new Set();
+  return {
+    play(node, name, options) {
+      const motion = playMotion(node, name, options);
+      playing.add(motion);
+      const release = () => playing.delete(motion);
+      motion.finished.then(release, release);
+      return motion;
+    },
+    cancel() {
+      for (const motion of playing) motion.cancel();
+      playing.clear();
+    }
+  };
 }
 
 /** Keep a keyed indicator's phase when a rendering replaces its DOM node.

@@ -111,11 +111,14 @@ Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestr
 
 [界面主题](../web/assets/formicand.css)用 `--control-fill` 统一输入框和次级按钮，用 `--reply-block-fill` 与 `--reply-code-fill` 区分 [Markdown 回复](../web/assets/styles/reply.css)里的块和行内代码。主应用和 [Queen 独立窗口](../agent/window/window.js)都在 [motion](../web/assets/ui/motion.js) 注册选中背景滑动，模型与 MCP 工具列表可搜索并连续滚动。[复制按钮](../web/assets/ui/copy.js)在原位显示复制结果。
 
+- **切换电脑**　[电脑标签](../web/assets/controllers/computer-tabs.js) → [电脑列表](../web/assets/controllers/computers.js) → [桌面宿主](../desktop/personal-agent.cjs) → [电脑直连](../src/kit/link/computers.ts)。新电脑返回目录后，[项目列表](../web/assets/controllers/project-controller.js)整体入场。见[直连测试](../test/computer-window.test.js)和[切换用例](../e2e/computers.spec.js)。
+- [阅读列](../web/assets/styles/layout/reading-column.css)和输入框共用左右边距。[滚动条](../web/assets/ui/scrollbars.js)占用右侧留白，展开过程时消息与附件保持原宽。见[宽度回归](../e2e/conversation-width.spec.js)。
+
 [Agent 头像](../web/assets/agent-names.js)在对话、设置、需求进度、交接和观测页一致。Maestro 使用银色环形核心，子 Agent 根据任务和代理标识从九个陶瓷角色中分配头像。[Queen 头像](../web/assets/controllers/personal-agent-avatar.js)保留默认橙色核心、上传图片和同一组陶瓷角色，旧版编号只在显示时映射。[收起栏](../web/assets/controllers/sidebar-rail.js) 保留入口排序和高度偏移。指针靠近上下端时显示可拖动的蚂蚁，键盘方向键调整位置，Home 归位。供应商、模型、MCP 服务和工具列表在各自区域连续滚动，复用[列表搜索与选择](../web/assets/ui/list-view.js)。筛选远程模型时保留已勾选项。MCP [连接检查](../src/dashboard/mcp-service.ts)只按连接配置缓存工具清单。切换默认或单个工具的可见方式时，保留连接状态与列表位置。Queen 的[交互回复](../web/assets/genui/render.js)从 Markdown 的 `ui` 代码块读取组件，分布局、内容、输入和操作四类；[样例](../test/fixtures/genui/)的[交互测试](../e2e/genui-presets.spec.js)覆盖改值、切页、发送、流程图节点详情、换主题和窄窗口，[流程图排版](../test/genui-flow.test.js)另有单元测试。
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用。[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送、创建会话和运行中插入消息时，先用发送时的文字和已上传附件显示消息。[会话详情](../web/assets/controllers/session-catalog.js) 返回后，按消息 ID 或上传 ID 同步正式消息。[消息视图](../web/assets/controllers/conversation-rounds.js) 复用已加载的缩略图。下一条草稿独立保存，请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
-[润色控制器](../web/assets/controllers/composer-polish.js) 从最后一轮默认展示的正文取上下文，复用输入框的引用和编辑逻辑。[润色服务](../src/dashboard/prompt-polish.ts) 按项目 ID 取目录，[项目概况](../src/workspace/project-overview.ts) 复用 `@` 文件索引，从项目根目录和引用所在子项目的清单中提取技术名称和简要结构。[润色提示词](../.pi/prompts/formicand-prompt-polish.md) 与草稿分开发给模型，不创建 Task 或 Run。
+[润色控制器](../web/assets/controllers/composer-polish.js) 从最后一轮默认展示的正文取上下文，复用输入框的引用和编辑逻辑。[润色服务](../src/dashboard/prompt-polish.ts) 按项目 ID 取目录，[项目概况](../src/workspace/project-overview.ts) 复用 `@` 文件索引，从项目根目录和引用所在子项目的清单中提取技术名称和简要结构。[润色提示词](../.pi/prompts/formicand-prompt-polish.md) 与草稿分开发给模型，不创建 Task 或 Run。[小蚁](../web/assets/styles/composer-polish.css)跟随按钮状态，仅在润色中循环播放[动效](../web/assets/styles/motion.css)。
 
 工作页输入框下面一行只放两样：左边是 Maestro 还在运行的[后台任务](../web/assets/controllers/background-jobs.js)，写「后台任务」和一条命令，命令占固定宽度；有几条就每条停 4 秒轮流换，比宽度长的先停 1.5 秒、每秒 40 像素移到末尾、再停 1.5 秒；减少动态效果时不动，长命令用省略号，悬停看全部命令；页面隐藏时停下。右边是上下文用量（[工作视图](../web/assets/controllers/work-view.js)），悬停看第几个窗口和已用 token 数。命令来自任务详情的 `jobs[].command`，随详情刷新。设计稿在 `design/formicand.pen` 的「后台脚本」页。
 

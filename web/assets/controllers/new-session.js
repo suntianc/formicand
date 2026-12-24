@@ -117,7 +117,7 @@ export function createNewSessionView({ state, $, onSelectProject, onAddProject, 
     chip.hidden = !composing;
     if (!composing) return closeMenu();
     const project = currentProject();
-    $(".composer-project-name").textContent = project?.projectName || ui("选择项目");
+    chip.querySelector(".composer-project-name").textContent = project?.projectName || ui("选择项目");
     chip.title = project ? ui`会话项目：${project.projectName}` : ui("选择项目");
   }
   $("#composer-project").addEventListener("click", () => {
@@ -129,6 +129,9 @@ export function createNewSessionView({ state, $, onSelectProject, onAddProject, 
     if (option) {
       closeMenu();
       onSelectProject(option.dataset.projectChoice);
+      if (option.getAttribute("aria-selected") !== "true") {
+        playMotion(trigger.querySelector(".composer-project-name"), "directory");
+      }
       return;
     }
     if (event.target.closest("[data-add-project]")) {

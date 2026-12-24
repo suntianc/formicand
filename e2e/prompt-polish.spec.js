@@ -16,6 +16,68 @@ async function capture(page, name) {
   });
 }
 
+test("the polish ant peeks out, works only while pending, celebrates once and ducks back", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  const gate = Promise.withResolvers();
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.route("**/api/composer/polish", async (route) => {
+      await gate.promise;
+      await route.fulfill({ json: { text: "请检查登录回调。" } });
+    });
+    await page.goto(dashboard.base);
+    const button = page.locator("#composer-polish");
+    const head = button.locator(".polish-head");
+    const input = page.locator("#composer-input");
+    await expect(button).toHaveAttribute("data-mode", "rest");
+    await page.addStyleTag({
+      content: ":root { --motion-ant-enter: 3s; --motion-ant-return: 3s; --motion-ant-step: 3s; }"
+    });
+    const finish = () =>
+      button.evaluate((n) => n.getAnimations({ subtree: true }).forEach((a) => a.finish()));
+    const moving = () =>
+      head.evaluate((n) => n.getAnimations().some((a) => a.transitionProperty === "transform"));
+    const resting = await head.boundingBox();
+    await input.fill("检查登录");
+    expect(await moving()).toBe(true);
+    await finish();
+    expect((await head.boundingBox()).y).toBeLessThan(resting.y - 5);
+    await button.click();
+    await expect(button).toHaveAttribute("data-mode", "busy");
+    const loops = () =>
+      head.evaluate(
+        (n) => n.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length
+      );
+    expect(await loops()).toBe(1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(loops).toBe(0);
+    await expect(button).toHaveAccessibleName("润色中");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect.poll(loops).toBe(1);
+    gate.resolve();
+    await expect(button).toHaveAttribute("data-mode", "undo");
+    expect(await loops()).toBe(0);
+    expect(
+      await head.evaluate((n) => n.getAnimations().some((a) => a.effect.getTiming().iterations === 1))
+    ).toBe(true);
+    await finish();
+    await button.click();
+    await expect(input).toHaveValue("检查登录");
+    await input.fill("");
+    expect(await moving()).toBe(true);
+    await finish();
+    expect((await head.boundingBox()).y).toBeCloseTo(resting.y, 0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await input.fill("再试一次");
+    expect(await moving()).toBe(false);
+  } finally {
+    gate.resolve();
+    await dashboard.stop();
+  }
+});
+
 test("polish uses the summary model, the last unfolded exchange and explicit files without sending", async ({
   page
 }) => {

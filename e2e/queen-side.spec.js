@@ -317,6 +317,44 @@ test("the panel stays as it was left on a wide window and is a drawer on a narro
   }
 });
 
+test("the Queen toggle stays beside the Windows caption buttons throughout a panel switch", async ({
+  page
+}) => {
+  const side = await withQueen(page);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(side.here.base);
+    await page.evaluate(() => {
+      document.documentElement.dataset.desktopPlatform = "win32";
+      document.documentElement.dataset.titleBar = "overlay";
+      // A browser tab has no native titlebar-area-width. Leave the caption buttons their own strip.
+      document.querySelector(".app-titlebar").style.maxWidth = "calc(100vw - 138px)";
+    });
+    await openQueen(page);
+    const toggle = page.locator("#queen-pane-toggle");
+    await expect(toggle).toBeVisible();
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
+    const { positions, states } = await toggle.evaluate(async (button) => {
+      const layout = document.querySelector("#app-layout");
+      const states = [layout.hasAttribute("data-queen-pane")];
+      const samples = [button.getBoundingClientRect().x];
+      for (let i = 0; i < 2; i++) {
+        button.click();
+        do {
+          await new Promise(requestAnimationFrame);
+          samples.push(button.getBoundingClientRect().x);
+        } while (document.body.hasAttribute("data-layout-animating"));
+        states.push(layout.hasAttribute("data-queen-pane"));
+      }
+      return { positions: samples, states };
+    });
+    expect(states).toEqual([states[0], !states[0], states[0]]);
+    expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
+  } finally {
+    await side.stop();
+  }
+});
+
 test("an older Queen has no panel", async ({ page }) => {
   const side = await withQueen(page, {
     features: AGENT_FEATURES.filter((feature) => !["jobs", "outputs"].includes(feature))

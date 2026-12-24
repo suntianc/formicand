@@ -393,10 +393,16 @@
 }
 .chat-pane .conversation-pane .chat-scroll,
 .chat-pane .conversation-pane .composer-wrap {
-  padding-inline: max(
+  --reading-inset: max(
     var(--conversation-reading-gutter),
     calc((100cqw - var(--conversation-reading-width)) / 2)
   );
+  padding-inline: var(--reading-inset);
+}
+.chat-pane .conversation-pane .chat-scroll {
+  /* Take the scrollbar from the outside margin, never from the reading column. */
+  scrollbar-gutter: stable;
+  padding-inline-end: max(0px, var(--reading-inset) - var(--scrollbar-gutter, 0px));
 }
 .chat-pane .request-error,
 .chat-pane .chat-message.human-answer {

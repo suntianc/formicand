@@ -1,10 +1,31 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
-async function seed(page, dashboard, { failed = false } = {}) {
+// Include real scrollbar gutters when a short conversation grows beyond the viewport.
+test.use({
+  launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] }
+});
+
+async function seed(page, dashboard, { failed = false, archive = false } = {}) {
   const taskId = "reading-width";
   await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal: "阅读列验收" } });
   const user = { role: "user", timestamp: 1, content: "请核对这份合成报告。" };
+  if (archive) {
+    const file = {
+      uploadId: "upload-11111111-1111-1111-1111-111111111111",
+      name: "skills-1208.zip",
+      size: 108544,
+      kind: "archive",
+      mimeType: "application/zip"
+    };
+    user.content = [
+      "请在 main 分支核对 skills-1208.zip 里的示例，再按这些示例生成对应的目录和文档。",
+      "",
+      "<formicand_uploaded_files>",
+      JSON.stringify({ version: 1, files: [file] }),
+      "</formicand_uploaded_files>"
+    ].join("\n");
+  }
   let humanQuestion;
   const answer = {
     role: "assistant",
@@ -18,6 +39,14 @@ async function seed(page, dashboard, { failed = false } = {}) {
       }
     ]
   };
+  if (archive) answer.content[1].text = "已核对文件。";
+  const tools = Array.from({ length: archive ? 20 : 1 }, (_, index) => {
+    const tool = { toolCallId: `read-${index}`, toolName: "read", args: { path: `part-${index}.md` } };
+    return [
+      { type: "tool_execution_start", ...tool },
+      { type: "tool_execution_end", ...tool, result: "合成工具结果" }
+    ];
+  }).flat();
   await page.route(`**/api/tasks/${taskId}`, async (route) => {
     const detail = await (await route.fetch()).json();
     return route.fulfill({
@@ -35,8 +64,7 @@ async function seed(page, dashboard, { failed = false } = {}) {
           { type: "turn_start" },
           { type: "message_start", message: user },
           { type: "message_start", message: answer },
-          { type: "tool_execution_start", toolCallId: "read", toolName: "read" },
-          { type: "tool_execution_end", toolCallId: "read", toolName: "read", result: "合成工具结果" },
+          ...tools,
           { type: "message_end", message: answer },
           { type: "turn_end", message: answer }
         ].map((payload, index) => ({
@@ -91,6 +119,40 @@ async function checkColumn(page) {
   expect(boxes.pageWidth).toBeLessThanOrEqual(page.viewportSize().width);
   return boxes;
 }
+
+test("expanding the process keeps the message and sent file on the composer edge", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1184, height: 764 });
+    await seed(page, dashboard, { archive: true });
+    await page.evaluate(() => (document.documentElement.dataset.desktopPlatform = "win32"));
+    await expect
+      .poll(() => page.locator("#conversation").evaluate((area) => area.offsetWidth - area.clientWidth))
+      .toBe(8);
+    const card = page.locator(".chat-message.user .att-row");
+    await expect(card.locator(".att-mark use")).toHaveAttribute("href", "#i-type-archive");
+    const icon = await card.locator(".att-mark").boundingBox();
+    const initial = await card.boundingBox();
+    expect.soft(icon.x - initial.x).toBeGreaterThanOrEqual(10);
+    expect.soft(icon.y + icon.height / 2).toBeCloseTo(initial.y + initial.height / 2, 0);
+    const before = await checkColumn(page);
+    expect(initial.x + initial.width).toBeCloseTo(before.composer.x + before.composer.width, 0);
+    const overflows = () => page.locator("#conversation").evaluate((n) => n.scrollHeight > n.clientHeight);
+    expect(await overflows()).toBe(false);
+    const history = page.locator(".execution-history");
+    for (const expanded of [true, false]) {
+      await history.locator("summary").first().click();
+      if (expanded) await history.locator("details > summary").first().click();
+      await expect.poll(overflows).toBe(expanded);
+      const current = await checkColumn(page);
+      expect(current.user).toEqual(before.user);
+      const { x, width } = await card.boundingBox();
+      expect({ x, width }).toEqual({ x: initial.x, width: initial.width });
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test("failure recovery stays within the shared column", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
