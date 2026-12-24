@@ -205,6 +205,8 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 
 在 macOS 或 Windows 的 Chrome、Edge 中安装支持侧栏的 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)，并在同一台电脑上运行 Formicand。点扩展图标打开侧栏，它会自动连接桌面端。
 
+每个标签页各自记住打开的会话。切换标签页或在桌面端选另一条会话，原来的任务会继续运行。切回时可接着看逐步显示的回复和工具进度。向上滚动可停在原处阅读，回到底部会继续跟随。
+
 为 Atlas 选择地图服务时，可以在侧栏同时选中两家供应商的 API 文档，问一个具体问题。
 
 > 这两家地图服务对离线缓存各有什么限制？给每条结论标上原文出处。

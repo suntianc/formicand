@@ -1,6 +1,6 @@
 import { t } from "./sidebar-ui.js";
 
-export function connect(windowId, clients, continueChat) {
+export function connect(identity, clients, continueChat) {
   const requests = new Map();
   let port;
   function open() {
@@ -22,7 +22,7 @@ export function connect(windowId, clients, continueChat) {
       clients([]);
       if (chrome.runtime.id) setTimeout(open, 1000);
     });
-    port.postMessage({ type: "register", windowId });
+    port.postMessage({ type: "register", ...identity });
   }
   open();
   return (id, payload) =>

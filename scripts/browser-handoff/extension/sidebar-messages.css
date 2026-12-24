@@ -224,6 +224,40 @@
   white-space: pre-wrap;
   line-height: 1.75;
 }
+.reply-body {
+  line-height: 1.75;
+}
+.reply-body :is(ul, ol) {
+  padding-inline-start: 1.6em;
+}
+.reply-body blockquote {
+  border-inline-start: 3px solid var(--line);
+  color: var(--sub);
+  margin: 10px 0;
+  padding-inline-start: 12px;
+}
+.reply-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table-wrap :is(th, td) {
+  text-align: start;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  min-width: 5em;
+}
+#progress .tool {
+  line-height: 1.7;
+  font-size: 12px;
+}
 #progress.wait {
   font-size: 13px;
   color: var(--muted);

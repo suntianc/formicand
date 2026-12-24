@@ -227,6 +227,12 @@
   "limited": {
     "message": "较长内容请在桌面端查看"
   },
+  "thinking": { "message": "正在思考…" },
+  "preparing": { "message": "正在准备调用工具…" },
+  "writing": { "message": "正在回复…" },
+  "tool_running": { "message": "正在运行 $1" },
+  "tool_done": { "message": "$1 已完成" },
+  "tool_failed": { "message": "$1 运行失败" },
   "working": {
     "message": "正在处理…"
   },

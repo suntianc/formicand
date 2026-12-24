@@ -3,12 +3,14 @@ import { createPageContext } from "./sidebar-context.js";
 import { renderFiles } from "./sidebar-files.js";
 import { dismiss, show } from "./sidebar-menu.js";
 import { modelPicker } from "./sidebar-model.js";
-import { renderTranscript } from "./sidebar-messages.js";
+import { renderLive, renderTranscript } from "./sidebar-messages.js";
+import { loadConversation, saveConversation } from "./sidebar-session.js";
 import { $, button, icon, label, node, notify, report, savedIcon, setup, t, when } from "./sidebar-ui.js";
 
 setup();
 const { id: windowId } = await chrome.windows.getCurrent();
-const sessionKey = "sidebarConversation:" + windowId;
+// A standalone sidebar.html tab has its own identity. Chrome's side panel follows the active page.
+const ownTabId = (await chrome.tabs.getCurrent())?.id;
 const { appearance } = await chrome.storage.local.get("appearance");
 document.documentElement.dataset.theme = appearance || "system";
 const context = createPageContext(windowId);
@@ -17,9 +19,11 @@ const main = document.querySelector("main");
 const prompt = $("prompt");
 const checks = new Map();
 const drafts = new Map();
-const saved = (await chrome.storage.session.get(sessionKey))[sessionKey];
-let taskId = saved?.taskId,
-  endpointId = saved?.id;
+let activeTabId = ownTabId || (await chrome.tabs.query({ active: true, windowId }))[0]?.id;
+let viewTabId = activeTabId;
+const initial = await loadConversation(activeTabId);
+let taskId = initial?.taskId,
+  endpointId = initial?.id;
 let clients = [],
   client,
   history = [],
@@ -31,10 +35,14 @@ let clients = [],
   stamp,
   limit = 16,
   refreshTimer,
+  cursor,
+  partial = "",
+  frame,
   epoch = 0;
 let pendingTarget,
+  tabSeq = 0,
   currentRequest = 0;
-const send = connect(windowId, onClients, continueChat);
+const send = connect(ownTabId ? { windowId, tabId: ownTabId } : { windowId }, onClients, continueChat);
 const request = (payload) => send(client?.id, payload);
 await context.follow().catch(report);
 
@@ -42,7 +50,7 @@ function paintControls() {
   const stop = active && Boolean(taskId);
   $("submit").replaceChildren(icon(stop ? "stop" : "send"));
   label($("submit"), t(stop ? "stop" : "send"));
-  $("submit").disabled = busy || queued || !client;
+  $("submit").disabled = busy || queued || !client || viewTabId !== activeTabId;
   $("add").disabled = busy;
   for (const remove of $("chips").querySelectorAll("button")) remove.disabled = busy;
   $("model").disabled = busy;
@@ -76,8 +84,9 @@ function paintHistory() {
 async function loadHistory() {
   if (!client) return;
   const id = client.id;
+  const generation = epoch;
   const result = await request({ action: "list" });
-  if (id !== client?.id) return;
+  if (id !== client?.id || generation !== epoch) return;
   history = result.tasks;
   paintHistory();
   if (!taskId) model.use(result.model);
@@ -85,43 +94,87 @@ async function loadHistory() {
 function schedule() {
   clearTimeout(refreshTimer);
   if (!client || document.hidden) return;
-  refreshTimer = setTimeout(refresh, active || queued ? 900 : taskId ? 5200 : 15000);
+  refreshTimer = setTimeout(refresh, cursor ? 40 : active ? 200 : queued ? 900 : taskId ? 1000 : 15000);
+}
+function clearStream() {
+  if (frame) cancelAnimationFrame(frame);
+  frame = undefined;
+  partial = "";
+  cursor = undefined;
+  $("progress").replaceChildren();
+}
+function nearBottom() {
+  return main.scrollHeight - main.clientHeight - main.scrollTop < 55;
+}
+function paintProgress(phase, tools = []) {
+  const progress = $("progress");
+  progress.className = "wait";
+  progress.replaceChildren(...tools.map(({ name, state }) => node("div", "tool", t("tool_" + state, name))));
+  if (phase) progress.append(node("span", "phase", t(phase)));
+}
+function appendDelta(data) {
+  cursor = data.cursor;
+  partial = (partial + data.delta).slice(0, 60000);
+  if (frame) cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    frame = undefined;
+    const bottom = nearBottom();
+    renderLive($("messages"), messages, partial, checks);
+    const phase = $("progress").querySelector(".phase");
+    if (phase && data.phase && phase.textContent !== t(data.phase)) phase.textContent = t(data.phase);
+    if (bottom) main.scrollTop = main.scrollHeight;
+  });
 }
 function paintDetail(data, prepend) {
   if (data.missing) {
-    const previous = draftKey(endpointId, taskId);
+    const previous = draftKey(endpointId, taskId, viewTabId);
     switchChat(undefined);
     drafts.delete(previous);
-    history = history.filter((item) => draftKey(endpointId, item.taskId) !== previous);
+    history = history.filter((item) => draftKey(endpointId, item.taskId, viewTabId) !== previous);
     paintHistory();
     notify(t("chat_removed"));
     return;
   }
-  const bottom = main.scrollHeight - main.clientHeight - main.scrollTop < 55;
+  if (data.delta !== undefined) return appendDelta(data);
+  if (frame) cancelAnimationFrame(frame);
+  cursor = data.cursor;
+  const bottom = nearBottom();
   const previousHeight = main.scrollHeight;
+  const previousTop = main.scrollTop;
   active = data.active;
   queued = Boolean(data.queuePosition);
   model.use(data.model, data.profileId, data.thinkingLevel);
+  let transcriptChanged = false;
   if (!data.unchanged) {
     stamp = data.stamp;
     if (JSON.stringify(messages) !== JSON.stringify(data.messages)) {
+      transcriptChanged = true;
       messages = data.messages;
       renderTranscript($("messages"), messages, (source) => request({ action: "locate", source }), checks);
     }
     $("earlier").hidden = !data.more || data.limited || limit >= 100;
   }
-  const status = $("progress");
-  status.classList.toggle("wait", !data.partial);
-  status.textContent = queued
-    ? t("queued", data.queuePosition)
-    : data.queueFailed
-      ? t("failed")
-      : data.pendingQuestion
-        ? t("pending")
-        : data.partial ||
-          (active ? t("working") : data.status === "failed" ? t("failed") : data.limited ? t("limited") : "");
-  if (prepend) main.scrollTop += main.scrollHeight - previousHeight;
-  else if (bottom) main.scrollTop = main.scrollHeight;
+  // The recorder may have sealed its deltas before the history reader
+  // observes message_end. Keep this reply in place until history catches up.
+  const next = data.partial || (active && !transcriptChanged ? partial : "");
+  if (transcriptChanged || partial !== next || frame) renderLive($("messages"), messages, next, checks);
+  frame = undefined;
+  partial = next;
+  if (active && !data.pendingQuestion) paintProgress(data.phase || "working", data.tools);
+  else
+    $("progress").textContent = queued
+      ? t("queued", data.queuePosition)
+      : data.queueFailed || data.status === "failed"
+        ? t("failed")
+        : data.pendingQuestion
+          ? t("pending")
+          : data.status === "paused"
+            ? t("paused")
+            : data.limited
+              ? t("limited")
+              : "";
+  if (prepend) main.scrollTop = previousTop + main.scrollHeight - previousHeight;
+  else main.scrollTop = bottom ? main.scrollHeight : previousTop;
   paintControls();
 }
 async function refresh(prepend = false) {
@@ -131,10 +184,19 @@ async function refresh(prepend = false) {
   const generation = epoch;
   try {
     if (!taskId || !$("history-view").hidden) return await loadHistory();
-    const detail = await request({ action: "detail", taskId, limit, stamp });
+    const detail = await request({
+      action: "detail",
+      taskId,
+      limit,
+      stamp,
+      cursor: prepend ? undefined : cursor
+    });
     if (seq === currentRequest && generation === epoch) paintDetail(detail, prepend);
   } catch (error) {
-    if (generation === epoch && seq === currentRequest) report(error);
+    if (generation === epoch && seq === currentRequest) {
+      cursor = undefined;
+      report(error);
+    }
   } finally {
     if (seq === currentRequest) schedule();
   }
@@ -149,38 +211,44 @@ function getModels() {
     .catch(report);
 }
 function remember() {
-  return chrome.storage.session.set({ [sessionKey]: { id: endpointId, taskId } }).catch(report);
+  return saveConversation(viewTabId, endpointId, taskId).catch(report);
 }
-function draftKey(id, task) {
-  return (id || "") + ":" + (task || "new");
+function draftKey(id, task, tab) {
+  return (id || "") + ":" + (task || "new") + ":" + (tab ?? "");
 }
-function switchChat(next, endpoint = client, reset = false) {
-  if (busy) return;
-  const changing = endpoint && endpointId && endpoint.id !== endpointId;
-  if (changing || taskId !== next || reset) {
+function switchView(
+  next,
+  endpoint = client,
+  { tab = viewTabId, clearOld = false, force = false, owner = endpoint?.id } = {}
+) {
+  if (busy) return false;
+  tabSeq++;
+  const targetClient = endpoint || undefined;
+  const changing = Boolean(owner && endpointId && owner !== endpointId);
+  if (changing || taskId !== next || force || targetClient !== client) {
     notify();
-    const oldKey = draftKey(endpointId, taskId);
-    if (!reset || taskId !== next || changing) {
-      const page = context.snapshot();
-      if (prompt.value || files.length || page) drafts.set(oldKey, { text: prompt.value, files, page });
-      else drafts.delete(oldKey);
-    } else drafts.delete(oldKey);
+    const oldKey = draftKey(endpointId, taskId, viewTabId);
+    const page = context.snapshot();
+    if (!clearOld && (prompt.value || files.length || page))
+      drafts.set(oldKey, { text: prompt.value, files, page });
+    else drafts.delete(oldKey);
     if (changing) {
       history = [];
       paintHistory();
     }
-    client = endpoint;
-    if (endpoint) endpointId = endpoint.id;
+    client = targetClient;
+    endpointId = owner;
     taskId = next;
-    const draft = drafts.get(draftKey(endpointId, next));
+    const draft = drafts.get(draftKey(endpointId, next, tab));
     prompt.value = draft?.text ?? "";
     files = draft?.files ?? [];
+    viewTabId = tab;
     context.restore(draft?.page);
     paintFiles();
     checks.clear();
     messages = [];
     $("messages").replaceChildren();
-    $("progress").textContent = "";
+    clearStream();
     $("earlier").hidden = true;
     active = false;
     queued = false;
@@ -196,19 +264,58 @@ function switchChat(next, endpoint = client, reset = false) {
   paintControls();
   void refresh();
   prompt.focus();
+  return true;
+}
+function switchChat(next, endpoint = client, reset = false) {
+  switchView(next, endpoint, {
+    force: reset || taskId !== next,
+    clearOld: Boolean(reset && taskId === next && !(endpoint && endpointId && endpoint.id !== endpointId))
+  });
+}
+function applyTabSaved(saved, tab) {
+  const found = saved?.id ? clients.find((c) => c.id === saved.id) : client || clients[0];
+  if (saved?.id && !found) {
+    // Another desktop (or an offline one) owns this tab's chat: never run it on
+    // whichever client happens to be connected now.
+    switchView(saved.taskId, null, { tab, force: true, owner: saved.id });
+    return;
+  }
+  switchView(saved?.taskId, found, { tab, force: true });
+}
+async function followActiveTab(tabId) {
+  const seq = ++tabSeq;
+  activeTabId = tabId;
+  paintControls();
+  if (busy) return;
+  if (tabId === viewTabId) return refresh();
+  currentRequest++;
+  clearTimeout(refreshTimer);
+  const saved = await loadConversation(tabId);
+  if (seq !== tabSeq || activeTabId !== tabId) return;
+  applyTabSaved(saved, tabId);
+}
+if (!ownTabId) {
+  chrome.tabs.onActivated.addListener((info) => {
+    if (info.windowId !== windowId) return;
+    void followActiveTab(info.tabId).catch(report);
+  });
 }
 function continueChat(target) {
   if (target) pendingTarget = target;
-  if (busy) return;
-  const found = pendingTarget && clients.find((c) => c.id === pendingTarget.id);
-  if (found) {
-    const { taskId } = pendingTarget;
-    pendingTarget = undefined;
-    switchChat(taskId, found, !taskId);
-  } else if (!client && clients.length === 1) {
-    // The desktop changed its local data directory. Restore only that backend's own draft.
-    switchChat(undefined, clients[0]);
+  if (busy || !pendingTarget) {
+    if (!busy && !client && clients.length === 1 && !taskId) {
+      // The desktop changed its local data directory. Restore only that backend's own draft.
+      switchChat(undefined, clients[0]);
+    }
+    return;
   }
+  const found = clients.find((c) => c.id === pendingTarget.id);
+  if (!found) return;
+  const { taskId: targetTask, tabId: targetTab } = pendingTarget;
+  const tab = ownTabId || (Number.isInteger(targetTab) ? targetTab : activeTabId);
+  if (switchView(targetTask, found, { tab, force: true })) pendingTarget = undefined;
+  if (!ownTabId && Number.isInteger(targetTab) && targetTab !== activeTabId)
+    void chrome.tabs.update(targetTab, { active: true }).catch(report);
 }
 function onClients(next, warning) {
   const offline = $("offline");
@@ -218,6 +325,7 @@ function onClients(next, warning) {
   const available = endpointId ? clients.find((c) => c.id === endpointId) : clients[0];
   if (client?.id !== available?.id) {
     client = available;
+    cursor = undefined;
     epoch++;
     currentRequest++;
     clearTimeout(refreshTimer);
@@ -267,7 +375,7 @@ function readFile(file) {
   });
 }
 async function submit() {
-  if (busy || queued || !client) return;
+  if (busy || queued || !client || viewTabId !== activeTabId) return;
   const question = prompt.value.trim();
   if (!active && !question) return prompt.focus();
   notify();
@@ -275,6 +383,9 @@ async function submit() {
   currentRequest++;
   paintControls();
   const endpoint = client.id;
+  const generation = epoch;
+  const submitTab = viewTabId;
+  let sendingTask = taskId;
   try {
     if (active) {
       await send(endpoint, { action: "stop", operationId: crypto.randomUUID(), taskId });
@@ -285,7 +396,8 @@ async function submit() {
       context.capture(),
       Promise.all(submittedFiles.map(readFile))
     ]);
-    if (!taskId) {
+    if (generation !== epoch || submitTab !== activeTabId) return;
+    if (!sendingTask) {
       const first = pages[0];
       const page = first && {
         tabId: first.tabId,
@@ -299,14 +411,20 @@ async function submit() {
         question,
         page
       });
-      taskId = created.taskId;
-      drafts.delete(draftKey(endpointId, undefined));
-      await remember();
-      showMain("conversation");
+      sendingTask = created.taskId;
+      drafts.delete(draftKey(endpoint, undefined, submitTab));
+      // Even if the user switched tabs meanwhile, the new conversation belongs
+      // to the tab that started it, never to the tab now on screen.
+      if (generation !== epoch) await saveConversation(submitTab, endpoint, sendingTask);
+      else {
+        taskId = sendingTask;
+        await remember();
+        showMain("conversation");
+      }
     }
     const result = await send(endpoint, {
       action: "send",
-      taskId,
+      taskId: sendingTask,
       question,
       pages,
       files: uploads,
@@ -316,6 +434,8 @@ async function submit() {
     if (result.status === "failed") throw Error(t("launch_failed"));
     if (result.status === "duplicate") throw Error(t("duplicate"));
     if (result.status === "paused") throw Error(t("paused"));
+    // The user moved to another tab or chat while sending: keep that view's draft.
+    if (generation !== epoch) return;
     queued = result.status === "queued";
     active = !queued;
     model.accepted();
@@ -328,12 +448,13 @@ async function submit() {
     main.scrollTop = main.scrollHeight;
     if (pages.some((p) => p.truncated)) notify(t("shortened"));
   } catch (error) {
-    report(error);
+    if (generation === epoch) report(error);
   } finally {
     busy = false;
     paintControls();
-    continueChat();
-    void refresh();
+    if (pendingTarget) continueChat();
+    else if (activeTabId !== viewTabId) void followActiveTab(activeTabId).catch(report);
+    else void refresh();
   }
 }
 $("files").onchange = () => {
@@ -379,6 +500,8 @@ $("recent-title").onclick = $("history").onclick = () => {
 $("close-history").onclick = () => switchChat(taskId);
 $("search-history").oninput = paintHistory;
 document.addEventListener("visibilitychange", () => {
+  cursor = undefined;
+  currentRequest++;
   if (!document.hidden) void refresh();
   else clearTimeout(refreshTimer);
 });

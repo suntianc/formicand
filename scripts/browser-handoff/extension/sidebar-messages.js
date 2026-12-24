@@ -110,9 +110,11 @@ function markdown(parent, value, cite, key, checks) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
-    if (line.startsWith("\x60\x60\x60")) {
+    const fence = line.match(/^(`{3,}|~{3,})/);
+    if (fence) {
       const code = [];
-      while (++i < lines.length && !lines[i].startsWith("\x60\x60\x60")) code.push(lines[i]);
+      const end = new RegExp(`^\\s*${fence[1][0]}{${fence[1].length},}\\s*$`);
+      while (++i < lines.length && !end.test(lines[i])) code.push(lines[i]);
       parent.append(node("pre", "", code.join("\n")));
       continue;
     }
@@ -130,14 +132,58 @@ function markdown(parent, value, cite, key, checks) {
       i--;
       continue;
     }
-    const paragraph = node(heading ? "h4" : "p");
-    inline(paragraph, heading?.[1] || heading?.[2] || line.replace(/^[-*]\s+/, "• "), cite);
+    if (
+      line.startsWith("|") &&
+      /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1] || "")
+    ) {
+      const wrap = node("div", "table-wrap");
+      const table = node("table");
+      const row = (value, tag) => {
+        const tr = node("tr");
+        for (const item of value
+          .trim()
+          .replace(/^\||\|$/g, "")
+          .split("|")) {
+          const cell = node(tag);
+          inline(cell, item.trim(), cite);
+          tr.append(cell);
+        }
+        table.append(tr);
+      };
+      row(line, "th");
+      i++;
+      while (lines[i + 1]?.trim().startsWith("|")) row(lines[++i], "td");
+      wrap.append(table);
+      parent.append(wrap);
+      continue;
+    }
+    const list = line.match(/^([-*+]|\d+[.)])\s+(.+)/);
+    if (list) {
+      const tag = /^\d/.test(list[1]) ? "ol" : "ul";
+      let group = parent.lastElementChild;
+      if (group?.localName !== tag || !lines[i - 1]?.trim()) {
+        group = node(tag);
+        if (tag === "ol") group.start = parseInt(list[1], 10);
+        parent.append(group);
+      }
+      const item = node("li");
+      inline(item, list[2], cite);
+      group.append(item);
+      continue;
+    }
+    if (/^(---+|\*\*\*+)$/.test(line)) {
+      parent.append(node("hr"));
+      continue;
+    }
+    const paragraph = node(heading ? "h4" : line.startsWith(">") ? "blockquote" : "p");
+    inline(paragraph, heading?.[1] || heading?.[2] || line.replace(/^>\s?/, ""), cite);
     parent.append(paragraph);
   }
 }
 
 function answer(message, locate, checks, key, showAuthor, pages) {
   const article = node("article", "answer");
+  if (message.live) article.setAttribute("aria-busy", "true");
   if (showAuthor) {
     const author = node("header", "author");
     const avatar = node("img");
@@ -176,7 +222,10 @@ function answer(message, locate, checks, key, showAuthor, pages) {
     buttons.push([n, mark]);
     return mark;
   }
-  markdown(article, message.text, cite, key, checks);
+  const body = node("div", "reply-body");
+  markdown(body, message.text, cite, key, checks);
+  article.append(body);
+  if (message.live) return article;
   if (buttons.length) {
     show(buttons[0][0]);
     article.append(excerpt);
@@ -185,6 +234,47 @@ function answer(message, locate, checks, key, showAuthor, pages) {
   actions.append(button(t("copy"), () => copy(message.text), "copy"));
   article.append(actions);
   return article;
+}
+
+// Preserve completed blocks, selections and scrollable code while the last
+// paragraph grows. Reparse Markdown so a split delimiter may change its type.
+function reconcile(parent, next) {
+  const children = [...next.childNodes];
+  for (const [i, child] of children.entries()) {
+    const old = parent.childNodes[i];
+    if (!old) parent.append(child);
+    else if (old.isEqualNode(child)) continue;
+    else if (old.nodeType === Node.TEXT_NODE && child.nodeType === Node.TEXT_NODE) old.data = child.data;
+    else if (old.nodeName === child.nodeName && ["P", "H4", "PRE"].includes(child.nodeName))
+      reconcile(old, child);
+    else old.replaceWith(child);
+  }
+  while (parent.childNodes.length > children.length) parent.lastChild.remove();
+}
+
+export function renderLive(parent, messages, partial, checks) {
+  let article = parent.querySelector(".answer[aria-busy=true]");
+  // Web references become numbered links only once the backend validates
+  // them against the captured passages. Hide a marker split across frames.
+  const text = partial.replace(/\[\[web:[^\]]*(?:\]\]|\]?$)/g, "").replace(/\[\[(?:w(?:eb?)?)?$/, "");
+  if (!text.trim()) return article?.remove();
+  const last = messages.at(-1);
+  const key = `live-${messages.length}`;
+  if (!article) {
+    article = answer(
+      { text, live: true },
+      undefined,
+      checks,
+      key,
+      last?.role !== "assistant",
+      last?.sources ?? []
+    );
+    parent.append(article);
+  } else {
+    const next = document.createDocumentFragment();
+    markdown(next, text, () => undefined, key, checks);
+    reconcile(article.querySelector(".reply-body"), next);
+  }
 }
 
 export function renderTranscript(parent, messages, locate, checks) {

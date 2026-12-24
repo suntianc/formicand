@@ -4,6 +4,7 @@ import { z } from "zod";
 import { id } from "../domain/types.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { browserPrompt, browserSourceSchema, capturedPagesSchema } from "../runtime/browser-pages.js";
+import { liveRuntimeOutput } from "../runtime/runtime-output.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { inputPrompt } from "../workspace/input-store.js";
 import { publishTask } from "./catalog-publication.js";
@@ -42,7 +43,11 @@ export const sidebarRequest = z.discriminatedUnion("action", [
       profile,
       taskId,
       limit: z.int().min(1).max(100).optional(),
-      stamp: z.string().max(80).optional()
+      stamp: z.string().max(80).optional(),
+      cursor: z
+        .object({ runId: z.string().max(128), after: z.int().nonnegative() })
+        .strict()
+        .optional()
     })
     .strict(),
   z.object({ action: z.literal("open"), profile, taskId }).strict(),
@@ -123,21 +128,57 @@ function messageText(value: unknown): string {
     .map((part: unknown) => (typeof part === "string" ? part : (textPart.safeParse(part).data?.text ?? "")))
     .join("");
 }
-const eventSchema = z.object({
-  payload: z.object({
-    type: z.string(),
-    assistantMessageEvent: z.object({ type: z.string(), delta: z.string().optional() }).optional()
-  })
+const runtimePayload = z.object({
+  type: z.string(),
+  message: z.object({ role: z.string() }).optional(),
+  toolName: z.string().optional(),
+  toolCallId: z.string().optional(),
+  isError: z.boolean().optional(),
+  assistantMessageEvent: z.object({ type: z.string(), delta: z.string().optional() }).optional()
 });
-function streamingText(events: unknown[]) {
-  let result = "";
+const eventSchema = z.object({ runId: z.string(), eventId: z.string(), payload: runtimePayload });
+
+// Only text and phase names cross the native bridge. Tool arguments, model
+// reasoning and results are never part of either snapshots or increments.
+function projectUpdate(update: z.infer<typeof runtimePayload>["assistantMessageEvent"]) {
+  if (update?.type === "text_delta") return { text: update.delta, phase: "writing" };
+  if (update?.type.startsWith("thinking_")) return { phase: "thinking" };
+  if (update?.type.startsWith("toolcall_")) return { phase: "preparing" };
+  return {};
+}
+function liveMessage(events: unknown[], runId?: string) {
+  let text = "",
+    phase: string | undefined,
+    after = 0;
+  const tools = new Map<string, { name: string; state: string }>();
   for (const event of events) {
-    const payload = eventSchema.safeParse(event).data?.payload;
-    if (payload?.type === "message_end" || payload?.type === "message_start") result = "";
-    const update = payload?.assistantMessageEvent;
-    if (update?.type === "text_delta" && update.delta) result += update.delta;
+    const row = eventSchema.safeParse(event).data;
+    if (!row || row.runId !== runId || !row.eventId.startsWith(`runtime-${runId}-`)) continue;
+    after = Number(row.eventId.split("-").at(-1)) + 1;
+    const payload = row.payload;
+    if (payload.type === "message_end" || payload.type === "message_start" || payload.type === "turn_end") {
+      text = "";
+      phase = undefined;
+      if (payload.message?.role === "user") tools.clear();
+    }
+    const update = projectUpdate(payload.assistantMessageEvent);
+    if (update.text) text += update.text;
+    if (update.phase) phase = update.phase;
+    if (payload.toolCallId && payload.type.startsWith("tool_execution_")) {
+      const name = payload.toolName ?? tools.get(payload.toolCallId)?.name;
+      if (name && /^[\w.:-]{1,128}$/.test(name)) {
+        const state =
+          payload.type === "tool_execution_end" ? (payload.isError ? "failed" : "done") : "running";
+        tools.set(payload.toolCallId, { name, state });
+      }
+    }
   }
-  return result.slice(-60_000).replace(/\[\[web:[^\]]*(?:\]\]|$)/g, "");
+  return {
+    partial: text.slice(0, 60_000),
+    phase,
+    tools: [...tools.values()].slice(-24),
+    cursor: runId && after ? { runId, after } : undefined
+  };
 }
 
 function userContent(text: string) {
@@ -160,7 +201,7 @@ function userContent(text: string) {
 
 // Native messaging has a 1 MiB receive limit. Never pass through tool arguments,
 // local attachment paths, model credentials or the raw page manifest.
-function panelDetail(raw: unknown) {
+function panelDetail(raw: unknown, runId?: string) {
   const { runtime, task, historyPage, messages, runtimeEvents } = transcript.parse(raw);
   const rows = [];
   let size = 0,
@@ -189,7 +230,7 @@ function panelDetail(raw: unknown) {
     title: (task.title || task.goal || "").slice(0, 180),
     status: task.status,
     pendingQuestion: task.pendingQuestion,
-    partial: runtime.active ? streamingText(runtimeEvents ?? []) : "",
+    ...(runtime.active ? liveMessage(runtimeEvents ?? [], runId) : { partial: "" }),
     stamp: historyPage.stamp,
     unchanged: historyPage.mode === "unchanged",
     more: historyPage.hasMore,
@@ -234,8 +275,28 @@ export async function browserSidebar(ports: Ports, input: SidebarRequest) {
   if (input.action === "open") return { taskId };
   if (input.action === "detail") {
     const limit = input.limit ?? 16;
+    const runId = location.task.activeRunId;
+    if (runId && input.cursor?.runId === runId) {
+      const log = join(location.workspaceRoot, taskId, "runs", runId, "runtime-output.log");
+      const tail = await liveRuntimeOutput(log)?.followDeltas(input.cursor.after, 800);
+      if (tail?.length) {
+        let delta = "",
+          phase: string | undefined;
+        for (const { event } of tail) {
+          const update = projectUpdate(runtimePayload.safeParse(event).data?.assistantMessageEvent);
+          if (update.text) delta += update.text;
+          if (update.phase) phase = update.phase;
+        }
+        return {
+          delta: delta.slice(0, 60_000),
+          phase,
+          cursor: { runId, after: input.cursor.after + tail.length }
+        };
+      }
+    }
     const detail = panelDetail(
-      await ports.taskDetails(taskId, { limit, stamp: input.stamp, previousLimit: limit })
+      await ports.taskDetails(taskId, { limit, stamp: input.stamp, previousLimit: limit }),
+      runId
     );
     const waiting = detail.active ? undefined : await ports.mainCapacity?.waiting(taskId);
     const selection = location.task.mainSelection;

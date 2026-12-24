@@ -111,6 +111,7 @@ export class RuntimeOutputRecorder {
   private omitted = 0;
   private open: OpenDelta[] = [];
   private writes = Promise.resolve();
+  private readonly readers = new Set<() => void>();
 
   constructor(private readonly path: string) {
     recorders.set(path, this);
@@ -139,6 +140,28 @@ export class RuntimeOutputRecorder {
       .map(({ index, event }) => ({ index, event }));
   }
 
+  /** A native sidebar can only exchange request/response frames. Wait for
+   * new output, then return only a contiguous tail of the open message.
+   * A log boundary, replacement or finished recorder requires a new snapshot. */
+  async followDeltas(after: number, waitMs: number): Promise<PositionedEvent[] | undefined> {
+    if (after === this.next && recorders.get(this.path) === this) {
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          clearTimeout(timer);
+          this.readers.delete(wake);
+          resolve();
+        };
+        const timer = setTimeout(wake, waitMs);
+        this.readers.add(wake);
+      });
+    }
+    if (recorders.get(this.path) !== this || after <= this.written || after > this.next) return;
+    const count = this.next - after;
+    if (!count) return [];
+    const tail = this.open.slice(-count);
+    if (tail[0]?.index === after) return tail;
+  }
+
   /** Writes what is left once the process's output ends. */
   async finish(): Promise<void> {
     this.enqueue(() => {
@@ -157,6 +180,7 @@ export class RuntimeOutputRecorder {
     });
     await this.writes;
     if (recorders.get(this.path) === this) recorders.delete(this.path);
+    for (const wake of this.readers) wake();
   }
 
   private enqueue(lines: () => string): void {
@@ -176,8 +200,10 @@ export class RuntimeOutputRecorder {
           ).next;
           this.written = this.next - 1;
         }
+        const before = this.next;
         const text = lines();
         if (text) await appendFile(this.path, text);
+        if (this.next !== before) for (const wake of this.readers) wake();
       })
       .catch((error) =>
         console.error(

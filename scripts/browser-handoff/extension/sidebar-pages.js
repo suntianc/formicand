@@ -145,7 +145,7 @@ export async function focusOriginal(source, isCopy, locate) {
   await chrome.windows.update(tab.windowId, { focused: true });
   const tabId = tab.id,
     windowId = tab.windowId;
-  if (!locate) return { status: "opened", windowId };
+  if (!locate) return { status: "opened", windowId, tabId };
   if (!source.quote) return { status: "unavailable", windowId };
   const deadline = Date.now() + (existing && tab.status === "complete" ? 1000 : 12000);
   const target = { tabId };
