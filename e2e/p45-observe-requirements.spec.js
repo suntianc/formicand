@@ -136,7 +136,7 @@ test("two projects on the selected node share a list with phase counts and scope
     // that appears as 待认领 in the project it was published to.
     await page.locator("[data-observe-publish]").click();
     const publish = page.getByRole("dialog", { name: "发布到看板" });
-    await publish.locator('[name="projectId"]').selectOption(localProject.projectId);
+    await publish.locator('[name="project"]').selectOption({ label: "本机项目" });
     await publish.locator('[name="title"]').fill("观测发布的需求");
     await publish.locator('[name="content"]').fill("从观测发布到看板。");
     await publish.locator('button[type="submit"]').click();
@@ -146,6 +146,33 @@ test("two projects on the selected node share a list with phase counts and scope
     await expect(published).toContainText("看板");
     await expect(published.locator(".or-pill")).toHaveText("待认领");
     await expect(tabCount(page, "pending")).toHaveText("2");
+  } finally {
+    await node.stop();
+  }
+});
+
+test("a requirement recorded elsewhere appears on refresh", async ({ page }) => {
+  const node = await startConfiguredDashboard({ defaultProject: false });
+  try {
+    const project = await createProject(page, node, "台账项目", `${node.root}/ledger-project`);
+    const record = async (title) => {
+      const path = `/api/projects/${encodeURIComponent(project.projectId)}/ledger`;
+      const data = { action: "create", title, summary: "由 Maestro 记下。" };
+      const response = await fixtureRequest(page, "post", `${node.base}${path}`, { data });
+      expect(response.ok(), await response.text()).toBe(true);
+    };
+    await record("第一条");
+    await page.goto(node.base);
+    await page.getByRole("tab", { name: "观测", exact: true }).click();
+    await page.locator('[data-observe-view="requirements"]').click();
+    const rows = page.locator("[data-observe-requirement]");
+    await expect(rows).toHaveCount(1);
+    await record("第二条");
+    await page.locator("[data-observe-refresh]").click();
+    await expect(rows).toHaveCount(2, { timeout: 5_000 });
+    await record("第三条");
+    await page.locator('[data-observe-view="overview"]').click();
+    await expect(page.locator('[data-observe-count="requirements"]')).toHaveText("3", { timeout: 5_000 });
   } finally {
     await node.stop();
   }

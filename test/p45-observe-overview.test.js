@@ -137,6 +137,7 @@ async function mount() {
         ? { projects: [], tasks: [], requirements: [] }
         : { projects: [project], tasks: facts.tasks, requirements: facts.requirements },
     subscribe: () => () => {},
+    refreshRequirements: async () => {},
     read: async (origin, path) => {
       calls.push({ origin, path });
       return facts.read(path);
@@ -203,14 +204,12 @@ test("the overview names what needs attention and what is running, and reads onl
     ]);
     assert.deepEqual(
       attention.map(([kind]) => kind),
-      ["waiting", "review", "pending", "offline"]
+      ["waiting", "review", "pending"]
     );
     assert.match(attention[0][1], /等待回复的需求/);
     assert.match(attention[0][1], /等待回复/);
     assert.match(attention[1][1], /审查未通过/);
     assert.match(attention[2][1], /待认领 3 天/);
-    assert.match(attention[3][1], /测试机/);
-    assert.match(attention[3][1], /离线/);
 
     const row = root.querySelector("[data-observe-running-row]");
     assert.equal(row.dataset.taskId, "t4");

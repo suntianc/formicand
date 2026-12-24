@@ -4,6 +4,7 @@ import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
+import { seedRequirement } from "./p45-requirement-fixture.js";
 import { createProject, createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
 async function finish(dashboard, taskId) {
@@ -221,6 +222,78 @@ for (const scale of [1.5, 2])
       }
     });
   });
+
+test("观测 shows every computer at once and opens a session on the one it runs on", async ({ page }) => {
+  const computers = await twoComputers(page, {
+    more: [{ id: HOME, name: "家里的服务器", online: false, system: "linux" }]
+  });
+  const { here, office } = computers;
+  try {
+    // The same name on both computers is two projects.
+    const [mine, theirs] = await Promise.all(
+      [here, office].map((dashboard) =>
+        createProject(page, dashboard, "平台", join(dashboard.root, "platform"))
+      )
+    );
+    await seedRequirement(page, here, mine, { phase: "review", title: "本机的需求" });
+    const asked = await seedRequirement(page, office, theirs, { phase: "development", title: "公司的需求" });
+    const { taskId } = asked.session;
+    await markTaskRunning(office, { taskId, runId: "run-office" });
+    await writeHumanQuestion(office, { taskId, runId: "run-office", question: "导出用哪种格式？" });
+
+    await page.goto(here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    await page.locator("#entry-observe").click();
+    const scope = page.locator("[data-observe-scope-list] .observe-item-name");
+    await expect(scope).toHaveText([
+      "全部项目",
+      "MacBook Pro",
+      "notes",
+      "平台",
+      "公司电脑",
+      "website",
+      "平台",
+      "家里的服务器"
+    ]);
+    const overview = page.locator('[data-observe-panel="overview"]');
+    await expect(overview.locator(".oo-card-name")).toHaveText(["MacBook Pro", "公司电脑", "家里的服务器"]);
+    await expect(overview.locator('[data-status="offline"]')).toContainText("离线");
+    const progress = (project) => overview.locator(`[data-observe-matrix-project="${project.projectId}"]`);
+    await expect(progress(mine)).toContainText("平台MacBook Pro");
+    await expect(progress(theirs)).toContainText("平台公司电脑");
+    // A computer that is off asks nothing of the owner.
+    await expect(overview.locator("[data-observe-attention-item]")).toHaveCount(1);
+
+    await page.locator('[data-observe-view="requirements"]').click();
+    const requirement = (title) => page.locator("[data-observe-requirement]", { hasText: title });
+    await expect(requirement("本机的需求").locator(".or-col-node")).toHaveText("MacBook Pro");
+    await expect(requirement("公司的需求").locator(".or-col-node")).toHaveText("公司电脑");
+    await expect(requirement("公司的需求").locator(".or-col-stage")).toHaveText("等待回复");
+    // One published from here goes to the board of the computer it was meant for.
+    await page.locator("[data-observe-publish]").click();
+    const form = page.locator(".or-publish");
+    await form.locator("select").selectOption({ label: "平台 · 公司电脑" });
+    await form.locator('[name="title"]').fill("公司的新需求");
+    await form.locator('[name="content"]').fill("支持导出 CSV");
+    await form.getByRole("button", { name: "发布", exact: true }).click();
+    await expect(requirement("公司的新需求").locator(".or-col-node")).toHaveText("公司电脑");
+
+    await page.locator('[data-observe-view="overview"]').click();
+    await overview.getByRole("button", { name: "去回答" }).click();
+    await expect(tab(page, "公司电脑")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, taskId)).toHaveAttribute("aria-current", /.+/);
+    // Working there now changes nothing in what is observed.
+    await page.locator("#entry-observe").click();
+    await expect(scope).toHaveCount(8);
+    await expect(overview.locator('[data-status="online"]')).toHaveCount(2);
+
+    computers.queen.set(OFFICE, { online: false });
+    await expect(overview.locator('[data-status="online"]')).toHaveCount(1);
+    await expect(scope).toHaveText(["全部项目", "MacBook Pro", "notes", "平台", "公司电脑", "家里的服务器"]);
+  } finally {
+    await computers.stop();
+  }
+});
 
 test("tab, list and conversation are one sheet, with Queen open as well", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

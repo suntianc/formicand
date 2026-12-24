@@ -9,7 +9,7 @@ import { cardAction, fileSymbol } from "../ui/attachment-cards.js";
 import { byDay, jobCourse, jobDuration, jobMark, jobMeta, jobPlace, jobStage } from "../ui/queen-jobs.js";
 import { formatArtifactSize } from "../artifacts.js";
 import { renderMarkdown } from "../markdown.js";
-import { computerIcon } from "./rail-dock.js";
+import { computerIcon } from "../ui/computer-usage.js";
 
 const CLOSED_KEY = "formicand.queen-pane-closed";
 /** Durations count in minutes. */

@@ -35,8 +35,21 @@ function nodePath(path) {
  */
 const observed = (requirement) => requirement.kind !== "misc" || requirement.developments > 0;
 
-export function createObserveData({ local, now = () => new Date() }) {
-  let entry;
+/**
+ * The observation's read-only port over the owner's computers.
+ *
+ * `sources()` names each one with its state, its lists as last seen and how to
+ * ask it. All are followed alike, whichever the work entry is in, and one that
+ * goes away leaves the others as they were.
+ *
+ * @param {object} options
+ * @param {() => {origin: string, name: string, system?: string, role?: string, local: boolean,
+ *   status: string, snapshot?: {projects: object[], tasks: object[]}, request: Function}[]} options.sources
+ */
+export function createObserveData({ sources, now = () => new Date() }) {
+  /** origin → what is held of that computer, in the order `sources` gives them. */
+  let entries = new Map();
+  let started = false;
   const listeners = new Set();
   let filter = { nodeOrigin: "", projectId: "" };
   let disposed = false;
@@ -51,15 +64,15 @@ export function createObserveData({ local, now = () => new Date() }) {
     for (const listener of listeners) listener(state);
   }
 
-  function publicEntry(entry) {
+  function publicEntry({ source, status, lastSeen }) {
     return {
-      origin: entry.origin,
-      name: entry.name,
-      role: entry.role,
-      local: entry.local,
-      status: entry.status,
-      lastSeen: entry.lastSeen,
-      error: entry.error
+      origin: source.origin,
+      name: source.name,
+      system: source.system,
+      role: source.role ?? "internal",
+      local: source.local,
+      status,
+      lastSeen
     };
   }
 
@@ -67,25 +80,21 @@ export function createObserveData({ local, now = () => new Date() }) {
     return { ...scoped(filter), filter: { ...filter } };
   }
 
-  function setStatus(entry, status, error = "") {
-    const previous = entry.status;
-    if (previous === status && entry.error === error) return;
-    if (status === "offline" && previous === "online") entry.lastSeen = stamp();
-    entry.status = status;
-    entry.error = error;
-    notify();
-  }
-
-  function adoptSnapshot(entry, snapshot) {
-    if (!snapshot || !Array.isArray(snapshot.projects) || !Array.isArray(snapshot.tasks)) return;
-    entry.snapshot = { projects: snapshot.projects, tasks: snapshot.tasks };
-    entry.snapshotSignature = snapshot.projects
+  /** Take one computer as it is now. */
+  function adopt(entry, source) {
+    entry.source = source;
+    if (source.status === "offline" && entry.status === "online") entry.lastSeen = stamp();
+    // What changed there while it was away was not told: its ledgers are read again.
+    if (source.status !== "online") entry.requirementsLoaded = false;
+    entry.status = source.status;
+    if (source.status !== "online" || !source.snapshot) return;
+    const { projects = [], tasks = [] } = source.snapshot;
+    entry.snapshot = { projects, tasks };
+    entry.snapshotSignature = projects
       .map((project) => project.projectId)
       .filter(Boolean)
       .sort()
       .join(",");
-    if (entry.status !== "online") setStatus(entry, "online");
-    else notify();
     void loadRequirements(entry);
   }
 
@@ -94,7 +103,7 @@ export function createObserveData({ local, now = () => new Date() }) {
    *
    * The sidebar counts requirements, not Main sessions, so the port reads the
    * records the requirement view will also use. A project whose ledger cannot
-   * be read contributes no count instead of failing the node.
+   * be read keeps its last count instead of failing the node.
    */
   async function loadRequirements(entry, { force = false } = {}) {
     const projects = entry.snapshot?.projects ?? [];
@@ -114,7 +123,8 @@ export function createObserveData({ local, now = () => new Date() }) {
           const seen = new Set();
           let after = "";
           for (;;) {
-            const result = await readLocal(
+            const result = await readFrom(
+              entry,
               `${LEDGER_PATH(project.projectId)}?limit=${LEDGER_PAGE}&after=${encodeURIComponent(after)}`
             );
             const page = Array.isArray(result?.requirements) ? result.requirements : [];
@@ -127,10 +137,10 @@ export function createObserveData({ local, now = () => new Date() }) {
             after = page.at(-1).requirementId;
           }
           next.set(project.projectId, requirements.filter(observed));
-          // eslint-disable-next-line no-restricted-syntax -- one project's ledger may be unavailable on an older node; that project contributes no count and other projects remain visible
+          // eslint-disable-next-line no-restricted-syntax -- one project's ledger may be unavailable for a while; that project keeps what was read before and the others remain visible
         } catch {
           failed = true;
-          next.set(project.projectId, []);
+          next.set(project.projectId, entry.requirements.get(project.projectId) ?? []);
         }
       })
     );
@@ -143,8 +153,8 @@ export function createObserveData({ local, now = () => new Date() }) {
     notify();
   }
 
-  function readLocal(path, options = {}) {
-    return local.request(nodePath(path), {
+  function readFrom(entry, path, options = {}) {
+    return entry.source.request(nodePath(path), {
       ...options,
       headers: { ...options.headers, ...READ_ONLY_HEADERS }
     });
@@ -152,13 +162,9 @@ export function createObserveData({ local, now = () => new Date() }) {
 
   function createEntry() {
     return {
-      origin: local.origin,
-      name: local.name,
-      role: local.role ?? "internal",
-      local: true,
+      source: undefined,
       status: "connecting",
       lastSeen: undefined,
-      error: "",
       snapshot: undefined,
       requirements: new Map(),
       requirementsLoaded: false,
@@ -167,44 +173,36 @@ export function createObserveData({ local, now = () => new Date() }) {
     };
   }
 
-  function adoptLocal() {
-    if (!entry) return;
-    if (entry.origin !== local.origin) {
-      // The page works in another computer now; nothing read from the last one belongs to it.
-      entry.disposed = true;
-      entry = createEntry();
-      filter = { nodeOrigin: "", projectId: "" };
-      notify();
+  /** Follow the computers there are now; what was held of one that is gone goes with it. */
+  function adoptAll() {
+    const held = entries;
+    entries = new Map();
+    for (const source of sources()) {
+      const entry = held.get(source.origin) ?? createEntry();
+      held.delete(source.origin);
+      entries.set(source.origin, entry);
+      adopt(entry, source);
     }
-    const status = local.status();
-    if (status !== "online") {
-      if (status !== entry.status) setStatus(entry, status);
-      return;
-    }
-    const snapshot = local.snapshot();
-    if (snapshot) adoptSnapshot(entry, { projects: snapshot.projects || [], tasks: snapshot.tasks || [] });
-    else if (entry.status !== status) setStatus(entry, status);
+    for (const gone of held.values()) gone.disposed = true;
+    notify();
   }
 
-  function nodesInScope() {
-    return entry ? [publicEntry(entry)] : [];
-  }
+  const nodesInScope = () => [...entries.values()].map(publicEntry);
 
   function scoped(next = filter) {
-    const nodes = nodesInScope();
-    if (entry?.status !== "online" || (next.nodeOrigin && next.nodeOrigin !== local.origin))
-      return { nodes, projects: [], tasks: [], requirements: [] };
-    const matches = (record) => !next.projectId || record.projectId === next.projectId;
-    const projects = (entry.snapshot?.projects ?? [])
-      .filter(matches)
-      .map((project) => ({ ...project, origins: [local.origin] }));
-    const tasks = (entry.snapshot?.tasks ?? []).filter(matches);
+    const projects = [];
+    const tasks = [];
     const requirements = [];
-    for (const [projectId, rows] of entry.requirements) {
-      if (next.projectId && projectId !== next.projectId) continue;
-      for (const row of rows) requirements.push({ ...row, projectId, origin: local.origin });
+    const matches = (record) => !next.projectId || record.projectId === next.projectId;
+    for (const [origin, entry] of entries) {
+      if (entry.status !== "online" || (next.nodeOrigin && next.nodeOrigin !== origin)) continue;
+      for (const project of entry.snapshot?.projects ?? [])
+        if (matches(project)) projects.push({ ...project, origin });
+      for (const task of entry.snapshot?.tasks ?? []) if (matches(task)) tasks.push(task);
+      for (const [projectId, rows] of entry.requirements)
+        if (matches({ projectId })) for (const row of rows) requirements.push({ ...row, projectId, origin });
     }
-    return { nodes, projects, tasks, requirements };
+    return { nodes: nodesInScope(), projects, tasks, requirements };
   }
 
   function counts(next = filter) {
@@ -222,29 +220,24 @@ export function createObserveData({ local, now = () => new Date() }) {
   /* ------------------------------------------------------------- lifecycle */
 
   function start() {
-    if (!entry) {
-      entry = createEntry();
-      adoptLocal();
-    }
-    notify();
+    started = true;
+    adoptAll();
     return publicState();
   }
 
   function dispose() {
     disposed = true;
     listeners.clear();
-    if (entry) entry.disposed = true;
-    entry = undefined;
+    for (const entry of entries.values()) entry.disposed = true;
+    entries.clear();
   }
 
   return {
     start,
     dispose,
-    /** The page's own catalog changed; re-read the local provider. */
-    localChanged() {
-      if (disposed) return publicState();
-      adoptLocal();
-      return publicState();
+    /** A computer came, went or changed, or its lists did. */
+    changed() {
+      if (started && !disposed) adoptAll();
     },
     nodes: nodesInScope,
     projects: () => scoped(filter).projects,
@@ -264,16 +257,20 @@ export function createObserveData({ local, now = () => new Date() }) {
       notify();
       return publicState();
     },
-    statusOf(origin) {
-      return entry && origin === local.origin ? entry.status : "absent";
-    },
+    statusOf: (origin) => entries.get(origin)?.status ?? "absent",
     async read(origin, path, options) {
-      if (!entry || origin !== local.origin) throw new Error(ui`未知节点：${origin}`);
-      return readLocal(path, options);
+      const entry = entries.get(origin);
+      if (!entry) throw new Error(ui`未知节点：${origin}`);
+      return readFrom(entry, path, options);
     },
+    /** Read the ledgers again, of one computer or of all: a new requirement changes no list the port is told of. */
     async refreshRequirements(origin) {
-      if ((!origin || origin === local.origin) && entry?.status === "online" && entry.snapshot)
-        await loadRequirements(entry, { force: true });
+      await Promise.all(
+        [...entries.values()]
+          .filter((entry) => !origin || entry.source.origin === origin)
+          .filter((entry) => entry.status === "online" && entry.snapshot)
+          .map((entry) => loadRequirements(entry, { force: true }))
+      );
     }
   };
 }

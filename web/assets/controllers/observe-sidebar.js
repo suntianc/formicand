@@ -1,3 +1,4 @@
+import { computerIcon } from "../ui/computer-usage.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -16,12 +17,12 @@ import { escapeHtml as esc } from "../ui/html.js";
  * event during a run must not replace the button the keyboard is on.
  */
 
-const STATUS_LABEL = {
+/** What is said of a computer that cannot be read now. */
+export const NODE_STATUS_LABEL = {
   connecting: "连接中",
   offline: "离线",
   unauthorized: "未授权",
-  failed: "不可用",
-  disconnected: "已断开"
+  failed: "不可用"
 };
 
 export function createObserveSidebar({ root, pane, data } = {}) {
@@ -41,9 +42,9 @@ export function createObserveSidebar({ root, pane, data } = {}) {
   }
 
   function nodeRow(node) {
-    const label = STATUS_LABEL[node.status];
-    return `<button class="observe-item" type="button" data-observe-key="node:${esc(node.origin)}" data-observe-node="${esc(node.origin)}" title="${esc(node.name)}"${currentAttribute(current(node.origin, ""))}>
-      ${icon(node.local ? "laptop" : "server")}
+    const label = NODE_STATUS_LABEL[node.status];
+    return `<button class="observe-item" type="button" data-observe-key="node:${esc(node.origin)}" data-observe-node="${esc(node.origin)}" data-system="${esc(node.system ?? "")}" title="${esc(node.name)}"${currentAttribute(current(node.origin, ""))}>
+      ${computerIcon(node)}
       <span class="observe-item-name">${esc(node.name)}</span>
       <span class="observe-item-spacer"></span>
       <span class="observe-item-state"${label ? "" : " hidden"}>${label ? esc(ui(label)) : ""}</span>
@@ -67,9 +68,14 @@ export function createObserveSidebar({ root, pane, data } = {}) {
 
   function updateNodeRow(button, node) {
     markCurrent(button, current(node.origin, ""));
+    // Which system it runs is learned after its name.
+    if (button.dataset.system !== (node.system ?? "")) {
+      button.dataset.system = node.system ?? "";
+      button.querySelector(".ui-icon").outerHTML = computerIcon(node);
+    }
     button.querySelector(".observe-item-name").textContent = node.name;
     const state = button.querySelector(".observe-item-state");
-    const label = STATUS_LABEL[node.status];
+    const label = NODE_STATUS_LABEL[node.status];
     state.textContent = label ? ui(label) : "";
     state.hidden = !label;
     button.querySelector(".observe-dot").className = `observe-dot ${
@@ -145,7 +151,8 @@ export function createObserveSidebar({ root, pane, data } = {}) {
       filter.projectId = "";
       return true;
     }
-    if (filter.projectId) {
+    // One the page is just going to work in is read again in a moment.
+    if (filter.projectId && data.statusOf(filter.nodeOrigin) !== "connecting") {
       const projects = data.scoped({ nodeOrigin: filter.nodeOrigin, projectId: "" }).projects;
       if (!projects.some((project) => project.projectId === filter.projectId)) {
         filter.projectId = "";
