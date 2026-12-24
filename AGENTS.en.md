@@ -2,16 +2,18 @@
 
 [中文](AGENTS.md) | English
 
-This guide is for contributors and coding agents. Users start with [README](README.md). Product agent prompts and skills live under `.pi/` and are separate from repository development instructions. `AGENTS.md` is the canonical instruction file; this page is its English translation.
+This guide is for contributors and coding agents. [AGENTS.md](AGENTS.md) is the authoritative Chinese version. For installation and usage, see the [product guide](README.md). The product's own agent prompts and skills live in `.pi/`.
 
 ## Start a change
 
-1. Use the [code map](docs/development.md#代码地图) to find the implementation owner, consumers and tests before adding branches to entrypoints.
-2. Read the target directory's `AGENTS.md`; read both sides when crossing directories. Consult entries matching the current tools, paths or interfaces in the [pitfall index (Chinese)](docs/pitfalls/README.md).
-3. Code, tests and [architecture](docs/development.md#架构) define current behavior. Choose work from current issues and acceptance criteria.
-4. Reproduce the problem, edit the owning module, run relevant behavior tests and local verification, then report commands, failures and skips actually observed.
+Use Node.js 22.19.0 or later and install dependencies with `npm ci`.
 
-For changes affecting multiple desktop platforms, use the [cross-platform workflow (Chinese)](docs/development.md#跨平台改动的分工与交接) to identify shared implementation, target-machine checks and the commit to hand off.
+1. Find the responsible module in the [repository map](#repository-map). Use the [code map](docs/development.md#代码地图) to trace its implementation, callers and tests.
+2. Read the local `AGENTS.md` in each affected directory. Directory guides and process records are in Chinese. Each directory guide is authoritative for its module. Check the [pitfall index](docs/pitfalls/README.md) for relevant tools, paths and interfaces, and check whether the change needs [independent review](#independent-review).
+3. Check the code, tests and [architecture](docs/development.md#架构) to establish current behavior and acceptance criteria. Reproduce the issue, then follow the [implementation rules](#implementation-rules). Check the [Pi dependency boundary](#pi-dependency-boundary) and [interface design](#interface-design) when applicable.
+4. Follow [verification and delivery](#verification-and-delivery) to update documentation, run checks, report results and clean up after the merge.
+
+For cross-platform changes, use the [cross-platform workflow](docs/development.md#跨平台改动的分工与交接) to identify shared code, target-machine checks and the handoff commit.
 
 ## Repository map
 
@@ -31,47 +33,56 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 | `docs/`                                         | User guides, development conventions and API references                     | [Documentation](docs/AGENTS.md)                   |
 | `scripts/`, `.github/`                          | Builds, verification, packaging and CI                                      | [Development](docs/development.md)                |
 
-Directory guides and process records are in Chinese and are authoritative for their modules; the development guide holds the architecture and code map. The document registry lives in the Chinese [AGENTS.md](AGENTS.md#文档): one area is documented once, and the English product guide is the English edition of the Chinese one.
-
 ## Implementation rules
 
-- The desktop renderer uses the local HTTP/SSE backend. Shared modules must not import CLI entrypoints; runtime must not import Dashboard. ESLint enforces these directions.
-- Routes validate, call services and map responses. Run/ProcessHost own processes. Importing a service must not bind ports, install signals or issue model requests.
-- Extend the owning service, controller or `.pi/runtime/tools/`. Keep entrypoints focused on composition; do not centralize new capabilities in `web/app.js`, Coordinator or the Pi extension.
-- Use strict TypeScript and ESM with `.js` suffixes in local TS imports; Desktop keeps `.cjs`. Validate external JSON, files, tool arguments, HTTP and IPC at their entrypoints. Errors must be actionable and must not reveal secrets.
-- Handle or propagate errors, and use type-guaranteed values directly. A catch treats only the expected error (such as a missing file) as absent or damaged and rethrows the rest; background paths with no caller to receive an error log it. ESLint checks discarded errors and unnecessary conditions/assertions; the `eslint-suppressions.json` baseline is empty and stays empty. Document justified exceptions at their site with `// eslint-disable-next-line <rule> -- <reason>`. See the [lint rules](docs/development.md#lint-规则) for build prerequisites and rule coverage.
-- When changing persisted formats, events, HTTP or IPC interfaces, update producers and consumers together. Document migration and recovery for breaking changes; do not reinterpret existing fields in place.
-- Do not repair products by editing Pi in `node_modules` or generated files. Record origins, versions and local changes for vendored code.
-- Keep public entrypoints, licenses, example configuration and tool configuration at the root. Put maintained technical documentation in `docs/`, and build/launch scripts in `scripts/`. Do not commit generated outputs or machine-specific bindings as source.
-- Format only changed files. Avoid unrelated reformatting, dependency upgrades or module moves.
+### Module responsibilities
 
-## Interface design
+- Extend the responsible service or controller. For Pi tools, work in `.pi/runtime/tools/`. Keep `web/app.js`, Coordinator and the Pi extension entrypoint focused on wiring components together.
+- The desktop renderer uses the local backend over HTTP/SSE. Shared business modules must not import CLI entrypoints. The runtime must not import Dashboard. ESLint enforces these boundaries.
+- Routes validate inputs, call services and map responses. Run/ProcessHost manage processes. Importing a service must not bind ports, install signal handlers or issue model requests.
 
-Avoid unnecessary secondary labels, explanations, helper copy, descriptions and redundant microcopy. Let layout, visual hierarchy, spacing and clear primary actions do the explaining.
+### Types, errors and compatibility
 
-- Prefer strong visual hierarchy and self-explanatory structure over explanatory text.
-- Do not add slogans, tutorial paragraphs or help descriptions beneath every section by default.
-- When extra information is necessary, prefer an info icon with a tooltip over permanently visible secondary text.
-- Keep necessary form labels and accessible names for screen readers; visual simplicity must not compromise accessibility.
-- Dangerous or irreversible actions, including deletion, payment and permanent submissions, must retain clear consequence warnings.
-- After removing explanations, first-time users must still understand where to click next and what will happen.
-- When revising an interface, remove redundant labels and explanations first. If clarity decreases, improve layout and button wording.
-- Performance comes first: motion, icons and lists must look equally refined while keeping the best performance. See the [frontend guide (Chinese)](web/AGENTS.md#性能与动效).
+- Use strict TypeScript and ESM. Keep `.js` suffixes on local TypeScript imports and `.cjs` for the desktop host. Validate external JSON, files, tool arguments and HTTP/IPC inputs at the boundary. Identify the cause of errors without exposing secrets.
+- Handle or propagate errors. Only treat expected errors, such as a missing file, as missing or damaged data. Rethrow the rest. Background tasks must log errors when no caller can receive them.
+- Avoid redundant checks and assertions when the type already guarantees a value. ESLint checks discarded errors and unnecessary conditions and assertions. Keep `eslint-suppressions.json` empty. Justify individual exceptions with `// eslint-disable-next-line <rule> -- <reason>`. See the [lint rules](docs/development.md#lint-规则) for build prerequisites and scope.
+- Check both producers and consumers when changing stored formats, events, HTTP or IPC. Preserve existing field meanings and document migration and recovery for breaking changes.
+
+### Files and data
+
+- Keep public entrypoints, licenses, sample configuration and tool settings at the root. Maintain technical documentation in `docs/` and build and launch scripts in `scripts/`. Do not commit generated output or machine-specific configuration.
+- Format only your changes. Avoid unrelated reformatting, dependency upgrades and module moves. Do not fix product issues by editing Pi in `node_modules` or generated files. Record the source, version and differences for third-party changes.
+- Keep `config.json`, `.formicand/`, `.tmp/`, `applications/`, `workspace/`, `task-*/`, supervisor locks and user data out of source control and release packages. Do not read real secrets, delete runtime data or clean up user tasks. Use isolated temporary directories and local fake model servers for tests.
 
 ## Pi dependency boundary
 
-A runtime import of a Pi package (`@earendil-works/pi-*`) is allowed only where the Pi process is owned; every other module uses `import type`. The allowlist is the explicit one in the [ESLint rule](eslint.config.mjs) `formicand/pi-import-boundary`, and the [boundary regression](test/architecture-boundaries.test.js) keeps this section in sync with it:
+Only modules that own the Pi process may import `@earendil-works/pi-*` at runtime. Other modules must use `import type`. The [ESLint rule](eslint.config.mjs) `formicand/pi-import-boundary` defines the allowed paths. The [boundary tests](test/architecture-boundaries.test.js) check both language versions of this list.
 
-- Directories: `.pi/` (extension and tools) and `scripts/` (launchers).
-- Model configuration: `src/kit/model/connection-test.ts`, `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-request-recording.ts`, `src/runtime/role-completion.ts`.
-- Maestro session file writes (the backend rewrites a session while Maestro is not running, for edit-and-resend, forks and offline handoff): `src/runtime/conversation-fork.ts`, `src/runtime/main-message-edit.ts`.
-- What both applications' Pi extensions share (handoff windows, clearing old tool results and archiving large ones, and picking this machine's shell tools): `src/kit/session/context-windows.ts`, `src/kit/shell-tools.ts`.
+- **Extensions and launchers** live in `.pi/` and `scripts/`.
+- **Model configuration** includes `src/kit/model/connection-test.ts`, `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-request-recording.ts` and `src/runtime/role-completion.ts`. Only these modules may import internal Pi subpaths such as `@earendil-works/pi-ai/api/...`.
+- **Maestro session files** are handled by `src/runtime/conversation-fork.ts` and `src/runtime/main-message-edit.ts`. While Maestro is stopped, the backend can rewrite sessions for editing and resending, forks and offline context handoffs.
+- **Both applications' Pi extensions** share `src/kit/session/context-windows.ts` and `src/kit/shell-tools.ts` for context handoffs, clearing old tool results, archiving large results and selecting shell tools for the host.
 
-Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong to model configuration modules only, so a Pi upgrade only has to review the modules on this list.
+## Interface design
+
+### Layout and actions
+
+- Use visual hierarchy, spacing and a clear primary action. First-time users should know where to click and what will happen.
+- Omit slogans, tutorials and redundant labels or instructions. When revising a screen, remove redundant text first, then refine layout and button wording. Prefer an info icon with a tooltip for necessary details.
+- Keep form labels and accessible names for screen readers. Explain the consequences of dangerous or irreversible actions such as deletion, payment or permanent submission.
+- Preserve smooth animation and responsive icons and lists while refining the visuals. See the [frontend guide](web/AGENTS.md#性能与动效).
+
+### General-purpose icons
+
+Use only [Formicand’s hand-drawn set](design/exports/formicand-icons/index.html) for general-purpose UI icons.
+
+1. If an icon is missing, use the closest match in meaning from the same set. Do not draw a one-off substitute or use a third-party icon.
+2. Record the intended meaning, location and substitute icon name under `待补图标` in the requirement ledger’s development record. If there is no linked record, put the same tag and details in a comment at the point of use.
+3. Once the icon is available, replace the substitute and update the record or remove the comment.
 
 ## Independent review
 
-When a change touches a path below, the program will not merge it on Maestro's own checks: it needs an independent Reviewer. One path per row (a file or a directory; `*` matches within one name), read as of the version the development started from.
+Changes touching any path below require an independent Reviewer. Maestro's own checks alone cannot authorize a merge. The program reads the rules in effect when development began. Each row names a file or directory. A `*` matches within a single path segment.
 
 | Path                                   | Reason                                     |
 | -------------------------------------- | ------------------------------------------ |
@@ -84,14 +95,36 @@ When a change touches a path below, the program will not merge it on Maestro's o
 
 ## Verification and delivery
 
-Use Node >=22.19.0 and `npm ci`. Match validation to the change: documentation-only edits run `check:docs` and `format:check`; behavior changes run related tests and lightweight `npm run verify` (runtime and web asset builds, source hygiene, static checks and the release-runner self-test). Explicitly run `npm run verify:full` for release acceptance or changes with broad impact; it performs a complete build, release-runner self-tests and the full deterministic Node suite. Do not repeat the full suite for every small edit. `npm run test:unit -- --match model` selects test files; `npm run check:docs` checks documentation links; `npm run check:source` checks current source for private configuration, credentials, personal paths and generated/retired documents. See [local testing](docs/testing.md) for the full command inventory. Test doubles do not replace lifecycle tests; browser, native, real-model and clean-install evidence are separate.
+### Update the documentation
 
-Routine PRs and main pushes run pure desktop policy tests and `npm run check:ci`. Desktop-related paths also trigger native directory-package smoke tests on three platforms, with scheduled and manual runs available. Release tags and manual release runs prepare a draft. Record local full regression, clean-machine installation and publication approval separately. See the [release guide](docs/development.md#打包和发布).
+Whenever you finish a feature, update and organize its documentation in the same change. Follow the [documentation conventions](docs/development.md#文档约定).
 
-Before releasing a new version, update the product guide skill [formicand-docs](.pi/skills/formicand-docs/SKILL.md). It ships in the packages, and Maestro answers users' how-to questions from it. Go through every commit from the last public version to the release candidate: write new or changed features, entry points, buttons, commands and settings into the matching file in `references/`, remove what no longer exists, and update the description and lookup table in `SKILL.md` when a topic is added. Cover only what users can use in this version, check it against the final code, and commit it before tagging.
+- Check the final implementation, fill gaps in instructions and examples, remove obsolete content and fix broken links. Consolidate duplicate explanations and link to the shared text. Update the [document registry](AGENTS.md#文档) when adding, moving or deleting documents.
+- When user workflows change, update both editions of the product guide and the [formicand-docs](.pi/skills/formicand-docs/SKILL.md) skill. Keep the [code map](docs/development.md#代码地图) in sync with changes to features, commands, configuration, paths and interfaces.
+- Keep remaining work and next steps in the requirement ledger’s development records, outside the repository documentation.
 
-Change descriptions include the problem and resulting behavior, affected modules/interfaces, checks run and unverified scope. Update the relevant guide and code map when changing commands, features, paths or interfaces. Planned scope and next steps live in the requirement ledger's development records, not in repository documents.
+### Choose checks by scope
 
-`config.json`, `.formicand/`, `.tmp/`, `applications/`, `workspace/`, `task-*/`, supervisor locks and user data are not source. Do not read real secrets, delete running data, clean user tasks or include them in packages. Tests use their own temporary directories and local fake model servers.
+| Scope                               | Commands                                               | Coverage                                                                                     |
+| ----------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Documentation only                  | `npm run check:docs` and `npm run format:check`        | Links, heading anchors and formatting                                                        |
+| Behavior changes                    | Run the relevant behavior tests, then `npm run verify` | Runtime and web asset builds, source hygiene, static checks and the release-runner self-test |
+| Broad changes or release acceptance | `npm run verify:full`                                  | Full build, release-runner self-test and all deterministic Node tests                        |
 
-Record independent evidence for third-party notices, distribution channels, signing/notarization, clean-machine installation and real model connections. Formal/stable releases (from 1.0.0) satisfy the corresponding P0 gates. A limited public beta (every version before 1.0) follows the contributing policy and declares its support, self-signed/non-notarized installation and pending acceptance; incomplete checks must not be reported as passing. Original Formicand code uses MIT; see [third-party notices](THIRD_PARTY_NOTICES.md) for exceptions. Follow [contributing](CONTRIBUTING.en.md) and the [Mac release guide](docs/development.md).
+Use a command such as `npm run test:unit -- --match model` to select test files by name. Use `npm run check:source` to detect private configuration, credentials, personal paths and generated or retired documents. See [local testing](docs/testing.md) for the full command list and test layers.
+
+Exercise real lifecycles where relevant. Mock assertions alone are insufficient. Record browser, native, real-model and clean-install results separately.
+
+### Commit and merge
+
+- In the commit message, describe the problem, result, affected modules and interfaces, commands run, failures, skips and anything left unverified.
+- **Clean up after merging.** Once the task is complete, accepted and merged into `main`, automatically remove the worktree created for that task, then delete its local branch. No further confirmation is needed. If the worktree has uncommitted changes or the branch has commits missing from `main`, keep both and explain why.
+
+### CI and releases
+
+- **Routine checks.** Pull requests and pushes to `main` run desktop policy unit tests and `npm run check:ci`. Desktop changes also trigger smoke tests of unpacked builds on three platforms. These tests can run on a schedule or manually. Run full regressions locally when the scope warrants them.
+- **Before tagging.** Review every commit since the last public release and commit updates to the bundled `formicand-docs` skill. Maestro uses it to answer users’ questions. Match the entries in `references/` to the final features, entry points, buttons, commands and settings. Remove retired content and update the description and lookup table in `SKILL.md` for new topics.
+- **Release acceptance.** Release tags and manual release runs create drafts. Record separate evidence for third-party notices, distribution channels, signing and notarization, clean-machine installation, actual model connections and release approval. Never report incomplete checks as passing.
+- **Version requirements.** Stable releases from 1.0.0 must pass the applicable P0 checks. For limited public betas before 1.0, follow the [contributing guide](CONTRIBUTING.en.md) to state the supported scope, disclose self-signing and lack of notarization, and list outstanding checks.
+
+Formicand’s own code uses MIT. See [third-party notices](THIRD_PARTY_NOTICES.md) for exceptions and [packaging and releases](docs/development.md#打包和发布) for the full procedure.
