@@ -261,6 +261,10 @@
 .provider-field small a {
   color: var(--color-text-2);
 }
+.provider-field small a .ui-icon {
+  width: 14px;
+  height: 14px;
+}
 .provider-input-row {
   display: flex;
   align-items: center;

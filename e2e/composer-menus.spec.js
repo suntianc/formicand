@@ -149,7 +149,7 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     ]);
     await expect(tags.nth(0)).toHaveAttribute("data-ref-token", "/pg-migration");
     await expect(tags.nth(1)).toHaveAttribute("title", "src/storage/migrations/0007_add_task_index.sql");
-    await expect(tags.nth(1).locator("svg.ref-icon")).toBeVisible();
+    await expect(tags.nth(1).locator('svg.ref-icon use[href$="#i-type-sql-small"]')).toBeVisible();
     await expect(tags.nth(2)).toHaveAttribute("title", "postgres:schema://public/tasks");
     await expect(input).toHaveClass(/has-references/);
 

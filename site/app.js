@@ -2,7 +2,7 @@
   "use strict";
   const $ = (s) => document.querySelector(s),
     all = (s) => Array.from(document.querySelectorAll(s));
-  const icon = (name) => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
+  const icon = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   all("[data-icon]").forEach((el) => (el.outerHTML = icon(el.dataset.icon)));
   const bar = $("header"),
     menu = $(".menu"),

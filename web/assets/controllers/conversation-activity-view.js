@@ -637,7 +637,10 @@ export function createConversationActivityView({
         ].join(" · ");
     const sections = open ? presentation.detailSections || [] : [];
     // The mark belongs to Main's own thinking, not to every call it makes.
-    const indicator = '<span class="tool-status-dot" aria-hidden="true"></span>';
+    const indicator =
+      statusClass === "done"
+        ? icon("check", "tool-status-dot")
+        : '<span class="tool-status-dot" aria-hidden="true"></span>';
     const body = open ? renderToolDetailsBody(sections, resolved.state, resolved.detailKey) : "";
     return `<div class="activity-step tool-step is-${statusClass}" data-view-key="${esc(key)}">
     <div class="activity-step-content">

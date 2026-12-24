@@ -361,7 +361,9 @@ test("文件中心按目录浏览，搜索超过一页的项目文件，关闭�
     await expect(sort).toHaveValue("desc");
     expect(await names()).toEqual(ascending.reverse());
     await drawer.locator('[data-scope="project"]').click();
-    await drawer.locator('[data-enter="reports"]').click();
+    const reports = drawer.locator('[data-enter="reports"]');
+    await expect(reports.locator('use[href="#i-type-folder-small"]')).toBeVisible();
+    await reports.click();
     await expect(drawer.locator("[data-project]")).toHaveCount(30);
     await drawer.locator('[data-step="1"]').click();
     await expect(drawer.locator("[data-project]")).toHaveCount(7);

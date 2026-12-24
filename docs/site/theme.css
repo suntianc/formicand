@@ -214,6 +214,17 @@ input:focus-visible {
   color: var(--accent);
 }
 
+.doc-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
 .header-links svg {
   width: 16px;
   height: 16px;

@@ -9,6 +9,104 @@
     <link rel="stylesheet" href="sidebar-messages.css" />
   </head>
   <body>
+    <svg class="icon-defs" aria-hidden="true">
+      <defs>
+        <!-- ui-icons -->
+        <symbol id="i-chevron-down" viewBox="0 0 24 24">
+          <path d="m5.5 9.2 5.4 5.6q1.1 1.1 2.2 0l5.4-5.6" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24">
+          <path d="m9.2 5.5 5.6 5.4q1.1 1.1 0 2.2l-5.6 5.4" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-history" viewBox="0 0 24 24">
+          <path d="M3.8 8.5a9 9 0 1 1-.4 6M3 3v6h6" stroke-width="2.4" />
+          <path d="M12 7v5l3.5 2.3" stroke-width="2.6" opacity="0.58" />
+        </symbol>
+        <symbol id="i-square-pen" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M13.5 2.5H8q-6 0-6 6V16q0 6 6 6h7.5q6 0 6-6v-5.5L14 18l-7 1 1-7Z" opacity="0.46" />
+          <path d="m10 13 6.8-6.8 3 3-6.8 6.8-3.7.7Zm8.1-8.1 1.1-1.1a2.12 2.12 0 0 1 3 3l-1.1 1.1Z" />
+        </symbol>
+        <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="4" cy="12" r="1.8" />
+          <circle cx="11.5" cy="12" r="2.25" />
+          <circle cx="19.5" cy="12" r="2.7" />
+        </symbol>
+        <symbol id="i-text" viewBox="0 0 24 24">
+          <path d="M3 6h14M3 12h18" stroke-width="2.55" />
+          <path d="M3 18h10" stroke-width="2.55" opacity="0.55" />
+        </symbol>
+        <symbol id="i-list-checks" viewBox="0 0 24 24">
+          <path d="M2.6 6.5 5.2 9 9.5 3.8M2.6 16.5 5.2 19 9.5 13.8" stroke-width="2.55" />
+          <path d="M13 6.5h8M13 16.5h5.5" stroke-width="2.8" opacity="0.65" />
+        </symbol>
+        <symbol id="i-browser-tabs" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 7.8Q2 3 6.8 3H8q3 0 3 3v2H2Z" />
+          <path opacity=".5" d="M13 6q0-3 3-3h1.2Q22 3 22 7.8V8h-9Z" />
+          <path
+            fill-rule="evenodd"
+            d="M2 10h20v6q0 5-5 5H7q-5 0-5-5Zm4.65 3.25a1.2 1.2 0 0 0 0 2.4h7.2a1.2 1.2 0 1 0 0-2.4Z"
+          />
+        </symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+          <path d="M5.3 18.7 18.6 5.4M8 5.4h9q1.6 0 1.6 1.6v9" stroke-width="2.6" />
+        </symbol>
+        <symbol id="i-close" viewBox="0 0 24 24">
+          <path d="m5.5 5.5 13 13m0-13-13 13" stroke-width="2.6" />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24">
+          <path d="M4 12h16M12 4v16" stroke-width="2.75" />
+        </symbol>
+        <symbol id="i-check" stroke-width="2.6" viewBox="0 0 24 24">
+          <path d="M3.5 12.25 9.25 18 20.5 6.25" />
+        </symbol>
+        <symbol id="i-text-select" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M4.5 5v12.5M19.5 6.5V19" fill="none" stroke="currentColor" stroke-width="2.55" />
+          <circle cx="4.5" cy="4.75" r="2.75" />
+          <circle cx="19.5" cy="19.25" r="2.75" />
+          <path
+            d="M8.6 9.3h6.8m-6.8 5.4h4.7"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.45"
+            opacity=".71"
+          />
+        </symbol>
+        <symbol id="i-arrow-up" viewBox="0 0 24 24">
+          <path d="M12 20.5V4m-7.2 7.3L11 4.2q1-1.2 2 0l6.2 7.1" stroke-width="2.85" />
+        </symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="5" y="5" width="14" height="14" rx="3.8" />
+        </symbol>
+        <symbol id="i-locate" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none" opacity=".57" />
+          <path d="M12 2v3M12 19v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2.5" />
+          <circle cx="12" cy="12" r="3.55" />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.8 10.4a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0ZM4.2 10.4a6.2 6.2 0 1 0 12.4 0a6.2 6.2 0 1 0 -12.4 0Z"
+          />
+          <path d="M15 16.7 16.7 15l4.9 4a1.85 1.85 0 0 1-2.6 2.6Z" />
+          <circle cx="8.1" cy="8.3" r="1.65" opacity="0.55" />
+        </symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 7q0-5 5-5h6q4 0 4 4H11q-5 0-5 5v6q-4 0-4-4Z" opacity="0.49" />
+          <path d="M8 12q0-4 4-4h6q4 0 4 4v5q0 5-5 5h-5q-4 0-4-4Z" />
+        </symbol>
+        <symbol id="i-book-open" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M11 6C8.2 4 5.7 3.4 2.8 3.6c-1 0-1.3.6-1.3 1.5v12c0 .9.5 1.5 1.5 1.5 3.2 0 5.2.6 8 2.4Z"
+            opacity="0.55"
+          />
+          <path d="M13 6c2.8-2 5.3-2.6 8.2-2.4 1 0 1.3.6 1.3 1.5v12c0 .9-.5 1.5-1.5 1.5-3.2 0-5.2.6-8 2.4Z" />
+        </symbol>
+        <symbol id="i-file-text" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4ZM8 12h9v2H8Zm0 4h6v2H8Z" />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <!-- /ui-icons -->
+      </defs>
+    </svg>
     <header class="toolbar">
       <button id="brand" data-label="device" aria-haspopup="true">
         <img src="icon-48.png" width="27" height="27" alt="" /><strong>Formicand</strong

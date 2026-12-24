@@ -29,6 +29,10 @@ test("a compact card keeps its suffix, expands the full draft list and folds lon
   const provider = await modelProtocolFixture("openai-completions", () => ({ text: "已收到。" }));
   const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
   try {
+    const sheets = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/assets/file-icons.svg") sheets.push(request.url());
+    });
     await page.setViewportSize({ width: 1150, height: 790 });
     await page.goto(dashboard.base);
     const input = page.locator("#composer-input");
@@ -41,6 +45,8 @@ test("a compact card keeps its suffix, expands the full draft list and folds lon
     const sent = page.locator(".chat-message.user .att-message");
     await expect(sent.locator(".att-tail")).toHaveText(/v2\.1\.md$/);
     await expect(sent.locator("small")).toContainText("Markdown");
+    // A missing symbol still gives its parent a box. Check the painted shape itself.
+    await expect(sent.locator('.att-mark use[href$="#i-type-markdown"]')).toBeVisible();
     await expect(page.locator('[data-answer-kind="final"]')).toContainText("已收到", { timeout: 30_000 });
     await input.fill("对照这版看看，有哪些变化？");
     await choose.setInputFiles(textFile("changebot-agent-architecture-review-v2.2.md"));
@@ -73,6 +79,8 @@ test("a compact card keeps its suffix, expands the full draft list and folds lon
     await more.click();
     const all = draft.locator(".att-all");
     await expect(all.locator("[data-upload-preview]")).toHaveCount(8);
+    await expect(all.locator('.att-mark use[href="#i-type-typescript"]')).toBeVisible();
+    expect(sheets).toHaveLength(1);
     expect(await all.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await capture(page, "manager");
     await all.locator('[title="review.patch"]').click();

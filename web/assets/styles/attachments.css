@@ -45,96 +45,9 @@ button.att-row,
 .att-row .att-open:focus-visible {
   outline: none;
 }
-.att-mark {
-  --file-color: #6d7991;
-  position: relative;
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 28px;
-  height: 34px;
-  padding-top: 7px;
-  white-space: nowrap;
-  border-radius: 5px;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--file-color) 74%, white),
-    var(--file-color) 84%
-  );
-  box-shadow: inset 0 0 0 1px #ffffff2b;
-  clip-path: polygon(0 0, 62% 0, 100% 31%, 100% 100%, 0 100%);
-  color: #fff;
-  font-size: calc(10px);
-  line-height: 1;
-}
-.att-mark::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto auto;
-  width: 38%;
-  aspect-ratio: 1;
-  border-bottom-left-radius: 3px;
-  background: #ffffffad;
-  box-shadow: -1px 2px 2px #43180016;
-}
-.att-mark b {
-  font-size: inherit;
-  font-weight: 720;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-.att-mark.is-md svg {
-  width: 22px;
-  height: 14px;
-}
-.att-mark .ui-icon {
-  width: 15px;
-  height: 15px;
-}
-.att-mark.is-md {
-  --file-color: #ed581c;
-  font-size: calc(12px);
-}
-.att-mark.is-pdf {
-  --file-color: #ce383b;
-}
-.att-mark.is-doc {
-  --file-color: #286ac7;
-  font-size: calc(15px);
-}
-.att-mark.is-sheet {
-  --file-color: #168253;
-  font-size: calc(15px);
-}
-.att-mark.is-slide {
-  --file-color: #cb4f2d;
-  font-size: calc(15px);
-}
-.att-mark.is-archive {
-  --file-color: #ab7725;
-  font-size: calc(12px);
-}
-.att-mark.is-image {
-  --file-color: #16828b;
-}
-.att-mark.is-data,
-.att-mark.is-code {
-  --file-color: #6551b6;
-  font-size: calc(11px);
-}
-.att-mark.is-audio,
-.att-mark.is-video {
-  --file-color: #9c4b95;
-  font-size: calc(14px);
-}
-.att-mark.is-diff {
-  --file-color: #147d78;
-  font-size: calc(16px);
-}
-.att-folder.ui-icon {
-  width: 28px;
-  height: 28px;
-  color: var(--color-action);
+.att-mark.ui-icon {
+  width: 36px;
+  height: 36px;
   flex: none;
 }
 .att-row img.attachment-chip-icon {

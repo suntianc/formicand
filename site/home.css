@@ -67,7 +67,7 @@ canvas {
   color: black;
 }
 .symbols {
-  position: absolute;
+  display: none;
 }
 svg {
   display: block;
@@ -453,6 +453,7 @@ h1 span,
   border-color: var(--rule);
 }
 .explore svg {
+  transform: rotate(180deg);
   width: 15px;
 }
 .indices {
@@ -850,9 +851,6 @@ footer > div {
   gap: 38px;
   font-size: 14px;
   color: var(--mute);
-}
-footer .circle svg {
-  transform: rotate(180deg);
 }
 /* Film and screenshot viewer */
 dialog {
