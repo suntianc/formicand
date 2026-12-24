@@ -640,8 +640,11 @@ export async function dialLink(options: {
   agentKey: Buffer;
   deviceKey: KeyObject;
   hello: Omit<Hello, "v">;
+  /** Gives the dial up; once it came to a link, that is closed instead. */
+  signal?: AbortSignal;
 }): Promise<{ link: Link; welcome: Welcome & { state: "ready" | "pending" } }> {
-  const socket = connect({ host: options.host, port: options.port });
+  const { host, port, signal } = options;
+  const socket = connect({ host, port, ...(signal ? { signal } : {}) });
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.destroy();

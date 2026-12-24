@@ -67,6 +67,10 @@ export class AgentClient extends EventEmitter<{
 }> {
   private link: Link | undefined;
   private dialing: Promise<Link> | undefined;
+  /** Gives up the dial under way. */
+  private giveUp: AbortController | undefined;
+  /** One was given up for a new one, which then waits for nothing. */
+  private afresh = false;
   private ended = false;
   private kept = false;
   private redialing: NodeJS.Timeout | undefined;
@@ -77,7 +81,7 @@ export class AgentClient extends EventEmitter<{
   failure: string | undefined;
 
   constructor(
-    readonly address: AgentAddress,
+    private address: AgentAddress,
     private readonly deviceKey: KeyObject,
     private readonly self: DeviceSelf,
     link?: Link
@@ -88,6 +92,10 @@ export class AgentClient extends EventEmitter<{
 
   get connected(): boolean {
     return this.link !== undefined;
+  }
+
+  isAt(host: string, port: number): boolean {
+    return this.address.host === host && this.address.port === port;
   }
 
   private adopt(link: Link) {
@@ -114,11 +122,27 @@ export class AgentClient extends EventEmitter<{
     if (!this.link) this.dialAgain();
   }
 
-  /** Dial now rather than when the wait is over, as the other side is known to be back. */
+  /** Dial now rather than when the wait is over, as someone asks for the other side. */
   dialNow() {
     if (!this.kept || this.link || this.ended) return;
     this.wait = REDIAL_MS;
-    this.dialAgain();
+    if (!this.dialing) this.dialAgain();
+  }
+
+  /**
+   * The other side is back, or answers at another address: what dials came to
+   * until now says nothing of it any more, and one under way is given up. A
+   * link that stands is left alone.
+   */
+  dialAfresh(host = this.address.host, port = this.address.port) {
+    this.address = { ...this.address, host, port };
+    if (this.link) return;
+    this.failure = undefined;
+    if (this.giveUp) {
+      this.afresh = true;
+      this.giveUp.abort();
+    }
+    this.dialNow();
   }
 
   private redial() {
@@ -130,17 +154,31 @@ export class AgentClient extends EventEmitter<{
   }
 
   private dialAgain() {
+    clearTimeout(this.redialing);
     // eslint-disable-next-line no-restricted-syntax -- an Agent that is off or refuses this device may take it later, and a request made meanwhile hears why
-    this.connect().catch(() => this.redial());
+    this.connect().catch(() => {
+      if (!this.afresh) return this.redial();
+      this.afresh = false;
+      this.dialAgain();
+    });
   }
 
   connect(): Promise<Link> {
     if (this.ended) return Promise.reject(new LinkError("连接已关闭"));
     if (this.link) return Promise.resolve(this.link);
-    this.dialing ??= dialLink({ ...this.address, deviceKey: this.deviceKey, hello: helloOf(this.self) })
+    if (this.dialing) return this.dialing;
+    const giveUp = new AbortController();
+    const { signal } = giveUp;
+    this.giveUp = giveUp;
+    this.dialing = dialLink({
+      ...this.address,
+      deviceKey: this.deviceKey,
+      hello: helloOf(this.self),
+      signal
+    })
       .then(({ link, welcome }) => {
         answerOn(link, this.self);
-        if (this.ended) {
+        if (this.ended || signal.aborted) {
           link.close();
           throw new LinkError("连接已关闭");
         }
@@ -155,12 +193,15 @@ export class AgentClient extends EventEmitter<{
       })
       .catch((error: unknown) => {
         const failure = error instanceof Error ? error : new LinkError(String(error));
-        this.failure = failure.message;
-        if (!this.ended) this.emit("failed", failure);
+        if (!signal.aborted) {
+          this.failure = failure.message;
+          if (!this.ended) this.emit("failed", failure);
+        }
         throw error;
       })
       .finally(() => {
         this.dialing = undefined;
+        this.giveUp = undefined;
       });
     return this.dialing;
   }

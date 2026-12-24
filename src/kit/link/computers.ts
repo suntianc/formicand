@@ -20,11 +20,19 @@ export const computerPort = (env: NodeJS.ProcessEnv) =>
 /** How often the tailnet addresses are looked at again, as Tailscale may come up later. */
 const ADDRESS_REFRESH_MS = 30_000;
 
-const tailnetAddresses = () =>
-  Object.values(networkInterfaces())
+/**
+ * This machine's tailnet addresses. Carriers and clouds use Tailscale's IPv4
+ * range as well, for networks of many machines; Tailscale's own address
+ * stands alone.
+ */
+export const tailnetAddresses = (interfaces = networkInterfaces()) =>
+  Object.values(interfaces)
     .flatMap((addresses) => addresses ?? [])
-    .map(({ address }) => address)
-    .filter(isTailnet);
+    .filter(
+      ({ address, family, netmask }) =>
+        isTailnet(address) && (family === "IPv6" || netmask === "255.255.255.255")
+    )
+    .map(({ address }) => address);
 
 /** Another of the owner's computers, as this one can reach it. */
 export interface ComputerState {
@@ -55,7 +63,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   private online = new Set<string>();
   private key: KeyObject | undefined;
   /** This computer's links to the others, by their id. */
-  private readonly ways = new Map<string, { entry: DirectoryEntry; client: AgentClient }>();
+  private readonly ways = new Map<string, AgentClient>();
   /** The others' links to this computer. */
   private readonly visitors = new OpenLinks<{ device: string }>();
   private listener: LinkListener | undefined;
@@ -83,7 +91,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   list(): ComputerState[] {
     if (this.server) return [];
     return this.entries.map(({ id, name, port }) => {
-      const client = this.ways.get(id)?.client;
+      const client = this.ways.get(id);
       if (client?.connected) return { id, name, online: true, controllable: true };
       const seen = { id, name, online: this.online.has(id), controllable: false };
       if (!seen.online) return seen;
@@ -108,7 +116,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   seen(online: string[]) {
     const back = online.filter((id) => !this.online.has(id));
     this.online = new Set(online);
-    for (const id of back) this.ways.get(id)?.client.dialNow();
+    for (const id of back) this.ways.get(id)?.dialAfresh();
     this.emit("change");
   }
 
@@ -125,7 +133,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
 
   /** One request to another computer, as its own window would make it. */
   exchange(id: string, request: Parameters<AgentClient["exchange"]>[0]): Promise<LinkResponse> {
-    const client = this.ways.get(id)?.client;
+    const client = this.ways.get(id);
     if (client?.connected) return client.exchange(request);
     client?.dialNow();
     return Promise.reject(new ComputerAwayError("这台电脑不在线"));
@@ -143,25 +151,26 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
   private leave(id: string) {
     const way = this.ways.get(id);
     this.ways.delete(id);
-    way?.client.close();
+    way?.close();
   }
 
   private dial(key: KeyObject) {
     const wanted = new Map(this.server ? [] : this.entries.map((entry) => [entry.id, entry]));
-    for (const [id, { entry }] of this.ways) {
-      const now = wanted.get(id);
-      if (now?.host !== entry.host || now?.port !== entry.port) this.leave(id);
-    }
-    for (const [id, entry] of wanted) {
-      const { host, port } = entry;
-      if (this.ways.has(id) || host === undefined || port === undefined) continue;
-      const agentKey = Buffer.from(entry.publicKey, "base64url");
+    for (const id of [...this.ways.keys()]) if (!wanted.has(id)) this.leave(id);
+    for (const [id, { host, port, publicKey }] of wanted) {
+      if (host === undefined || port === undefined) continue;
+      const known = this.ways.get(id);
+      if (known) {
+        if (!known.isAt(host, port)) known.dialAfresh(host, port);
+        continue;
+      }
+      const agentKey = Buffer.from(publicKey, "base64url");
       const client = new AgentClient({ host, port, agentKey }, key, this.options.self());
       for (const event of ["linked", "dropped", "failed"] as const)
         client.on(event, () => {
-          if (this.ways.get(id)?.client === client) this.emit("change");
+          if (this.ways.get(id) === client) this.emit("change");
         });
-      this.ways.set(id, { entry, client });
+      this.ways.set(id, client);
       client.keepConnected();
     }
   }

@@ -835,6 +835,9 @@ export function createPairedDevice({
      */
     async reset() {
       await setAside();
+      // Whatever the record held, there is nobody now; a page may still show those it remembers.
+      known = true;
+      computers.emit("change");
     },
 
     /** `reset` before pairing anew; when that comes to nothing, the answer puts the old record back. */

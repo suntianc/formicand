@@ -191,11 +191,20 @@ export function createComputers({
     );
     for (const id of watches.keys()) if (!wanted.has(id)) unwatch(id);
     for (const id of wanted) if (!watches.has(id)) watch(id);
+    learnSystems();
+  }
+
+  /** Ask Queen which system each computer runs, once; while she cannot say, it is asked again later. */
+  function learnSystems() {
     for (const { id, online } of others)
       if (online && !systems.has(id)) {
         systems.set(id, undefined);
         readSystem(id).then(
           (system) => {
+            if (!system) {
+              systems.delete(id);
+              return;
+            }
             systems.set(id, system);
             remember();
             changed();
@@ -332,7 +341,7 @@ export function createComputers({
       sync();
       changed();
       // It was away, and the page never got in or lost it: try once more now that it is back.
-      if (shown !== LOCAL && now.online && !before.online && !moving)
+      if (shown !== LOCAL && now.controllable && !before.controllable && !moving)
         void enter({ computer: now, baseUrl: baseUrlOf(shown), again: true });
     },
     onChange(listener) {
@@ -341,6 +350,7 @@ export function createComputers({
     },
     /** Something the marks are read from changed outside: the page's own lists, or what has been seen. */
     refresh: changed,
+    learnSystems,
     dispose() {
       disposed = true;
       for (const id of [...watches.keys()]) unwatch(id);

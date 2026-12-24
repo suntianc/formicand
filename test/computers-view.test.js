@@ -171,7 +171,7 @@ test("the computer worked in is left once Queen no longer has it, and entered ag
   const say = (...others) => computers.adopt(from(...others));
   say(device(OFFICE, "公司电脑"));
   await computers.show(OFFICE);
-  say(device(OFFICE, "公司电脑", { online: false }));
+  say(device(OFFICE, "公司电脑", { online: false, controllable: false }));
   say(device(OFFICE, "公司电脑"));
   assert.deepEqual(
     entered.map(({ again }) => Boolean(again)),
@@ -182,6 +182,40 @@ test("the computer worked in is left once Queen no longer has it, and entered ag
   assert.equal(computers.isLocal(), true);
   assert.equal(entered.at(-1).baseUrl, "");
   assert.match(toasts.at(-1), /公司电脑/);
+});
+
+test("a computer that is back is entered again only once it can be worked in", async (t) => {
+  const { computers, entered } = setup();
+  t.after(() => computers.dispose());
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  await computers.show(OFFICE);
+  // Queen sees it before the two are linked again.
+  for (const extra of [
+    { online: false, controllable: false },
+    { controllable: false, problem: "unreachable" },
+    { controllable: false }
+  ])
+    computers.adopt(from(device(OFFICE, "公司电脑", extra)));
+  assert.equal(entered.length, 1);
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  assert.deepEqual([entered.length, entered.at(-1).again], [2, true]);
+});
+
+test("which system a computer runs is asked again until Queen can say", async (t) => {
+  const answers = [undefined, "windows"];
+  let times = 0;
+  const { computers, storage } = setup({ readSystem: async () => answers[times++] });
+  t.after(() => computers.dispose());
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  await delay(1);
+  assert.equal(computers.list()[1].system, undefined);
+  computers.learnSystems();
+  await delay(1);
+  assert.equal(computers.list()[1].system, "windows");
+  computers.learnSystems();
+  await delay(1);
+  assert.equal(times, 2);
+  assert.match(storage.getItem("formicand.computers.v1"), /windows/);
 });
 
 test("a computer out of view is asked again until it answers, and no longer once it is gone", async (t) => {

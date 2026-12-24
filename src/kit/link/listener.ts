@@ -56,6 +56,9 @@ function listenOn(server: Server, host: string, port: number): Promise<void> {
   });
 }
 
+/** The port belongs to another program, or on Windows is kept from every one. */
+const TAKEN = new Set<string | undefined>(["EADDRINUSE", "EACCES"]);
+
 /** What becomes of one connection. */
 export interface LinkVisitor {
   /** Sees who it is and what it said, and picks the answer. */
@@ -167,7 +170,7 @@ export class LinkListener {
           if (
             this.boundPort !== undefined ||
             !this.options.anyPort ||
-            (error as NodeJS.ErrnoException).code !== "EADDRINUSE"
+            !TAKEN.has((error as NodeJS.ErrnoException).code)
           )
             throw error;
           return listenOn(server, host, 0);

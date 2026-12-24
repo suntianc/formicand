@@ -672,10 +672,20 @@ test("a record or key that can no longer be used is set aside by a reset", async
 
     // A damaged record says so in the status instead of failing it.
     await writeFile(join(root, "personal-agent.json"), "{");
-    const status = await later.status();
+    const heard = [];
+    const last = createPersonalAgentHost({
+      userData: root,
+      appRoot: process.cwd(),
+      storage,
+      onComputers: (computers) => heard.push([computers.known, computers.others])
+    });
+    const status = await last.status();
     assert.match(status.problem, /已损坏，请重置/);
-    await later.reset();
-    assert.deepEqual(await later.status(), { device: null, agent: null, pairing: false });
+    // Who the other computers are cannot be read either; after the reset it is known that there are none.
+    assert.equal((await last.computers()).known, false);
+    await last.reset();
+    assert.deepEqual(heard.at(-1), [true, []]);
+    assert.deepEqual(await last.status(), { device: null, agent: null, pairing: false });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

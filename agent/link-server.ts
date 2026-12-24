@@ -61,6 +61,8 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       }
     | undefined;
   private closing = false;
+  /** Where other computers find this machine, once it was on a tailnet. */
+  host: string | undefined;
 
   constructor(
     private readonly options: {
@@ -94,8 +96,13 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
           }
         };
       },
-      // The devices beside this machine are found at its addresses.
+      // The devices beside this machine are found at its address. Not being told it, as when Tailscale
+      // does not answer once, does not mean that it has another.
       moved: () => {
+        const [ipv4, ipv6] = [false, true].map((six) =>
+          this.addresses.find((address) => !isLoopback(address) && address.includes(":") === six)
+        );
+        this.host = ipv4 ?? ipv6 ?? this.host;
         if (!this.closing) this.emit("presence");
       }
     });
@@ -109,14 +116,6 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
   /** The addresses it listens on now. */
   get addresses(): string[] {
     return this.listener.addresses;
-  }
-
-  /** Where other computers find this machine, when it is on a tailnet. */
-  get host(): string | undefined {
-    const [ipv4, ipv6] = [false, true].map((six) =>
-      this.addresses.find((address) => !isLoopback(address) && address.includes(":") === six)
-    );
-    return ipv4 ?? ipv6;
   }
 
   /** Listen on loopback and these addresses; addresses no longer named are let go. Calls run one at a time. */

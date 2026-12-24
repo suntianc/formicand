@@ -756,7 +756,10 @@ personalAgentView = createPersonalAgentView({
   openSettings: (section) => personalAgentSettings.open(section),
   openAppUpdates: () => observation.settingsPages.host.open("about"),
   onVersion: () => personalAgentSettings.refreshVersion(),
-  onDevices: (devices) => personalAgentSettings.setDevices(devices),
+  onDevices: (devices) => {
+    personalAgentSettings.setDevices(devices);
+    computers.learnSystems();
+  },
   computerOf: computers.ofDevice,
   openJobSession: ({ computer, taskId }) => void openOnComputer(computers.ofDevice(computer).id, taskId),
   onOpen: () => {

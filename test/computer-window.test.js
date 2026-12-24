@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { Computers } from "../dist/src/kit/link/computers.js";
+import { Computers, tailnetAddresses } from "../dist/src/kit/link/computers.js";
 import { directories } from "../dist/src/kit/link/directory.js";
 import { dialLink, LinkError, LinkRefusedError, STREAM_WINDOW } from "../dist/src/kit/link/link.js";
 import { createNodeServer } from "../dist/src/kit/link/node-server.js";
+import { LinkListener } from "../dist/src/kit/link/listener.js";
 import { keyFingerprint } from "../dist/src/kit/link/noise.js";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
@@ -302,6 +303,85 @@ test("only the owner's computers with a client are let in, and why one cannot be
   assert.ok(mac.list().every(({ online }) => !online));
 });
 
+test("a link outlives what Queen says of its address, and one that is back is dialed anew", async (t) => {
+  const mac = keyPair();
+  const pc = keyPair();
+  const idOf = (key) => keyFingerprint(key.raw);
+  const entry = (key, name, extra) => ({
+    id: idOf(key),
+    name,
+    publicKey: key.raw.toString("base64url"),
+    ...extra
+  });
+  const options = { serve: (stream) => stream.end(), port: 0, addresses: () => [] };
+  const here = new Computers({ ...options, self: () => ({ name: "mac" }) });
+  const there = [];
+  const open = async () => {
+    const one = new Computers({ ...options, self: () => ({ name: "pc" }) });
+    there.push(one);
+    const listening = new Promise((done) => one.once("port", done));
+    one.adopt({ computers: [entry(mac, "mac")], online: [] }, pc.privateKey);
+    return await listening;
+  };
+  // A machine that is off: whoever dials it waits, and hears nothing.
+  const silent = createServer((socket) => socket.on("error", () => {}));
+  await new Promise((done) => silent.listen(0, "127.0.0.1", done));
+  t.after(() => {
+    here.close();
+    for (const one of there) one.close();
+    silent.close();
+  });
+  const port = await open();
+  const told = (extra, online = [idOf(pc)]) =>
+    here.adopt({ computers: [entry(pc, "pc", extra)], online }, mac.privateKey);
+  const stands = () =>
+    here.list().map(({ online, controllable, problem }) => [online, controllable, problem])[0];
+  const linked = () => waitFor(() => stands()[1], "a direct link");
+  let dropped = 0;
+  told({ host: "127.0.0.1", port });
+  await linked();
+  here.on("change", () => (dropped += stands()[1] ? 0 : 1));
+  // Queen does not know her own address for a moment, then names another.
+  told({ port });
+  told({ host: "127.0.0.1", port: silent.address().port });
+  await delay(50);
+  assert.deepEqual([stands(), dropped], [[true, true, undefined], 0]);
+
+  // It is switched off, so dials fail; back at Queen, it is not called unreachable for that.
+  there.pop().close();
+  await waitFor(() => !stands()[1], "gone");
+  here.seen([]);
+  const dead = await availableLocalHttpPort();
+  told({ host: "127.0.0.1", port: dead }, []);
+  told({ host: "127.0.0.1", port: dead });
+  await waitFor(() => stands()[2] === "unreachable", "a dial that failed");
+  here.seen([]);
+  const seen = [];
+  here.on("change", () => seen.push(stands()[2]));
+  here.seen([idOf(pc)]);
+  assert.deepEqual(seen, [undefined]);
+  // A dial that still waits for the old address does not hold up the new one.
+  told({ host: "127.0.0.1", port: silent.address().port });
+  await delay(50);
+  told({ host: "127.0.0.1", port: await open() });
+  // Sooner than the second after which a dial that failed is tried again.
+  await waitFor(() => stands()[1], "the new address", 25);
+});
+
+test("only Tailscale's own addresses are listened on", () => {
+  const ipv4 = (address, netmask) => ({ address, netmask, family: "IPv4" });
+  assert.deepEqual(
+    tailnetAddresses({
+      en0: [ipv4("192.168.1.2", "255.255.255.0"), ipv4("100.72.0.9", "255.192.0.0")],
+      utun4: [
+        ipv4("100.101.102.103", "255.255.255.255"),
+        { address: "fd7a:115c:a1e0::1", netmask: "ffff:ffff:ffff::", family: "IPv6" }
+      ]
+    }),
+    ["100.101.102.103", "fd7a:115c:a1e0::1"]
+  );
+});
+
 test("a port that is taken gives way to a free one, and Queen's list is read whole", async (t) => {
   const taken = createServer();
   await new Promise((done) => taken.listen(0, "127.0.0.1", done));
@@ -322,6 +402,22 @@ test("a port that is taken gives way to a free one, and Queen's list is read who
   const entry = { id: keyFingerprint(pc.raw), name: "pc", publicKey: pc.raw.toString("base64url") };
   one.adopt({ computers: [entry], online: [] }, mac.privateKey);
   assert.notEqual(await bound, port);
+
+  // One the system keeps back, as Windows does with ranges of them, is as good as taken.
+  if (unix && process.getuid() !== 0) {
+    const freed = Promise.withResolvers();
+    const listener = new LinkListener({
+      key: () => Promise.resolve(mac.privateKey),
+      port: 1,
+      anyPort: true,
+      full: () => false,
+      visit: () => assert.fail("nobody connects"),
+      moved: () => freed.resolve(listener.port)
+    });
+    t.after(() => listener.close());
+    await listener.setAddresses([]);
+    assert.ok((await freed.promise) > 1);
+  }
 
   const read = async (...chunks) => {
     const all = [];
