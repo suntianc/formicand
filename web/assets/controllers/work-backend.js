@@ -5,7 +5,7 @@ import { ui } from "../ui/language.js";
 /** As long as the desktop host waits for a backend to take this window in. */
 const ANSWER_MS = 10_000;
 
-/** Who answers at a base URL this window may use: its own backend, or another computer's through Queen. */
+/** Who answers at a base URL this window may use: its own backend, or another computer's by way of the desktop host. */
 async function whoAnswers(baseUrl, headers) {
   let response;
   let value;

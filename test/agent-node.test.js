@@ -198,12 +198,8 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
     "/node\\..\\tasks",
     "//evil.example/node/projects",
     "http://evil.example/node/projects",
-    // The owner's window gets what a page uses: not the desktop host's routes, Queen's, nor sessions.
-    "/window/api/host/computer/connect",
-    "/window/api/x/../host/attachment-reference",
-    "/window/api/node/projects",
-    "/window/api/session",
-    "/window/api/session/1"
+    // What a window asks comes from another of the owner's computers, never by way of Queen.
+    "/window/api/tasks"
   ])
     assert.equal((await ask(path)).status, 404, path);
   assert.equal((await ask("/node/projects", "DELETE")).status, 405);
@@ -212,7 +208,6 @@ test("the desktop passes Queen's requests to the node routes and nowhere else", 
   assert.deepEqual((await ask("/node/jobs", "POST", '{"title":"一件活"}')).body, { title: "一件活" });
   assert.deepEqual(asked.at(-1), ["POST", "/api/node/jobs", "t"]);
   assert.match((await ask("/node/slow")).body.error, /没有及时回应/);
-  assert.equal((await ask("/window/api/tasks")).status, 200);
   ready = false;
   assert.equal((await ask("/node/projects")).status, 503);
 });

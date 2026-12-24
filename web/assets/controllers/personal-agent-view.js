@@ -347,8 +347,6 @@ export function createPersonalAgentView({
   onClose = () => {},
   onVersion = () => {},
   onDevices = () => {},
-  /** The owner's paired devices, which of them is this one, and whether Queen can be reached. */
-  onComputers = () => {},
   /** What this window knows of a paired computer, by device id. */
   computerOf = () => undefined,
   /** Go to the session a job is in, on whichever computer that is. */
@@ -400,8 +398,6 @@ export function createPersonalAgentView({
   let offline = null;
   /** The Agent's `/status` from the last time it answered. */
   let agentStatus = null;
-  /** The paired devices as she last told them; null until she has. */
-  let devices = null;
   /** "agent" or "client" when that side must be upgraded before anything else is asked. */
   let mismatch = null;
   /** Where the Agent's updates stand. */
@@ -471,22 +467,6 @@ export function createPersonalAgentView({
     else if (event.target.closest("[data-pa-open]")) open();
   });
 
-  /**
-   * Computers can be worked in through a Queen that offers it; with an older
-   * one, or none, there is only this computer. Until she has said, whoever
-   * listens keeps what was known, unless that came from another Queen.
-   */
-  function reportComputers({ changed = false } = {}) {
-    const none = !paired() || (agentStatus && !agentOffers(agentStatus, "computers"));
-    const known = none ? [] : (devices ?? (changed ? [] : null));
-    if (known)
-      onComputers({
-        fingerprint: status?.device?.fingerprint ?? null,
-        devices: known,
-        reachable: !offline && !mismatch
-      });
-  }
-
   let refreshRevision = 0;
   let pairing = 0;
   async function refreshStatus() {
@@ -494,7 +474,6 @@ export function createPersonalAgentView({
     const revision = ++refreshRevision;
     const next = await client.status();
     if (revision !== refreshRevision) return;
-    const first = status === null;
     const switched = status?.agent?.fingerprint !== next.agent?.fingerprint;
     if (switched) {
       pairing++;
@@ -509,7 +488,6 @@ export function createPersonalAgentView({
       list.replaceChildren();
     }
     status = next;
-    if (first || switched) reportComputers({ changed: !first });
     client.bindAgent?.(status.agent?.fingerprint);
     extras?.select(status.agent);
     if (!paired() && opened) close();
@@ -891,9 +869,7 @@ export function createPersonalAgentView({
       if (upgrading && update.state === "failed") settleUpgrade();
       paintVersion();
     } else if (value.type === "devices") {
-      devices = value.devices;
-      onDevices(devices);
-      reportComputers();
+      onDevices(value.devices);
     } else if (value.type === "proposal") {
       proposals.set(value.proposal.id, value.proposal);
       paintProposals();
@@ -985,7 +961,6 @@ export function createPersonalAgentView({
       for (const value of replay) event(value);
       offline = null;
       retryMs = FIRST_RETRY_MS;
-      reportComputers();
       settleUpgrade();
       paintVersion();
       paintProposals();
@@ -1001,7 +976,6 @@ export function createPersonalAgentView({
       if (following !== controller) return;
       following = undefined;
       offline = error.message;
-      reportComputers();
       if (upgrading) {
         upgrading.lost = true;
         if (Date.now() - upgrading.since > UPGRADE_WAIT_MS) {
@@ -1034,7 +1008,6 @@ export function createPersonalAgentView({
     update = current;
     brain = null;
     offline = null;
-    reportComputers();
     retryMs = FIRST_RETRY_MS;
     turns.clear();
     settledMarkup.clear();
@@ -1065,7 +1038,6 @@ export function createPersonalAgentView({
     brain = null;
     offline = null;
     agentStatus = null;
-    devices = null;
     extras?.setAgent(null);
     mismatch = null;
     update = null;

@@ -141,7 +141,7 @@ A code expires after five minutes and works once. The connection is end-to-end e
 
 With several computers connected to the same Queen, name a project in her conversation and say what you want done. She hands it to Maestro on that computer and tells you when it is done, stops or has a question. By default it stops once the changes are ready to merge; say so when you want it merged right away. The panel on the right lists the work she sent out and the files she made. Set how many jobs each computer takes at once in **Settings → Queen → Devices**.
 
-To work in another computer yourself, select its tab above the project list, or, with the sidebar collapsed, select **Computers** and pick a session. Projects, sessions and settings such as models are then that computer's. Either way, the other computer must be online with Formicand open, and Queen must be running.
+To work in another computer yourself, select its tab above the project list, or, with the sidebar collapsed, select **Computers** and pick a session. Projects, sessions and settings such as models are then that computer's. The two computers connect directly, so this also works while Queen is offline; sending work needs her running. Either way, the other computer must be online with Formicand open. Each computer listens on port `47822` for the others; allow it if a firewall asks, or set `FORMICAND_COMPUTER_PORT` to change it.
 
 ### Install Queen with a command
 

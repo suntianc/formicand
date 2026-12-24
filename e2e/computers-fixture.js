@@ -13,10 +13,10 @@ export const STUDIO = "dddd-0000-0000-0004";
 /**
  * A page whose computer is paired with a Queen that knows more of them.
  *
- * Queen and the link are played by a local server: her event stream names the
- * devices, and `/computers/<id>/api/…` goes to that computer's real backend,
- * streamed both ways as the desktop's forwarding does. The page is the
- * product's own.
+ * Queen, the desktop host and its links are played by a local server: her
+ * event stream names the devices, the host says which computers it reaches,
+ * and `/computers/<id>/api/…` goes to that computer's real backend, streamed
+ * both ways as the host does. The page is the product's own.
  */
 export async function pairComputers(
   page,
@@ -24,8 +24,6 @@ export async function pairComputers(
     name = "MacBook Pro",
     others,
     features = AGENT_FEATURES,
-    /** This computer's backend, for what is asked of it by way of Queen. */
-    here,
     /** What she holds: the conversation so far, the jobs she sent and the files she made. */
     history = [],
     jobs = [],
@@ -38,15 +36,27 @@ export async function pairComputers(
   const streams = new Set();
   let reachable = true;
   const devices = () => [
-    { id: HERE, name, online: true, controllable: true, pairedAt: "2026-12-20T08:00:00.000Z" },
-    ...[...computers.values()].map(({ id, name: label, online, controllable = online }) => ({
+    { id: HERE, name, online: true, pairedAt: "2026-12-20T08:00:00.000Z" },
+    ...[...computers.values()].map(({ id, name: label, online }) => ({
+      id,
+      name: label,
+      online,
+      pairedAt: "2026-12-20T09:00:00.000Z"
+    }))
+  ];
+  /** What the desktop host says of them; one that is online but not `controllable` is too old. */
+  const reached = () => ({
+    known: true,
+    id: HERE,
+    name,
+    others: [...computers.values()].map(({ id, name: label, online, controllable = online, problem }) => ({
       id,
       name: label,
       online,
       controllable,
-      pairedAt: "2026-12-20T09:00:00.000Z"
+      ...(online && !controllable ? { problem: problem ?? "outdated" } : {})
     }))
-  ];
+  });
   const say = (stream, event) => stream.write(`${JSON.stringify(event)}\n`);
   const json = (outgoing, value, status = 200) => {
     outgoing.writeHead(status, { "content-type": "application/json" });
@@ -56,7 +66,9 @@ export async function pairComputers(
   async function answer(incoming, outgoing) {
     const url = new URL(incoming.url, "http://127.0.0.1");
     const path = url.pathname.slice("/personal-agent".length);
-    if (!reachable) return json(outgoing, { error: "连不上 Queen" }, 502);
+    const [, id, api] = /^\/computers\/([^/]+)(\/api\/.+)$/.exec(path) ?? [];
+    // What is asked of another computer does not pass through her.
+    if (!reachable && !id) return json(outgoing, { error: "连不上 Queen" }, 502);
     if (path === "/status")
       return json(outgoing, { api: AGENT_API, version: "0.1.0", features: [...features] });
     if (path === "/brain/events") {
@@ -82,9 +94,8 @@ export async function pairComputers(
     if (path === "/proposals") return json(outgoing, { proposals: [] });
     const measured = /^\/devices\/([^/]+)\/resources$/.exec(path);
     if (measured) return json(outgoing, { system: computers.get(measured[1])?.system ?? "macos" });
-    const [, id, api] = /^\/computers\/([^/]+)(\/api\/.+)$/.exec(path) ?? [];
     if (!id) return json(outgoing, { error: "没有这个地址" }, 404);
-    const computer = id === HERE && here ? { online: true, dashboard: here } : computers.get(id);
+    const computer = computers.get(id);
     if (!computer?.online) return json(outgoing, { error: "这台电脑不在线", code: "computer_offline" }, 502);
     if (computer.trouble === "silent") return;
     if (computer.trouble === "lost")
@@ -132,6 +143,7 @@ export async function pairComputers(
     const url = new URL(route.request().url());
     return route.continue({ url: `http://127.0.0.1:${port}${url.pathname}${url.search}` });
   });
+  await page.exposeFunction("fixtureComputers", reached);
   await page.addInitScript((fingerprint) => {
     window.notices = [];
     window.formicandDesktop = {
@@ -149,16 +161,23 @@ export async function pairComputers(
           agent: { fingerprint: "queen", host: "100.64.0.9", connected: true },
           device: { fingerprint }
         }),
-        onPairing: () => () => {}
+        onPairing: () => () => {},
+        onComputers: (handler) => {
+          window.computersMoved = () => window.fixtureComputers().then(handler);
+          void window.computersMoved();
+          return () => {};
+        }
       }
     };
   }, HERE);
   const announce = () => {
     for (const stream of streams) say(stream, { type: "devices", devices: devices() });
+    // A page being left hears nothing, and the next one asks for itself.
+    page.evaluate(() => window.computersMoved?.()).catch(() => {});
   };
   return {
     /**
-     * Change what Queen knows of a computer, and tell the page. `trouble` is how
+     * Change how a computer stands, and tell the page. `trouble` is how
      * asking it goes wrong: `silent` never answers, `lost` breaks off on the way.
      */
     set(id, patch) {
@@ -173,7 +192,7 @@ export async function pairComputers(
       computers.delete(id);
       announce();
     },
-    /** Queen herself goes away, or comes back. */
+    /** Queen herself goes away, or comes back; the computers stay linked. */
     reach(value) {
       reachable = value;
       if (!value) for (const stream of streams) stream.destroy();

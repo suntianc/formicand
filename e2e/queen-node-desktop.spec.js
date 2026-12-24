@@ -37,6 +37,8 @@ async function startQueen() {
     PI_CODING_AGENT_DIR: join(root, "pi"),
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1",
+    // Two apps on one machine, beside the owner's own: any free port each.
+    FORMICAND_COMPUTER_PORT: "0",
     PI_OFFLINE: "1"
   };
   const queen = spawn(process.execPath, [resolve("dist/agent/cli.js"), "serve"], {
@@ -50,10 +52,14 @@ async function startQueen() {
   });
   const exited = new Promise((done) => queen.once("exit", done));
   const profiles = new Set();
-  const stop = async () => {
-    for (const profile of profiles) await stopNativeBackend(profile);
+  /** She goes away; the apps stay. */
+  const leave = async () => {
     queen.kill("SIGTERM");
     await exited;
+  };
+  const stop = async () => {
+    for (const profile of profiles) await stopNativeBackend(profile);
+    await leave();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   try {
@@ -79,6 +85,7 @@ async function startQueen() {
         timeout: 60000
       });
     },
+    leave,
     stop
   };
 }
@@ -130,7 +137,7 @@ test("desktop app is a node of the Queen it joined, and comes back when it opens
   }
 });
 
-test("one desktop app works in another through the Queen both joined", async () => {
+test("one desktop app works in another that joined the same Queen, also once she is gone", async () => {
   test.skip(process.platform === "win32", "the control socket fixture uses Unix sockets");
   test.setTimeout(120000);
   const queen = await startQueen();
@@ -160,6 +167,18 @@ test("one desktop app works in another through the Queen both joined", async () 
     // Its live events come back the same way.
     await addProject(there, "那边加的项目", join(queen.root, "from-there"));
     await expect(here.locator(".project-name", { hasText: "那边加的项目" })).toBeVisible({
+      timeout: 15000
+    });
+
+    // The two are linked to each other: without her the work goes on.
+    await queen.leave();
+    await expect
+      .poll(() =>
+        here.evaluate(async () => (await window.formicandDesktop.personalAgent.status()).agent.connected)
+      )
+      .toBe(false);
+    await addProject(here, "Queen 不在时加的项目", join(queen.root, "without-her"));
+    await expect(there.locator(".project-name", { hasText: "Queen 不在时加的项目" })).toBeVisible({
       timeout: 15000
     });
 

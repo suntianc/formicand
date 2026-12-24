@@ -252,8 +252,14 @@ export function createRailDock({
     const lists = computers.lists(computer.id);
     const head = `<div class="sidebar-section-label"><span class="sidebar-section-title">${esc(computer.name)}</span>${computer.online ? "" : `<span class="rail-computer-state">${esc(ui("离线"))}</span>`}</div>`;
     if (!lists) {
-      const outdated = computer.online && !computer.controllable;
-      return `${head}<div class="sidebar-empty-state">${esc(!computer.online ? ui("上线后才能看到它的会话") : outdated ? ui("它的 Formicand 要先升级") : ui("正在读取…"))}</div>`;
+      const why = !computer.online
+        ? ui("上线后才能看到它的会话")
+        : computer.controllable
+          ? ui("正在读取…")
+          : computer.problem === "outdated"
+            ? ui("它的 Formicand 要先升级")
+            : ui("连不上它，请检查那边的防火墙");
+      return `${head}<div class="sidebar-empty-state">${esc(why)}</div>`;
     }
     const byRecent = (a, b) =>
       Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||

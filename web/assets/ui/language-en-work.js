@@ -823,11 +823,14 @@ export default {
   更多电脑: "More computers",
   "在{name}上继续…": "Continue on {name}…",
   " 不在线": " is offline",
+  " 在线，但这台电脑连不上它，请检查那边的防火墙":
+    " is online, but this computer can’t reach it. Check its firewall.",
   " 上的 Formicand 版本太旧，升级后才能在这里操作":
     " runs an older Formicand. Upgrade it to work on it from here.",
   " 已不在 Queen 的设备里，已回到这台电脑": " is no longer one of Queen’s devices. Back on this computer.",
   上线后才能看到它的会话: "Its conversations show once it’s online",
   "它的 Formicand 要先升级": "Upgrade its Formicand first",
+  "连不上它，请检查那边的防火墙": "Can’t reach it. Check its firewall.",
   " 已重新连接": " reconnected",
   " 连接中断，正在重连…": " disconnected. Reconnecting…",
   "联系不上这台电脑，请稍后重试。": "Can’t reach this computer. Try again in a moment.",

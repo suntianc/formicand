@@ -15,6 +15,8 @@ import { createLiquidDock, DOCK_STEP, giveWay } from "../web/assets/ui/liquid-do
 const HERE = "aaaa-0000-0000-0001";
 const OFFICE = "bbbb-0000-0000-0002";
 const device = (id, name, extra) => ({ id, name, online: true, controllable: true, ...extra });
+/** What the desktop host says of this computer and the others. */
+const from = (...others) => ({ known: true, id: HERE, name: "MacBook Pro", others });
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -61,11 +63,7 @@ test("the list is this computer first, then the others Queen knows, and one comp
     computers.list().map(({ id, local, shown }) => [id, local, shown]),
     [[LOCAL, true, true]]
   );
-  computers.adopt({
-    fingerprint: HERE,
-    reachable: true,
-    devices: [device(OFFICE, "公司电脑"), device(HERE, "MacBook Pro")]
-  });
+  computers.adopt(from(device(OFFICE, "公司电脑")));
   assert.equal(computers.many(), true);
   assert.deepEqual(
     computers.list().map(({ id, name, online }) => [id, name, online]),
@@ -76,13 +74,10 @@ test("the list is this computer first, then the others Queen knows, and one comp
   );
 });
 
-test("an unreachable Queen leaves the others away, and they are remembered for the next start", (t) => {
+test("the others are remembered for the next start, until the desktop has read who they are", (t) => {
   const { computers, storage } = setup();
   t.after(() => computers.dispose());
-  const devices = [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑")];
-  computers.adopt({ fingerprint: HERE, reachable: true, devices });
-  computers.adopt({ fingerprint: HERE, reachable: false, devices });
-  assert.equal(computers.list()[1].online, false);
+  computers.adopt(from(device(OFFICE, "公司电脑")));
 
   const next = setup({ storage });
   t.after(() => next.computers.dispose());
@@ -93,7 +88,9 @@ test("an unreachable Queen leaves the others away, and they are remembered for t
       ["公司电脑", false]
     ]
   );
-  next.computers.adopt({ fingerprint: null, reachable: true, devices: [] });
+  next.computers.adopt({ known: false, id: null, name: "MacBook Pro", others: [] });
+  assert.equal(next.computers.many(), true, "nothing is known yet");
+  next.computers.adopt(from());
   const last = setup({ storage });
   t.after(() => last.computers.dispose());
   assert.equal(last.computers.many(), false, "no longer paired, no longer remembered");
@@ -107,21 +104,21 @@ test("only a computer that can be worked in is entered", async (t) => {
   let free = false;
   const { computers, entered, toasts } = setup({ canLeave: () => free });
   t.after(() => computers.dispose());
-  const say = (extra) =>
-    computers.adopt({
-      fingerprint: HERE,
-      reachable: true,
-      devices: [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑", extra)]
-    });
-  say({ online: false });
-  assert.equal(await computers.show(OFFICE), false);
-  say({ controllable: false });
-  assert.equal(await computers.show(OFFICE), false);
+  const say = (extra) => computers.adopt(from(device(OFFICE, "公司电脑", extra)));
+  for (const [extra, told] of [
+    [{ online: false, controllable: false }, /不在线/],
+    [{ controllable: false, problem: "outdated" }, /版本太旧/],
+    [{ controllable: false, problem: "unreachable" }, /防火墙/]
+  ]) {
+    say(extra);
+    assert.equal(await computers.show(OFFICE), false);
+    assert.match(toasts.at(-1), told);
+  }
   say();
   assert.equal(await computers.show(OFFICE), false, "something is still being sent");
   assert.equal(await computers.show("cccc-0000-0000-0003"), false);
   assert.equal(entered.length, 0);
-  assert.equal(toasts.length, 2);
+  assert.equal(toasts.length, 3);
   free = true;
   assert.equal(await computers.show(OFFICE, { taskId: "task-1" }), true);
   assert.equal(entered[0].baseUrl, computerBaseUrl(OFFICE));
@@ -135,11 +132,7 @@ test("a later choice wins over a move still under way", async (t) => {
   const gates = [];
   const { computers } = setup({ enter: () => new Promise((done) => gates.push(done)) });
   t.after(() => computers.dispose());
-  computers.adopt({
-    fingerprint: HERE,
-    reachable: true,
-    devices: [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑")]
-  });
+  computers.adopt(from(device(OFFICE, "公司电脑")));
   const there = computers.show(OFFICE);
   const back = computers.show(LOCAL);
   gates[1](true);
@@ -157,11 +150,7 @@ test("asking again for a computer on its way waits for it, and one never reached
     current: () => (reached ? { backendId: "backend_office", projects: [], tasks: [] } : undefined)
   });
   t.after(() => computers.dispose());
-  computers.adopt({
-    fingerprint: HERE,
-    reachable: true,
-    devices: [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑")]
-  });
+  computers.adopt(from(device(OFFICE, "公司电脑")));
   const first = computers.show(OFFICE);
   const second = computers.show(OFFICE, { taskId: "task-1" });
   gates[0](false);
@@ -179,15 +168,10 @@ test("asking again for a computer on its way waits for it, and one never reached
 test("the computer worked in is left once Queen no longer has it, and entered again when it returns", async (t) => {
   const { computers, entered, toasts } = setup();
   t.after(() => computers.dispose());
-  const say = (...devices) =>
-    computers.adopt({
-      fingerprint: HERE,
-      reachable: true,
-      devices: [device(HERE, "MacBook Pro"), ...devices]
-    });
+  const say = (...others) => computers.adopt(from(...others));
   say(device(OFFICE, "公司电脑"));
   await computers.show(OFFICE);
-  say(device(OFFICE, "公司电脑", { online: false }));
+  say(device(OFFICE, "公司电脑", { online: false, controllable: false }));
   say(device(OFFICE, "公司电脑"));
   assert.deepEqual(
     entered.map(({ again }) => Boolean(again)),
@@ -200,15 +184,48 @@ test("the computer worked in is left once Queen no longer has it, and entered ag
   assert.match(toasts.at(-1), /公司电脑/);
 });
 
+test("a computer that is back is entered again only once it can be worked in", async (t) => {
+  const { computers, entered } = setup();
+  t.after(() => computers.dispose());
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  await computers.show(OFFICE);
+  // Queen sees it before the two are linked again.
+  for (const extra of [
+    { online: false, controllable: false },
+    { controllable: false, problem: "unreachable" },
+    { controllable: false }
+  ])
+    computers.adopt(from(device(OFFICE, "公司电脑", extra)));
+  assert.equal(entered.length, 1);
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  assert.deepEqual([entered.length, entered.at(-1).again], [2, true]);
+});
+
+test("which system a computer runs is asked again until Queen can say", async (t) => {
+  const answers = [undefined, "windows"];
+  let times = 0;
+  const { computers, storage } = setup({ readSystem: async () => answers[times++] });
+  t.after(() => computers.dispose());
+  computers.adopt(from(device(OFFICE, "公司电脑")));
+  await delay(1);
+  assert.equal(computers.list()[1].system, undefined);
+  computers.learnSystems();
+  await delay(1);
+  assert.equal(computers.list()[1].system, "windows");
+  computers.learnSystems();
+  await delay(1);
+  assert.equal(times, 2);
+  assert.match(storage.getItem("formicand.computers.v1"), /windows/);
+});
+
 test("a computer out of view is asked again until it answers, and no longer once it is gone", async (t) => {
   const { computers, asked } = setup();
   t.after(() => computers.dispose());
-  const devices = [device(HERE, "MacBook Pro"), device(OFFICE, "公司电脑")];
-  computers.adopt({ fingerprint: HERE, reachable: true, devices });
+  computers.adopt(from(device(OFFICE, "公司电脑")));
   await delay(60);
   assert.ok(asked.length >= 3, `asked ${asked.length} times`);
   assert.ok(asked.every((baseUrl) => baseUrl === computerBaseUrl(OFFICE)));
-  computers.adopt({ fingerprint: HERE, reachable: true, devices: devices.slice(0, 1) });
+  computers.adopt(from());
   const settled = asked.length;
   await delay(60);
   assert.equal(asked.length, settled);

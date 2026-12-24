@@ -40,7 +40,7 @@ export const AGENT_FEATURES = [
   "thinking",
   "search",
   "device-resources",
-  "computers",
+  "directory",
   "jobs",
   "outputs",
   "servers"

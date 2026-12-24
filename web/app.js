@@ -733,6 +733,8 @@ const personalAgentSettings = installPersonalAgentSettings({
   onProfile: (profile) => personalAgentView.setProfile(profile),
   version: () => personalAgentView.version(),
   upgrade: (options) => personalAgentView.upgrade(options),
+  computerOf: computers.ofDevice,
+  askComputer: computers.ask,
   showToast
 });
 const personalAgentPairing = createPersonalAgentPairing({
@@ -754,8 +756,10 @@ personalAgentView = createPersonalAgentView({
   openSettings: (section) => personalAgentSettings.open(section),
   openAppUpdates: () => observation.settingsPages.host.open("about"),
   onVersion: () => personalAgentSettings.refreshVersion(),
-  onDevices: (devices) => personalAgentSettings.setDevices(devices),
-  onComputers: computers.adopt,
+  onDevices: (devices) => {
+    personalAgentSettings.setDevices(devices);
+    computers.learnSystems();
+  },
   computerOf: computers.ofDevice,
   openJobSession: ({ computer, taskId }) => void openOnComputer(computers.ofDevice(computer).id, taskId),
   onOpen: () => {
@@ -1021,8 +1025,10 @@ computers.onChange(() => {
   sessionAttention.render();
   workView.paintTopbarContext();
   personalAgentView.computersChanged();
+  personalAgentSettings.computersChanged?.();
 });
 computers.refresh();
+personalAgentClient.onComputers(computers.adopt);
 window.formicandDesktop?.onPrepareClose(prepareInterfaceClose);
 // A clicked system notification leaves settings for the conversation it named.
 window.formicandDesktop?.onOpenTask?.(async (taskId, computer = LOCAL) => {

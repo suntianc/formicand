@@ -13,8 +13,8 @@ import { rawPublicKey } from "../../dist/src/kit/link/noise.js";
 
 const cli = resolve("dist/agent/cli.js");
 
-export async function waitFor(check, what) {
-  for (let tries = 0; tries < 400; tries += 1) {
+export async function waitFor(check, what, most = 400) {
+  for (let tries = 0; tries < most; tries += 1) {
     const value = await check();
     if (value) return value;
     await delay(25);

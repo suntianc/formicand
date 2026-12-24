@@ -61,7 +61,7 @@ export function createBackendConnection({ management, settingsHost, showToast, o
     return state.error?.message || ui("无法连接");
   };
 
-  /** Another computer is reached through Queen: there is nothing to set up here, only to try again. */
+  /** Another computer is reached by the desktop host: there is nothing to set up here, only to try again. */
   const remote = () => Boolean(remoteComputer());
 
   function renderBanner() {

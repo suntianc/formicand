@@ -91,6 +91,10 @@ export function installPersonalAgentSettings({
   onProfile = () => {},
   version = () => ({}),
   upgrade = () => Promise.resolve(),
+  /** The computer a paired device is, as this window reaches it. */
+  computerOf = () => undefined,
+  /** Asks the Formicand on a paired device. */
+  askComputer,
   showToast
 }) {
   const panel = document.querySelector('[data-settings-panel="personal-agent"]');
@@ -112,10 +116,12 @@ export function installPersonalAgentSettings({
     intervalMs: USAGE_POLL_MS,
     active: false
   });
-  const quotas = createComputerQuotas({ panel, client, showToast });
-  /** The computers whose Formicand can be asked now. */
+  const quotas = createComputerQuotas({ panel, ask: askComputer, showToast });
+  /** The computers she can send jobs to whose Formicand can be asked now. */
   const askable = () =>
-    offers("computers") ? devices.devices.filter((device) => device.online && device.controllable) : [];
+    offers("jobs") ? devices.devices.filter(({ id }) => computerOf(id)?.controllable) : [];
+  /** Those whose numbers are on the page. */
+  let asked = "";
   /** Undefined while reading, null if unavailable. */
   let model;
   let profile = null;
@@ -427,7 +433,20 @@ export function installPersonalAgentSettings({
     // Starting it again asks at once, so a computer that just came online has its figures.
     usagePoll.setActive(false);
     usagePoll.setActive(true);
-    quotas.watch(askable().map(({ id }) => id));
+    const ids = askable().map(({ id }) => id);
+    asked = ids.join();
+    quotas.watch(ids);
+  }
+  /** A computer that can be asked now, or no longer, gains or loses its numbers. */
+  function computersChanged() {
+    if (!devices || panel.hidden || !status?.agent || current().id !== "devices") return;
+    if (
+      asked !==
+      askable()
+        .map(({ id }) => id)
+        .join()
+    )
+      paintDetail();
   }
 
   function paintMenu() {
@@ -930,6 +949,7 @@ export function installPersonalAgentSettings({
       if (!panel.hidden) void render();
     },
     refreshVersion,
-    setDevices
+    setDevices,
+    computersChanged
   };
 }

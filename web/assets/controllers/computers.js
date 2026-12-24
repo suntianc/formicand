@@ -29,7 +29,7 @@ function readKnown(storage) {
 
 /**
  * The owner's computers as this window sees them: its own, and the others
- * paired with the same Queen.
+ * paired with the same Queen, each linked to this one directly.
  *
  * The page works in one of them at a time, through the shared management
  * client. The others that are online are followed quietly, each by its own
@@ -58,7 +58,13 @@ export function createComputers({
 }) {
   let known = readKnown(storage);
   let self = { fingerprint: null, name: known?.name ?? "" };
-  let others = (known?.others ?? []).map((entry) => ({ ...entry, online: false, controllable: false }));
+  let others = (known?.others ?? []).map(({ id, name, system }) => ({
+    id,
+    name,
+    system,
+    online: false,
+    controllable: false
+  }));
   let shown = LOCAL;
   let moving = null;
   /** Each computer's lists as last seen, kept while it is away. */
@@ -81,7 +87,7 @@ export function createComputers({
 
   const listsOf = (id) => (id === shown ? current() : catalogs.get(id));
 
-  function describe({ id, name, online, controllable, system }) {
+  function describe({ id, name, online, controllable, problem, system }) {
     const lists = listsOf(id);
     return {
       id,
@@ -91,6 +97,7 @@ export function createComputers({
       shown: id === shown,
       online,
       controllable,
+      problem,
       attention: attentionOf(lists?.tasks ?? [], isUnread)
     };
   }
@@ -184,11 +191,20 @@ export function createComputers({
     );
     for (const id of watches.keys()) if (!wanted.has(id)) unwatch(id);
     for (const id of wanted) if (!watches.has(id)) watch(id);
+    learnSystems();
+  }
+
+  /** Ask Queen which system each computer runs, once; while she cannot say, it is asked again later. */
+  function learnSystems() {
     for (const { id, online } of others)
       if (online && !systems.has(id)) {
         systems.set(id, undefined);
         readSystem(id).then(
           (system) => {
+            if (!system) {
+              systems.delete(id);
+              return;
+            }
             systems.set(id, system);
             remember();
             changed();
@@ -263,7 +279,12 @@ export function createComputers({
       return false;
     }
     if (!target.controllable) {
-      showToast(ui`${target.name} 上的 Formicand 版本太旧，升级后才能在这里操作`, { tone: "warn" });
+      showToast(
+        target.problem === "outdated"
+          ? ui`${target.name} 上的 Formicand 版本太旧，升级后才能在这里操作`
+          : ui`${target.name} 在线，但这台电脑连不上它，请检查那边的防火墙`,
+        { tone: "warn" }
+      );
       return false;
     }
     if (!canLeave()) return false;
@@ -288,20 +309,26 @@ export function createComputers({
         (entry) => entry.id !== shown && listsOf(entry.id)?.tasks.some((task) => task.taskId === taskId)
       )?.id,
     show,
-    /** What Queen says: this device's fingerprint, every paired device, and whether she can be reached. */
-    adopt({ fingerprint, devices, reachable }) {
+    /** One JSON request to the Formicand on a paired device, whichever computer the page works in. */
+    async ask(device, path, { method = "GET", body } = {}) {
+      const response = await fetch(`${baseUrlOf(device === self.fingerprint ? LOCAL : device)}${path}`, {
+        method,
+        headers: { ...transportHeaders, ...(body ? { "content-type": "application/json" } : {}) },
+        body: body && JSON.stringify(body)
+      });
+      const answer = await response.json();
+      if (!response.ok) throw new Error(answer.error || ui("联系不上这台电脑，请稍后重试。"));
+      return answer;
+    },
+    /** How the desktop host reaches the others; until it has read who they are, those known last time stay. */
+    adopt(computers) {
+      if (!computers.known) return;
       const before = find(shown);
-      const mine = devices.find((device) => device.id === fingerprint);
-      self = { fingerprint, name: mine?.name ?? self.name };
-      others = devices
-        .filter((device) => device.id !== fingerprint)
-        .map((device) => ({
-          id: device.id,
-          name: device.name,
-          system: others.find((entry) => entry.id === device.id)?.system,
-          online: reachable && device.online === true,
-          controllable: reachable && device.controllable === true
-        }));
+      self = { fingerprint: computers.id, name: computers.name };
+      others = computers.others.map((computer) => ({
+        ...computer,
+        system: others.find((entry) => entry.id === computer.id)?.system
+      }));
       for (const id of catalogs.keys())
         if (id !== LOCAL && !others.some((entry) => entry.id === id)) catalogs.delete(id);
       remember();
@@ -314,7 +341,7 @@ export function createComputers({
       sync();
       changed();
       // It was away, and the page never got in or lost it: try once more now that it is back.
-      if (shown !== LOCAL && now.online && !before.online && !moving)
+      if (shown !== LOCAL && now.controllable && !before.controllable && !moving)
         void enter({ computer: now, baseUrl: baseUrlOf(shown), again: true });
     },
     onChange(listener) {
@@ -323,6 +350,7 @@ export function createComputers({
     },
     /** Something the marks are read from changed outside: the page's own lists, or what has been seen. */
     refresh: changed,
+    learnSystems,
     dispose() {
       disposed = true;
       for (const id of [...watches.keys()]) unwatch(id);

@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { createServer as createHttpServer, request } from "node:http";
+import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { Devices } from "../dist/agent/devices.js";
-import { allowedPeer } from "../dist/agent/link-server.js";
-import { linkRequest } from "../dist/src/kit/link/http.js";
+import { linkExchange, linkRequest } from "../dist/src/kit/link/http.js";
 import { acceptLink, dialLink, LinkError, MAX_STREAM_BUFFER, parseHello } from "../dist/src/kit/link/link.js";
+import { allowedPeer } from "../dist/src/kit/link/listener.js";
 import {
   CipherState,
   Initiator,
@@ -469,7 +469,7 @@ test(
 );
 
 test(
-  "a server is worked in from the owner's computers and reaches neither them nor the Agent",
+  "a server hears only which computers may work in it, and reaches neither them nor the Agent",
   { skip: !unix },
   async () => {
     const root = await shortRoot();
@@ -484,13 +484,6 @@ test(
     };
     let service = await startService(env);
     const links = [];
-    const asked = [];
-    // What each computer answers when it is reached through the Agent.
-    const computer = createHttpServer((incoming, response) => {
-      asked.push(incoming.url);
-      response.setHeader("content-type", "application/json");
-      response.end("{}");
-    });
     const dial = async (code, key, hello) => {
       const result = await dialLink({
         host: "127.0.0.1",
@@ -500,8 +493,15 @@ test(
         hello: { node: 1, ...hello }
       });
       links.push(result.link);
-      result.link.on("stream", (stream) => computer.emit("connection", stream));
       return result;
+    };
+    /** The first line of a device's directory: what it hears right away. */
+    const directory = async (link) => {
+      const { status, body } = await linkExchange(link, { path: "/computers" });
+      assert.equal(status, 200);
+      const [line] = await nextEvent(body.setEncoding("utf8"), "data");
+      body.destroy();
+      return JSON.parse(line);
     };
     const pair = async (key, hello) => {
       const code = await pairCode(env);
@@ -526,7 +526,7 @@ test(
       assert.equal(server.welcome.kind, "server");
       const { body: listed } = await control(home, "/devices");
       assert.deepEqual(
-        listed.devices.map(({ name, kind, controllable }) => [name, kind, controllable]),
+        listed.devices.map(({ name, kind, online }) => [name, kind, online]),
         [
           ["Mac", undefined, true],
           ["box", "server", true]
@@ -536,10 +536,40 @@ test(
       assert.match(stdout, /^box（服务器）$/m);
       assert.match(stdout, /^Mac$/m);
 
-      // A computer with a client works in the server.
-      const worked = await linkRequest(laptop.link, { path: `/computers/${boxId}/api/state` });
-      assert.equal(worked.status, 200);
-      assert.deepEqual(asked, ["/window/api/state"]);
+      // A computer with a client is told where the server is; the server only who may come in.
+      for (const [link, port] of [
+        [laptop.link, 40001],
+        [server.link, 40002]
+      ]) {
+        const said = await linkRequest(link, { method: "PUT", path: "/computers/self", body: { port } });
+        assert.equal(said.status, 200);
+      }
+      const publicKey = (key) => key.raw.toString("base64url");
+      assert.deepEqual(await directory(laptop.link), {
+        computers: [
+          {
+            id: boxId,
+            name: "box",
+            publicKey: publicKey(box),
+            kind: "server",
+            host: "127.0.0.1",
+            port: 40002
+          }
+        ],
+        online: [boxId]
+      });
+      assert.deepEqual(await directory(server.link), {
+        computers: [{ id: macId, name: "Mac", publicKey: publicKey(mac) }],
+        online: []
+      });
+      const odd = await linkRequest(server.link, {
+        method: "PUT",
+        path: "/computers/self",
+        body: { port: "22" }
+      });
+      assert.equal(odd.status, 400);
+      // Nobody works in another computer by way of the Agent any more.
+      assert.equal((await linkRequest(laptop.link, { path: `/computers/${boxId}/api/state` })).status, 404);
 
       const refusedOn = async (link) => {
         for (const [method, path, body] of [
@@ -568,7 +598,6 @@ test(
         assert.equal((await linkRequest(link, { path: "/status" })).status, 200);
       };
       await refusedOn(server.link);
-      assert.equal(asked.length, 1);
 
       // It stays a server whatever it says next time, also after the Agent restarts.
       service.child.kill("SIGTERM");

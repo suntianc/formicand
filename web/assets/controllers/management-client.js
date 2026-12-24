@@ -58,7 +58,7 @@ function writeJson(storage, key, value) {
   }
 }
 
-/** Another of the owner's computers, reached through the Queen this one is paired with. */
+/** Another of the owner's computers, which the desktop host links to directly. */
 const COMPUTER_PATH = /^\/personal-agent\/computers\/[0-9a-f]{4}(?:-[0-9a-f]{4}){3}$/;
 export const computerBaseUrl = (id) => `/personal-agent/computers/${id}`;
 

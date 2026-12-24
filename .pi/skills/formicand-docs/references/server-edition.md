@@ -61,5 +61,6 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 - `status` 显示**没有连上 Queen** 时，按它给出的原因处理。先确认 Queen 在运行、两边的 Tailscale 在线，恢复后会自动重连。
 - 提示**后台没有回应**时，运行 `formicand restart`，最多要等一分钟。仍不正常就用 `formicand logs` 看原因。
 - 提示 **Queen 的版本太旧，还不能接入服务器**时，先升级 Queen。
+- 自己电脑上提示这台服务器**在线但连不上**时，检查服务器的防火墙，见[防火墙拦住了连接](other-computers.md#防火墙拦住了连接)。
 - 取消配对时 Queen 不在线，等她上线后会自动移除这台机器。若提示原来的配对已经用不了，在 Queen 那台机器上用 `queen devices` 查指纹，再用 `queen devices remove <指纹>` 移除。
 - 服务器版有隔离浏览器，不能操作桌面窗口，也不能使用用户自己电脑上已登录的浏览器。
