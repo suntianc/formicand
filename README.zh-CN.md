@@ -38,32 +38,12 @@
 
 <p align="center"><sub>截图中的项目和测量数据均为示例。</sub></p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/readme/icon-delivery.svg" width="28" alt=""><br>
-      <a href="docs/guide.md#从试改到交付"><strong>从试改到交付</strong></a><br>
-      同一条会话里试改、看差异、做审查，满意再合入。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/readme/icon-files.svg" width="28" alt=""><br>
-      <a href="docs/guide.md#文件预览"><strong>边看文件边聊</strong></a><br>
-      报告、文档和代码在右侧打开，左边接着追问。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/readme/icon-computers.svg" width="28" alt=""><br>
-      <a href="docs/guide.md#派活和切换电脑"><strong>跨电脑派活</strong></a><br>
-      让 Queen 把任务交给另一台电脑，也可以自己切过去。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/readme/icon-browser.svg" width="28" alt=""><br>
-      <a href="docs/guide.md#浏览器侧栏"><strong>在浏览器里提问</strong></a><br>
-      选几个网页一起问，点引用编号就能核对原文。
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/guide.md#从试改到交付"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-delivery-zh-dark.webp"><img src="docs/assets/readme/card-delivery-zh-light.webp" width="408" alt="从试改到交付。同一条会话里试改、看差异、做审查，满意再合入。"></picture></a>
+  <a href="docs/guide.md#文件预览"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-files-zh-dark.webp"><img src="docs/assets/readme/card-files-zh-light.webp" width="408" alt="边看文件边聊。报告、文档和代码在右侧打开，左边接着追问。"></picture></a>
+  <a href="docs/guide.md#派活和切换电脑"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-computers-zh-dark.webp"><img src="docs/assets/readme/card-computers-zh-light.webp" width="408" alt="跨电脑派活。让 Queen 把任务交给另一台电脑，也可以自己切过去。"></picture></a>
+  <a href="docs/guide.md#浏览器侧栏"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-browser-zh-dark.webp"><img src="docs/assets/readme/card-browser-zh-light.webp" width="408" alt="在浏览器里提问。选几个网页一起问，点引用编号就能核对原文。"></picture></a>
+</p>
 
 ## 上手
 

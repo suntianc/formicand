@@ -4,7 +4,7 @@ import { chromium } from "@playwright/test";
 import { readUiIcons } from "../../scripts/ui-icons.mjs";
 
 // Everything in the READMEs around the banner: the download button, role
-// portraits and feature icons. Raw app captures passed as arguments, named
+// portraits and feature cards. Raw app captures passed as arguments, named
 // like workspace-zh-light.png, also become the framed screenshots.
 const assets = new URL("../assets/", import.meta.url);
 const brand = new URL("../../web/assets/brand/", import.meta.url);
@@ -17,12 +17,30 @@ function glyph(name, attributes) {
     .replace(/<\/symbol>$/, "</svg>");
 }
 
-const features = { delivery: "git-branch", files: "file-text", computers: "crown", browser: "browser-tabs" };
-for (const [name, icon] of Object.entries(features))
-  await writeFile(
-    new URL(`readme/icon-${name}.svg`, assets),
-    glyph(icon, 'width="28" height="28" color="#fa570e"') + "\n"
-  );
+// The alt text in each README repeats these words; change both together. Chinese
+// lines break at the comma so that no single character is left on its own.
+const features = {
+  delivery: {
+    icon: "git-branch",
+    zh: ["从试改到交付", "同一条会话里试改、看差异、做审查，<br>满意再合入。"],
+    en: ["From a draft to delivery", "Try a change, inspect the diff and get a review in one conversation."]
+  },
+  files: {
+    icon: "file-text",
+    zh: ["边看文件边聊", "报告、文档和代码在右侧打开，<br>左边接着追问。"],
+    en: ["Read files as you chat", "Open reports and code on the right. Keep asking on the left."]
+  },
+  computers: {
+    icon: "crown",
+    zh: ["跨电脑派活", "让 Queen 把任务交给另一台电脑，<br>也可以自己切过去。"],
+    en: ["Work across computers", "Ask Queen to send a task to another computer, or switch to it."]
+  },
+  browser: {
+    icon: "browser-tabs",
+    zh: ["在浏览器里提问", "选几个网页一起问，<br>点引用编号就能核对原文。"],
+    en: ["Ask about web pages", "Ask about several pages, then follow citations to the source."]
+  }
+};
 
 const roles = {
   maestro: "overview.webp",
@@ -79,6 +97,27 @@ try {
           .map((os) => glyph(`os-${os}`, 'class="os"'))
           .join("")}</div>`
       );
+
+  // Text, border and spacing are all drawn into the card, so it looks the same in
+  // every Markdown reader. The clear edge keeps neighbouring cards apart.
+  for (const [name, { icon, ...copy }] of Object.entries(features))
+    for (const [language, [title, detail]] of Object.entries(copy))
+      for (const [scheme, ink, muted, paper, line, tile] of [
+        ["light", "#1a1b1d", "#5d6066", "#fafafa", "#1a1b1d1a", "#fa570e17"],
+        ["dark", "#fafafa", "#a5a8ae", "#1a1b1e", "#ffffff1f", "#fa570e2b"]
+      ])
+        await capture(
+          `readme/card-${name}-${language}-${scheme}.webp`,
+          `<style>
+            .edge{width:408px;padding:6px}
+            .card{display:flex;align-items:center;gap:16px;height:108px;padding:20px;border:1px solid ${line};border-radius:18px;background:${paper};color:${ink};font:15px/22px -apple-system,"PingFang SC",sans-serif}
+            .tile{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:13px;background:${tile}}
+            svg{width:24px;height:24px}
+            b{display:block;margin-bottom:3px;font-size:17px;font-weight:600}
+            span{color:${muted};text-wrap:pretty}
+          </style>
+          <div class="edge"><div class="card"><div class="tile">${glyph(icon, 'color="#fa570e"')}</div><div><b>${title}</b><span>${detail}</span></div></div></div>`
+        );
 
   for (const [role, file] of Object.entries(roles)) {
     const src = new URL(file, brand).href;
