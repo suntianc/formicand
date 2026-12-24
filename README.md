@@ -92,7 +92,7 @@ Open **Requirement progress** on the right to follow **Recorded → Develop → 
 - **Review.** Maestro can check routine changes. A read-only Reviewer examines the full change if you request independent review or it touches paths your project lists for review in `AGENTS.md`. After revisions, the latest review applies.
 - **Merge and delivery.** Formicand checks the change against the target branch before merging and records delivery afterward. To trace a file, ask Maestro “Which requirement last changed `search.ts`?”
 
-Switch to **Observe** to see active tasks and questions waiting for you across projects. Open a requirement to see previous development and merge records.
+Switch to **Observe** to see active tasks and questions waiting for you across projects. When several computers are paired with the same Queen, those online are shown together. Open a requirement to see previous development and merge records.
 
 ## File preview
 

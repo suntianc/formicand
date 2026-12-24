@@ -4,7 +4,8 @@ import { ui } from "../ui/language.js";
 import { createMenu } from "../ui/menu.js";
 import { createMotionGroup, reducedMotion } from "../ui/motion.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
-import { computerDot, computerIcon, computerLabel } from "./rail-dock.js";
+import { computerIcon } from "../ui/computer-usage.js";
+import { computerDot, computerLabel } from "./rail-dock.js";
 
 /** The most tabs the sidebar's row holds; further computers wait behind 更多. */
 const TABS = 4;

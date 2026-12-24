@@ -1,5 +1,5 @@
 import { icon } from "../ui/icons.js";
-import { systemMark } from "../ui/computer-usage.js";
+import { computerIcon } from "../ui/computer-usage.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { ui } from "../ui/language.js";
 import { createLiquidDock, DOCK_RADIUS, DOCK_STEP, giveWay } from "../ui/liquid-dock.js";
@@ -18,8 +18,6 @@ const LIST_GAP = 10;
 const LIST_HEAD = 18;
 const PROJECT_PAGE = 5;
 const SVG = "http://www.w3.org/2000/svg";
-
-export const computerIcon = (computer) => systemMark(computer.system) || icon("laptop");
 
 /** What a computer's button says: its name, and what is the matter with it or waits there. */
 export function computerLabel(computer) {

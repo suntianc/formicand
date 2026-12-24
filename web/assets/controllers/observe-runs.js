@@ -71,14 +71,14 @@ export function createObserveRuns({
   let filter = { nodeOrigin: "", projectId: "" };
   let disposed = false;
   let timer;
-  let hydrating = false;
-  let dirty = false;
+  /** The computers being read. */
+  const hydrating = new Set();
   let motion = false;
   // Each Main's Subagent rows fold into its own lane. The person's choice per
   // session wins; otherwise they show while any of them is still at work.
   const subsChoice = new Map();
   const subsLive = (lane) => lane.subs.some((agent) => agent.state === "running" || agent.state === "queued");
-  const subsShown = (lane) => subsChoice.get(lane.task.taskId) ?? subsLive(lane);
+  const subsShown = (lane) => subsChoice.get(`${lane.origin}|${lane.task.taskId}`) ?? subsLive(lane);
 
   const runsMarkup = createObserveRunMarkup(subsShown);
 
@@ -289,6 +289,7 @@ export function createObserveRuns({
         const capacityEntry = runningByTask.get(task.taskId);
         const kind = session?.kind ?? "regular";
         return {
+          origin: node.origin,
           task,
           session,
           project,
@@ -341,35 +342,17 @@ export function createObserveRuns({
     return { at, cards, offline, windowStart: at - minutes * SLICE_MS };
   }
 
-  function pendingReads(plan) {
-    if (!visible()) return [];
+  function pendingReads({ node, lanes }) {
     const reads = [];
-    for (const card of plan.cards) {
-      const projects =
-        data.scoped({
-          nodeOrigin: card.node.origin,
-          projectId: filter.projectId
-        }).projects ?? [];
-      for (const project of projects) {
-        const pending = sessionsFor(card.node.origin, project.projectId);
-        if (pending) reads.push(pending);
-        const lanes = card.lanes.filter((lane) => lane.project?.projectId === project.projectId);
-        if (lanes.some((lane) => lane.requirementId)) {
-          const facts = developmentDataFor(card.node.origin, project.projectId);
-          if (facts) reads.push(facts);
-        }
-      }
-      if (card.node.role === "external") {
-        const pending = capacityFor(card.node.origin);
-        if (pending) reads.push(pending);
-      }
-      for (const lane of card.lanes) {
-        if (!lane.degraded) continue;
-        const pending = detailFor(card.node.origin, lane.task.taskId);
-        if (pending) reads.push(pending);
-      }
+    const { projects = [] } = data.scoped({ nodeOrigin: node.origin, projectId: filter.projectId });
+    for (const { projectId } of projects) {
+      reads.push(sessionsFor(node.origin, projectId));
+      if (lanes.some((lane) => lane.project?.projectId === projectId && lane.requirementId))
+        reads.push(developmentDataFor(node.origin, projectId));
     }
-    return reads;
+    if (node.role === "external") reads.push(capacityFor(node.origin));
+    for (const lane of lanes) if (lane.degraded) reads.push(detailFor(node.origin, lane.task.taskId));
+    return reads.filter(Boolean);
   }
 
   /* ------------------------------------------------------------------ paint */
@@ -396,36 +379,30 @@ export function createObserveRuns({
     reconcileMarkup(root, runsMarkup(plan, minutes, empty));
   }
 
-  async function hydrate() {
-    if (disposed) return;
-    if (hydrating) {
-      dirty = true;
-      return;
-    }
-    hydrating = true;
+  /** Each computer is read by itself, so a slow one holds back none of the others. */
+  async function hydrate(origin) {
+    if (hydrating.has(origin)) return;
+    hydrating.add(origin);
     let updated = false;
     try {
       for (let round = 0; round < 5; round += 1) {
-        const reads = pendingReads(collect());
+        const card = !disposed && visible() && collect().cards.find(({ node }) => node.origin === origin);
+        const reads = card ? pendingReads(card) : [];
         if (!reads.length) break;
         await Promise.all(reads);
         updated = true;
       }
     } finally {
-      hydrating = false;
+      hydrating.delete(origin);
     }
     if (updated && !disposed && visible()) paint(collect());
-    if (dirty) {
-      dirty = false;
-      void hydrate();
-    }
   }
 
   function render() {
     if (disposed || !visible()) return;
     const plan = collect();
     paint(plan);
-    void hydrate();
+    for (const { node } of plan.cards) void hydrate(node.origin);
   }
 
   function visible() {
@@ -472,9 +449,12 @@ export function createObserveRuns({
   header?.addEventListener("click", onHeaderClick);
 
   /** The Subagent rows rendered right under one Main's lane. */
-  const sublanesOf = (taskId) => {
-    const lane = [...root.querySelectorAll("[data-runs-lane]")].find(
-      (node) => node.dataset.runsLane === taskId
+  const sublanesOf = (origin, taskId) => {
+    const node = [...root.querySelectorAll("[data-runs-node]")].find(
+      ({ dataset }) => dataset.runsNode === origin
+    );
+    const lane = [...(node?.querySelectorAll("[data-runs-lane]") ?? [])].find(
+      ({ dataset }) => dataset.runsLane === taskId
     );
     const rows = [];
     for (
@@ -507,14 +487,15 @@ export function createObserveRuns({
     const button = event.target.closest("[data-runs-subs]");
     if (!button) return;
     const taskId = button.dataset.runsSubs;
+    const origin = button.closest("[data-runs-node]").dataset.runsNode;
     const open = button.getAttribute("aria-expanded") !== "true";
-    subsChoice.set(taskId, open);
+    subsChoice.set(`${origin}|${taskId}`, open);
     if (!motion && !open) {
       button.setAttribute("aria-expanded", "false");
-      await fold(sublanesOf(taskId), false);
+      await fold(sublanesOf(origin, taskId), false);
     }
     render();
-    if (!motion && open) await fold(sublanesOf(taskId), true);
+    if (!motion && open) await fold(sublanesOf(origin, taskId), true);
   };
   root.addEventListener("click", onRootClick);
 

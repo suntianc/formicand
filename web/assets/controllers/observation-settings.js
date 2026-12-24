@@ -1,12 +1,13 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
-import { remoteComputer } from "../ui/remote-computer.js";
 import { createSettingsPages } from "./settings-pages.js";
 import { createSkillSettings } from "./skill-settings.js";
 import { createMemorySettings } from "./memory-settings.js";
 import { createArchivedConversations } from "./archived-conversations.js";
 import { createAgentSettings } from "./agent-settings.js";
 import { createMcpSettings } from "./mcp-settings.js";
+import { LOCAL } from "./computers.js";
+import { computerBaseUrl } from "./management-client.js";
 import { createObserveData } from "./observe-data.js";
 import { createObserveOverview } from "./observe-overview.js";
 import { createObserveRuns } from "./observe-runs.js";
@@ -17,6 +18,7 @@ export function createObservationSettings({
   $,
   api,
   management,
+  computers,
   isOnline,
   snapshot,
   visibleProjects,
@@ -24,33 +26,45 @@ export function createObservationSettings({
   onModelChanged,
   beginNewConversation,
   openConversation,
+  /** Open a session of another computer: the page goes to work there. */
+  openOnComputer,
   conversationAction,
   onSettingsClose,
   showToast
 }) {
-  const observeData = createObserveData({
-    local: {
-      get origin() {
-        return management.state().baseUrl || location.origin;
-      },
-      get name() {
-        return remoteComputer()?.name ?? ui("本机");
-      },
-      role: "internal",
-      status: () => {
-        // The same "online" flag the page's offline banner uses: a catalog read
-        // that could not reach the backend means the local node is offline even
-        // while the management client still reports its old session.
-        if (!isOnline()) return "offline";
-        const status = management.state().status;
-        if (status === "connected") return "online";
-        if (status === "connecting" || status === "idle") return "connecting";
-        if (status === "unauthorized") return "unauthorized";
-        return "offline";
-      },
-      snapshot,
-      request: (path, options) => management.request(path, options)
+  function statusOf({ id, shown, online, controllable }) {
+    if (!online) return "offline";
+    // One the page is not in is followed quietly by computers.js.
+    if (!shown) {
+      if (!controllable) return "failed";
+      return computers.lists(id) ? "online" : "connecting";
     }
+    // The page's own connection, with the same "online" flag its offline banner uses.
+    if (!isOnline()) return "offline";
+    const { status } = management.state();
+    if (status === "connected") return computers.lists(id) ? "online" : "connecting";
+    if (status === "connecting" || status === "idle") return "connecting";
+    return status === "unauthorized" ? "unauthorized" : "offline";
+  }
+  const originOf = ({ id }) => (id === LOCAL ? location.origin : computerBaseUrl(id));
+  const observeData = createObserveData({
+    sources: () =>
+      computers.list().map((computer) => {
+        const { id, shown } = computer;
+        const baseUrl = id === LOCAL ? "" : computerBaseUrl(id);
+        return {
+          origin: originOf(computer),
+          name: computers.many() ? computer.name : ui("本机"),
+          system: computer.system,
+          local: computer.local,
+          status: statusOf(computer),
+          snapshot: computers.lists(id),
+          request: (path, options) =>
+            shown && management.state().baseUrl === baseUrl
+              ? management.request(path, options)
+              : computers.request(id, path, options)
+        };
+      })
   });
   const settingsPages = createSettingsPages({
     root: $("#settings-entry"),
@@ -124,7 +138,7 @@ export function createObservationSettings({
   });
   /**
    * The observation requirement view reads through the same port: the list, its
-   * phase tabs and the detail are one read-only view of the selected backend.
+   * phase tabs and the detail are one read-only view of every computer.
    */
   const observeRequirements = createObserveRequirements({
     pane: $("#observe-entry"),
@@ -155,7 +169,11 @@ export function createObservationSettings({
   };
   function visitTask(event) {
     const button = event.target.closest("[data-observe-conversation]");
-    if (button) openConversation(button.dataset.observeConversation);
+    if (!button) return;
+    const { observeConversation: taskId, observeOrigin: origin } = button.dataset;
+    const { id, shown } = computers.list().find((computer) => originOf(computer) === origin);
+    if (shown) openConversation(taskId);
+    else openOnComputer(id, taskId);
   }
   observePane.addEventListener("click", visitTask);
   refreshButton.addEventListener("click", refreshView);

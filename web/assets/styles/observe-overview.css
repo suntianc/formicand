@@ -226,6 +226,16 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
   white-space: nowrap;
 }
 
+.oo-matrix-node {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .oo-matrix-stage {
   display: flex;
   flex: 0 0 72px;
@@ -652,7 +662,7 @@ html[data-theme] .observe-view[data-observe-panel="overview"] {
 .oo-load .oo-stat:nth-child(3) .oo-stat-value {
   font: 500 14px/22px var(--ui-font);
 }
-.oo-load .oo-stat[data-stat="lastSeen"] .oo-stat-value {
+.oo-load .oo-stat:is([data-stat="lastSeen"], [data-stat="status"]) .oo-stat-value {
   font-size: 16px;
 }
 .oo-panel.oo-attention {

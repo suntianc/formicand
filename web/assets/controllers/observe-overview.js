@@ -1,10 +1,12 @@
 import { requirementStage } from "../requirement-stages.js";
+import { computerIcon } from "../ui/computer-usage.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { formatSpan } from "./observe-runs.js";
+import { NODE_STATUS_LABEL } from "./observe-sidebar.js";
 import { taskGoalText } from "./work-title.js";
 
 /**
@@ -68,8 +70,7 @@ const PILL_TONE = {
 const ATTENTION = {
   waiting: { icon: "message-circle-question", tone: "warn", order: 0 },
   review: { icon: "circle-x", tone: "danger", order: 1 },
-  pending: { icon: "inbox", tone: "accent", order: 2 },
-  offline: { icon: "wifi-off", tone: "muted", order: 3 }
+  pending: { icon: "inbox", tone: "accent", order: 2 }
 };
 
 const RUNNING_COLUMNS = [
@@ -105,8 +106,8 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
   /** origin|projectId|developmentId → the review plan recorded before a review */
   const plans = new Map();
   let disposed = false;
-  let hydrating = false;
-  let dirty = false;
+  /** The computers being read. */
+  const hydrating = new Set();
 
   function cached(map, key, load, ttl) {
     const existing = map.get(key);
@@ -326,18 +327,18 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     ];
   }
 
-  function matrixRows(onlineRecords) {
-    const seen = new Set();
-    const projects = new Map();
+  /** One row per project; with several computers each says whose it is, as a name may be used on both. */
+  function matrixRows(onlineRecords, named) {
+    const rows = [];
     for (const record of onlineRecords) {
-      for (const project of record.scope.projects) {
-        if (!projects.has(project.projectId))
-          projects.set(project.projectId, {
-            projectId: project.projectId,
-            projectName: project.projectName,
-            counts: {}
-          });
-      }
+      const seen = new Set();
+      const projects = new Map(
+        record.scope.projects.map(({ projectId, projectName }) => [
+          projectId,
+          { projectId, projectName, nodeName: named ? record.node.name : "", counts: {} }
+        ])
+      );
+      rows.push(...projects.values());
       for (const requirement of record.scope.requirements) {
         const key = `${requirement.projectId}:${requirement.requirementId}`;
         if (seen.has(key)) continue;
@@ -353,13 +354,13 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
         row.counts[column] = (row.counts[column] ?? 0) + 1;
       }
     }
-    return [...projects.values()];
+    return rows;
   }
 
-  function attentionItems(onlineRecords, offlineRecords, at) {
+  function attentionItems(onlineRecords, at) {
     const items = [];
-    const seen = new Set();
     for (const record of onlineRecords) {
+      const seen = new Set();
       const { byRequirement } = sessionsOf(record);
       const tasks = new Map(record.scope.tasks.map((task) => [task.taskId, task]));
       for (const requirement of record.scope.requirements) {
@@ -373,6 +374,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
           items.push({
             kind: "waiting",
             taskId: session.taskId,
+            origin: record.node.origin,
             title: requirement.title,
             detail: `${ui("等待回复")} · ${record.node.name}`
           });
@@ -396,12 +398,6 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
           detail: `${ui("待认领")} ${ui`${Math.floor(age / DAY)} 天`} · ${record.node.name}`
         });
       }
-    }
-    for (const record of offlineRecords) {
-      const seenAt = record.node.lastSeen
-        ? `${ui("离线")} ${formatStamp(record.node.lastSeen, "relative", at)}`
-        : ui("离线");
-      items.push({ kind: "offline", title: record.node.name, detail: seenAt });
     }
     return items.sort(
       (left, right) =>
@@ -459,8 +455,8 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
       all,
       online,
       offline,
-      matrix: matrixRows(online),
-      attention: attentionItems(online, offline, at),
+      matrix: matrixRows(online, all.length > 1),
+      attention: attentionItems(online, at),
       running: runningRows(online, at)
     };
   }
@@ -472,12 +468,16 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     const offline = node.status !== "online";
     const external = node.role === "external";
     const stats = offline
-      ? [{ key: "lastSeen", label: "最后在线", value: formatStamp(node.lastSeen, "relative", plan.at) }]
+      ? [
+          node.status === "offline" && node.lastSeen
+            ? { key: "lastSeen", label: "最后在线", value: formatStamp(node.lastSeen, "relative", plan.at) }
+            : { key: "status", label: "", value: ui(NODE_STATUS_LABEL[node.status]) }
+        ]
       : cardStats(record, plan.at, plan.filter.projectId);
     return `<section class="oo-card${offline ? " is-offline" : ""}" data-observe-node-card="${esc(
       node.origin
     )}" data-role="${external ? "external" : "internal"}" data-status="${offline ? "offline" : "online"}">
-      <header class="oo-card-head">${icon(node.local ? "laptop" : "server")}<span class="oo-card-name">${esc(
+      <header class="oo-card-head">${computerIcon(node)}<span class="oo-card-name">${esc(
         node.name
       )}</span><span class="oo-role">${esc(ui(external ? "对外" : "对内"))}</span><span class="oo-spacer"></span><span class="oo-dot${
         offline ? "" : " is-ok"
@@ -487,7 +487,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
           (entry) =>
             `<div class="oo-stat" data-stat="${entry.key}"><span class="oo-stat-value">${esc(
               entry.value
-            )}</span><span class="oo-stat-key">${esc(ui(entry.label))}</span></div>`
+            )}</span>${entry.label ? `<span class="oo-stat-key">${esc(ui(entry.label))}</span>` : ""}</div>`
         )
         .join("")}</div>
     </section>`;
@@ -511,7 +511,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                       row.projectId
                     )}"><span class="oo-matrix-project" role="cell">${icon(
                       "folder"
-                    )}<span class="oo-matrix-name">${esc(row.projectName)}</span></span>${MATRIX_COLUMNS.map(
+                    )}<span class="oo-matrix-name">${esc(row.projectName)}</span>${row.nodeName ? `<span class="oo-matrix-node">${esc(row.nodeName)}</span>` : ""}</span>${MATRIX_COLUMNS.map(
                       (column) => {
                         const count = row.counts[column.id] ?? 0;
                         return `<span class="oo-cell" role="cell" data-matrix-stage="${column.id}" data-tone="${
@@ -543,7 +543,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                   style.icon
                 )}</span><span class="oo-attention-text"><span class="oo-attention-title">${esc(
                   item.title
-                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span>${item.taskId ? `<button class="app-button is-primary" type="button" data-observe-conversation="${esc(item.taskId)}">${ui("去回答")}</button>` : ""}</div>`;
+                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span>${item.taskId ? `<button class="app-button is-primary" type="button" data-observe-conversation="${esc(item.taskId)}" data-observe-origin="${esc(item.origin)}">${ui("去回答")}</button>` : ""}</div>`;
               })
               .join("")
           : `<p class="oo-empty">${esc(ui("没有需要处理"))}</p>`
@@ -579,7 +579,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                   )}" data-node="${esc(row.node.origin)}">
                     ${cell("requirement", `<span class="oo-run-title">${esc(title)}</span>`)}
                     ${cell("project", esc(row.project?.projectName ?? "—"))}
-                    ${cell("node", esc(row.node.name), icon(row.node.local ? "laptop" : "server"))}
+                    ${cell("node", esc(row.node.name), computerIcon(row.node))}
                     ${cell("session", esc(row.session?.title ?? "—"))}
                     ${cell(
                       "stage",
@@ -612,75 +612,57 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     return !root.hidden && !root.closest("[hidden]");
   }
 
-  function pendingReads(plan) {
-    if (!visible()) return [];
-    const reads = [];
-    for (const record of plan.online) {
-      for (const project of record.scope.projects) {
-        const pending = listsFor(record.node.origin, project.projectId);
-        if (pending) reads.push(pending);
-      }
-      if (record.node.role === "external") {
-        const pending = capacityFor(record.node.origin);
-        if (pending) reads.push(pending);
-      }
-    }
-    return reads;
+  function pendingReads({ node, scope }) {
+    const reads = scope.projects.map((project) => listsFor(node.origin, project.projectId));
+    if (node.role === "external") reads.push(capacityFor(node.origin));
+    return reads.filter(Boolean);
   }
 
   /** Plans are second reads: they only exist for a development without a review. */
-  function planReads() {
+  function planReads({ node, lists }) {
     const reads = [];
-    for (const [key, lists] of listsByProject) {
-      if (!lists.value) continue;
-      const separator = key.indexOf("|");
-      const origin = key.slice(0, separator);
-      const projectId = key.slice(separator + 1);
-      const reviewed = new Set(lists.value.reviews.map((review) => review.developmentId));
-      for (const development of lists.value.developments) {
-        if (reviewed.has(development.developmentId)) continue;
-        const pending = planFor(origin, projectId, development.developmentId);
-        if (pending) reads.push(pending);
-      }
+    for (const [projectId, recorded] of lists) {
+      if (!recorded) continue;
+      const reviewed = new Set(recorded.reviews.map((review) => review.developmentId));
+      for (const { developmentId } of recorded.developments)
+        if (!reviewed.has(developmentId)) reads.push(planFor(node.origin, projectId, developmentId));
     }
-    return reads;
+    return reads.filter(Boolean);
   }
 
-  async function hydrate() {
-    if (disposed) return;
-    if (hydrating) {
-      dirty = true;
-      return;
-    }
-    hydrating = true;
+  /** Each computer is read by itself, so a slow one holds back none of the others. */
+  async function hydrate(origin) {
+    if (hydrating.has(origin)) return;
+    hydrating.add(origin);
+    let updated = false;
     try {
       for (let round = 0; round < 6; round += 1) {
-        const primary = pendingReads(collect());
+        const record = !disposed && visible() && collect().online.find(({ node }) => node.origin === origin);
+        if (!record) break;
+        const primary = pendingReads(record);
         // Plans describe developments, so they are read once the lists that
         // name those developments are here.
-        const secondary = primary.length ? [] : planReads();
-        if (!primary.length && !secondary.length) break;
-        await Promise.all([...primary, ...secondary]);
+        const reads = primary.length ? primary : planReads(record);
+        if (!reads.length) break;
+        await Promise.all(reads);
+        updated = true;
       }
     } finally {
-      hydrating = false;
+      hydrating.delete(origin);
     }
-    if (disposed) return;
-    paint(collect());
-    if (dirty) {
-      dirty = false;
-      void hydrate();
-    }
+    if (updated && !disposed) paint(collect());
   }
 
   function render() {
     if (disposed) return;
-    paint(collect());
-    void hydrate();
+    const plan = collect();
+    paint(plan);
+    for (const { node } of plan.online) void hydrate(node.origin);
   }
 
   function refresh({ force = false } = {}) {
     if (force) {
+      void data.refreshRequirements();
       for (const entry of listsByProject.values()) entry.at = 0;
       for (const entry of capacities.values()) entry.at = 0;
       for (const entry of plans.values()) entry.at = 0;

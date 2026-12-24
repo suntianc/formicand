@@ -1,5 +1,6 @@
 import { agentAvatar, agentDisplayName, ROLE_NAMES } from "../agent-names.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { computerIcon } from "../ui/computer-usage.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { formatStamp } from "../ui/time-format.js";
@@ -16,6 +17,7 @@ import {
   subSegments,
   pulsePath
 } from "./observe-run-activity.js";
+import { NODE_STATUS_LABEL } from "./observe-sidebar.js";
 
 const AGENT_STATE_LABEL = {
   queued: "排队中",
@@ -23,14 +25,6 @@ const AGENT_STATE_LABEL = {
   failed: "失败",
   cancelled: "已取消",
   timed_out: "超时"
-};
-
-const NODE_STATUS_LABEL = {
-  connecting: "连接中",
-  offline: "离线",
-  unauthorized: "未授权",
-  failed: "不可用",
-  disconnected: "已断开"
 };
 
 const WORK_ROLE_LABEL = { executor: "Executor", reviewer: "Reviewer" };
@@ -157,7 +151,7 @@ export function createObserveRunMarkup(subsShown) {
     }" data-degraded="${degraded}" data-finished="${finished}">
       <div class="runs-lane-label">
         <div class="runs-lane-head">
-          <button type="button" class="runs-session runs-visit" data-observe-conversation="${esc(lane.task.taskId)}" title="${esc(lane.title)}">${icon("folder")}<span>${esc(lane.title)}</span></button>
+          <button type="button" class="runs-session runs-visit" data-observe-conversation="${esc(lane.task.taskId)}" data-observe-origin="${esc(lane.origin)}" title="${esc(lane.title)}">${icon("folder")}<span>${esc(lane.title)}</span></button>
           ${stagePill(lane.stage)}
           ${subsToggle(lane)}
         </div>
@@ -314,7 +308,7 @@ export function createObserveRunMarkup(subsShown) {
       external ? "external" : "internal"
     }">
       <header class="runs-node-head">
-        ${icon(node.local ? "laptop" : "server")}
+        ${computerIcon(node)}
         <span class="runs-node-name">${esc(node.name)}</span>
         <span class="runs-role-chip">${esc(ui(external ? "对外" : "对内"))}</span>
         <span class="runs-node-dot is-ok" aria-hidden="true"></span>
@@ -324,10 +318,10 @@ export function createObserveRunMarkup(subsShown) {
   }
 
   function offlineMarkup(node, at) {
-    const status = ui(NODE_STATUS_LABEL[node.status] ?? "离线");
+    const status = ui(NODE_STATUS_LABEL[node.status]);
     const seen = node.lastSeen ? `${status} · ${formatStamp(node.lastSeen, "relative", at)}` : status;
     return `<section class="runs-node is-offline" data-view-key="node:${esc(node.origin)}" data-runs-node="${esc(node.origin)}">
-      ${icon("server")}
+      ${computerIcon(node)}
       <span class="runs-node-name">${esc(node.name)}</span>
       <span class="runs-node-dot" aria-hidden="true"></span>
       <span class="runs-spacer"></span>
@@ -350,7 +344,7 @@ export function createObserveRunMarkup(subsShown) {
     return `<footer class="runs-handoff">
       ${agentAvatar(agent?.agentId ?? "main", lane.task.taskId)}
       <div><strong>${esc(name)} · ${esc(role)}</strong><span>${esc(lane.requirementTitle || lane.title)}</span></div>
-      <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}">${ui("查看会话")}</button>
+      <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}" data-observe-origin="${esc(lane.origin)}">${ui("查看会话")}</button>
     </footer>`;
   }
 

@@ -25,7 +25,8 @@ import { revealScrollbarsWhileScrolling } from "./assets/ui/scrollbars.js";
 import { createTaskNotifications } from "./assets/controllers/task-notifications.js";
 import { createSessionAttention } from "./assets/controllers/session-attention.js";
 import { createComputers, LOCAL } from "./assets/controllers/computers.js";
-import { computerIcon, createRailDock } from "./assets/controllers/rail-dock.js";
+import { createRailDock } from "./assets/controllers/rail-dock.js";
+import { computerIcon } from "./assets/ui/computer-usage.js";
 import { createComputerTabs } from "./assets/controllers/computer-tabs.js";
 import { setRemoteComputer } from "./assets/ui/remote-computer.js";
 import { createBackendConnection } from "./assets/controllers/backend-connection.js";
@@ -233,7 +234,7 @@ const {
   connectionChanged: (value) => backendConnection?.apply(value),
   backendReplaced: () => void enterReplaced(),
   updateSendButton,
-  localChanged: () => observation.data.localChanged()
+  localChanged: () => observation.data.changed()
 });
 
 const personalAgentClient = createPersonalAgentClient();
@@ -715,6 +716,7 @@ observation = createObservationSettings({
   $,
   api,
   management,
+  computers,
   isOnline: () => state.online,
   snapshot: () => ({ projects: state.projects, tasks: state.tasks }),
   visibleProjects: () => projectController.visibleProjects(),
@@ -722,6 +724,7 @@ observation = createObservationSettings({
   onModelChanged,
   beginNewConversation,
   openConversation,
+  openOnComputer,
   conversationAction: (action, taskId, task) => sessionAction(action, taskId, task),
   onSettingsClose: seeSelected,
   showToast
@@ -848,7 +851,7 @@ const catalog = createSessionCatalog({
   onOnline: (online) => backendConnection?.setOnline(online),
   onBackendChanged: () => void draftRecovery.refresh(),
   onCatalogChanged: () => {
-    observation.data.localChanged();
+    observation.data.changed();
     observation.renderArchived();
   },
   composerHasUnsentContent: () => delivery.composerHasUnsentContent(),
@@ -1035,6 +1038,7 @@ computers.onChange(() => {
   );
   sessionAttention.render();
   workView.paintTopbarContext();
+  observation.data.changed();
   personalAgentView.computersChanged();
   personalAgentSettings.computersChanged?.();
 });

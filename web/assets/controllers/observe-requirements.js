@@ -68,7 +68,7 @@ export function createObserveRequirements({
   const search = $("[data-observe-search]");
   const publishButton = $("[data-observe-publish]");
 
-  /** projectId → { origin, sessions, board, at } */
+  /** origin|projectId → { sessions, board, at } */
   const projects = new Map();
   /** origin|projectId → { phases, at }: every requirement's phase records, read per project. */
   const phases = new Map();
@@ -109,18 +109,21 @@ export function createObserveRequirements({
     return data.scoped({ ...data.filter(), projectId: "" }).projects;
   }
 
-  function projectEntry(projectId, origin) {
-    const cached = projects.get(projectId);
-    if (cached?.origin === origin) return cached;
-    const entry = { origin, sessions: [], board: [], at: 0 };
-    projects.set(projectId, entry);
-    return entry;
+  /** One read of a project at a time; whoever asks meanwhile waits for the same answer. */
+  function loadProject(project, force) {
+    const key = phaseKey(project);
+    if (!projects.has(key)) projects.set(key, { sessions: [], board: [], at: 0 });
+    const entry = projects.get(key);
+    if (entry.reading) return entry.reading;
+    if (!force && entry.at && now().valueOf() - entry.at < PROJECT_READ_MS) return undefined;
+    entry.reading = readProject(project, entry).finally(() => {
+      entry.reading = undefined;
+    });
+    return entry.reading;
   }
 
-  async function loadProject(project, force) {
-    const origin = project.origins?.[0] ?? project.origin;
-    const entry = projectEntry(project.projectId, origin);
-    if (!force && entry.at && now().valueOf() - entry.at < PROJECT_READ_MS) return;
+  async function readProject(project, entry) {
+    const { origin } = project;
     const [sessions, board] = await Promise.all([
       data
         .read(origin, projectPath(project.projectId, "/main-sessions"))
@@ -210,21 +213,26 @@ export function createObserveRequirements({
   }
 
   async function refresh({ force = false } = {}) {
+    // Each computer's rows are told by the port as they arrive.
+    if (force) void data.refreshRequirements();
     const rows = data.scoped(data.filter()).requirements;
     const targets = new Map();
-    for (const row of rows) {
-      const project = targets.get(row.projectId);
-      if (!project) targets.set(row.projectId, { projectId: row.projectId, origins: [row.origin] });
-      else if (!project.origins.includes(row.origin)) project.origins.push(row.origin);
-    }
-    await Promise.all(
-      [...targets.values()].flatMap((project) => [
-        loadProject(project, force),
-        ...project.origins.map((origin) => loadPhases(project.projectId, origin, force))
-      ])
-    );
+    for (const { origin, projectId } of rows)
+      targets.set(origin, (targets.get(origin) ?? new Set()).add(projectId));
     const opened = selected && rows.find((row) => viewKey(row) === selected);
-    if (opened) await loadDetail(opened, force);
+    // One slow computer holds back neither the others nor the opened requirement.
+    await Promise.all([
+      opened && loadDetail(opened, force),
+      ...[...targets].map(async ([origin, ids]) => {
+        await Promise.all(
+          [...ids].flatMap((projectId) => [
+            loadProject({ origin, projectId }, force),
+            loadPhases(projectId, origin, force)
+          ])
+        );
+        if (active()) render();
+      })
+    ]);
     render();
   }
 
@@ -277,13 +285,15 @@ export function createObserveRequirements({
 
   function rows() {
     const scope = data.filter();
-    const tasks = indexBy(data.scoped(scope).tasks, "taskId");
+    const { tasks, requirements } = data.scoped(scope);
+    const waiting = new Set(
+      tasks.filter((task) => task.pendingQuestion).map(({ origin, taskId }) => `${origin}|${taskId}`)
+    );
     const nodeNames = indexBy(data.nodes(), "origin");
-    const projectNames = indexBy(data.scoped({ ...scope, projectId: "" }).projects, "projectId");
-    return data
-      .scoped(scope)
-      .requirements.map((requirement) => {
-        const project = projects.get(requirement.projectId);
+    const projectNames = new Map(scopeProjects().map((project) => [phaseKey(project), project.projectName]));
+    return requirements
+      .map((requirement) => {
+        const project = projects.get(phaseKey(requirement));
         const board = (project?.board ?? []).find(
           (entry) => entry.requirementId === requirement.requirementId
         );
@@ -298,14 +308,14 @@ export function createObserveRequirements({
           merges: view?.merges,
           delivery: view?.delivery,
           roles: view?.roles,
-          waitingForReply: Boolean(session?.taskId && tasks.get(session.taskId)?.pendingQuestion)
+          waitingForReply: waiting.has(`${requirement.origin}|${session?.taskId}`)
         };
         const progress = requirementProgress(facts);
         return {
           ...requirement,
           key: viewKey(requirement),
           nodeName: nodeNames.get(requirement.origin)?.name ?? "",
-          projectName: projectNames.get(requirement.projectId)?.projectName ?? "",
+          projectName: projectNames.get(phaseKey(requirement)) ?? "",
           facts,
           progress,
           tab: requirementTab(facts),
@@ -496,6 +506,11 @@ export function createObserveRequirements({
     if (!projects.length) return;
     const scope = data.filter();
     const preferred = projects.find((project) => project.projectId === scope.projectId) ?? projects[0];
+    const nodes = data.nodes();
+    const label = ({ origin, projectName }) =>
+      nodes.length > 1
+        ? `${projectName} · ${nodes.find((node) => node.origin === origin).name}`
+        : projectName;
     const panel = document.createElement("div");
     panel.className = "modal-backdrop app-dialog-backdrop";
     panel.hidden = true;
@@ -504,12 +519,12 @@ export function createObserveRequirements({
       <form novalidate>
         ${
           projects.length > 1
-            ? `<label class="dialog-field">${esc(ui("项目"))}<select name="projectId">${projects
+            ? `<label class="dialog-field">${esc(ui("项目"))}<select name="project">${projects
                 .map(
                   (project) =>
-                    `<option value="${esc(project.projectId)}"${
-                      project.projectId === preferred.projectId ? " selected" : ""
-                    }>${esc(project.projectName)}</option>`
+                    `<option value="${esc(phaseKey(project))}"${
+                      project === preferred ? " selected" : ""
+                    }>${esc(label(project))}</option>`
                 )
                 .join("")}</select></label>`
             : ""
@@ -529,49 +544,52 @@ export function createObserveRequirements({
     const error = panel.querySelector("[data-error]");
     panel.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
-      void publish(panel, modal, error);
+      void publish(panel, modal, error, projects);
     });
     modal.open();
   }
 
-  async function publish(panel, modal, error) {
+  /** To the project chosen from those the dialog was opened with, whatever came or went since. */
+  async function publish(panel, modal, error, offered) {
     const form = panel.querySelector("form");
     const title = form.querySelector('[name="title"]').value.trim();
     const content = form.querySelector('[name="content"]').value.trim();
-    const projects = scopeProjects();
-    const wanted = form.querySelector('[name="projectId"]')?.value ?? data.filter().projectId;
-    const project = projects.find((entry) => entry.projectId === wanted) ?? projects[0];
-    if (!project || !title || !content) {
+    const wanted = form.querySelector('[name="project"]')?.value;
+    const project = wanted ? offered.find((entry) => phaseKey(entry) === wanted) : offered[0];
+    if (!title || !content) {
       error.textContent = ui("标题与需求内容不能为空");
       error.hidden = false;
       return;
     }
     // One publish is one board entry even if the click is repeated, so the
     // request id is kept per project until the call is answered.
-    if (!publishRequests.has(project.projectId))
+    const key = phaseKey(project);
+    if (!publishRequests.has(key))
       publishRequests.set(
-        project.projectId,
+        key,
         globalThis.crypto?.randomUUID?.() ?? `publish-${now().valueOf()}-${project.projectId}`
       );
     const submit = form.querySelector('button[type="submit"]');
     submit.disabled = true;
-    const origin = project.origins?.[0] ?? project.origin;
+    const { origin } = project;
     try {
       await data.read(origin, projectPath(project.projectId, "/board"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           action: "publish",
-          requestId: publishRequests.get(project.projectId),
+          requestId: publishRequests.get(key),
           title,
           content,
           source: { kind: "external" }
         })
       });
-      publishRequests.delete(project.projectId);
+      publishRequests.delete(key);
       modal.close();
       showToast(ui("需求已发布"));
       await data.refreshRequirements(origin);
+      // A read already on its way may have left before the publish.
+      await projects.get(key)?.reading;
       await refresh({ force: true });
     } catch (failure) {
       submit.disabled = false;
@@ -652,7 +670,8 @@ export function createObserveRequirements({
   });
 
   const poll = createVisiblePoll({
-    run: () => refresh({ force: true }),
+    // Not waited for: a computer still answering is passed over, and the others are read on time.
+    run: () => void refresh({ force: true }),
     intervalMs: VIEW_READ_MS,
     active: false
   });

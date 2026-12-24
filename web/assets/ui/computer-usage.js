@@ -26,6 +26,9 @@ export function systemMark(system) {
   return SYSTEM_MARKS.has(id) ? icon(`os-${id}`) : "";
 }
 
+/** The mark of a computer wherever it is named; one of an unknown system is a laptop. */
+export const computerIcon = (computer) => systemMark(computer.system) || icon("laptop");
+
 const gib = (bytes) => `${(bytes / 1024 ** 3).toFixed(bytes >= 100 * 1024 ** 3 ? 0 : 1)} GB`;
 
 function meter(label, percent, total) {

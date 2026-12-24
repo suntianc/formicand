@@ -234,6 +234,17 @@ export function createComputers({
     }
   }
 
+  /** One JSON request to a computer, whichever one the page works in. */
+  async function request(id, path, { headers, ...options } = {}) {
+    const response = await fetch(`${baseUrlOf(id)}${path}`, {
+      ...options,
+      headers: { ...transportHeaders, ...headers }
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(answer.error || ui("联系不上这台电脑，请稍后重试。"));
+    return answer;
+  }
+
   /* ---------------------------------------------------------------- moving */
 
   function move(id, taskId) {
@@ -304,23 +315,15 @@ export function createComputers({
     moving: () => moving !== null,
     /** The projects and sessions of a computer that is not on screen, or undefined until they were read. */
     lists: (id) => listsOf(id),
-    /** The computer not on screen that holds a session. */
-    holding: (taskId) =>
-      list().find(
-        (entry) => entry.id !== shown && listsOf(entry.id)?.tasks.some((task) => task.taskId === taskId)
-      )?.id,
     show,
-    /** One JSON request to the Formicand on a paired device, whichever computer the page works in. */
-    async ask(device, path, { method = "GET", body } = {}) {
-      const response = await fetch(`${baseUrlOf(device === self.fingerprint ? LOCAL : device)}${path}`, {
+    request,
+    /** The same to the Formicand on a paired device, by the id Queen knows it by. */
+    ask: (device, path, { method = "GET", body } = {}) =>
+      request(device === self.fingerprint ? LOCAL : device, path, {
         method,
-        headers: { ...transportHeaders, ...(body ? { "content-type": "application/json" } : {}) },
+        headers: body ? { "content-type": "application/json" } : {},
         body: body && JSON.stringify(body)
-      });
-      const answer = await response.json();
-      if (!response.ok) throw new Error(answer.error || ui("联系不上这台电脑，请稍后重试。"));
-      return answer;
-    },
+      }),
     /** How the desktop host reaches the others; until it has read who they are, those known last time stay. */
     adopt(computers) {
       if (!computers.known) return;
