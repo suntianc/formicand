@@ -10,30 +10,12 @@
 
 ## 四个角色
 
-<table>
-  <tr>
-    <td align="center" width="25%" valign="top">
-      <img src="assets/readme/role-maestro.webp" width="72" alt=""><br>
-      <strong>Maestro</strong><br>
-      项目里的主助手，和你对话、改代码、跑验证
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="assets/readme/role-executor.webp" width="72" alt=""><br>
-      <strong>Executor</strong><br>
-      在独立进程里完成 Maestro 分出的开发任务
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="assets/readme/role-reviewer.webp" width="72" alt=""><br>
-      <strong>Reviewer</strong><br>
-      只读，独立核对完整改动
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="assets/readme/role-queen.webp" width="72" alt=""><br>
-      <strong>Queen</strong><br>
-      常驻一台电脑，记得你说过的事，给各台电脑派活
-    </td>
-  </tr>
-</table>
+|                                                                | 角色         | 负责什么                                     |
+| -------------------------------------------------------------- | ------------ | -------------------------------------------- |
+| <img src="assets/readme/role-maestro.webp" width="40" alt="">  | **Maestro**  | 项目里的主助手，和你对话、改代码、跑验证     |
+| <img src="assets/readme/role-executor.webp" width="40" alt=""> | **Executor** | 在独立进程里完成 Maestro 分出的开发任务      |
+| <img src="assets/readme/role-reviewer.webp" width="40" alt=""> | **Reviewer** | 只读，独立核对完整改动                       |
+| <img src="assets/readme/role-queen.webp" width="40" alt="">    | **Queen**    | 常驻一台电脑，记得你说过的事，给各台电脑派活 |
 
 ## 开始使用
 

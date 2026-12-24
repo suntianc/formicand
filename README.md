@@ -37,12 +37,10 @@
 
 <p align="center"><sub>Screenshots use sample projects and illustrative measurements.</sub></p>
 
-<p align="center">
-  <a href="docs/en/guide.md#from-a-draft-to-delivery"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-delivery-en-dark.webp"><img src="docs/assets/readme/card-delivery-en-light.webp" width="408" alt="From a draft to delivery. Try a change, inspect the diff and get a review in one conversation."></picture></a>
-  <a href="docs/en/guide.md#file-preview"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-files-en-dark.webp"><img src="docs/assets/readme/card-files-en-light.webp" width="408" alt="Read files as you chat. Open reports and code on the right. Keep asking on the left."></picture></a>
-  <a href="docs/en/guide.md#send-work-to-a-computer-or-switch-to-it"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-computers-en-dark.webp"><img src="docs/assets/readme/card-computers-en-light.webp" width="408" alt="Work across computers. Ask Queen to send a task to another computer, or switch to it."></picture></a>
-  <a href="docs/en/guide.md#browser-side-panel"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/card-browser-en-dark.webp"><img src="docs/assets/readme/card-browser-en-light.webp" width="408" alt="Ask about web pages. Ask about several pages, then follow citations to the source."></picture></a>
-</p>
+- **[From a draft to delivery](docs/en/guide.md#from-a-draft-to-delivery)** — Try a change, inspect the diff and get a review in one conversation.
+- **[Read files as you chat](docs/en/guide.md#file-preview)** — Open reports and code on the right. Keep asking on the left.
+- **[Work across computers](docs/en/guide.md#send-work-to-a-computer-or-switch-to-it)** — Ask Queen to send a task to another computer, or switch to it.
+- **[Ask about web pages](docs/en/guide.md#browser-side-panel)** — Ask about several pages, then follow citations to the source.
 
 ## Getting started
 

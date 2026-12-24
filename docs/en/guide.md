@@ -10,30 +10,12 @@ For installers, first launch and a first task, see the [product page](../../READ
 
 ## Meet the team
 
-<table>
-  <tr>
-    <td align="center" width="25%" valign="top">
-      <img src="../assets/readme/role-maestro.webp" width="72" alt=""><br>
-      <strong>Maestro</strong><br>
-      Leads each project. Talks with you, edits code and runs checks
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="../assets/readme/role-executor.webp" width="72" alt=""><br>
-      <strong>Executor</strong><br>
-      Takes development tasks from Maestro in a separate process
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="../assets/readme/role-reviewer.webp" width="72" alt=""><br>
-      <strong>Reviewer</strong><br>
-      Read-only. Examines the full change independently
-    </td>
-    <td align="center" width="25%" valign="top">
-      <img src="../assets/readme/role-queen.webp" width="72" alt=""><br>
-      <strong>Queen</strong><br>
-      Stays on one computer, remembers what you tell her and sends work to the others
-    </td>
-  </tr>
-</table>
+|                                                                   | Role         | What it does                                                                    |
+| ----------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------- |
+| <img src="../assets/readme/role-maestro.webp" width="40" alt="">  | **Maestro**  | Leads each project. Talks with you, edits code and runs checks                  |
+| <img src="../assets/readme/role-executor.webp" width="40" alt=""> | **Executor** | Takes development tasks from Maestro in a separate process                      |
+| <img src="../assets/readme/role-reviewer.webp" width="40" alt=""> | **Reviewer** | Read-only. Examines the full change independently                               |
+| <img src="../assets/readme/role-queen.webp" width="40" alt="">    | **Queen**    | Stays on one computer, remembers what you tell her and sends work to the others |
 
 ## Start working
 
