@@ -109,7 +109,7 @@ function fixture() {
   return { board, requirements, developments, reviews, sessions, tasks, read };
 }
 
-async function mount() {
+async function mount(port = {}) {
   const facts = fixture();
   const calls = [];
   const nodes = [
@@ -141,7 +141,8 @@ async function mount() {
     read: async (origin, path) => {
       calls.push({ origin, path });
       return facts.read(path);
-    }
+    },
+    ...port
   };
   const { document, window } = parseHTML(
     '<html><body><section data-observe-panel="overview"></section></body></html>'
@@ -225,6 +226,61 @@ test("the overview names what needs attention and what is running, and reads onl
     assert.equal(offline.querySelector('[data-stat="lastSeen"] .oo-stat-key').textContent, "最后在线");
     assert.match(offline.querySelector('[data-stat="lastSeen"] .oo-stat-value').textContent, /小时前/);
     assert.equal(offline.querySelector('[data-stat="resident"]'), null);
+  } finally {
+    overview.dispose();
+    delete globalThis.document;
+    delete globalThis.window;
+  }
+});
+
+test("a computer that does not answer holds back no other, and one that left is not asked", async () => {
+  const HERE = "http://local.test";
+  const SLOW = "/personal-agent/computers/slow";
+  const facts = fixture();
+  let nodes = [
+    { origin: HERE, name: "本机", role: "internal", local: true, status: "online" },
+    { origin: SLOW, name: "公司电脑", role: "internal", local: false, status: "online" }
+  ];
+  const asked = [];
+  let answers = false;
+  const { overview, settle, show } = await mount({
+    nodes: () => nodes,
+    scoped: ({ nodeOrigin }) =>
+      nodes.some(({ origin, status }) => origin === nodeOrigin && status === "online")
+        ? { projects: [project], tasks: facts.tasks, requirements: facts.requirements }
+        : { projects: [], tasks: [], requirements: [] },
+    read: async (origin, path) => {
+      asked.push([origin, path]);
+      if (origin === SLOW && !answers) await new Promise(() => {});
+      return facts.read(path);
+    }
+  });
+  const count = (origin, end) =>
+    asked.filter(([where, path]) => where === origin && path.endsWith(end)).length;
+  try {
+    show({ mode: "observe", observeView: "overview" });
+    await settle();
+    // Its second reads came as well, and the next round asks it again.
+    assert.equal(count(HERE, "developmentId=d3"), 1);
+    overview.refresh({ force: true });
+    await settle();
+    assert.equal(count(HERE, "/board"), 2);
+    assert.equal(count(SLOW, "/board"), 1);
+
+    answers = true;
+    nodes = [nodes[0], { ...nodes[1], origin: "/personal-agent/computers/quick" }];
+    overview.refresh({ force: true });
+    await settle();
+    assert.equal(count("/personal-agent/computers/quick", "developmentId=d3"), 1);
+    nodes = [nodes[0], { ...nodes[1], status: "offline" }];
+    asked.length = 0;
+    overview.refresh({ force: true });
+    await settle();
+    assert.ok(count(HERE, "/board"));
+    assert.deepEqual(
+      asked.filter(([origin]) => origin !== HERE),
+      []
+    );
   } finally {
     overview.dispose();
     delete globalThis.document;

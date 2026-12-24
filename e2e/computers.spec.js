@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { PNG } from "pngjs";
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureFetch } from "../test/fixtures/backend-credentials.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
 import { seedRequirement } from "./p45-requirement-fixture.js";
@@ -290,6 +291,114 @@ test("观测 shows every computer at once and opens a session on the one it runs
     computers.queen.set(OFFICE, { online: false });
     await expect(overview.locator('[data-status="online"]')).toHaveCount(1);
     await expect(scope).toHaveText(["全部项目", "MacBook Pro", "notes", "平台", "公司电脑", "家里的服务器"]);
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("a requirement is published where it was meant to go or not at all", async ({ page }) => {
+  const computers = await twoComputers(page);
+  const { here, office, queen } = computers;
+  const read = async (url) => (await fixtureFetch(url)).json();
+  /** What the board of a computer's one project holds. */
+  const board = async ({ base }) => {
+    const [{ projectId }] = (await read(`${base}/api/tasks`)).tasks;
+    const { entries } = await read(`${base}/api/projects/${projectId}/board`);
+    return entries.map(({ title }) => title);
+  };
+  try {
+    await page.goto(here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    await page.locator("#entry-observe").click();
+    await page.locator('[data-observe-view="requirements"]').click();
+    const state = page.locator(`[data-observe-node$="${OFFICE}"] .observe-item-state`);
+    await expect(state).toBeHidden();
+    await page.locator("[data-observe-publish]").click();
+    const form = page.locator(".or-publish");
+    await form.locator("select").selectOption({ label: "website · 公司电脑" });
+    await form.locator('[name="title"]').fill("公司的新需求");
+    await form.locator('[name="content"]').fill("支持导出 CSV");
+    queen.set(OFFICE, { online: false });
+    await expect(state).toHaveText("离线");
+    const publish = form.getByRole("button", { name: "发布", exact: true });
+    await publish.click();
+    await expect(form.locator("[data-error]")).toBeVisible();
+    await expect(publish).toBeEnabled();
+    expect(await board(here)).toEqual([]);
+
+    queen.set(OFFICE, { online: true });
+    await expect(state).toBeHidden();
+    await publish.click();
+    await expect(form).toBeHidden();
+    expect(await board(here)).toEqual([]);
+    expect(await board(office)).toEqual(["公司的新需求"]);
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("the opened requirement is read again while another computer does not answer", async ({ page }) => {
+  const computers = await twoComputers(page);
+  const { here, office, queen } = computers;
+  const views = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(here.base) && request.postData()?.includes('"action":"view"'))
+      views.push(request.url());
+  });
+  try {
+    for (const [dashboard, title] of [
+      [here, "本机的需求"],
+      [office, "公司的需求"]
+    ]) {
+      const project = await createProject(page, dashboard, "平台", join(dashboard.root, "platform"));
+      await seedRequirement(page, dashboard, project, { phase: "development", title });
+    }
+    await page.goto(here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    await page.locator("#entry-observe").click();
+    await page.locator('[data-observe-view="requirements"]').click();
+    await expect(page.locator("[data-observe-requirement]", { hasText: "公司的需求" })).toBeVisible();
+    await page.locator("[data-observe-requirement]", { hasText: "本机的需求" }).click();
+    await page.locator("[data-observe-refresh]").click();
+    await expect.poll(() => views.length).toBeGreaterThan(0);
+
+    queen.set(OFFICE, { trouble: "silent" });
+    for (let round = 0; round < 2; round += 1) {
+      const before = views.length;
+      await page.locator("[data-observe-refresh]").click();
+      await expect.poll(() => views.length).toBeGreaterThan(before);
+    }
+  } finally {
+    await computers.stop();
+  }
+});
+
+test("a session both computers hold opens on the one it was chosen on", async ({ page }) => {
+  const computers = await twoComputers(page);
+  const { here, office } = computers;
+  try {
+    // One computer's data was copied to the other.
+    for (const dashboard of [here, office]) {
+      const { projectId } = await createProject(page, dashboard, "copied", join(dashboard.root, "copied"));
+      await createTask(page, dashboard, { taskId: "copied-one", goal: "搬过来的会话", projectId });
+      await markTaskRunning(dashboard, { taskId: "copied-one", runId: "run-copied" });
+    }
+    await page.goto(here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    const open = async (name) => {
+      await page.locator("#entry-observe").click();
+      await page.locator('[data-observe-view="runs"]').click();
+      await page
+        .locator("[data-runs-node]", { hasText: name })
+        .locator('.runs-visit[data-observe-conversation="copied-one"]')
+        .click();
+      await expect(page.locator("#work-entry")).toBeVisible();
+      await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+      await expect(row(page, "copied-one")).toHaveAttribute("aria-current", /.+/);
+    };
+    await open("MacBook Pro");
+    await open("公司电脑");
+    await open("MacBook Pro");
   } finally {
     await computers.stop();
   }

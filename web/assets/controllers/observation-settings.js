@@ -42,17 +42,18 @@ export function createObservationSettings({
     // The page's own connection, with the same "online" flag its offline banner uses.
     if (!isOnline()) return "offline";
     const { status } = management.state();
-    if (status === "connected") return "online";
+    if (status === "connected") return computers.lists(id) ? "online" : "connecting";
     if (status === "connecting" || status === "idle") return "connecting";
     return status === "unauthorized" ? "unauthorized" : "offline";
   }
+  const originOf = ({ id }) => (id === LOCAL ? location.origin : computerBaseUrl(id));
   const observeData = createObserveData({
     sources: () =>
       computers.list().map((computer) => {
         const { id, shown } = computer;
         const baseUrl = id === LOCAL ? "" : computerBaseUrl(id);
         return {
-          origin: baseUrl || location.origin,
+          origin: originOf(computer),
           name: computers.many() ? computer.name : ui("本机"),
           system: computer.system,
           local: computer.local,
@@ -169,10 +170,10 @@ export function createObservationSettings({
   function visitTask(event) {
     const button = event.target.closest("[data-observe-conversation]");
     if (!button) return;
-    const taskId = button.dataset.observeConversation;
-    const elsewhere = computers.holding(taskId);
-    if (elsewhere === undefined) openConversation(taskId);
-    else openOnComputer(elsewhere, taskId);
+    const { observeConversation: taskId, observeOrigin: origin } = button.dataset;
+    const { id, shown } = computers.list().find((computer) => originOf(computer) === origin);
+    if (shown) openConversation(taskId);
+    else openOnComputer(id, taskId);
   }
   observePane.addEventListener("click", visitTask);
   refreshButton.addEventListener("click", refreshView);

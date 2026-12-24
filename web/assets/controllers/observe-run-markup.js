@@ -151,7 +151,7 @@ export function createObserveRunMarkup(subsShown) {
     }" data-degraded="${degraded}" data-finished="${finished}">
       <div class="runs-lane-label">
         <div class="runs-lane-head">
-          <button type="button" class="runs-session runs-visit" data-observe-conversation="${esc(lane.task.taskId)}" title="${esc(lane.title)}">${icon("folder")}<span>${esc(lane.title)}</span></button>
+          <button type="button" class="runs-session runs-visit" data-observe-conversation="${esc(lane.task.taskId)}" data-observe-origin="${esc(lane.origin)}" title="${esc(lane.title)}">${icon("folder")}<span>${esc(lane.title)}</span></button>
           ${stagePill(lane.stage)}
           ${subsToggle(lane)}
         </div>
@@ -344,7 +344,7 @@ export function createObserveRunMarkup(subsShown) {
     return `<footer class="runs-handoff">
       ${agentAvatar(agent?.agentId ?? "main", lane.task.taskId)}
       <div><strong>${esc(name)} · ${esc(role)}</strong><span>${esc(lane.requirementTitle || lane.title)}</span></div>
-      <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}">${ui("查看会话")}</button>
+      <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}" data-observe-origin="${esc(lane.origin)}">${ui("查看会话")}</button>
     </footer>`;
   }
 

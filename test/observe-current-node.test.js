@@ -152,3 +152,49 @@ test("a slow read of the requirements does not undo a later one", async () => {
   );
   port.dispose();
 });
+
+test("a computer still answering is not asked for its requirements again", async () => {
+  const reads = [];
+  const here = computer({
+    projects: [project("pl", "本机项目")],
+    request: () => new Promise((done) => reads.push(done))
+  });
+  const port = createObserveData({ sources: () => [here] });
+  port.start();
+  void port.refreshRequirements();
+  void port.refreshRequirements();
+  assert.equal(reads.length, 1);
+  reads[0]({ requirements: [requirement("r1")] });
+  await settled();
+  assert.equal(port.counts().requirements, 1);
+  void port.refreshRequirements();
+  assert.equal(reads.length, 2);
+  port.dispose();
+});
+
+test("a computer with many projects is asked a few things at a time", async () => {
+  let asking = 0;
+  let most = 0;
+  const port = createObserveData({
+    sources: () => [
+      computer({
+        origin: OFFICE,
+        request: async (path) => {
+          most = Math.max(most, (asking += 1));
+          await settled();
+          asking -= 1;
+          if (path.endsWith("/7")) throw new Error("读不到");
+          return path;
+        }
+      })
+    ]
+  });
+  port.start();
+  const answers = await Promise.allSettled(
+    Array.from({ length: 100 }, (_, index) => port.read(OFFICE, `/api/tasks/${index}`))
+  );
+  assert.equal(answers.filter(({ status }) => status === "fulfilled").length, 99);
+  // A link between two computers carries 64 at once, the work done there included.
+  assert.ok(most <= 16, `${most} at once`);
+  port.dispose();
+});

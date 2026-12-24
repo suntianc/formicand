@@ -109,12 +109,21 @@ export function createObserveRequirements({
     return data.scoped({ ...data.filter(), projectId: "" }).projects;
   }
 
-  async function loadProject(project, force) {
-    const { origin } = project;
+  /** One read of a project at a time; whoever asks meanwhile waits for the same answer. */
+  function loadProject(project, force) {
     const key = phaseKey(project);
     if (!projects.has(key)) projects.set(key, { sessions: [], board: [], at: 0 });
     const entry = projects.get(key);
-    if (!force && entry.at && now().valueOf() - entry.at < PROJECT_READ_MS) return;
+    if (entry.reading) return entry.reading;
+    if (!force && entry.at && now().valueOf() - entry.at < PROJECT_READ_MS) return undefined;
+    entry.reading = readProject(project, entry).finally(() => {
+      entry.reading = undefined;
+    });
+    return entry.reading;
+  }
+
+  async function readProject(project, entry) {
+    const { origin } = project;
     const [sessions, board] = await Promise.all([
       data
         .read(origin, projectPath(project.projectId, "/main-sessions"))
@@ -210,9 +219,11 @@ export function createObserveRequirements({
     const targets = new Map();
     for (const { origin, projectId } of rows)
       targets.set(origin, (targets.get(origin) ?? new Set()).add(projectId));
-    // One slow computer does not hold back what the others answered.
-    await Promise.all(
-      [...targets].map(async ([origin, ids]) => {
+    const opened = selected && rows.find((row) => viewKey(row) === selected);
+    // One slow computer holds back neither the others nor the opened requirement.
+    await Promise.all([
+      opened && loadDetail(opened, force),
+      ...[...targets].map(async ([origin, ids]) => {
         await Promise.all(
           [...ids].flatMap((projectId) => [
             loadProject({ origin, projectId }, force),
@@ -221,9 +232,7 @@ export function createObserveRequirements({
         );
         if (active()) render();
       })
-    );
-    const opened = selected && rows.find((row) => viewKey(row) === selected);
-    if (opened) await loadDetail(opened, force);
+    ]);
     render();
   }
 
@@ -276,12 +285,14 @@ export function createObserveRequirements({
 
   function rows() {
     const scope = data.filter();
-    const tasks = indexBy(data.scoped(scope).tasks, "taskId");
+    const { tasks, requirements } = data.scoped(scope);
+    const waiting = new Set(
+      tasks.filter((task) => task.pendingQuestion).map(({ origin, taskId }) => `${origin}|${taskId}`)
+    );
     const nodeNames = indexBy(data.nodes(), "origin");
     const projectNames = new Map(scopeProjects().map((project) => [phaseKey(project), project.projectName]));
-    return data
-      .scoped(scope)
-      .requirements.map((requirement) => {
+    return requirements
+      .map((requirement) => {
         const project = projects.get(phaseKey(requirement));
         const board = (project?.board ?? []).find(
           (entry) => entry.requirementId === requirement.requirementId
@@ -297,7 +308,7 @@ export function createObserveRequirements({
           merges: view?.merges,
           delivery: view?.delivery,
           roles: view?.roles,
-          waitingForReply: Boolean(session?.taskId && tasks.get(session.taskId)?.pendingQuestion)
+          waitingForReply: waiting.has(`${requirement.origin}|${session?.taskId}`)
         };
         const progress = requirementProgress(facts);
         return {
@@ -533,19 +544,19 @@ export function createObserveRequirements({
     const error = panel.querySelector("[data-error]");
     panel.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
-      void publish(panel, modal, error);
+      void publish(panel, modal, error, projects);
     });
     modal.open();
   }
 
-  async function publish(panel, modal, error) {
+  /** To the project chosen from those the dialog was opened with, whatever came or went since. */
+  async function publish(panel, modal, error, offered) {
     const form = panel.querySelector("form");
     const title = form.querySelector('[name="title"]').value.trim();
     const content = form.querySelector('[name="content"]').value.trim();
-    const projects = scopeProjects();
     const wanted = form.querySelector('[name="project"]')?.value;
-    const project = projects.find((entry) => phaseKey(entry) === wanted) ?? projects[0];
-    if (!project || !title || !content) {
+    const project = wanted ? offered.find((entry) => phaseKey(entry) === wanted) : offered[0];
+    if (!title || !content) {
       error.textContent = ui("标题与需求内容不能为空");
       error.hidden = false;
       return;
@@ -577,6 +588,8 @@ export function createObserveRequirements({
       modal.close();
       showToast(ui("需求已发布"));
       await data.refreshRequirements(origin);
+      // A read already on its way may have left before the publish.
+      await projects.get(key)?.reading;
       await refresh({ force: true });
     } catch (failure) {
       submit.disabled = false;
@@ -657,7 +670,8 @@ export function createObserveRequirements({
   });
 
   const poll = createVisiblePoll({
-    run: () => refresh({ force: true }),
+    // Not waited for: a computer still answering is passed over, and the others are read on time.
+    run: () => void refresh({ force: true }),
     intervalMs: VIEW_READ_MS,
     active: false
   });

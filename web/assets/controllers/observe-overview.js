@@ -106,8 +106,8 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
   /** origin|projectId|developmentId → the review plan recorded before a review */
   const plans = new Map();
   let disposed = false;
-  let hydrating = false;
-  let dirty = false;
+  /** The computers being read. */
+  const hydrating = new Set();
 
   function cached(map, key, load, ttl) {
     const existing = map.get(key);
@@ -359,8 +359,8 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
 
   function attentionItems(onlineRecords, at) {
     const items = [];
-    const seen = new Set();
     for (const record of onlineRecords) {
+      const seen = new Set();
       const { byRequirement } = sessionsOf(record);
       const tasks = new Map(record.scope.tasks.map((task) => [task.taskId, task]));
       for (const requirement of record.scope.requirements) {
@@ -374,6 +374,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
           items.push({
             kind: "waiting",
             taskId: session.taskId,
+            origin: record.node.origin,
             title: requirement.title,
             detail: `${ui("等待回复")} · ${record.node.name}`
           });
@@ -468,7 +469,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     const external = node.role === "external";
     const stats = offline
       ? [
-          node.lastSeen
+          node.status === "offline" && node.lastSeen
             ? { key: "lastSeen", label: "最后在线", value: formatStamp(node.lastSeen, "relative", plan.at) }
             : { key: "status", label: "", value: ui(NODE_STATUS_LABEL[node.status]) }
         ]
@@ -542,7 +543,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                   style.icon
                 )}</span><span class="oo-attention-text"><span class="oo-attention-title">${esc(
                   item.title
-                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span>${item.taskId ? `<button class="app-button is-primary" type="button" data-observe-conversation="${esc(item.taskId)}">${ui("去回答")}</button>` : ""}</div>`;
+                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span>${item.taskId ? `<button class="app-button is-primary" type="button" data-observe-conversation="${esc(item.taskId)}" data-observe-origin="${esc(item.origin)}">${ui("去回答")}</button>` : ""}</div>`;
               })
               .join("")
           : `<p class="oo-empty">${esc(ui("没有需要处理"))}</p>`
@@ -611,73 +612,52 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     return !root.hidden && !root.closest("[hidden]");
   }
 
-  function pendingReads(plan) {
-    if (!visible()) return [];
-    const reads = [];
-    for (const record of plan.online) {
-      const own = record.scope.projects.map((project) => listsFor(record.node.origin, project.projectId));
-      if (record.node.role === "external") own.push(capacityFor(record.node.origin));
-      const pending = own.filter(Boolean);
-      if (!pending.length) continue;
-      // One slow computer does not hold back what the others answered.
-      reads.push(
-        Promise.all(pending).then(() => {
-          if (plan.online.length > 1 && !disposed) paint(collect());
-        })
-      );
-    }
-    return reads;
+  function pendingReads({ node, scope }) {
+    const reads = scope.projects.map((project) => listsFor(node.origin, project.projectId));
+    if (node.role === "external") reads.push(capacityFor(node.origin));
+    return reads.filter(Boolean);
   }
 
   /** Plans are second reads: they only exist for a development without a review. */
-  function planReads() {
+  function planReads({ node, lists }) {
     const reads = [];
-    for (const [key, lists] of listsByProject) {
-      if (!lists.value) continue;
-      const separator = key.indexOf("|");
-      const origin = key.slice(0, separator);
-      const projectId = key.slice(separator + 1);
-      const reviewed = new Set(lists.value.reviews.map((review) => review.developmentId));
-      for (const development of lists.value.developments) {
-        if (reviewed.has(development.developmentId)) continue;
-        const pending = planFor(origin, projectId, development.developmentId);
-        if (pending) reads.push(pending);
-      }
+    for (const [projectId, recorded] of lists) {
+      if (!recorded) continue;
+      const reviewed = new Set(recorded.reviews.map((review) => review.developmentId));
+      for (const { developmentId } of recorded.developments)
+        if (!reviewed.has(developmentId)) reads.push(planFor(node.origin, projectId, developmentId));
     }
-    return reads;
+    return reads.filter(Boolean);
   }
 
-  async function hydrate() {
-    if (disposed) return;
-    if (hydrating) {
-      dirty = true;
-      return;
-    }
-    hydrating = true;
+  /** Each computer is read by itself, so a slow one holds back none of the others. */
+  async function hydrate(origin) {
+    if (hydrating.has(origin)) return;
+    hydrating.add(origin);
+    let updated = false;
     try {
       for (let round = 0; round < 6; round += 1) {
-        const primary = pendingReads(collect());
+        const record = !disposed && visible() && collect().online.find(({ node }) => node.origin === origin);
+        if (!record) break;
+        const primary = pendingReads(record);
         // Plans describe developments, so they are read once the lists that
         // name those developments are here.
-        const secondary = primary.length ? [] : planReads();
-        if (!primary.length && !secondary.length) break;
-        await Promise.all([...primary, ...secondary]);
+        const reads = primary.length ? primary : planReads(record);
+        if (!reads.length) break;
+        await Promise.all(reads);
+        updated = true;
       }
     } finally {
-      hydrating = false;
+      hydrating.delete(origin);
     }
-    if (disposed) return;
-    paint(collect());
-    if (dirty) {
-      dirty = false;
-      void hydrate();
-    }
+    if (updated && !disposed) paint(collect());
   }
 
   function render() {
     if (disposed) return;
-    paint(collect());
-    void hydrate();
+    const plan = collect();
+    paint(plan);
+    for (const { node } of plan.online) void hydrate(node.origin);
   }
 
   function refresh({ force = false } = {}) {

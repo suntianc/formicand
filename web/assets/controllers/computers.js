@@ -315,11 +315,6 @@ export function createComputers({
     moving: () => moving !== null,
     /** The projects and sessions of a computer that is not on screen, or undefined until they were read. */
     lists: (id) => listsOf(id),
-    /** The computer not on screen that holds a session. */
-    holding: (taskId) =>
-      list().find(
-        (entry) => entry.id !== shown && listsOf(entry.id)?.tasks.some((task) => task.taskId === taskId)
-      )?.id,
     show,
     request,
     /** The same to the Formicand on a paired device, by the id Queen knows it by. */

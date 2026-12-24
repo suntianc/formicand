@@ -3,6 +3,8 @@ import { ui } from "../ui/language.js";
 const LEDGER_PATH = (projectId) => `/api/projects/${encodeURIComponent(projectId)}/ledger`;
 /** The most requirements one ledger read returns. */
 const LEDGER_PAGE = 200;
+/** The most one computer is asked at once: the link to it carries 64, the work done there included. */
+const MAX_READS = 16;
 
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
 /**
@@ -111,6 +113,7 @@ export function createObserveData({ sources, now = () => new Date() }) {
     if (!force && entry.requirementsSignature === signature && entry.requirementsLoaded) return;
     entry.requirementsLoaded = true;
     entry.requirementsSignature = signature;
+    entry.reading = true;
     const read = (entry.requirementsRead = (entry.requirementsRead ?? 0) + 1);
     const next = new Map();
     let failed = false;
@@ -146,6 +149,7 @@ export function createObserveData({ sources, now = () => new Date() }) {
     );
     // A read begun after this one knows better, whichever ends first.
     if (entry.disposed || read !== entry.requirementsRead) return;
+    entry.reading = false;
     entry.requirements = next;
     // A ledger that could not be read is retried by the next snapshot or
     // catalog change instead of being remembered as an empty list.
@@ -153,11 +157,19 @@ export function createObserveData({ sources, now = () => new Date() }) {
     notify();
   }
 
-  function readFrom(entry, path, options = {}) {
-    return entry.source.request(nodePath(path), {
-      ...options,
-      headers: { ...options.headers, ...READ_ONLY_HEADERS }
-    });
+  async function readFrom(entry, path, options = {}) {
+    const target = nodePath(path);
+    while (entry.asking >= MAX_READS) await new Promise((next) => entry.waiting.push(next));
+    entry.asking += 1;
+    try {
+      return await entry.source.request(target, {
+        ...options,
+        headers: { ...options.headers, ...READ_ONLY_HEADERS }
+      });
+    } finally {
+      entry.asking -= 1;
+      entry.waiting.shift()?.();
+    }
   }
 
   function createEntry() {
@@ -169,6 +181,9 @@ export function createObserveData({ sources, now = () => new Date() }) {
       requirements: new Map(),
       requirementsLoaded: false,
       requirementsSignature: "",
+      reading: false,
+      asking: 0,
+      waiting: [],
       disposed: false
     };
   }
@@ -198,7 +213,7 @@ export function createObserveData({ sources, now = () => new Date() }) {
       if (entry.status !== "online" || (next.nodeOrigin && next.nodeOrigin !== origin)) continue;
       for (const project of entry.snapshot?.projects ?? [])
         if (matches(project)) projects.push({ ...project, origin });
-      for (const task of entry.snapshot?.tasks ?? []) if (matches(task)) tasks.push(task);
+      for (const task of entry.snapshot?.tasks ?? []) if (matches(task)) tasks.push({ ...task, origin });
       for (const [projectId, rows] of entry.requirements)
         if (matches({ projectId })) for (const row of rows) requirements.push({ ...row, projectId, origin });
     }
@@ -263,11 +278,14 @@ export function createObserveData({ sources, now = () => new Date() }) {
       if (!entry) throw new Error(ui`未知节点：${origin}`);
       return readFrom(entry, path, options);
     },
-    /** Read the ledgers again, of one computer or of all: a new requirement changes no list the port is told of. */
+    /**
+     * Read the ledgers again: a new requirement changes no list the port is told of.
+     * Of all computers, those still answering are left to; one that was just written to is read anew.
+     */
     async refreshRequirements(origin) {
       await Promise.all(
         [...entries.values()]
-          .filter((entry) => !origin || entry.source.origin === origin)
+          .filter((entry) => (origin ? entry.source.origin === origin : !entry.reading))
           .filter((entry) => entry.status === "online" && entry.snapshot)
           .map((entry) => loadRequirements(entry, { force: true }))
       );

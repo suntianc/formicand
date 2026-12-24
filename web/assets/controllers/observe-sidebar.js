@@ -73,6 +73,7 @@ export function createObserveSidebar({ root, pane, data } = {}) {
       button.dataset.system = node.system ?? "";
       button.querySelector(".ui-icon").outerHTML = computerIcon(node);
     }
+    button.title = node.name;
     button.querySelector(".observe-item-name").textContent = node.name;
     const state = button.querySelector(".observe-item-state");
     const label = NODE_STATUS_LABEL[node.status];
@@ -85,6 +86,7 @@ export function createObserveSidebar({ root, pane, data } = {}) {
 
   function updateProjectRow(button, origin, project, count) {
     markCurrent(button, current(origin, project.projectId));
+    button.title = project.projectName;
     button.querySelector(".observe-item-name").textContent = project.projectName;
     const badge = button.querySelector(".observe-item-count");
     badge.textContent = count > 0 ? String(count) : "";
