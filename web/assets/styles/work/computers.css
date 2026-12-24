@@ -48,7 +48,7 @@ html[data-remote-computer] [data-local-only] {
 }
 /* The open sidebar's tab says which computer this is; the title row says it only without that tab. */
 @media (min-width: 1024px) {
-  html[data-theme] body:not(.sidebar-collapsed) .titlebar-computer {
+  html[data-theme] body:not(.sidebar-collapsed, [data-layout-animating^="fold"]) .titlebar-computer {
     display: none;
   }
 }
@@ -145,8 +145,6 @@ html[data-theme] .computer-tab > .computer-dot {
 
 @media (max-width: 639px), (min-width: 1024px) {
   html[data-theme] body[data-computers]:not(.sidebar-collapsed) {
-    --sheet-foot: 10px;
-
     .computer-sheet {
       position: relative;
       display: flex;
@@ -172,6 +170,7 @@ html[data-theme] .computer-tab > .computer-dot {
       border-radius: 10px 10px 0 0;
     }
     .computer-tab-surface {
+      --sheet-foot: 10px;
       border: 1px solid var(--panel-edge);
       border-bottom-color: var(--panel-fill);
       background: var(--panel-fill);
@@ -248,8 +247,11 @@ html[data-theme] .computer-tab > .computer-dot {
    conversation are one, whichever conversation it is, Queen's too. */
 @media (min-width: 1024px) {
   html[data-theme] body[data-computers]:not(.sidebar-collapsed) .app-layout[data-entry="work"] {
-    --sheet-turn: 14px;
-
+    /* On these two alone: from the layout, folding the sidebar would restyle the whole conversation. */
+    .sidebar-divider,
+    .computer-sheet {
+      --sheet-turn: 14px;
+    }
     .conversation-sidebar {
       z-index: 1;
     }

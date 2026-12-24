@@ -12,6 +12,7 @@ import { createComposerLayout } from "./assets/controllers/composer-layout.js";
 import { createSidebarLayout } from "./assets/sidebar-layout.js";
 import { createResponsiveShell } from "./assets/controllers/responsive-shell.js";
 import { createSidebarRail } from "./assets/controllers/sidebar-rail.js";
+import { createSidebarFold } from "./assets/controllers/sidebar-fold.js";
 import { createConversationHistory } from "./assets/controllers/conversation-history.js";
 import { installSelectMenus } from "./assets/ui/select-menu.js";
 import { installDesktopSettings } from "./assets/controllers/desktop-settings.js";
@@ -112,10 +113,16 @@ let initialized = false;
 const $ = (selector) => document.querySelector(selector);
 createComposerLayout($("#composer-input"));
 createSidebarLayout($(".app-layout"), $(".conversation-sidebar"), $("#sidebar-divider"));
+const sidebarFold = createSidebarFold({
+  sidebar: $("#conversation-sidebar"),
+  layout: $(".app-layout"),
+  settleRail: () => sidebarRail.refresh()
+});
 const responsiveShell = createResponsiveShell({
   toggles: [$("#sidebar-toggle")],
   closeButton: $("#sidebar-drawer-close"),
-  sidebar: $("#conversation-sidebar")
+  sidebar: $("#conversation-sidebar"),
+  fold: sidebarFold.fold
 });
 const sidebarRail = createSidebarRail({ sidebar: $("#conversation-sidebar") });
 const conversationHistory = createConversationHistory({

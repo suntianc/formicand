@@ -27,10 +27,7 @@ export function createSidebarLayout(layout, sidebar, divider) {
     layout.style.removeProperty("--sidebar-width");
     titlebarLead()?.style.removeProperty("--sidebar-width");
     workEntry()?.style.removeProperty("--sidebar-width");
-    currentSidebar().style.removeProperty("--sidebar-open-width");
   };
-  // Read only while the sidebar opens, so a drag sets it once, when it ends.
-  const syncOpenWidth = (width) => currentSidebar().style.setProperty("--sidebar-open-width", `${width}px`);
   const limits = () => ({ min: 180, max: Math.max(180, Math.min(420, layout.clientWidth - 480)) });
   const announceWidth = (width) => {
     divider.setAttribute("aria-valuenow", String(width));
@@ -59,7 +56,6 @@ export function createSidebarLayout(layout, sidebar, divider) {
       // Whole pixels, so what meets at the seam shares an edge.
       const width = Math.round(Math.max(min, Math.min(max, layout.clientWidth * share)));
       setWidthProperty(width);
-      syncOpenWidth(width);
     }
   };
   const setWidth = (width) => {
@@ -75,7 +71,7 @@ export function createSidebarLayout(layout, sidebar, divider) {
       /* Keep the in-memory size. */
     }
   };
-  let dragLeft, dragInset, dragLayoutWidth, dragLimits, pendingWidth, dragFrame, draggedWidth;
+  let dragLeft, dragInset, dragLayoutWidth, dragLimits, pendingWidth, dragFrame;
   function applyDrag() {
     dragFrame = undefined;
     if (pendingWidth !== undefined && dragLayoutWidth > 900) {
@@ -86,7 +82,6 @@ export function createSidebarLayout(layout, sidebar, divider) {
       // Move the divider in the same write pass so ResizeObserver does not force a second layout.
       divider.style.left = `${dragInset + width}px`;
       announceWidth(width);
-      draggedWidth = width;
     }
     pendingWidth = undefined;
   }
@@ -99,7 +94,6 @@ export function createSidebarLayout(layout, sidebar, divider) {
     dragInset = paneRect.left - layoutRect.left;
     dragLayoutWidth = layout.clientWidth;
     dragLimits = limits();
-    draggedWidth = undefined;
     // The handle is wider than the seam; keep the grabbed point under the pointer.
     grabOffset = event.clientX - paneRect.right;
     divider.classList.add("is-dragging");
@@ -118,7 +112,6 @@ export function createSidebarLayout(layout, sidebar, divider) {
     dragging = false;
     cancelAnimationFrame(dragFrame);
     applyDrag();
-    if (draggedWidth !== undefined) syncOpenWidth(draggedWidth);
     document.body.classList.remove("workspace-resizing");
     measure();
     save();

@@ -47,7 +47,10 @@
     overflow: hidden;
     background: var(--color-line);
   }
-  html[data-theme] body:not(.sidebar-collapsed) .sidebar-section-label * {
+  html[data-theme]
+    body:not(.sidebar-collapsed)
+    .sidebar-section-label
+    > :is(.sidebar-section-title, #new-project) {
     display: none;
   }
   html[data-theme] body:not(.sidebar-collapsed) .work-sidebar .project-list {

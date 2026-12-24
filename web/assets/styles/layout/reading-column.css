@@ -386,6 +386,15 @@
 /* Transcript and composer share one reading column, centered in the current
    conversation pane (including split application layouts). Container units
    follow sidebar/editor resizing without recreating content or draft nodes. */
+@property --conversation-reading-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 744px;
+}
+@property --reading-inset {
+  syntax: "*";
+  inherits: false;
+}
 .chat-pane .conversation-pane {
   container-type: inline-size;
   --conversation-reading-width: 744px;
@@ -393,6 +402,8 @@
 }
 .chat-pane .conversation-pane .chat-scroll,
 .chat-pane .conversation-pane .composer-wrap {
+  /* From the pane to these two alone, not to every message. */
+  --conversation-reading-width: inherit;
   --reading-inset: max(
     var(--conversation-reading-gutter),
     calc((100cqw - var(--conversation-reading-width)) / 2)
@@ -562,7 +573,9 @@
 }
 /* The wider canvas after collapsing the sidebar gains 12px on either side of the transcript. */
 @media (min-width: 640px) {
-  body.sidebar-collapsed .chat-pane .conversation-pane:not(.is-new-session) {
+  body:is(.sidebar-collapsed, [data-layout-animating="fold-in"])
+    .chat-pane
+    .conversation-pane:not(.is-new-session) {
     --conversation-reading-width: 768px;
   }
 }

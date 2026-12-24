@@ -154,6 +154,7 @@ test("the rail ant walks out and returns once, stays still when idle and respect
     };
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
 
     await toBottom();
     await expect(grip).toHaveAttribute("data-side", "bottom");
@@ -192,6 +193,7 @@ test("the rail ant walks out and returns once, stays still when idle and respect
       await expect(grip).not.toHaveClass(/is-(in|out)/);
       await page.evaluate(() => document.querySelector("#sidebar-toggle").click());
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
       await expect(grip).not.toHaveClass(/is-in/);
       expect(await playing()).toBe(0);
     }

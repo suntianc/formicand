@@ -1,5 +1,24 @@
 /* ---- side preview --------------------------------------------------------- */
 
+/* Owned by the panel and the preview in it; inherited, folding the sidebar or
+   dragging the preview would restyle every message in the conversation. */
+@property --rail-inset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --reader-space {
+  syntax: "*";
+  inherits: false;
+}
+@property --reader-width {
+  syntax: "*";
+  inherits: false;
+}
+html[data-theme] #work-entry > :is(.chat-body, .artifact-drawer) {
+  --rail-inset: inherit;
+}
+
 html[data-theme] #work-entry,
 html[data-theme] .artifact-drawer {
   --reader-space: calc(100% - var(--rail-inset, 0px));

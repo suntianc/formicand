@@ -10,6 +10,7 @@
   --motion-base: 200ms;
   --motion-layout: 240ms;
   --motion-glide: 300ms;
+  --motion-fold: 500ms;
   --motion-spin: 800ms;
   --motion-spin-status: 1s;
   --motion-hover: 140ms;
@@ -36,6 +37,7 @@
   --ease-out: ease-out;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-fold: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-linear: linear;
   --ease-theme-sweep: cubic-bezier(0.4, 0, 0.2, 1);

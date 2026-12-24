@@ -3,7 +3,7 @@
    the sidebar's own markup with the wrappers taken out of the layout, so each
    entry keeps its behaviour; hovering 置顶, 项目 or 观测 opens that list beside
    the rail (with several computers 项目 leads to them instead, computers.css), and 更多 reorders and pins the entries (sidebar-rail.js). The rail
-   takes its place as the collapse starts, while the main panel widens under it.
+   takes its place once the sidebar has folded into it (sidebar-fold.js).
    In 观测 the rail carries that entry's views, and its scope opens beside 范围. */
 
 /* Outside the rail its own entries are hidden and the projects' wrapper adds no box. */
@@ -12,11 +12,6 @@ html[data-theme] .sidebar-projects {
 }
 html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   display: none;
-}
-@keyframes rail-in {
-  from {
-    opacity: 0;
-  }
 }
 @media (min-width: 640px) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar {
@@ -39,7 +34,6 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     border-radius: 23px;
     background: none;
     box-shadow: none;
-    animation: rail-in var(--motion-layout) var(--ease-standard) both;
   }
   /* The rail is made of the settings button's glass. It sits on a layer behind
      the entries: a backdrop filter on the rail itself would hold its fixed

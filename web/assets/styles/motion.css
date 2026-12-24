@@ -61,20 +61,77 @@
   html[data-theme] body:is([data-layout-animating="sidebar"], [data-layout-animating="pane"]) .app-titlebar {
     transition: padding var(--motion-layout) var(--ease-standard);
   }
-  /* Collapsing leaves the rail in the sidebar's place (sidebar-collapsed-rail.css);
-     only an opening sidebar plays across the columns. */
-  html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar {
-    visibility: visible;
-    width: auto;
-    padding-right: 12px;
-    padding-left: 12px;
+  /* The sidebar folding into the rail and back (sidebar-fold.js): the open
+     sidebar lies over the main panel, which is already as wide as it gets, and
+     the title row is laid out as it is beside the rail. */
+  html[data-theme] body[data-layout-animating^="fold"] {
+    .conversation-sidebar {
+      position: relative;
+      z-index: 30;
+    }
+    .computer-sheet {
+      clip-path: inset(-100vh -100vw 0 0);
+    }
+    .sidebar-divider {
+      visibility: hidden;
+    }
+    @media (min-width: 1024px) {
+      .computer-tab-surface,
+      .computer-sheet::after {
+        visibility: hidden;
+      }
+    }
+    .titlebar-lead {
+      width: auto;
+    }
+    /* Its shadow would fall into the room the sidebar still takes. */
+    :is(#work-entry, #observe-entry, #observe-detail) {
+      box-shadow: none;
+    }
+    /* Named one by one: a rule ending in `> *` would restyle the whole page as this begins and ends. */
+    :is(.chat-body, .sidebar-scroll, .observe-group) {
+      will-change: transform;
+    }
   }
-  html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar > * {
-    flex-shrink: 0;
-    min-width: calc(var(--sidebar-open-width, 248px) - 24px);
+  html[data-theme] body[data-layout-animating="fold-in"] .conversation-sidebar {
+    pointer-events: none;
   }
-  html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar {
-    animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
+  /* Measured in one state and shown in the other, nothing in it eases between the two. */
+  html[data-theme] .conversation-sidebar[data-still],
+  html[data-theme] .conversation-sidebar[data-still] * {
+    transition: none;
+  }
+  .sidebar-fold > * {
+    position: fixed;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  .sidebar-fold {
+    position: absolute;
+    z-index: -1;
+  }
+  .sidebar-fold > :is(svg, .sidebar-fold-room) {
+    overflow: hidden;
+  }
+  .sidebar-fold path {
+    fill: none;
+  }
+  .sidebar-fold-room > div {
+    position: absolute;
+    width: 100vw;
+    height: 100vh;
+  }
+  .sidebar-fold-rail {
+    fill: url("#sidebar-fold-fill");
+    stroke: var(--settings-glass-edge);
+    filter: drop-shadow(0 1px 1.5px var(--liquid-lift)) drop-shadow(0 8px 14px var(--liquid-lift));
+  }
+  .sidebar-fold stop:first-child {
+    stop-color: var(--liquid-top);
+  }
+  .sidebar-fold stop:last-child {
+    stop-color: var(--liquid-bottom);
   }
 }
 @media (min-width: 1280px) {
@@ -86,7 +143,7 @@
     body[data-layout-animating="pane"]
     .app-layout:not([data-entry="observe"])
     .agent-pane
-    > * {
+    > .requirement-panel {
     flex-shrink: 0;
     min-width: 340px;
   }

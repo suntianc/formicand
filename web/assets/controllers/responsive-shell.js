@@ -1,5 +1,4 @@
 import { ui } from "../ui/language.js";
-import { animateLayout } from "../ui/motion.js";
 
 const COLLAPSED_KEY = "formicand.sidebar-collapsed";
 
@@ -18,6 +17,8 @@ export function createResponsiveShell({
   toggles = [],
   closeButton,
   sidebar,
+  /** Shows the sidebar open or as the rail; the page is there once it has played. */
+  fold = (collapsed) => body.classList.toggle("sidebar-collapsed", collapsed),
   storage = globalThis.localStorage,
   navigation = "[data-entry-mode], [data-task], [data-project-create], #new-conversation, #sidebar-search, #new-project, #user-menu-button, #recover-drafts"
 } = {}) {
@@ -33,8 +34,8 @@ export function createResponsiveShell({
   let opener;
 
   const isOpen = () => body.classList.contains("sidebar-drawer-open");
-  const isCollapsed = () => body.classList.contains("sidebar-collapsed");
-  const remember = (collapsed) => {
+  let collapsed = false;
+  const remember = () => {
     try {
       storage?.setItem(COLLAPSED_KEY, collapsed ? "1" : "0");
       // eslint-disable-next-line no-restricted-syntax -- 存储被禁用或配额耗尽时 setItem 抛出，折叠状态只保留在本次会话
@@ -43,21 +44,16 @@ export function createResponsiveShell({
     }
   };
   try {
-    body.classList.toggle("sidebar-collapsed", storage?.getItem(COLLAPSED_KEY) === "1");
+    collapsed = storage?.getItem(COLLAPSED_KEY) === "1";
     // eslint-disable-next-line no-restricted-syntax -- 受限浏览器读取 localStorage 会抛出，侧栏按默认展开
   } catch {
     /* The sidebar starts expanded. */
   }
+  body.classList.toggle("sidebar-collapsed", collapsed);
 
   function paint() {
-    const label = narrow.matches
-      ? isOpen()
-        ? "关闭侧栏"
-        : "打开侧栏"
-      : isCollapsed()
-        ? "展开侧栏"
-        : "收起侧栏";
-    const expanded = narrow.matches ? isOpen() : !isCollapsed();
+    const label = narrow.matches ? (isOpen() ? "关闭侧栏" : "打开侧栏") : collapsed ? "展开侧栏" : "收起侧栏";
+    const expanded = narrow.matches ? isOpen() : !collapsed;
     for (const toggle of toggles) {
       toggle.dataset.sidebarMode = narrow.matches ? "drawer" : "collapse";
       toggle.setAttribute("aria-expanded", String(expanded));
@@ -67,11 +63,12 @@ export function createResponsiveShell({
     for (const panel of covered) panel.inert = isOpen();
   }
 
-  function setCollapsed(collapsed) {
-    if (collapsed === isCollapsed()) return;
+  function setCollapsed(next) {
+    if (next === collapsed) return;
+    collapsed = next;
     if (collapsed && sidebar.contains(document.activeElement)) toggles[0]?.focus();
-    animateLayout(() => body.classList.toggle("sidebar-collapsed", collapsed), { part: "sidebar", body });
-    remember(collapsed);
+    fold(collapsed);
+    remember();
     paint();
   }
 
@@ -93,7 +90,7 @@ export function createResponsiveShell({
 
   const onToggle = () => {
     if (narrow.matches) isOpen() ? close() : open();
-    else setCollapsed(!isCollapsed());
+    else setCollapsed(!collapsed);
   };
   const onClose = () => close();
   const onKey = (event) => {
@@ -125,7 +122,7 @@ export function createResponsiveShell({
       return isOpen();
     },
     get collapsed() {
-      return isCollapsed();
+      return collapsed;
     },
     destroy() {
       for (const toggle of toggles) toggle.removeEventListener("click", onToggle);

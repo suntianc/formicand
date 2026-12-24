@@ -500,7 +500,7 @@ test("收起栏浮在预览面板内，窄窗口隐藏收起栏后不留空列",
     const chat = page.locator("#work-entry .chat-body");
     const left = async (panel) => (await panel.boundingBox()).x;
     await toggle.click();
-    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating", "sidebar");
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
     const edge = await left(page.locator("#work-entry"));
     const { x, width } = await rail.boundingBox();
     expect(edge).toBeLessThan(x);

@@ -59,7 +59,9 @@
   body[data-layout-animating="queen"] .app-layout[data-entry="work"][data-queen-pane] .queen-pane {
     animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
   }
-  body[data-layout-animating="queen"] .queen-pane > * {
+  body[data-layout-animating="queen"]
+    .queen-pane
+    > :is(.queen-pane-head, .queen-pane-body, .queen-pane-foot) {
     min-width: calc(var(--progress-column) - 2px);
   }
 }

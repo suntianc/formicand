@@ -7,6 +7,7 @@
  * place beside the first bar; the outline is the edge of one distance field
  * that both bars and the neck melt into. rail-dock.js draws it.
  */
+import { trace } from "./liquid-outline.js";
 
 /** Second bar: its half width, the distance between its buttons, and the gap to the first. */
 export const DOCK_RADIUS = 20;
@@ -32,11 +33,8 @@ const FAR_WEAKNESS = 0.3;
 
 const TICK = 1 / 240;
 const LONGEST_FRAME = 0.034;
-const GRID = 3;
 const MARGIN = 7;
 const BLEND = 13;
-/** The smallest hole worth drawing, in square pixels. */
-const SMALLEST_HOLE = 120;
 
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
@@ -58,90 +56,6 @@ function toSegment(x, y, ax, ay, bx, by, ar, br) {
   const dx = x - ax - ex * t;
   const dy = y - ay - ey * t;
   return Math.sqrt(dx * dx + dy * dy) - (ar + (br - ar) * t);
-}
-
-/**
- * Which edges of a cell the outline crosses, by the corners inside it (top
- * left 8, top right 4, bottom right 2, bottom left 1): from edge, to edge, with
- * the top 0, the left 1, the right 2 and the bottom 3.
- */
-const CROSSINGS = [
-  [],
-  [3, 1],
-  [2, 3],
-  [2, 1],
-  [0, 2],
-  [0, 1, 3, 2],
-  [0, 3],
-  [0, 1],
-  [1, 0],
-  [3, 0],
-  [1, 3, 2, 0],
-  [2, 0],
-  [1, 2],
-  [3, 2],
-  [1, 3]
-];
-
-const areaOf = (loop) =>
-  loop.reduce((sum, [x, y], index) => {
-    const [nextX, nextY] = loop[(index + 1) % loop.length];
-    return sum + (x * nextY - nextX * y) / 2;
-  }, 0);
-
-/** The zero line of a grid of distances as closed smooth curves (marching squares). */
-function outline(values, columns, rows, left, top) {
-  const next = new Map();
-  const points = new Map();
-  const cut = (edge) => {
-    if (points.has(edge)) return;
-    const down = edge & 1;
-    const index = edge >> 1;
-    const a = values[index];
-    const b = values[down ? index + columns : index + 1];
-    const t = a / (a - b);
-    const x = left + (index % columns) * GRID;
-    const y = top + Math.floor(index / columns) * GRID;
-    points.set(edge, down ? [x, y + t * GRID] : [x + t * GRID, y]);
-  };
-  for (let row = 0; row < rows - 1; row += 1)
-    for (let column = 0; column < columns - 1; column += 1) {
-      const k = row * columns + column;
-      const inside =
-        (values[k] < 0 ? 8 : 0) |
-        (values[k + 1] < 0 ? 4 : 0) |
-        (values[k + columns + 1] < 0 ? 2 : 0) |
-        (values[k + columns] < 0 ? 1 : 0);
-      if (!inside || inside === 15) continue;
-      const edges = [k * 2, k * 2 + 1, (k + 1) * 2 + 1, (k + columns) * 2];
-      const pairs = CROSSINGS[inside];
-      for (let index = 0; index < pairs.length; index += 2) {
-        const from = edges[pairs[index]];
-        const to = edges[pairs[index + 1]];
-        cut(from);
-        cut(to);
-        next.set(from, to);
-      }
-    }
-  let path = "";
-  const middle = (a, b) => `${((a[0] + b[0]) / 2).toFixed(2)} ${((a[1] + b[1]) / 2).toFixed(2)}`;
-  while (next.size) {
-    const loop = [];
-    let [edge] = next.keys();
-    while (next.has(edge)) {
-      const after = next.get(edge);
-      next.delete(edge);
-      loop.push(points.get(edge));
-      edge = after;
-    }
-    // Where the two bars nearly touch, a pinhole would open and close within a frame or two.
-    if (Math.abs(areaOf(loop)) < SMALLEST_HOLE) continue;
-    path += `M${middle(loop.at(-1), loop[0])}`;
-    for (const [index, point] of loop.entries())
-      path += `Q${point[0].toFixed(2)} ${point[1].toFixed(2)} ${middle(point, loop[(index + 1) % loop.length])}`;
-    path += "Z";
-  }
-  return path;
 }
 
 export function createLiquidDock() {
@@ -394,37 +308,31 @@ export function createLiquidDock() {
         for (const point of chain) include(point.x, point.y, radius);
         for (const point of neck) include(...point);
       }
-      const left = box.left - MARGIN;
-      const top = box.top - MARGIN;
-      const columns = Math.ceil((box.right + MARGIN - left) / GRID) + 1;
-      const rows = Math.ceil((box.bottom + MARGIN - top) / GRID) + 1;
-      const values = new Float32Array(columns * rows);
-      for (let row = 0; row < rows; row += 1) {
-        const y = top + row * GRID;
+      const around = {
+        left: box.left - MARGIN,
+        top: box.top - MARGIN,
+        right: box.right + MARGIN,
+        bottom: box.bottom + MARGIN
+      };
+      return trace(around, (x, y) => {
         const beyond = y < upper ? y - upper : y > lower ? y - lower : 0;
-        for (let column = 0; column < columns; column += 1) {
-          const x = left + column * GRID;
-          const across = x - x0 - half;
-          let distance = Math.sqrt(across * across + beyond * beyond) - half;
-          if (live) {
-            let bar = count === 1 ? Math.hypot(x - chain[0].x, y - chain[0].y) - radius : Infinity;
-            for (let index = 0; index < count - 1; index += 1) {
-              const a = chain[index];
-              const b = chain[index + 1];
-              bar = Math.min(bar, toSegment(x, y, a.x, a.y, b.x, b.y, radius, radius));
-            }
-            let join = Infinity;
-            for (let index = 0; index < neck.length - 1; index += 1) {
-              const [ax, ay, ar] = neck[index];
-              const [bx, by, br] = neck[index + 1];
-              join = Math.min(join, toSegment(x, y, ax, ay, bx, by, ar, br));
-            }
-            distance = melt(distance, melt(bar, join));
-          }
-          values[row * columns + column] = distance;
+        const across = x - x0 - half;
+        const distance = Math.sqrt(across * across + beyond * beyond) - half;
+        if (!live) return distance;
+        let bar = count === 1 ? Math.hypot(x - chain[0].x, y - chain[0].y) - radius : Infinity;
+        for (let index = 0; index < count - 1; index += 1) {
+          const a = chain[index];
+          const b = chain[index + 1];
+          bar = Math.min(bar, toSegment(x, y, a.x, a.y, b.x, b.y, radius, radius));
         }
-      }
-      return outline(values, columns, rows, left, top);
+        let join = Infinity;
+        for (let index = 0; index < neck.length - 1; index += 1) {
+          const [ax, ay, ar] = neck[index];
+          const [bx, by, br] = neck[index + 1];
+          join = Math.min(join, toSegment(x, y, ax, ay, bx, by, ar, br));
+        }
+        return melt(distance, melt(bar, join));
+      });
     }
   };
 }

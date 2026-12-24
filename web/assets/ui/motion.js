@@ -255,7 +255,7 @@ export function rememberMotionPhase() {
 }
 
 /** A token's duration in milliseconds, so scripted motion keeps the CSS timing. */
-function motionDuration(name, fallback, style = getComputedStyle(document.documentElement)) {
+export function motionDuration(name, fallback, style = getComputedStyle(document.documentElement)) {
   const value = style.getPropertyValue(name).trim();
   const number = Number.parseFloat(value);
   if (!Number.isFinite(number)) return fallback;
@@ -604,6 +604,7 @@ export function installSelectionGlide({
 }
 
 let layoutTimer;
+let settleHeld = null;
 /**
  * Runs a change that opens or closes the sidebar or the side panel (`part`)
  * with the grid easing between its columns. The columns only animate inside
@@ -611,6 +612,7 @@ let layoutTimer;
  * follows at once.
  */
 export function animateLayout(change, { part, body = document.body } = {}) {
+  settleHeld?.();
   if (reducedMotion()) {
     change();
     window.dispatchEvent(new Event("resize"));
@@ -624,4 +626,14 @@ export function animateLayout(change, { part, body = document.body } = {}) {
     delete body.dataset.layoutAnimating;
     window.dispatchEvent(new Event("resize"));
   }, duration + 40);
+}
+
+/**
+ * For a layout change that plays itself (sidebar-fold.js): ends the one under
+ * way, and `settle` is called when another begins. Without one it lets go.
+ */
+export function holdLayout(settle, body = document.body) {
+  clearTimeout(layoutTimer);
+  delete body.dataset.layoutAnimating;
+  settleHeld = settle;
 }
