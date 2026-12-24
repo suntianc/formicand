@@ -162,7 +162,7 @@ export function createConversationActivityView({
     failed = false,
     isCurrent = true,
     stopped = undefined,
-    { rawL1 = false } = {}
+    { rawL1 = false, answerAttributes } = {}
   ) {
     const { taskId, detail } = activityContext();
     const { turns, streaming: streamingState, visits } = projectLiveActivity(events, { active });
@@ -310,11 +310,10 @@ export function createConversationActivityView({
     let renderedStreamingKey;
     const renderAnswerSegment = (item) => {
       const streaming = Boolean(active && item === activity.at(-1) && !item.done);
-      if (streaming) {
-        renderedStreamingKey = item.key;
-        return `<div class="live-answer" data-activity-key="${esc(item.key)}" data-streaming-answer><div class="markdown-body">${renderStreamingAnswerBody(item.text)}</div></div>`;
-      }
-      return `<div class="live-answer" data-activity-key="${esc(item.key)}"><div class="markdown-body">${markdown(item.text)}</div></div>`;
+      if (streaming) renderedStreamingKey = item.key;
+      const body = streaming ? renderStreamingAnswerBody(item.text) : markdown(item.text);
+      const attributes = answerAttributes?.(item.messageKey, body) ?? "";
+      return `<div class="live-answer" data-activity-key="${esc(item.key)}"${streaming ? " data-streaming-answer" : ""}${attributes}><div class="markdown-body">${body}</div></div>`;
     };
 
     // The segment's own summary says it is thinking, so its open body lists
@@ -583,7 +582,7 @@ export function createConversationActivityView({
     const mark = turn.interrupted
       ? ""
       : `<span class="reasoning-mark" aria-hidden="true">${icon("activity")}</span>`;
-    return `<div class="activity-step reasoning-step${turn.interrupted ? " is-interrupted" : ""}" data-view-key="${esc(key)}"><div class="activity-step-content">${stoppedHead}<div class="reasoning-body">${mark}<div class="reasoning-copy markdown-body" data-reading-key="${esc(key)}">${markdown(normalized)}</div></div></div></div>`;
+    return `<div class="activity-step reasoning-step${turn.interrupted ? " is-interrupted" : ""}" data-view-key="${esc(key)}"><div class="activity-step-content">${stoppedHead}<div class="reasoning-body">${mark}<div class="reasoning-copy markdown-body" data-reading-key="${esc(key)}">${markdown(normalized, { genui: false })}</div></div></div></div>`;
   }
 
   // Before the first token, the turn shows the row its first thought will

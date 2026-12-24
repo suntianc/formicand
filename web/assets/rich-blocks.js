@@ -6,6 +6,7 @@ import { fileIcon, fileKind } from "./ui/file-icons.js";
 import { isDrivePath, normalizeDrivePath } from "./ui/file-path.js";
 import { formatArtifactSize } from "./artifacts.js";
 import { linkPreview } from "./link-previews.js";
+import { previewUiSource } from "./genui/spec.js";
 
 /**
  * Markup for the richer blocks a reply can carry: code, diffs, terminal
@@ -43,6 +44,7 @@ const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/;
 function fenceKind(language, code, options) {
   const kind = language.toLowerCase();
   if (kind === "ui" && options.genui) return "genui";
+  if (kind === "queen-jsx" && options.genui) return "sandbox";
   if (DIFF_LANGUAGES.has(kind)) return "diff";
   if (kind === "mermaid") return "mermaid";
   if (TERMINAL_LANGUAGES.has(kind) || ANSI.test(code)) return "terminal";
@@ -60,7 +62,12 @@ export function fencedBlock(info, code, options = {}) {
     .split(/\s+/);
   const kind = fenceKind(language, code, options);
   const title = rest.join(" ");
+  if (options.unclosed && (kind === "sandbox" || kind === "genui")) {
+    const draft = kind === "genui" && previewUiSource(code);
+    return draft ? genuiBlock(draft, "draft") : codeBlock(language, code, options);
+  }
   if (kind === "genui") return genuiBlock(code);
+  if (kind === "sandbox") return genuiBlock(code, "sandbox");
   if (kind === "diff") return diffBlock(code, title);
   if (kind === "mermaid") return mermaidBlock(code);
   if (kind === "terminal") return terminalBlock(code, title);
@@ -110,7 +117,12 @@ export function streamingCodeBlock(info, code, options = {}) {
     .trim()
     .split(/\s+/);
   const kind = fenceKind(language, code, options);
-  if (kind === "genui") return `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
+  if (kind === "genui" || kind === "sandbox") {
+    const draft = kind === "genui" && previewUiSource(code);
+    return draft
+      ? genuiBlock(draft, "draft")
+      : `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
+  }
   const prose = proseFence(language, code);
   const fold = options.foldCode !== false && kind === "code";
   return `<figure class="code-block is-streaming${prose ? " is-prose is-wrapped" : ""}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption>${codeBody(language, code, esc(code), fold)}</figure>`;
@@ -126,8 +138,9 @@ const genuiSkeleton = () =>
  * A ```ui block: the JSON stays in the markup and ui/genui-blocks.js draws it.
  * The source key keeps a drawn view, and what the reader set, across repaints.
  */
-export function genuiBlock(code) {
-  return `<figure class="genui-block" data-genui data-ui-owned="${sourceKey(`ui\n${code}`)}"><div class="genui-canvas" data-genui-canvas>${genuiSkeleton()}</div><pre class="genui-source" data-genui-source hidden>${esc(code)}</pre></figure>`;
+export function genuiBlock(code, kind = "ui") {
+  const key = sourceKey(`${kind}\n${code}`);
+  return `<figure class="genui-block${kind === "draft" ? " is-streaming" : ""}" data-genui="${key}" data-genui-kind="${kind}" data-ui-owned="${key}"><div class="genui-canvas" data-genui-canvas data-ui-owned="genui-canvas">${genuiSkeleton()}</div><pre class="genui-source" data-genui-source hidden>${esc(code)}</pre></figure>`;
 }
 
 /* Terminal output -------------------------------------------------------- */

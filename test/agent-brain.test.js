@@ -93,6 +93,8 @@ test("the brain keeps one session for the owner's messages and continues it afte
     assert.equal(model.requests[0].userAgent, `Formicand-Queen/${pkg.version}`);
     const first = model.requests[0].body;
     assert.match(first.messages[0].content, /owner's personal Agent/);
+    assert.match(first.messages[0].content, /ui_reference/);
+    assert.doesNotMatch(first.messages[0].content, /### Charts|### Layouts|At most one view/);
     assert.deepEqual(
       first.tools.map((tool) => tool.function.name).sort(),
       (process.platform === "win32"
@@ -112,6 +114,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "visit",
           "memory",
           "load_skill",
+          "ui_reference",
           "read_attachment",
           "install_skill",
           "remove_skill",
@@ -293,6 +296,80 @@ test("the sender of a message hears whether it got into the session", async (t) 
   brain.event({ type: "agent_settled" });
   assert.deepEqual(heard, [false, true]);
   await brain.close();
+});
+
+test("the Queen view reference returns only the requested topic", async () => {
+  const { registerUiReference } = await import("../dist/agent/brain/ui-reference.js");
+  let tool;
+  registerUiReference({ registerTool: (definition) => (tool = definition) });
+  for (const [topic, term] of Object.entries({
+    expressions: "cnum",
+    parts: "checklist",
+    charts: "Vega-Lite",
+    layouts: "Digest",
+    drawing: "shapes",
+    jsx: "useState"
+  })) {
+    const { content, details } = await tool.execute("reference", { topic });
+    assert.equal(details.topic, topic);
+    assert.ok(content[0].text.includes(term));
+    assert.equal(content[0].text.includes("useState"), topic === "jsx");
+  }
+});
+
+test("a Queen choice is accepted once per group, including while queued and after a restart", async (t) => {
+  const { Brain } = await import("../dist/agent/brain/brain.js");
+  const { parseChoice } = await import("../dist/agent/brain/incoming.js");
+  const home = await shortRoot();
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const brain = new Brain(home, undefined);
+  await brain.open();
+  const prompts = [];
+  const command = async (_type, { message }) => prompts.push(message);
+  Object.assign(brain, { state: "ready", rpc: { command } });
+  const owner = { from: "owner", via: "client" };
+  const turnId = brain.send("试算", owner).id;
+  const choice = parseChoice({
+    turnId,
+    block: "a12c.0",
+    path: "body[2].children[0]",
+    group: "body[2].children",
+    caption: "就 5%",
+    values: { rate: 5, plan: "B", switchOn: true }
+  });
+  assert.throws(() => parseChoice({ ...choice, values: { rate: { nested: 5 } } }), /选择/);
+  assert.throws(() => parseChoice({ ...choice, group: "body[1]" }), /选择/);
+  assert.deepEqual(parseChoice({ ...choice, values: JSON.parse('{"__proto__": 7}') }).values, {});
+  assert.throws(() => parseChoice({ ...choice, values: { constructor: 7 } }), /选择/);
+  const source = { ...owner, choice };
+  const first = brain.send("我选了 5%", source);
+  assert.deepEqual(brain.send("我选了 5%", source), first);
+  const other = { ...owner, choice: { ...choice, path: "body[2].children[1]" } };
+  assert.throws(() => brain.send("另选", other), /已提交/);
+  assert.equal(brain.status().queued, 1);
+  assert.deepEqual(brain.status().pendingChoices, [choice]);
+  brain.event({ type: "agent_settled" });
+  assert.equal(brain.status().pendingChoices, undefined);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /我选了 5%/);
+  assert.doesNotMatch(prompts[1], /choice|a12c|switchOn|rate|就 5%/);
+  brain.event({ type: "agent_settled" });
+  await brain.close();
+  const again = new Brain(home, undefined);
+  await again.open();
+  Object.assign(again, { state: "ready", rpc: { command } });
+  assert.deepEqual(again.send("我选了 5%", source), first);
+  assert.throws(() => again.send("另选", other), /已提交/);
+  assert.deepEqual(
+    again
+      .history()
+      .filter((entry) => entry.id === first.id && entry.type === "message")
+      .map((entry) => entry.source.choice),
+    [choice]
+  );
+  assert.notEqual(again.send("我选了 5%", owner).id, first.id);
+  assert.notEqual(again.send("我选了 5%", { ...owner, choice: { ...choice, block: "a12c.1" } }).id, first.id);
+  await again.close();
 });
 
 test("a message is wrapped with its source, and cannot close the wrapping early", async () => {

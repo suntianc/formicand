@@ -11,11 +11,14 @@ import { ui } from "../ui/language.js";
 import { reducedMotion } from "../ui/motion.js";
 import { element, fallback } from "./fallback.js";
 import { buildFlow } from "./flow.js";
+import { buildDrawing } from "./drawing.js";
 import {
   COLOR_NAMES,
   FORBIDDEN,
   NAME,
   RENAMED,
+  sliderRatio,
+  submittedValues,
   ZH_TIME,
   chartConfig,
   cnum,
@@ -30,6 +33,51 @@ import {
 expressionFunction("cnum", cnum);
 
 class SpecError extends Error {}
+
+// Read the rendered marks rather than raw data.values. A transform may
+// filter, aggregate or synthesize the field that the user wants to pick.
+function enableChartSelection(chart, view, graph, setNow) {
+  const { el, field, bind } = chart;
+  el.classList.add("gu-selectable");
+  el.tabIndex = 0;
+  el.setAttribute("role", "group");
+  el.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown Home End");
+  const valueOf = (item) => {
+    if (item?.mark?.role !== "mark" || !item.datum || !Object.hasOwn(item.datum, field)) return;
+    const value = item.datum[field];
+    if (Number.isFinite(value) || typeof value === "string" || typeof value === "boolean") return value;
+  };
+  view.addEventListener("click", (_event, item) => {
+    const value = valueOf(item);
+    if (value !== undefined) void setNow(bind, value);
+  });
+  el.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const choices = new Set();
+    const visit = (item) => {
+      const value = valueOf(item);
+      if (value !== undefined) choices.add(value);
+      if (Array.isArray(item.items)) item.items.forEach(visit);
+    };
+    visit(view.scenegraph().root);
+    if (!choices.size) return;
+    const values = [...choices];
+    const current = values.indexOf(graph.signal(bind));
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? values.length - 1
+          : current < 0
+            ? step > 0
+              ? 0
+              : values.length - 1
+            : (current + step + values.length) % values.length;
+    void setNow(bind, values[next]);
+  });
+}
 
 /**
  * An expression written as a text template: "{{x}}" means x, and "{{x}} 月"
@@ -96,10 +144,10 @@ function paletteOf(block) {
 }
 
 /** The chip a sent button group turns into, so the choice is not sent twice. */
-function sentChip(caption) {
+function sentChip({ caption, pending }) {
   const chip = element("div", "gu-sent");
-  chip.innerHTML = ICON_CHECK;
-  chip.append(`${ui("已选：")}${caption}`);
+  if (!pending) chip.innerHTML = ICON_CHECK;
+  chip.append(pending ? ui("排队中：") : ui("已选："), caption);
   return chip;
 }
 
@@ -204,12 +252,21 @@ function dropdown(options, name, choose, follow, cleanup) {
  *
  * `values` overrides the starting state (a re-render after a theme change keeps
  * what the reader set); `sent` maps the paths of buttons already sent to their
- * captions, and those render as their chip. `onSend(text)` resolves true once the text was sent.
+ * receipts, and those render as their chip. onSend resolves to true, "queued" or false.
  */
 export async function renderUi(
   root,
   spec,
-  { onSend = async () => false, values = {}, sent = new Map() } = {}
+  {
+    onSend = async () => false,
+    values = {},
+    draftEdits = new Map(),
+    saved = new Map(),
+    sent = new Map(),
+    sending = new Set(),
+    draft = false,
+    channels = new Map()
+  } = {}
 ) {
   const errors = [];
   const cleanup = [];
@@ -246,12 +303,50 @@ export async function renderUi(
   const inner = (name) => rename.get(name) ?? name;
   const rw = (expr) => (rename.size ? renameIdentifiers(String(expr), rename) : String(expr));
 
+  // A reply owns its channels. Each graph subscribes only to explicitly
+  // listed state, using the author's name even when Vega renames a signal.
+  const linked = new Map();
+  const publishValue = (channel, value, sender) => {
+    if (Object.is(channel.value, value)) return;
+    channel.value = value;
+    channel.version++;
+    for (const listener of channel.listeners) listener(value, sender);
+  };
+  const share = spec.share ?? [];
+  if (!Array.isArray(share)) fail("share", "必须是 state 变量名数组");
+  for (const name of share) {
+    if (typeof name !== "string" || !Object.hasOwn(state, name)) fail("share", `state 里没有变量 ${name}`);
+    if (!channels.has(name)) {
+      const value = Object.hasOwn(values, name) ? values[name] : state[name];
+      channels.set(name, { value, version: 0, listeners: new Set() });
+    }
+    const channel = channels.get(name);
+    // The user's most recent choice wins even if its block renders first.
+    const receipt = saved.get(name);
+    if (receipt && receipt.order > (channel.order ?? -1)) {
+      channel.order = receipt.order;
+      publishValue(channel, receipt.value);
+    } else if (!receipt && draftEdits.get(name) === channel.version && Object.hasOwn(values, name)) {
+      // A share declaration can arrive after the user edited an unlinked
+      // draft. A newer edit from an already-linked control still wins.
+      publishValue(channel, values[name]);
+    }
+    draftEdits.delete(name);
+    linked.set(inner(name), channel);
+  }
+  const initial = (name, value) => {
+    const channel = linked.get(inner(name));
+    if (channel) return channel.value;
+    if (saved.has(name)) return saved.get(name).value;
+    return Object.hasOwn(values, name) ? values[name] : value;
+  };
+
   // state and computed form the base of one signal graph; every expression a
   // part shows becomes a signal owned by that part.
   const base = [
     ...Object.entries(state).map(([name, value]) => ({
       name: inner(name),
-      value: Object.hasOwn(values, name) ? values[name] : value
+      value: initial(name, value)
     })),
     ...Object.entries(computed).map(([name, expr]) => {
       if (typeof expr !== "string" && typeof expr !== "number")
@@ -291,7 +386,7 @@ export async function renderUi(
       ? undefined
       : exprSignal(COLOR_NAMES.includes(tone) ? JSON.stringify(tone) : tone, path);
   const watch = (fn) => watchers.push({ fn, rec: current });
-  const template = (text, path) => {
+  const template = (text, path, format = display) => {
     if (text === undefined) return () => "";
     if (typeof text !== "string") return () => String(text);
     const parts = [];
@@ -303,7 +398,7 @@ export async function renderUi(
     }
     parts.push(text.slice(last));
     return (view) =>
-      parts.map((part) => (typeof part === "string" ? part : display(view.signal(part.signal)))).join("");
+      parts.map((part) => (typeof part === "string" ? part : format(view.signal(part.signal)))).join("");
   };
 
   let view;
@@ -312,6 +407,7 @@ export async function renderUi(
   const chartViews = [];
   // Dragging and typing: values and charts follow at most once a frame, no transition.
   const pending = new Map();
+  const read = (name) => (pending.has(name) ? pending.get(name) : view.signal(name));
   let frame = 0;
   const apply = () => {
     cancelAnimationFrame(frame);
@@ -320,29 +416,50 @@ export async function renderUi(
     pending.clear();
     return refresh(false);
   };
-  const setLater = (name, value) => {
+  const enqueue = (name, value) => {
     pending.set(name, value);
     frame ||= requestAnimationFrame(() => void apply());
   };
+  const publish = (name, value) => {
+    const channel = linked.get(name);
+    if (channel) publishValue(channel, value, view);
+    else if (draft) {
+      const field = names.find((key) => inner(key) === name);
+      if (field) draftEdits.set(field, channels.get(field)?.version ?? 0);
+    }
+  };
+  const setLater = (name, value) => {
+    enqueue(name, value);
+    publish(name, value);
+  };
   cleanup.push(() => cancelAnimationFrame(frame));
+  const change = (name, value) => {
+    publish(name, value);
+    pending.delete(name);
+    view.signal(name, value);
+  };
   // Clicks: charts cross-fade from the old frame.
   const setNow = async (name, value) => {
-    view.signal(name, value);
+    change(name, value);
     await refresh(true);
   };
 
   // After a send the button group fades out and its "已选" chip fades in.
-  const collapse = (group, caption) => {
-    const chip = sentChip(caption);
-    if (reducedMotion()) return void group.replaceWith(chip);
+  const collapse = (group, receipt, keepGroup) => {
+    const chip = sentChip(receipt);
+    const replace = () => {
+      if (keepGroup) {
+        group.replaceChildren(chip);
+        group.inert = false;
+      } else group.replaceWith(chip);
+    };
+    if (reducedMotion()) return replace();
     group.inert = true;
-    group
-      .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE_EXIT, fill: "forwards" })
-      .finished.then(
-        () => group.replaceWith(chip),
-        // Cancelled because the block was drawn again; the new drawing shows the chip.
-        () => {}
-      );
+    group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE_EXIT }).finished.then(
+      replace,
+      // Cancelled because the block was drawn again; the new drawing shows the chip.
+      () => {}
+    );
   };
 
   const build = (node, path, options = {}) => {
@@ -376,14 +493,19 @@ export async function renderUi(
       if (sent.has(path)) into.append(sentChip(sent.get(path)));
       else
         into.append(
-          build(child, path, { primary: i === firstSend, group: buttons && into !== page ? into : undefined })
+          build(child, path, {
+            primary: i === firstSend,
+            group: buttons && into !== page ? into : undefined,
+            at
+          })
         );
     });
   };
 
-  const buildPart = (node, path, { primary = false, group }) => {
+  const buildPart = (node, path, { primary = false, group, at }) => {
     if (!node || typeof node !== "object" || Array.isArray(node)) fail(path, "组件必须是对象");
     const el = element("div", `gu-${node.type}`);
+    el.dataset.guPart = path + ":" + (node.bind ?? "");
     if (node.visible !== undefined) {
       const signal = exprSignal(node.visible, `${path}.visible`);
       watch((v) => (el.hidden = !v.signal(signal)));
@@ -392,9 +514,21 @@ export async function renderUi(
       if (!Array.isArray(node.children)) fail(`${path}.children`, "必须是数组");
       buildList(node.children, `${path}.children`, el);
     };
-    const bound = () => {
-      if (!Object.hasOwn(state, node.bind)) fail(`${path}.bind`, `state 里没有变量 ${node.bind}`);
-      return inner(node.bind);
+    const bound = (name = node.bind) => {
+      if (!Object.hasOwn(state, name)) fail(`${path}.bind`, `state 里没有变量 ${name}`);
+      return inner(name);
+    };
+    const action = (set, at) => {
+      const sets = Object.entries(set).map(([name, expr]) => [
+        bound(name),
+        exprSignal(expr, `${at}.set.${name}`)
+      ]);
+      return async () => {
+        if (pending.size) await apply();
+        if (disposed) return;
+        for (const [name, signal] of sets) change(name, view.signal(signal));
+        if (sets.length) await refresh(true);
+      };
     };
     // Every visible text field may embed {{expressions}}.
     const label = (text, at = `${path}.label`) => {
@@ -709,9 +843,7 @@ export async function renderUi(
           if (document.activeElement !== input || node.type === "slider") input.value = value;
           if (node.type !== "slider") return;
           shown.textContent = display(formatted ? v.signal(formatted) : value);
-          const span = Number(node.max) - Number(node.min);
-          const ratio = span > 0 ? (Number(input.value) - Number(node.min)) / span : 0;
-          input.style.setProperty("--ratio", String(Math.max(0, Math.min(1, ratio))));
+          input.style.setProperty("--ratio", sliderRatio(input.value, input.min, input.max));
         });
         break;
       }
@@ -891,13 +1023,32 @@ export async function renderUi(
       case "flow":
         buildFlow(el, node, path, { fail, exprSignal, template, watch, build, buildList, cleanup });
         break;
+      case "drawing":
+        buildDrawing(el, node, path, { fail, watch, template, action, bound, read, setLater });
+        break;
       case "chart": {
         if (!node.spec || typeof node.spec !== "object" || Array.isArray(node.spec))
           fail(`${path}.spec`, "必须是 Vega-Lite 对象");
         if (loadsUrl(node.spec)) fail(`${path}.spec`, "图表不能加载外部数据");
         const host = element("div", "gu-chart-host");
         el.append(host);
-        charts.push({ el, host, spec: node.spec, height: node.height, path, rec: current });
+        const bind = node.bind === undefined ? undefined : bound();
+        if (bind && (typeof node.field !== "string" || !node.field))
+          fail(`${path}.field`, "须指定要选取的字段");
+        if (bind)
+          watch((v) =>
+            el.setAttribute("aria-label", `${node.label ?? node.field} ${display(v.signal(bind))}`)
+          );
+        charts.push({
+          el,
+          host,
+          spec: node.spec,
+          height: node.height,
+          path,
+          rec: current,
+          bind,
+          field: node.field
+        });
         break;
       }
       case "button": {
@@ -914,24 +1065,39 @@ export async function renderUi(
         const text = template(node.label, `${path}.label`);
         const send = node.send === undefined ? undefined : template(node.send, `${path}.send`);
         if (send && style === "primary") button.insertAdjacentHTML("beforeend", ICON_SEND);
-        const sets = Object.entries(node.set ?? {}).map(([name, expr]) => {
-          if (!Object.hasOwn(state, name)) fail(`${path}.set`, `state 里没有变量 ${name}`);
-          return [inner(name), exprSignal(expr, `${path}.set.${name}`)];
-        });
+        const activate = action(node.set ?? {}, path);
+        const key = group ? at : path;
+        const target = group ?? el;
+        button.disabled = draft && Boolean(send);
         button.addEventListener("click", async () => {
-          // What was typed or dragged this frame goes out with the click.
-          if (pending.size) await apply();
-          for (const [name, signal] of sets) view.signal(name, view.signal(signal));
-          if (sets.length) await refresh(true);
-          if (!send || button.disabled) return;
-          button.disabled = true;
-          const chosen = caption.textContent;
-          if (!(await onSend(send(view)))) {
-            button.disabled = false;
-            return;
+          if (disposed || button.disabled || target.inert || sending.has(key)) return;
+          if (send) {
+            sending.add(key);
+            target.inert = true;
           }
-          sent.set(path, chosen);
-          collapse(group ?? el, chosen);
+          try {
+            // What was typed or dragged this frame goes out with the click.
+            await activate();
+            if (!send || disposed) return;
+            const message = send(view);
+            const values = submittedValues(node.send, state, (name) => view.signal(inner(name)));
+            // A dynamic caption may itself show a draft that is not in the
+            // message. Persist it only when all substitutions are being sent.
+            const included = [...String(node.label).matchAll(/\{\{([\s\S]+?)\}\}/g)].every((match) =>
+              Object.hasOwn(values, match[1].trim())
+            );
+            const chosen = (included ? caption.textContent : message).slice(0, 512);
+            const result = await onSend(message, { path, group: key, caption: chosen, values });
+            if (!result) return;
+            const receipt = { caption: chosen, pending: result === "queued" };
+            sent.set(path, receipt);
+            if (!disposed) collapse(target, receipt, Boolean(group));
+          } finally {
+            if (send) {
+              sending.delete(key);
+              if (!sent.has(path)) target.inert = false;
+            }
+          }
         });
         watch((v) => (caption.textContent = text(v)));
         el.append(button);
@@ -988,12 +1154,25 @@ export async function renderUi(
     }
   }
   const active = watchers.filter((w) => !dead(w.rec)).map((w) => w.fn);
+  for (const [name, channel] of linked) {
+    const receive = (value, sender) => {
+      if (sender === view) return;
+      if (!Object.is(view.signal(name), value) || pending.has(name)) enqueue(name, value);
+    };
+    channel.listeners.add(receive);
+    cleanup.push(() => channel.listeners.delete(receive));
+    receive(channel.value);
+  }
   root.replaceChildren(page);
 
   const palette = paletteOf(root);
   const config = chartConfig(palette);
   const tooltip = new Handler({ disableDefaultStyle: true });
   const shared = names.map(inner);
+  const syncChart = ({ view: chartView, names }) => {
+    for (const name of names) chartView.signal(name, view.signal(name));
+    return chartView.runAsync();
+  };
   for (const chart of charts) {
     if (dead(chart.rec)) continue;
     const spec = fitChart(renameInSpec(chart.spec, rename), palette);
@@ -1001,10 +1180,9 @@ export async function renderUi(
     spec.height = chart.height ?? spec.height ?? 220;
     const declared = new Set((Array.isArray(spec.params) ? spec.params : []).map((p) => p?.name));
     const params = shared.filter((name) => !declared.has(name));
-    spec.params = [
-      ...(Array.isArray(spec.params) ? spec.params : []),
-      ...params.map((name) => ({ name, value: view.signal(name) }))
-    ];
+    const initialParams = params.map((name) => ({ name, value: view.signal(name) }));
+    spec.params = [...(Array.isArray(spec.params) ? spec.params : []), ...initialParams];
+    let chartView;
     try {
       // A circular chart has room for a vertical key beside it on a wide
       // card. A compact card keeps the legend above the plot.
@@ -1037,7 +1215,7 @@ export async function renderUi(
             (rule) => rule.events !== "window:resize" || rule.update !== resize.update
           );
       }
-      const chartView = new View(parse(compiled, null, { ast: true }), {
+      chartView = new View(parse(compiled, null, { ast: true }), {
         expr: expressionInterpreter,
         renderer: "svg",
         container: chart.host,
@@ -1049,9 +1227,18 @@ export async function renderUi(
         tooltip: (handler, event, item, value) => tooltip.call(handler, event, item, readable(value))
       });
       chartView.addEventListener("error", (event) => errors.push(`${chart.path}: ${event}`));
+      if (chart.bind) enableChartSelection(chart, chartView, view, setNow);
       await chartView.runAsync();
-      chartViews.push({ el: chart.el, host: chart.host, view: chartView, names: params });
+      const entry = { el: chart.el, host: chart.host, view: chartView, names: params };
+      chartViews.push(entry);
+      // Shared signals can change while Vega is drawing its first frame.
+      if (initialParams.some(({ name, value }) => !Object.is(value, view.signal(name))))
+        await syncChart(entry);
     } catch (error) {
+      if (chartView) {
+        if (chartViews.at(-1)?.view === chartView) chartViews.pop();
+        chartView.finalize();
+      }
       const message = `${chart.path}: ${error.message}`;
       errors.push(message);
       chart.rec.failed = true;
@@ -1080,12 +1267,7 @@ export async function renderUi(
     try {
       await view.runAsync();
       for (const fn of active) fn(view);
-      await Promise.all(
-        chartViews.map(({ view: chartView, names }) => {
-          for (const name of names) chartView.signal(name, view.signal(name));
-          return chartView.runAsync();
-        })
-      );
+      await Promise.all(chartViews.map(syncChart));
     } catch (error) {
       errors.push(`更新失败：${error.message}`);
     }
@@ -1101,10 +1283,11 @@ export async function renderUi(
   requestAnimationFrame(() => requestAnimationFrame(() => page.classList.add("gu-live")));
   return {
     errors,
+    draftEdits: draft ? draftEdits : undefined,
     /** The reader's current state values, under the names the model wrote. */
     values: () =>
       Object.fromEntries([
-        ...Object.keys(state).map((name) => [name, view.signal(inner(name))]),
+        ...Object.keys(state).map((name) => [name, read(inner(name))]),
         ...[...local].filter(([, l]) => !dead(l.rec)).map(([key, l]) => [key, view.signal(l.name)])
       ]),
     dispose() {

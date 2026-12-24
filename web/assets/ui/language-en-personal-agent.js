@@ -120,6 +120,7 @@ export default {
   查看原始内容: "Show source",
   收起原始内容: "Hide source",
   "已选：": "Chosen: ",
+  "排队中：": "Queued: ",
   已完成: "Done",
   进行中: "In progress",
   等你处理: "Waiting for you",

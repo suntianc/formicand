@@ -150,6 +150,12 @@ personal Agent 回复里的交互界面用 [Vega](https://github.com/vega/vega) 
 
 Interactive views in personal Agent replies draw charts with Vega 6.4.0, Vega-Lite 6.5.0, vega-interpreter 2.3.2 and vega-tooltip 1.1.1, all **BSD-3-Clause**, copyright the University of Washington Interactive Data Lab and Vega contributors. The Vega sub-packages they bring are BSD-3-Clause as well; the d3 modules, `internmap` and `topojson-client` are ISC (`d3-ease` is BSD-3-Clause), copyright Mike Bostock and Observable. esbuild bundles them unmodified into a local asset that loads only when a reply carries a chart, with no CDN; each package's license is in its locked npm distribution.
 
+## Queen 的本地 JSX 演示 / Queen local JSX demonstrations
+
+Queen 的浏览器 Worker 使用 [Acorn 8.18.0](https://registry.npmjs.org/acorn/-/acorn-8.18.0.tgz) 和 [acorn-jsx 5.3.2](https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz) 解析 JSX，通过 [quickjs-emscripten-core 0.32.0](https://registry.npmjs.org/quickjs-emscripten-core/-/quickjs-emscripten-core-0.32.0.tgz) 和 [浏览器单文件构建 0.32.0](https://registry.npmjs.org/@jitl/quickjs-singlefile-browser-release-sync/-/quickjs-singlefile-browser-release-sync-0.32.0.tgz) 在本地运行 QuickJS。这些组件使用 MIT 许可。
+
+Queen bundles Acorn (Acorn contributors), acorn-jsx (Ingvar Stepanyan), quickjs-emscripten (Jake Teton-Landis) and QuickJS (Fabrice Bellard and Charlie Gordon) for local JSX demonstrations. The linked packages include their MIT license notices.
+
 ## 文件预览里的 Word 与 Excel / Word and Excel previews
 
 文件预览用 [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) `0.4.1`（**Apache-2.0**，版权所有者为 Volodymyr Baydalka）按页面画 Word 文档，用 [ExcelJS](https://github.com/exceljs/exceljs) `4.4.0`（**MIT**，Copyright (c) 2014-2019 Guyon Roche）读取 Excel 表格，用 [SSF](https://github.com/SheetJS/ssf) `0.11.2`（**Apache-2.0**，版权所有者为 SheetJS LLC）套用单元格的数字格式。docx-preview 带入的 JSZip 按 MIT 使用；ExcelJS 用的是它自带依赖的浏览器发行版，其中各依赖的许可以其 npm 发行为准，正式发布前随第三方清单一并核对。构建由 esbuild 把这些包未经修改地打进只在打开 Word 或 Excel 文件时才加载的本地资源，不依赖 CDN；许可证全文见锁定的 npm 发行（[docx-preview-0.4.1.tgz](https://registry.npmjs.org/docx-preview/-/docx-preview-0.4.1.tgz)、[exceljs-4.4.0.tgz](https://registry.npmjs.org/exceljs/-/exceljs-4.4.0.tgz)、[ssf-0.11.2.tgz](https://registry.npmjs.org/ssf/-/ssf-0.11.2.tgz)）。

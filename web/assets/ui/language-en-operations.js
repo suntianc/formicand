@@ -306,6 +306,7 @@ export default {
   读取网页: "Read web page",
   发布产出物: "Publish output",
   读取操作指南: "Read guide",
+  查阅交互组件: "Read interactive view reference",
   "调用 ": "Call ",
   准备调用工具: "Preparing tool call",
   根目录: "Root",

@@ -7,7 +7,7 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
 import { brainSearch } from "../search.js";
 import type { SecretStore } from "../secrets.js";
-import { envelope, type MessageSource } from "./incoming.js";
+import { envelope, type MessageChoice, type MessageSource } from "./incoming.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { brainLaunch, brainModel, type BrainModel } from "./launch.js";
@@ -24,6 +24,8 @@ export interface BrainStatus {
   busy: boolean;
   /** Messages waiting for the running turn to end. */
   queued: number;
+  /** Choices accepted while a previous turn is still running, before the transcript takes over. */
+  pendingChoices?: MessageChoice[];
   /** Why the last start or run failed, while it is restarting. */
   problem?: string;
   /** The brain process, while one runs. */
@@ -111,10 +113,14 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   }
 
   status(): BrainStatus {
+    const pendingChoices = this.queue.flatMap(({ source }) =>
+      source.from === "owner" && source.choice ? [source.choice] : []
+    );
     return {
       state: this.state,
       busy: this.current !== undefined,
       queued: this.queue.length,
+      ...(pendingChoices.length ? { pendingChoices } : {}),
       ...(this.problem ? { problem: this.problem } : {}),
       ...(this.child?.pid === undefined ? {} : { pid: this.child.pid })
     };
@@ -240,6 +246,25 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     });
   }
 
+  /** A retry of an accepted click gets the same id. A competing choice must not run. */
+  private previousChoice(choice: MessageChoice, text: string): string | undefined {
+    const matches = (source: MessageSource) => {
+      const prior = source.from === "owner" ? source.choice : undefined;
+      return prior?.turnId === choice.turnId && prior.block === choice.block && prior.group === choice.group;
+    };
+    const entries = this.history();
+    const previous =
+      this.queue.find((item) => matches(item.source)) ??
+      entries.find((item) => item.type === "message" && matches(item.source));
+    if (previous && "source" in previous && previous.source.from === "owner") {
+      if (previous.source.choice?.path === choice.path && previous.text === text) return previous.id;
+      throw new RequestInputError("该选择已提交");
+    }
+    if (!entries.some((entry) => entry.id === choice.turnId))
+      throw new RequestInputError("找不到这次选择对应的回复");
+    return undefined;
+  }
+
   /** Take a message into the session's queue; it runs when the turns before it end. */
   send(
     text: string,
@@ -249,6 +274,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   ): { id: string } {
     if (this.closing) throw new Error("personal Agent 正在退出");
     if (this.state === "unconfigured") throw new RequestInputError("还没有设置模型连接");
+    if (source.from === "owner" && source.choice) {
+      const id = this.previousChoice(source.choice, text);
+      if (id) return { id };
+    }
     const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date(), taken };
     this.queue.push(waiting);
     this.publish({ type: "state", ...this.status() });

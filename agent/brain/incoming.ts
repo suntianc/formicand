@@ -1,5 +1,37 @@
+import { z } from "zod";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import type { MessageFile } from "./uploads.js";
+
+/** Client display metadata. Only the message text goes into the model's envelope. */
+const scalar = z.union([z.string().max(2048), z.number(), z.boolean()]);
+const choiceSchema = z
+  .strictObject({
+    turnId: z.uuid(),
+    block: z.string().regex(/^[a-z0-9]{1,7}\.\d{1,5}$/),
+    path: z
+      .string()
+      .max(512)
+      .regex(/^body\[\d+\](?:\.\w+\[\d+\])*$/),
+    group: z.string().max(512),
+    caption: z.string().max(512),
+    values: z.record(
+      z
+        .string()
+        .regex(/^[A-Za-z_]\w{0,127}$/)
+        .refine((key) => !["__proto__", "prototype", "constructor"].includes(key)),
+      z.union([scalar, z.array(scalar).max(128)])
+    )
+  })
+  .refine(({ path, group }) => group === path || group === path.replace(/\[\d+\]$/, ""));
+
+export type MessageChoice = z.infer<typeof choiceSchema>;
+
+export function parseChoice(value: unknown): MessageChoice {
+  const choice = choiceSchema.safeParse(value);
+  if (!choice.success || Buffer.byteLength(JSON.stringify(choice.data)) > 16_384)
+    throw new RequestInputError("选择记录无效或过长");
+  return choice.data;
+}
 
 /**
  * Where a message came from. The brain keeps one session for everyone, so
@@ -13,6 +45,7 @@ export type MessageSource =
        * client, or their answer to a proposal, which the service writes down for them.
        */
       via: "terminal" | "client" | "confirmation";
+      choice?: MessageChoice;
     }
   /** The program's report on jobs other computers were given, quoting what those said. */
   | { from: "node" };

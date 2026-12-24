@@ -261,7 +261,7 @@ function renderBlocks(source, options) {
     output.push(
       options.openTailFence || options.streaming
         ? streamingCodeBlock(codeInfo, codeLines.join("\n"), options)
-        : fencedBlock(codeInfo, codeLines.join("\n"), options)
+        : fencedBlock(codeInfo, codeLines.join("\n"), { ...options, unclosed: true })
     );
   flushParagraph();
   flushList();

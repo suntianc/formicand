@@ -1,5 +1,5 @@
 import { build, context } from "esbuild";
-import { readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildMath } from "./build-math.mjs";
@@ -27,12 +27,29 @@ function scaleTextMetrics(css) {
 
 await buildMath();
 // Hashed chunk names change with their contents; drop the previous build's.
-await rm(resolve(web, "assets/markdown/generated/shell"), { recursive: true, force: true });
+const outdir = "assets/markdown/generated/shell";
+const destination = resolve(web, outdir);
+await rm(destination, { recursive: true, force: true });
+await mkdir(destination, { recursive: true });
+// esbuild embeds the parser and VM in the offline Worker. Keep their notices
+// alongside it even when the desktop package omits development dependencies.
+const libraries = [
+  "acorn",
+  "acorn-jsx",
+  "quickjs-emscripten-core",
+  "@jitl/quickjs-singlefile-browser-release-sync"
+];
+const notices = await Promise.all(
+  libraries.map(
+    async (name) => name + "\n\n" + (await readFile(resolve(web, "../node_modules", name, "LICENSE"), "utf8"))
+  )
+);
+await writeFile(resolve(destination, "queen-jsx-LICENSE.txt"), notices.join("\n\n"));
 const options = {
   absWorkingDir: web,
-  entryPoints: ["app.js", "shell.css"],
+  entryPoints: ["app.js", "shell.css", { in: "assets/genui/jsx-worker.js", out: "queen-jsx-worker" }],
   // Existing desktop source updaters publish this generated tree on upgrade and rollback.
-  outdir: "assets/markdown/generated/shell",
+  outdir,
   bundle: true,
   splitting: true,
   format: "esm",
