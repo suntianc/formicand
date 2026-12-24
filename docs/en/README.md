@@ -18,6 +18,11 @@ Install the Formicand browser extension from the [Chrome Web Store](https://chro
 
 Click the Formicand toolbar icon to open the side panel. It connects automatically to the desktop app on this computer. If the app is closed, start it and the panel reconnects. If automatic connection is off, open the Formicand extension options in your browser and enable **Automatically connect to local sessions**.
 
+If the icon still opens a popup, disable the older extension. In the browser’s extensions manager, enable **Developer mode** and select **Load unpacked**. Use the extension bundled with your installed copy of Formicand. Keep only one version enabled per browser profile.
+
+- macOS — `Formicand.app/Contents/Resources/app/browser-extension`
+- Windows — `%LOCALAPPDATA%\Formicand\BrowserHandoff\extension`
+
 The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To discuss just a passage, highlight text on the page and click **Select**.
 
 Click **+** to attach up to five files totaling 2 MiB. The composer shows file names and sizes. If there are more than two files, click **Show more** to see the rest. Click × beside a file to remove it. Page contents and attachments go to the model used for the conversation.

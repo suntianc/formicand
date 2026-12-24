@@ -5,33 +5,41 @@
   </picture>
 </p>
 
-<h1 align="center">A local-first AI workspace</h1>
+<h1 align="center">One AI workspace, many computers</h1>
 
 <p align="center">
-  Use your own models to write, test and review code with a team of agents.<br>
-  Continue your conversation with Queen on any paired computer.
+  Choose your model and write, test and review code with Maestro.<br>
+  Ask Queen to <a href="#send-work-to-a-computer-or-switch-to-it">assign tasks</a>, then <a href="#track-work-across-computers">track progress</a> across computers.
 </p>
 
 <p align="center">
   <a href="https://github.com/suntianc/formicand/releases"><strong>Download</strong></a> ·
   <a href="#getting-started">Start</a> ·
-  <a href="#formicand-queen">Queen</a> ·
-  <a href="docs/en/README.md">Docs</a> ·
-  <a href="README.zh-CN.md">中文</a>
+  <a href="#browser-side-panel">Browser</a> ·
+  <a href="docs/en/README.md">Docs</a>&nbsp;·&nbsp;<a href="README.zh-CN.md">中文</a>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-en-dark.webp">
-    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Maestro explains offline search in the Atlas sample project. The panel shows the independent reviewer, completion criteria and changed files.">
+    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Maestro explains offline search in the Atlas project on a MacBook Pro. The panel shows the independent review, completion criteria, changed files and benchmark report.">
   </picture>
+</p>
+
+<p align="center">
+  <a href="docs/assets/screenshots/workspace-en.png">Ecosia workspace</a> ·
+  <a href="docs/assets/screenshots/queen-en-light.webp">Yuna charts</a> ·
+  <a href="docs/assets/screenshots/observe-en.webp">Observe</a>
 </p>
 
 ## Getting started
 
 ### Install
 
-Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand/releases). **Formicand** is all you need for project work. Install [Formicand Queen](#formicand-queen) on the computer where you want your personal assistant to run. A server without a desktop takes the [server edition](#install-on-a-server-without-a-desktop). Upgrading an existing installation? See [updates and backup](#updates-and-data).
+Download the installer for your platform from [GitHub Releases](https://github.com/suntianc/formicand/releases). **For local projects, all you need is Formicand.** If you're upgrading, see [updates and backup](#updates-and-data).
+
+- **Multiple computers** — Install Formicand on each computer. Run [Formicand Queen](#formicand-queen) on one you leave on, then connect each computer to the same Queen.
+- **Server without a desktop** — Install the [server edition](#install-on-a-server-without-a-desktop) and pair it with Queen. You can then switch to the server from your desktop app.
 
 | Platform                  | Installation                                                                                                                                        |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,25 +64,32 @@ Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand
 
 ### First task
 
-You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. For a local folder, you can keep the folder name as the project name or enter your own. Project agents and skills can run scripts, so grant trust only if you know their source.
+You can chat as soon as you connect a model. To work with project files, start by asking Maestro to show you around the codebase.
 
-Right-click a project name to open its folder in Finder, File Explorer or your system file manager. Select `+` next to the project name to start a session. A useful first task is to ask Maestro to show you around.
+1. Select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. You can keep the folder name or enter your own.
+2. Project agents and skills can run scripts. Check their source before granting trust. Right-click a project name to open its folder in your file manager.
+3. Select `+` next to the project name to start a session. Try sending this message.
 
 > Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
 
-To polish a draft, select the little ant at the top right of the message box. **Polish prompt** replaces the draft and leaves it ready for you to send. Select **Undo polish** before editing again to restore the original.
+Select a file in the reply to [read it alongside the conversation](#file-preview). When Maestro needs a decision, select **Answer** above the message box. You can collapse the options while Maestro continues work that doesn't depend on your answer.
 
-Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Maestro how to use Formicand, for example, “Where can I see what changed?”
+In **Settings → General → Appearance**, follow the system or choose Light, Dark, Ecosia or Yuna. Adjust the font size on the same page.
 
-When a message you send to Maestro or Queen takes up more than five lines, you see the first five by default. Select **Expand** to read the rest and **Collapse** to return to the preview. Sending and copying always include the full text.
+<details>
+<summary>Polish a draft, check sources or undo an answer</summary>
 
-When Maestro or Queen reads a webpage, select the source count at the bottom right of the reply to see page titles and open the originals. Each URL counts once per reply. Pages that appeared only in search results are left out.
+- Select the little ant at the top right of the message box. **Polish prompt** puts the revision back in the draft for you to send. Choose **Undo polish** before editing again to restore the original.
+- Long messages you send to Maestro or Queen show the first five lines. Code blocks longer than 15 lines in replies also fold. Select **Expand** to see the rest. Copying includes the full text.
+- Select the source count at the bottom right of a reply to see page titles and open the originals. Each page the agent successfully read counts once per reply.
+- You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an agent have separate approval and rejection buttons.
+- You can ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
-When Maestro asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Maestro works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
+</details>
 
 ## From a draft to delivery
 
-In a Git project, you can try an idea before deciding to merge it. Here’s how one conversation might unfold in the Atlas example above.
+Imagine you're building Atlas, a map app. You want people to find their saved places offline. In **one conversation**, you can try the change, inspect the diff and read the benchmark report before deciding whether to merge. The screenshots use sample projects and illustrative measurements.
 
 | Goal        | What to ask                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -92,36 +107,52 @@ Open **Requirement progress** on the right to follow **Recorded → Develop → 
 - **Review.** Maestro can check routine changes. A read-only Reviewer examines the full change if you request independent review or it touches paths your project lists for review in `AGENTS.md`. After revisions, the latest review applies.
 - **Merge and delivery.** Formicand checks the change against the target branch before merging and records delivery afterward. To trace a file, ask Maestro “Which requirement last changed `search.ts`?”
 
-Switch to **Observe** to see active tasks and questions waiting for you across projects. When several computers are paired with the same Queen, those online are shown together. Open a requirement to see previous development and merge records.
+When several projects are active, switch to [Observe](#track-work-across-computers) to see which tasks need your input.
 
 ## File preview
 
-Open **Files** at the top of a conversation to find attachments, deliverables, project files and changes by name or path. You can also open files directly from a message or preview an attachment before sending it. In Maestro, click an image attached to a draft or sent message to open it at full size. Use the left and right arrow keys to browse the other images in that message. This sample HTML report compares the same offline search change using illustrative data.
+Open `benchmark.html` under **Attachments** in the progress panel. While reading it, ask Maestro “Why does offline search save more time as the collection grows?” Select **Files** at the top of a conversation to find attachments, deliverables, project files and changes by name or path.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/files-en-dark.webp">
-    <img src="docs/assets/screenshots/files-en.png" width="100%" alt="The collapsed sidebar floats inside the conversation pane, with the ant drag handle visible below it. The HTML benchmark report appears beside the search code.">
+    <img src="docs/assets/screenshots/files-en.png" width="100%" alt="The Atlas HTML report opens beside Maestro’s answer and compares remote and local search times for five collection sizes.">
   </picture>
 </p>
 
-- **Read and search.** Drag the divider to resize the reader, or double-click to reset it. Use `⌘F` or `Ctrl+F` to find text. Returning to a file restores your reading position. In narrow windows, press `Esc` to return to the conversation.
+Drag the divider to resize the reader, or double-click to reset it. Use `⌘F` or `Ctrl+F` to find text. Returning to a file restores your reading position. In narrow windows, press `Esc` to return to the conversation.
+
+<details>
+<summary>File formats, attachment limits and references to local files</summary>
+
+- **Preview before sending.** Select an attachment in a draft to open it. In Maestro, click an image to see it at full size. Use the left and right arrow keys to browse the other images in that message.
 - **Preview and source.** Switch between the rendered view and source for Markdown, static HTML, CSV, TSV and Mermaid. HTML keeps embedded styles and blocks scripts and external resources. In Markdown, follow links in the table of contents or a table to jump to a section. External links show site icons.
 - **Documents and images.** Preview images, PDFs, text, code, single-column Word documents (`.docx`) and read-only Excel sheets (`.xlsx`). The built-in PDF viewer supports files up to 128 MiB. Open password-protected PDFs in another app. PowerPoint (`.pptx`) previews show extracted text. Word and Excel files over 20 MiB or those that fail to render fall back to extracted text or a download. Hold `⌘` or `Ctrl` while clicking a file link to open it in the system default app.
 - **Attachments.** Dropping, choosing or pasting a file stores a copy. To reference a live original on this computer, use the `+` menu or hold `Option` or `Alt` while dropping a file. Dropping a folder references its immediate listing. Maestro accepts up to 10 attachments per message, 25 MiB each and 100 MiB combined. Patches, notebooks, archives and audio or video are supported. Maestro and Queen both include PDF viewing and text extraction, Office text readers, image conversion and file search. Archive cards download the original. Ask the Agent to list or read files inside an archive. Video frame extraction and transcription require [local tools](docs/development.md#附件读取).
 
+</details>
+
 ## Formicand Queen
 
-Queen is your personal assistant. Run it on a computer you leave on. Connect from another computer to continue the same conversation with the same memory, models and tools. For example, ask Queen to plot latency from a log, then drag the slider to compare alert thresholds.
+Queen is a personal assistant that runs on one of your computers. Connect from another computer and pick up the same conversation with the same memory, model settings and tools. Ask Queen to [send a task to Maestro](#send-work-to-a-computer-or-switch-to-it), or give her a report to analyze directly.
 
-Sliders, charts and drawings can update each other within a reply. Try the controls as they appear. Send buttons become available when the block is complete. While Queen is busy, the buttons show your choice as queued. Once Queen starts the message, your choice stays visible when you reopen the conversation. If Queen shuts down before starting it, you can choose again after reconnecting. Custom JSX demonstrations run in a local sandbox and keep their results on the current page.
+> Use the Atlas report to plot remote and local search latency. Add a slider so I can adjust the alert threshold.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en.png">
-    <img src="docs/assets/screenshots/queen-en-light.webp" width="100%" alt="Queen plots sample search latency in orange. A slider adjusts the threshold and a follow-up button explores peak hours.">
+    <img src="docs/assets/screenshots/queen-en-light.webp" width="100%" alt="Queen plots both Atlas search methods with a slider for the alert threshold. The Activity panel shows jobs on two computers and a question waiting for an answer.">
   </picture>
 </p>
+
+Move the slider to update the threshold and the line on the chart together. In **Activity** on the right, select a job to read Maestro’s latest reply or open its session. **Files** lists what Queen has made for you.
+
+<details>
+<summary>What happens to choices in an interactive reply?</summary>
+
+Sliders, charts and drawings can update each other while a reply is still arriving. You can submit a choice once the block is complete. While Queen is busy the choice is queued. Once she starts processing it, your selection stays visible if you reopen the conversation or switch computers. If Queen shuts down before starting, you can choose again after reconnecting. Custom JSX demonstrations run in a local sandbox and keep their results on the current page.
+
+</details>
 
 ### Connect on this computer
 
@@ -131,7 +162,9 @@ Sliders, charts and drawings can update each other within a reply. Try the contr
 
 ### Connect from another computer
 
-Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `queen pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
+1. Join both computers to the same [Tailscale](https://tailscale.com/download) network. On the computer running Queen, open the pairing window or run `queen pair` and leave the terminal open.
+2. On the other computer, select **Connect Queen → Use a pairing code for another computer**. Paste the full code and select **Pair**.
+3. Compare the host fingerprints across both screens, then the device fingerprints. Approve the request on the host. Computer tabs appear in the sidebar once more than one computer is connected to the same Queen.
 
 A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
 
@@ -139,15 +172,49 @@ A code expires after five minutes and works once. The connection is end-to-end e
 
 ### Send work to a computer, or switch to it
 
-With several computers connected to the same Queen, name a project in her conversation and say what you want done. She hands it to Maestro on that computer and tells you when it is done, stops or has a question. By default it stops once the changes are ready to merge; say so when you want it merged right away. The panel on the right lists the work she sent out and the files she made. Set how many jobs each computer takes at once in **Settings → Queen → Devices**.
+Open Formicand on the target computer, connect a model and add the project there. Use version 0.2.0 or later for Queen and every computer.
 
-To work in another computer yourself, select its tab above the project list, or, with the sidebar collapsed, select **Computers** and pick a session. Projects, sessions and settings such as models are then that computer's. The two computers connect directly, so this also works while Queen is offline; sending work needs her running. Either way, the other computer must be online with Formicand open. Each computer listens on port `47822` for the others; allow it if a firewall asks, or set `FORMICAND_COMPUTER_PORT` to change it.
+**Ask Queen to send work.** Name the computer, the project and the result you want. For example, you might be reading a report on your workstation while the repository is on your laptop.
 
-In **Work**, expand the sidebar and drag its right edge above the computer tabs to resize it. Double-click that edge to reset the width.
+> Add offline search to Atlas on my MacBook Pro. Check that P95 stays below 100 ms for 10,000 saved places. Get an independent review and wait before merging.
+
+Maestro uses the target computer’s models, skills and project rules. By default, work stops when the change is ready to merge. Tell Queen if you want to revise, stop or merge it. She’ll let you know when a job finishes or needs input. In **Settings → Queen → Devices**, set separate limits on each computer for new jobs and follow-ups.
+
+**Switch computers yourself.** In **Work**, select a computer tab above the project list. With the sidebar collapsed, select **Computers**, then a computer and a session. To resize the expanded sidebar, drag its right edge above the tabs. Double-click that edge to reset the width.
+
+- Projects, sessions, models, skills and memory belong to the **selected computer**. Settings shows its name. For remote sessions, upload a copy of each attachment. You can only reference a local original when working on that computer.
+- Appearance, language and Queen settings stay with the **current window**. Select your own computer’s tab to return.
+
+Queen needs to be online to send work. Paired computers connect directly, so you can still switch while Queen is offline. Keep the target computer online with Formicand running. Direct connections use port `47822` by default. You can change it with `FORMICAND_COMPUTER_PORT`. If the connection fails, check the firewall on the target computer.
+
+### Track work across computers
+
+**Work** shows the selected computer’s projects. **Observe** brings together tasks from all online computers, even as you switch between them. In the example below, the Studio PC is waiting for a decision about a poster. Select **Reply** to open that session on the Studio PC.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/observe-en-dark.webp">
+    <img src="docs/assets/screenshots/observe-en.webp" width="100%" alt="Observe lists three running tasks across a MacBook Pro and a Studio PC. The Reply button opens a session waiting for an answer on the Studio PC.">
+  </picture>
+</p>
+
+Choose a computer or project under **Observation scope** to narrow the view. Open **Requirements** for development and merge history, or **Runs** for active tasks. Offline computers show only their connection status.
+
+## Browser side panel
+
+To research offline maps for Atlas, open the API docs for two providers in Chrome or Edge. Select both tabs in the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) and ask a question.
+
+> What limits does each provider place on offline caching? Cite the passage that supports each conclusion.
+
+Continue the same conversation on the desktop and follow citations back to the original pages. The [side panel guide](docs/en/README.md#browser-side-panel) covers installation, choosing a model, attaching files and what to do if the extension still opens a popup.
+
+## Command-line installation
+
+You can run Queen and the Formicand server edition on the same machine. **Queen** hosts your conversation and distributes work. **The server edition** runs tasks in your project directories. Both support Linux (x64 and arm64), Macs with Apple silicon and Windows (x64). Run the installers as your regular user without administrator privileges.
 
 ### Install Queen with a command
 
-On Linux without a desktop (x64 or arm64), Macs with Apple silicon and Windows (x64), Queen has an install command. Run it as your regular user, no root or administrator needed. It downloads and verifies the package, registers a background service that starts at login, and asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
+If you already installed `Formicand Queen.app` or selected Queen in the Windows installer, use the included `queen` command. On macOS it’s at `~/.local/bin/queen`.
 
 Linux and Mac ([script](scripts/agent-install.sh)):
 
@@ -161,24 +228,29 @@ Windows, in PowerShell ([script](scripts/agent-install.ps1)):
 irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.ps1 | iex
 ```
 
-Running it again upgrades. A computer with `Formicand Queen.app` or the Windows installer does not need it: both bring the same `queen` command, on a Mac at `~/.local/bin/queen`. A Queen installed this way has no menu bar icon or pairing window and cannot operate windows.
+The script downloads and verifies the package, registers a service that starts at login and asks about models, web search and pairing. You can skip setup and run `queen setup` later. Run the installer again to upgrade. The command-line version has no menu bar icon or pairing window. On macOS and Windows it cannot operate desktop windows.
 
-Every Queen setting can be changed in the terminal, and a running Queen picks it up right away:
+<details>
+<summary>Queen commands and startup troubleshooting</summary>
 
-| Command                                  | Purpose                                                                 |
-| ---------------------------------------- | ----------------------------------------------------------------------- |
-| `queen model`                            | Enter an endpoint and key, pick a model, test it and save               |
-| `queen search`                           | Choose web search services and enter their keys                         |
-| `queen profile edit`, `queen memory`     | Edit your instructions; view, edit or delete memories                   |
-| `queen pair`, `queen devices`            | Connect a computer (keep the terminal open to confirm); list and remove |
-| `queen config`, `queen doctor`           | List all settings; find what is missing and how to fix it               |
-| `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log                         |
+Run these commands on the Queen host. A running Queen picks up changes immediately.
+
+| Command                                  | Purpose                                                   |
+| ---------------------------------------- | --------------------------------------------------------- |
+| `queen model`                            | Enter an endpoint and key, pick a model, test it and save |
+| `queen search`                           | Choose web search services and enter their keys           |
+| `queen profile edit`, `queen memory`     | Edit instructions and manage memories                     |
+| `queen pair`, `queen devices`            | Pair a computer, list devices or remove a device          |
+| `queen config`, `queen doctor`           | List settings or diagnose configuration issues            |
+| `queen start`, `stop`, `restart`, `logs` | Control the background service and read its log           |
 
 Run `queen` on its own to list all commands. If `queen` is not found, add `~/.local/bin` to `PATH` on Linux and Mac, or open a new terminal on Windows. On Linux without a `systemd` user service, run `queen serve` and keep the process running. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
 
+</details>
+
 ### Install on a server without a desktop
 
-The server edition of Formicand has no window. Once connected to Queen it takes work from her, and you can switch to it from the sidebar of Formicand on your own computer. It can only be operated; it cannot operate other computers. It runs on Linux (x64 and arm64), Macs with Apple silicon and Windows (x64).
+The server edition accepts jobs from Queen and lets you work on the server from your desktop app. It cannot control other computers. The desktop and server editions share `~/.formicand`, so install only one of them per computer. Install Git and your project’s toolchain on the server first.
 
 Linux and Mac ([script](scripts/server-install.sh)):
 
@@ -192,17 +264,22 @@ Windows, in PowerShell ([script](scripts/server-install.ps1)):
 irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-install.ps1 | iex
 ```
 
-The install command ends by asking for a pairing code. Run `queen pair` on Queen's machine to get one, paste it, then go back there to compare fingerprints and allow it. When Queen runs on the same machine under the same account, it connects without a code. When she is on another machine, both need [Tailscale](https://tailscale.com/download). The server provides Git and the toolchains your projects use.
+1. If Queen runs on the server under the same account, it connects without a code. For separate machines, join both to the same Tailscale network.
+2. When the installer asks for a code, run `queen pair` on the Queen host. Paste the code into the server terminal, then compare fingerprints and approve the request on the host. If you skipped pairing during installation, run `formicand pair` on the server.
+3. Switch to the server in your desktop app. Add a model under **Settings → Models**. To add a project, enter its full path on the server or clone it from a Git URL.
 
-| Command                                      | Purpose                                                        |
-| -------------------------------------------- | -------------------------------------------------------------- |
-| `formicand status`                           | See whether it is running and connected to Queen               |
-| `formicand pair`, `unpair`                   | Connect to Queen, or end the pairing                           |
-| `formicand start`, `stop`, `restart`, `logs` | Control the background service and read its log                |
-| `formicand update`                           | Upgrade now; otherwise it upgrades itself when idle            |
-| `formicand uninstall`                        | Remove the service, the command and the program; keep the data |
+<details>
+<summary>Server commands</summary>
 
-Once connected, switch to it from your own computer to set up models. It shares `~/.formicand` with the desktop app, so install only one of them on a computer.
+| Command                                      | Purpose                                               |
+| -------------------------------------------- | ----------------------------------------------------- |
+| `formicand status`                           | See whether it is running and connected to Queen      |
+| `formicand pair`, `unpair`                   | Connect to Queen, or end the pairing                  |
+| `formicand start`, `stop`, `restart`, `logs` | Control the background service and read its log       |
+| `formicand update`                           | Upgrade now or let the service update when idle       |
+| `formicand uninstall`                        | Remove the service and program while keeping the data |
+
+</details>
 
 ## Configuration
 
@@ -268,7 +345,7 @@ Installing over an existing copy normally reuses its data. Before upgrading or m
 
 The main app stores model and search keys in plaintext in `credentials.json` on the backend computer. File permissions restrict access. Protect your backups accordingly. You may need to re-enter keys held in the operating system’s credential store on a new computer.
 
-**Upgrading from beta.1 to beta.2** keeps unmerged worktrees. If individual tasks were still under review, submit the full change for a new review. If you installed an earlier test build with the same version number, install this build manually. See the [beta.2 upgrade notes](docs/releases/0.1.0-beta.2.md#升级前) (Chinese).
+For multi-computer setups, update Queen and Formicand on each computer. If you installed an early test build with the same version number, install the newer build manually. See the [beta.2 upgrade notes](docs/releases/0.1.0-beta.2.md#升级前) for older reviews (Chinese).
 
 <details>
 <summary>Archive a project, delete it or keep a draft</summary>
@@ -320,7 +397,7 @@ npm run data -- restore --from ~/backups/project-data.json
 Maestro can read and edit files, run commands, inspect and crop images, search conversation history, use personal and project memory, and load tools on demand. Subagents run in separate processes and can ask Maestro or one another questions.
 
 - **Browser.** Both Formicand and Queen include Chromium for isolated sessions. If a click inside an embedded page has an uncertain outcome, the Agent looks at the page again before continuing. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). Ordinary actions use a background copy under your account. Sending a message or deleting data takes effect on the site.
-- **[Browser side panel](docs/en/README.md#browser-side-panel).** The side panel connects automatically to Formicand on this computer. Discuss selected tabs, passages and files, choose a model and reasoning effort, and continue the conversation on the desktop. Click a citation to return to its source.
+- **[Browser side panel](#browser-side-panel).** Discuss pages and passages, check citations and continue the same conversation on the desktop.
 - **Reading the original tab.** With a compatible extension, Formicand can read visible main-frame text, a selection or a named ordinary draft field in place. No per-tab confirmation is needed after connection. This read leaves the tab untouched. A URL copy does not include unsaved edits. Results may reach the configured model and session records. See the [extension privacy policy](docs/browser-extension-privacy.md#english).
 - **Finding records.** A compatible extension can search a working tab by row heading or by a named column, such as order number `00120`, and read the selected row’s text and controls. Lists and details page independently. Virtual lists cover only rendered records.
 - **Multi-step interactions.** Maestro can fill several fields, read a named text field or single-select dropdown in the working tab and wait for the next control by full or partial name in a single script. Compatible extensions can wake a pending check when the working page changes. If a filtered view omitted a neighboring control, the script looks again once within the same scope. If the page still shows the old text or the button becomes disabled after a click, the script can refresh the observation once without clicking again.
@@ -367,7 +444,7 @@ The Windows signing process covers the installer and `Formicand.exe`. The releas
 Formicand collects no telemetry. Apart from the requests listed below, the program sends information to other networked systems only when the user or the person installing or operating it explicitly asks it to.
 
 - Your model provider receives the conversation, attachments or tool results needed for the task. Search, web visits and link previews can contact search services and destination sites, including requests for page titles and icons.
-- Remote Queen sessions send messages and selected attachments to the paired host. See the [privacy policy for the browser extension](docs/browser-extension-privacy.md).
+- Messages and selected attachments sent to a remote Queen go to her host. When you switch to a project on another computer, your messages and uploaded attachments go to that computer. See the [privacy policy for the browser extension](docs/browser-extension-privacy.md).
 - Installed builds check for and download updates from GitHub Releases. The backend refreshes model information from [models.dev](https://models.dev) at most once a day.
 - On Linux, Electron’s spell checker downloads dictionaries from Google. Windows and macOS use the system spell checker.
 
