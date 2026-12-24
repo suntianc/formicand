@@ -191,6 +191,7 @@ html[data-theme] .app-layout > :not(.app-titlebar, .sidebar-divider) {
 }
 html[data-theme] .sidebar-divider {
   top: 44px;
+  -webkit-app-region: no-drag;
 }
 
 /* A collapsed sidebar keeps its zero-width track, so the panels keep their

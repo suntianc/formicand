@@ -248,6 +248,8 @@ html[data-theme] .computer-tab > .computer-dot {
    conversation are one, whichever conversation it is, Queen's too. */
 @media (min-width: 1024px) {
   html[data-theme] body[data-computers]:not(.sidebar-collapsed) .app-layout[data-entry="work"] {
+    --sheet-turn: 14px;
+
     .conversation-sidebar {
       z-index: 1;
     }
@@ -255,6 +257,7 @@ html[data-theme] .computer-tab > .computer-dot {
       right: 12px;
     }
     .sidebar-scroll {
+      anchor-name: --session-list;
       /* Over the panel's border: the sidebar's padding, the column gap, that border and
          two pixels more. The clip cuts through the fill, a pixel past the border and a pixel
          before the shadow: a sidebar of fractional width would show a hairline of either. */
@@ -267,20 +270,22 @@ html[data-theme] .computer-tab > .computer-dot {
     .computer-tabs[data-first] + .sidebar-scroll {
       border-top-left-radius: 0;
     }
+    /* Stop the resize handle where the exposed panel edge curves into the list. */
+    .sidebar-divider {
+      bottom: calc(anchor(--session-list top) + var(--sheet-turn));
+    }
     /* Where the panel's left edge turns into the sheet's top edge. */
     .computer-sheet::after {
-      --turn: 14px;
-
       position: absolute;
-      top: calc(36px - var(--turn));
+      top: calc(36px - var(--sheet-turn));
       right: -22px;
-      width: calc(var(--turn) + 1px);
-      height: var(--turn);
+      width: calc(var(--sheet-turn) + 1px);
+      height: var(--sheet-turn);
       background: radial-gradient(
         circle at 0 0,
-        transparent calc(var(--turn) - 1.3px),
-        var(--panel-edge) calc(var(--turn) - 0.8px),
-        var(--panel-fill) calc(var(--turn) + 0.2px)
+        transparent calc(var(--sheet-turn) - 1.3px),
+        var(--panel-edge) calc(var(--sheet-turn) - 0.8px),
+        var(--panel-fill) calc(var(--sheet-turn) + 0.2px)
       );
       content: "";
       pointer-events: none;

@@ -5,6 +5,7 @@ import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixt
 import { fixtureFetch } from "../test/fixtures/backend-credentials.mjs";
 import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 import { HOME, OFFICE, STUDIO, pairComputers } from "./computers-fixture.js";
+import { chooseAppearance, closeSettings } from "./settings-helper.js";
 import { seedRequirement } from "./p45-requirement-fixture.js";
 import { createProject, createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
@@ -204,18 +205,27 @@ for (const scale of [1.5, 2])
         // A dragged width, kept as a share of the window: 280.5 pixels of this one.
         const share = 280.5 / page.viewportSize().width;
         await page.addInitScript((value) => localStorage.setItem("formicand.sidebar-share", value), share);
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await page.goto(computers.here.base);
         await expect(row(page, "here-one")).toBeVisible();
-        for (const theme of ["light", "dark"]) {
-          await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+        for (const theme of ["light", "dark", "ecosia", "yuna"]) {
+          await chooseAppearance(page, theme);
+          await closeSettings(page);
+          const paper = await page
+            .locator("#work-entry")
+            .evaluate((node) => getComputedStyle(node).backgroundColor);
+          await expect(page.locator(".computer-tab-surface")).toHaveCSS("background-color", paper);
+          await expect(page.locator(".sidebar-scroll")).toHaveCSS("background-color", paper);
           const pane = await box(page.locator("#work-entry"));
           expect(Number.isInteger(pane.left)).toBe(true);
           const seam = { x: pane.left - 6, y: pane.top + pane.height / 2, width: 14, height: 1 };
           await expect(async () => {
             const { data } = PNG.sync.read(await page.screenshot({ clip: seam }));
-            const reds = data.filter((_, index) => index % 4 === 0);
             // One step is rounding where the sheet ends between two pixels.
-            expect(Math.max(...reds) - Math.min(...reds)).toBeLessThanOrEqual(1);
+            for (const channel of [0, 1, 2]) {
+              const values = data.filter((_, index) => index % 4 === channel);
+              expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(1);
+            }
           }).toPass({ timeout: 3_000 });
         }
       } finally {
@@ -223,6 +233,40 @@ for (const scale of [1.5, 2])
       }
     });
   });
+
+test("only the exposed edge above the joined computer list resizes the sidebar", async ({ page }) => {
+  const computers = await twoComputers(page);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(computers.here.base);
+    await expect(row(page, "here-one")).toBeVisible();
+    await chooseAppearance(page, "yuna");
+    await closeSettings(page);
+    const sidebar = page.locator("#conversation-sidebar");
+    const divider = page.locator("#sidebar-divider");
+    await expect(divider).toHaveCSS("-webkit-app-region", "no-drag");
+    const pane = await box(page.locator("#work-entry"));
+    const list = await box(page.locator(".sidebar-scroll"));
+    const width = (await box(sidebar)).width;
+    const drag = async (y) => {
+      await page.mouse.move(pane.left, y);
+      await page.mouse.down();
+      await page.mouse.move(pane.left + 48, y, { steps: 4 });
+      await page.mouse.up();
+    };
+    await drag(list.top + 60);
+    expect((await box(sidebar)).width).toBe(width);
+    expect((await box(divider)).bottom).toBeLessThanOrEqual(list.top);
+    await drag((pane.top + list.top) / 2);
+    await expect.poll(async () => (await box(sidebar)).width).toBe(width + 48);
+    await divider.dblclick();
+    await expect.poll(async () => (await box(sidebar)).width).toBe(width);
+    await page.locator("#entry-observe").click();
+    await expect.poll(async () => (await box(divider)).bottom).toBeGreaterThan(list.top + 60);
+  } finally {
+    await computers.stop();
+  }
+});
 
 test("观测 shows every computer at once and opens a session on the one it runs on", async ({ page }) => {
   const computers = await twoComputers(page, {

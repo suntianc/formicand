@@ -72,6 +72,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 - **配对或重连**　[配对页](../web/assets/controllers/personal-agent-pairing.js) → [桌面连接](../desktop/personal-agent.cjs)或[服务器版连接](../src/server-edition/queen-link.ts) → [共用设备连接](../src/kit/link/paired-device.ts) → [配对测试](../test/agent-pairing.test.js)。
 - **切换电脑**　[电脑标签](../web/assets/controllers/computer-tabs.js) → [电脑列表](../web/assets/controllers/computers.js) → [桌面宿主](../desktop/personal-agent.cjs) → [电脑直连](../src/kit/link/computers.ts)。新电脑返回目录后，[项目列表](../web/assets/controllers/project-controller.js)整体入场。见[直连测试](../test/computer-window.test.js)和[切换用例](../e2e/computers.spec.js)。
+- **多电脑侧栏**　宽屏「工作」视图里，[选中的电脑标签和会话列表](../web/assets/styles/work/computers.css)与主面板共用底色。[侧栏调宽](../web/assets/sidebar-layout.js)只在列表上方露出的右边缘响应拖动。
 - **让 Queen 派活**　[派活工具](../agent/brain/node-tools.ts) → [派活记录](../agent/node-jobs.ts) → [目标节点](../src/dashboard/node-jobs.ts) → [节点任务测试](../test/node-jobs.test.js)和 [Queen 侧栏用例](../e2e/queen-side.spec.js)。
 - **对话和交互回复**　[发送区](../web/assets/controllers/personal-agent-composer.js) → [服务](../agent/service.ts) → [大脑](../agent/brain/brain.ts) → [消息视图](../web/assets/controllers/personal-agent-view.js) → [跨端对话用例](../e2e/personal-agent.spec.js)。
 - **命令和配对窗口**　[Queen 命令表](../agent/commands/usage.ts)与[配对窗口](../agent/window/)共用[服务设置](../agent/settings.ts)。窗口资源由[构建脚本](../scripts/agent-window-assets.mjs)装配，见[窗口用例](../e2e/queen-window.spec.js)。

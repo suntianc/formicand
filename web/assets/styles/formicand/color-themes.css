@@ -104,6 +104,14 @@ html:is([data-appearance="ecosia"], [data-appearance="yuna"]) {
   --reply-code-fill: var(--color-raised);
   --composer-shadow: 0 5px 18px color-mix(in srgb, var(--color-text) 7%, transparent);
 
+  /* Keep the document palette available inside the dark window frame. */
+  --sheet-fill: var(--panel-fill);
+  --sheet-edge: var(--panel-edge);
+  --sheet-ink: var(--color-text);
+  --sheet-copy: var(--color-text-2);
+  --sheet-muted: var(--color-text-3);
+  --sheet-action: var(--color-action);
+
   & body,
   & .settings-entry {
     background-color: var(--shell-fill);
@@ -155,21 +163,61 @@ html:is([data-appearance="ecosia"], [data-appearance="yuna"]) {
     background: var(--shell-new);
   }
   & .conversation-sidebar :is(.new-conversation .shortcut, .sidebar-section-label, .observe-group-title) {
-    color: var(--shell-muted);
+    color: var(--color-text-3);
+  }
+  /* The selected tab and the list share the conversation's surface. */
+  @media (max-width: 639px), (min-width: 1024px) {
+    &
+      body[data-computers]:not(.sidebar-collapsed)
+      .app-layout[data-entry="work"]
+      :where(.computer-sheet, #recover-drafts) {
+      --color-bg: var(--sheet-fill);
+      --panel-fill: var(--sheet-fill);
+      --panel-edge: var(--sheet-edge);
+      --color-text: var(--sheet-ink);
+      --color-text-2: var(--sheet-copy);
+      --color-text-3: var(--sheet-muted);
+      --color-accent: var(--sheet-ink);
+      --color-action: var(--sheet-action);
+      --color-line: var(--sheet-edge);
+      --color-line-strong: var(--ui-border-hover);
+      --color-ok: var(--ui-success);
+      --color-warn: var(--ui-warning);
+      --color-danger: var(--ui-danger);
+      --color-surface-2: var(--ui-panel);
+      --color-surface-3: var(--ui-hover);
+      --ui-text: var(--color-text);
+      --ui-secondary: var(--color-text-2);
+      --ui-muted: var(--color-text-3);
+      --ui-faint: var(--color-text-3);
+      --focus-ring: var(--color-action);
+      --folder-shade: 35%;
+      color: var(--color-text);
+
+      & .computer-tab:not([aria-selected="true"]) {
+        --color-text: var(--shell-ink);
+        --color-text-2: var(--shell-copy);
+        --color-warn: var(--folder-first);
+        --focus-ring: var(--shell-tab);
+      }
+    }
   }
   @media (min-width: 640px) and (max-width: 1023px) {
     & .computer-tab[aria-selected="true"] {
       --color-text: var(--shell-selected-ink);
     }
   }
-  & .project-group:nth-child(3n + 1) .project-disclosure .project-folder .ui-icon {
-    color: var(--folder-first);
+  & .project-group:nth-child(3n + 1) {
+    --folder-color: var(--folder-first);
   }
-  & .project-group:nth-child(3n + 2) .project-disclosure .project-folder .ui-icon {
-    color: var(--folder-second);
+  & .project-group:nth-child(3n + 2) {
+    --folder-color: var(--folder-second);
   }
-  & .project-group:nth-child(3n) .project-disclosure .project-folder .ui-icon {
-    color: var(--folder-third);
+  & .project-group:nth-child(3n) {
+    --folder-color: var(--folder-third);
+  }
+  & .project-group .project-disclosure .project-folder .ui-icon {
+    color: color-mix(in oklab, var(--folder-color), black var(--folder-shade, 0%));
   }
 
   /* Selected rows use dark labels, dates and icons on a light fill. */

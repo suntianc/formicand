@@ -143,6 +143,8 @@ With several computers connected to the same Queen, name a project in her conver
 
 To work in another computer yourself, select its tab above the project list, or, with the sidebar collapsed, select **Computers** and pick a session. Projects, sessions and settings such as models are then that computer's. The two computers connect directly, so this also works while Queen is offline; sending work needs her running. Either way, the other computer must be online with Formicand open. Each computer listens on port `47822` for the others; allow it if a firewall asks, or set `FORMICAND_COMPUTER_PORT` to change it.
 
+In **Work**, expand the sidebar and drag its right edge above the computer tabs to resize it. Double-click that edge to reset the width.
+
 ### Install Queen with a command
 
 On Linux without a desktop (x64 or arm64), Macs with Apple silicon and Windows (x64), Queen has an install command. Run it as your regular user, no root or administrator needed. It downloads and verifies the package, registers a background service that starts at login, and asks for a model, web search and a first computer to connect. You can skip these and run `queen setup` later.
