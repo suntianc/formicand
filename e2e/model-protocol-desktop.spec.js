@@ -67,10 +67,11 @@ for (const reasoningEffort of ["off", "max"]) {
             apiKey: "local-desktop-fixture"
           });
         } else {
-          // The same provider moves to another address and format; its key stays.
+          // The same provider moves to another address and format; a new address needs its key again.
           const panel = await openModelSettings(page);
           await panel.locator('[data-edit-provider][aria-expanded="false"]').click();
           await panel.locator('[data-field="baseUrl"]').fill(provider.baseUrl);
+          await panel.locator('[data-field="apiKey"]').fill("local-desktop-fixture");
           await panel.locator(`[data-api="${api}"]`).click();
           await saveProviderEdits(page);
           await expect(panel.locator("[data-provider-save]")).toBeHidden();
