@@ -209,7 +209,7 @@ export function createObserveRequirements({
     } finally {
       pending.delete(key);
     }
-    if (selected === row.key) render();
+    if (active() && selected === row.key) render();
   }
 
   async function refresh({ force = false } = {}) {
@@ -233,7 +233,7 @@ export function createObserveRequirements({
         if (active()) render();
       })
     ]);
-    render();
+    if (active()) render();
   }
 
   function scheduleRefresh() {
@@ -573,7 +573,7 @@ export function createObserveRequirements({
     submit.disabled = true;
     const { origin } = project;
     try {
-      await data.read(origin, projectPath(project.projectId, "/board"), {
+      await data.send(origin, projectPath(project.projectId, "/board"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
