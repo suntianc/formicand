@@ -3,6 +3,7 @@ import { escapeHtml as esc } from "../ui/html.js";
 import { ui } from "../ui/language.js";
 import { createMenu } from "../ui/menu.js";
 import { createMotionGroup, reducedMotion } from "../ui/motion.js";
+import { placePopover } from "../ui/popover-place.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { computerIcon } from "../ui/computer-usage.js";
 import { computerDot, computerLabel } from "./rail-dock.js";
@@ -123,11 +124,7 @@ export function createComputerTabs({ root, topbar, computers, show, body = docum
   function openMore(trigger) {
     menu ??= createMenu(trigger, more, {
       toggleOnClick: false,
-      onOpen: () => {
-        const box = trigger.getBoundingClientRect();
-        more.style.top = `${Math.round(box.bottom + 4)}px`;
-        more.style.left = `${Math.round(Math.min(box.left, window.innerWidth - more.offsetWidth - 12))}px`;
-      }
+      onOpen: () => placePopover(more, root.querySelector(".computer-more"), 360)
     });
     menu.setTrigger(trigger);
     if (more.hidden) menu.open();

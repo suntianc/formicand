@@ -6,6 +6,7 @@ import { letterMark } from "./letter-mark.js";
 import { browserMark } from "./browser-session.js";
 import { ui } from "./language.js";
 import { createMenu } from "./menu.js";
+import { turnPopover } from "./popover-place.js";
 
 const SOURCES_SHOWN = 3;
 const SOURCES_FADING = 2;
@@ -108,17 +109,6 @@ export function replySources(events, key, pages = [], original) {
   return `<span class="reply-sources ui-menu-anchor" data-view-key="${owned}" data-ui-owned="sources"><button type="button" class="reply-action reply-sources-chip" data-reply-sources aria-expanded="false"><span class="reply-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu reply-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="reply-source-title">${esc(label)}</strong>${rows}</span></span>`;
 }
 
-function placeMenu(list, chip, menu) {
-  menu.style.maxHeight = "";
-  const bounds = list.getBoundingClientRect();
-  const anchor = chip.getBoundingClientRect();
-  const below = bounds.bottom - anchor.bottom - 12;
-  const above = anchor.top - bounds.top - 12;
-  const upwards = menu.offsetHeight > below && above > below;
-  menu.classList.toggle("is-above", upwards);
-  menu.style.maxHeight = Math.min(320, Math.max(0, upwards ? above : below)) + "px";
-}
-
 /** Only the open reply needs a menu controller, even in a long conversation. */
 export function installReplySources(list) {
   let current;
@@ -136,7 +126,7 @@ export function installReplySources(list) {
     if (wasOpen) return;
     current = createMenu(chip, panel, {
       toggleOnClick: false,
-      onOpen: () => placeMenu(list, chip, panel),
+      onOpen: () => turnPopover(panel, chip, 320),
       onClose: dismiss
     });
     current.open();

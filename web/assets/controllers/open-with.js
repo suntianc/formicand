@@ -151,6 +151,7 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
         const group = panel.querySelector(".open-with-others");
         group.hidden = !group.hidden;
         others.setAttribute("aria-expanded", String(!group.hidden));
+        place();
         if (!group.hidden) group.querySelector("button")?.focus();
         return;
       }
@@ -162,15 +163,20 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
     });
   }
 
-  function showMenu(trigger, taskId, target, appsList) {
-    ensureMenu(trigger);
-    current = { taskId, target };
-    fill(appsList);
-    menu.open();
-    const anchor = trigger.getBoundingClientRect(),
+  /** Under the button, or as far up as the menu needs to end inside the window. */
+  function place() {
+    const anchor = current.trigger.getBoundingClientRect(),
       { width, height } = panel.getBoundingClientRect();
     panel.style.left = `${Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))}px`;
     panel.style.top = `${Math.max(8, Math.min(anchor.bottom + 4, innerHeight - height - 8))}px`;
+  }
+
+  function showMenu(trigger, taskId, target, appsList) {
+    ensureMenu(trigger);
+    current = { trigger, taskId, target };
+    fill(appsList);
+    menu.open();
+    place();
   }
 
   /** Wires the button rendered by `markup` inside `container`. */

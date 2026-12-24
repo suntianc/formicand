@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { placePopover } from "./popover-place.js";
 
 /**
  * Selects open the application's own option menu instead of the system popup,
@@ -14,8 +15,6 @@ import { icon } from "./icons.js";
  */
 
 const OPEN_KEYS = new Set(["ArrowDown", "ArrowUp", " ", "Enter"]);
-const GAP = 4;
-const EDGE = 8;
 // A long list scrolls inside a menu of about ten rows instead of filling the window.
 const MAX_HEIGHT = 320;
 
@@ -80,22 +79,6 @@ export function installSelectMenus(doc = document) {
     return html;
   };
 
-  const place = (select, panel) => {
-    const box = select.getBoundingClientRect();
-    const width = Math.min(Math.max(box.width, panel.scrollWidth), view.innerWidth - EDGE * 2);
-    panel.style.minWidth = `${Math.round(box.width)}px`;
-    const below = view.innerHeight - box.bottom - GAP - EDGE;
-    const above = box.top - GAP - EDGE;
-    const natural = Math.min(panel.scrollHeight, MAX_HEIGHT);
-    const up = natural > below && above > below;
-    const room = Math.min(MAX_HEIGHT, Math.max(120, up ? above : below));
-    panel.style.maxHeight = `${Math.round(room)}px`;
-    const height = Math.min(natural, room);
-    const left = Math.min(Math.max(EDGE, box.left), view.innerWidth - EDGE - width);
-    panel.style.left = `${Math.round(left)}px`;
-    panel.style.top = `${Math.round(up ? box.top - GAP - height : box.bottom + GAP)}px`;
-  };
-
   const open = (select) => {
     if (current?.select === select) return;
     close();
@@ -108,7 +91,8 @@ export function installSelectMenus(doc = document) {
     doc.body.append(panel);
     current = { select, panel };
     select.setAttribute("aria-expanded", "true");
-    place(select, panel);
+    panel.style.minWidth = `${Math.round(select.getBoundingClientRect().width)}px`;
+    placePopover(panel, select, MAX_HEIGHT);
     const selected = panel.querySelector('[aria-selected="true"]') || options()[0];
     selected?.focus({ preventScroll: true });
     selected?.scrollIntoView({ block: "nearest" });

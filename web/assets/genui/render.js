@@ -9,6 +9,7 @@ import { Handler } from "vega-tooltip";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reducedMotion } from "../ui/motion.js";
+import { turnPopover } from "../ui/popover-place.js";
 import { element, fallback } from "./fallback.js";
 import { buildFlow } from "./flow.js";
 import { buildDrawing } from "./drawing.js";
@@ -195,6 +196,7 @@ function dropdown(options, name, choose, follow, cleanup) {
     if (expanded()) return;
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
+    turnPopover(menu, trigger, 320);
     (items[selected] ?? items[0])?.focus();
     document.addEventListener("pointerdown", outside, true);
     menu.getAnimations().forEach((a) => a.cancel());

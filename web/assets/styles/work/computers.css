@@ -76,6 +76,7 @@ html[data-remote-computer] [data-local-only] {
   z-index: 60;
   min-width: 168px;
   max-width: 260px;
+  overflow-y: auto;
 }
 .computer-menu > button {
   position: relative;

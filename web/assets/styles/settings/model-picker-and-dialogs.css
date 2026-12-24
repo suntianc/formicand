@@ -52,7 +52,7 @@
   z-index: 1200;
   display: flex;
   width: 340px;
-  max-height: 360px;
+  max-width: calc(100vw - 16px);
   flex-direction: column;
   gap: 2px;
   padding: 6px;
@@ -65,6 +65,7 @@
   display: none;
 }
 .role-menu .provider-search {
+  flex: none;
   margin-bottom: 4px;
 }
 .role-menu-items {
@@ -574,10 +575,16 @@
   .provider-layout {
     overflow-y: auto;
   }
+  /* Above the provider it opens; a long directory scrolls in about four rows. */
   .provider-list {
     padding: 14px 16px;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--color-line);
+  }
+  .provider-items {
+    flex: none;
+    max-height: 188px;
   }
   .provider-detail {
     padding: 20px 16px;

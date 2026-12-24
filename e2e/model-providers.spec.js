@@ -795,7 +795,8 @@ test("a model list keeps its columns whatever each model can do", async ({ page 
     for (const width of [1440, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expectColumns(configured, [...tags, "[data-model-settings]"]);
-      await expect(configured.first().locator(".is-context")).toBeInViewport();
+      await configured.first().scrollIntoViewIfNeeded();
+      await expect(configured.first().locator(".is-context")).toBeInViewport({ ratio: 0.95 });
     }
     // What a model lacks keeps its place without saying anything.
     await expect(configured.nth(3).locator(".model-tags")).toHaveText("400K 上下文");

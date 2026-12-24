@@ -19,6 +19,7 @@
 - 通用图标的选用和缺图登记遵守[仓库界面设计要求](../AGENTS.md#界面设计)。自绘图标使用 24 × 24 画布、`currentColor` 和透明度分层。共用图形放进 [SVG 符号表](index.html)，动态引用走 [icons.js](assets/ui/icons.js)。更改勾选和加载图形时同步核对 macOS 和 Windows 的原生绘制。不引入图标字体，不为几个图标加载整套图标库，不用位图做界面图标。品牌标识默认用单色 SVG，设置页签名的配色见[自绘图标](../docs/development.md#自绘图标)。远程图标（网页 favicon、MCP 服务图标）由后端获取并缓存，前端固定尺寸占位、按需加载，失败退回字母或默认图标，加载前后布局不跳动。
 - 长列表分页、折叠或按可见区域渲染；流式和刷新更新复用已有 DOM（[reconcile.js](assets/ui/reconcile.js)），不整段重建 `innerHTML`。先批量读布局再批量写样式，不在循环里交替读写造成强制重排。
 - 列表同一列上下对齐，不随内容长短移动：名称区占满剩余宽度，数字列用等宽数字并右对齐。有的行缺一项时，用空元素加 `data-absent="该项文字"` 占住位置。侧栏每行末尾的图标、时间和快捷键右边缘距侧栏内容右边 10px。
+- 弹出的列表用 [popover-place.js](assets/ui/popover-place.js) 定位，不写死高度：固定在窗口上的用 `placePopover`，随内容滚动的用 `turnPopover`。放不下时向上展开，仍放不下就在菜单内滚动。菜单打开后内容变高要重新定位。按桌面最小窗口 752 × 700 检查。
 - 滚动、输入、缩放监听用 passive 并节流到每帧最多一次；轮询只在页面可见时进行（[visible-poll.js](assets/ui/visible-poll.js)）。
 - 新增动效、长列表或高频更新，在 DevTools Performance 中确认没有长任务和布局抖动，CPU 4 倍降速下仍然顺畅。
 

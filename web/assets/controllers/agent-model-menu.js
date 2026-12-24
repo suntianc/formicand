@@ -1,7 +1,10 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { placePopover } from "../ui/popover-place.js";
 import { providerLogo } from "./model-provider-display.js";
+
+const MAX_HEIGHT = 360;
 
 export function createAgentModelMenu({ currentDraft, models, modelFallback, onPick, focusTrigger }) {
   /** One floating list of every usable model, grouped by provider. */
@@ -12,6 +15,7 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
   menu.setAttribute("aria-label", ui("模型"));
   menu.innerHTML = `<label class="provider-search">${icon("search")}<input type="search" data-agent-menu-search placeholder="${esc(ui("搜索模型"))}" aria-label="${esc(ui("搜索模型"))}"></label><div class="role-menu-items" data-agent-menu-items></div>`;
   document.body.append(menu);
+  const items = menu.querySelector("[data-agent-menu-items]");
   let menuQuery = "";
   const closeMenu = () => {
     menu.hidden = true;
@@ -27,7 +31,7 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
       if (!groups.has(entry.provider.id)) groups.set(entry.provider.id, []);
       groups.get(entry.provider.id).push(entry);
     }
-    menu.querySelector("[data-agent-menu-items]").innerHTML =
+    items.innerHTML =
       `<button type="button" class="role-menu-item" role="option" data-agent-pick="" aria-selected="${!current}"><span>${esc(modelFallback({ ...draft, profileId: undefined, model: undefined }))}</span><span class="settings-row-spacer"></span>${!current ? icon("check") : ""}</button>` +
       [...groups.values()]
         .map(
@@ -45,10 +49,11 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
     menuQuery = "";
     menu.querySelector("[data-agent-menu-search]").value = "";
     renderMenu();
-    const box = button.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 348))}px`;
-    menu.style.top = `${Math.min(box.bottom + 6, innerHeight - 320)}px`;
     menu.hidden = false;
+    placePopover(menu, button, MAX_HEIGHT);
+    // The list keeps where it was last scrolled to; open it on the current model.
+    items.scrollTop = 0;
+    items.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
     menu.querySelector("[data-agent-menu-search]").focus();
   }
   menu.addEventListener("input", (event) => {
@@ -63,6 +68,7 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
     onPick(pick.dataset.agentPick);
     focusTrigger();
   });
+  window.addEventListener("resize", closeMenu);
   document.addEventListener("pointerdown", (event) => {
     if (
       !menu.hidden &&
