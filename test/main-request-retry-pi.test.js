@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { MainRequestStore, mainRequestPath } from "../dist/src/storage/main-request-store.js";
+import { selectTaskToolGroups } from "../dist/src/runtime/task-tool-selection.js";
 import { providerConfig } from "./model-provider-fixture.mjs";
 const retryApis = ["openai-completions", "openai-responses", "anthropic-messages"];
 const readSnapshot = (path) => new MainRequestStore(path, "retry-task").read();
@@ -102,6 +103,49 @@ function assertPreserved(first, next) {
   assert.deepEqual(next.snapshot.tools, first.snapshot.tools);
   assert.equal(next.snapshot.sessionId, first.snapshot.sessionId);
   assert.equal(next.snapshot.retryOf, first.snapshot.retryOf ?? first.snapshot.requestId);
+}
+
+for (const api of ["openai-completions", "openai-responses"]) {
+  test(
+    `${api}: retry a pre-fix browser_handoff request with only the root union removed`,
+    { skip: !["darwin", "win32"].includes(process.platform), timeout: 60_000 },
+    async (t) => {
+      const handoff = (body) =>
+        body.tools.map((tool) => tool.function ?? tool).find((tool) => tool.name === "browser_handoff");
+      const f = await fixture(t, api, ({ response, received }) => {
+        if (received.length === 1 || handoff(received.at(-1).body)?.parameters.anyOf) return reject(response);
+        answer(response, api, { text: "已恢复原请求。" });
+      });
+      const { workspaceRoot } = f.dashboard;
+      await selectTaskToolGroups(join(workspaceRoot, "retry-task"), [
+        process.platform === "win32" ? "attached_browser" : "chrome"
+      ]);
+      await f.call({ prompt: "你好！" });
+      const failed = await f.settle("failed");
+      const first = f.received[0];
+      const local = getCurrentTools(first.snapshot.context.messages).find(
+        (tool) => tool.name === "browser_handoff"
+      );
+      const { anyOf, ...parameters } = local.parameters;
+      assert.ok(anyOf.length);
+      assert.deepEqual(handoff(first.body).parameters, parameters);
+
+      // A legacy-only field distinguishes a corrected replay from a newly generated request.
+      const legacy = { ...structuredClone(first.body), metadata: { source: "archived" } };
+      const expected = JSON.stringify(legacy);
+      handoff(legacy).parameters.anyOf = anyOf;
+      const store = new MainRequestStore(mainRequestPath(workspaceRoot, "retry-task"), "retry-task");
+      await store.begin({ ...first.snapshot, body: JSON.stringify(legacy) });
+      await store.settle(first.snapshot.requestId, "failed");
+      await f.dashboard.restart();
+      const retry = await f.call({ resume: true, retryRequestId: failed.retryRequest.requestId });
+      assert.equal(retry.status, 202);
+      const completed = await f.settle("completed");
+      assertPreserved({ ...first, raw: expected }, f.received[1]);
+      assert.equal(completed.messages.filter((message) => message.role === "user").length, 1);
+      assert.equal(await store.pending(), undefined);
+    }
+  );
 }
 
 test(

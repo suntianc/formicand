@@ -18,6 +18,7 @@ const { ModelRequestRecorder, parseModelRequestArchive } =
   await import("../dist/src/storage/model-request-recorder.js");
 const { recordModelRequests } = await import("../dist/src/runtime/model-request-recording.js");
 const { createFormicandModel } = await import("../dist/src/kit/model/model-profile.js");
+const { createModelStreams } = await import("../dist/src/kit/model/model-provider.js");
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { installedPiVersion } from "./pi-version-fixture.mjs";
@@ -131,6 +132,137 @@ function modelsFor(model, api) {
   );
   return models;
 }
+
+test("official GPT tool calls keep reasoning via Responses without changing other Chat requests", async () => {
+  const base = "https://api.openai.com/v1";
+  const streams = createModelStreams("openai-completions");
+  for (const [baseUrl, id, tools, responses] of [
+    [base, "gpt-6.3-astra", [tool], true],
+    [base, "gpt-5.4-mini", [tool], true],
+    [base, "gpt-5.3-chat-latest", [tool], false],
+    [base, "gpt-6.3-astra", [], false],
+    [base + "/custom", "gpt-6.3-astra", [tool], false],
+    ["https://api.openai.com.example/v1", "gpt-6.3-astra", [tool], false]
+  ]) {
+    const model = createFormicandModel({ baseUrl, model: id, supportsReasoningEffort: true });
+    const context = normalizeContext({ messages: [{ role: "user", content: "Test", timestamp: 1 }], tools });
+    const api = responses ? "openai-responses" : "openai-completions";
+    let sent;
+    const result = await streams
+      .streamSimple(model, context, {
+        apiKey: "local-fixture",
+        maxRetries: 0,
+        reasoning: "high",
+        fetch: async (input, init) => {
+          sent = { url: String(input), body: JSON.parse(init.body) };
+          return new Response(protocolStream(api, { text: "ok" }), {
+            headers: { "content-type": "text/event-stream" }
+          });
+        }
+      })
+      .result();
+    assert.equal(sent.url, baseUrl + (responses ? "/responses" : "/chat/completions"), id);
+    assert.equal(result.stopReason, "stop", result.errorMessage);
+    assert.equal(result.api, api);
+    assert.equal(model.api, "openai-completions");
+    assert.equal(responses ? sent.body.reasoning.effort : sent.body.reasoning_effort, "high");
+    if (responses) {
+      assert.equal(sent.body.store, false);
+      assert.equal(sent.body.tools[0].name, tool.name);
+      assert.equal(sent.body.tools[0].strict, false);
+      assert.equal(sent.body.reasoning_effort, undefined);
+    }
+  }
+});
+
+test("an unexpected archived OpenAI path cannot be redirected to Responses", async (t) => {
+  const f = await storage(t);
+  const baseUrl = "https://api.openai.com/v1";
+  const model = createFormicandModel({ baseUrl, model: "gpt-6.3-astra", supportsReasoningEffort: true });
+  await f.store.begin({ ...f.input, model, endpoint: baseUrl + "/other/chat/completions" });
+  const retry = new MainRequestRetry(f.store, "run", async () => f.environment, f.input.requestId);
+  await assert.rejects(retry.prepare(model, f.context), /模型发送地址已变化/);
+  assert.equal((await f.store.pending()).body, f.input.body);
+});
+
+test("retrying an official GPT Chat tool conflict uses archived context and captures a reusable Responses request", async (t) => {
+  const f = await storage(t);
+  const baseUrl = "https://api.openai.com/v1";
+  const model = createFormicandModel({ baseUrl, model: "gpt-6.3-astra", supportsReasoningEffort: true });
+  const body = JSON.stringify({
+    model: model.id,
+    messages: [{ role: "user", content: "Original input" }],
+    tools: [{ type: "function", function: tool }],
+    reasoning_effort: "high",
+    max_completion_tokens: 789,
+    stream: true
+  });
+  await f.store.begin({
+    ...f.input,
+    model,
+    body,
+    sessionId: "old-session",
+    endpoint: baseUrl + "/chat/completions"
+  });
+  await f.store.settle(f.input.requestId, "failed");
+  const path = join(f.root, "requests.jsonl");
+  const recorder = new ModelRequestRecorder(path, { taskId: "task", runId: "run", agentId: "main" });
+  const sent = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pending = await f.store.pending();
+    const retry = new MainRequestRetry(f.store, "run", async () => f.environment, pending.requestId);
+    const streams = recordModelRequests(createModelStreams(pending.model.api), recorder, retry);
+    const result = await streams
+      .streamSimple(
+        pending.model,
+        normalizeContext({
+          messages: [{ role: "user", content: "Later input", timestamp: 2 }],
+          tools: [tool]
+        }),
+        {
+          apiKey: "local-fixture",
+          reasoning: "low",
+          maxTokens: 450,
+          maxRetries: 0,
+          fetch: async (input, init) => {
+            sent.push(init.body);
+            const snapshot = await f.store.read();
+            assert.equal(String(input), baseUrl + "/responses");
+            assert.equal(snapshot.endpoint, String(input));
+            assert.equal(snapshot.body, init.body);
+            assert.equal(snapshot.model.api, "openai-responses");
+            assert.equal(snapshot.retryOf, f.input.requestId);
+            if (!attempt) return new Response('{"error":{"message":"fixture failure"}}', { status: 400 });
+            return new Response(protocolStream("openai-responses", { text: "ok" }), {
+              headers: { "content-type": "text/event-stream" }
+            });
+          }
+        }
+      )
+      .result();
+    assert.equal(result.stopReason, attempt ? "stop" : "error", result.errorMessage);
+    assert.equal(sent.length, attempt + 1, result.errorMessage);
+    if (!attempt) assert.match(result.errorMessage, /fixture failure/);
+  }
+  assert.equal(sent[0], sent[1]);
+  const wire = JSON.parse(sent[0]);
+  assert.match(JSON.stringify(wire.input), /Original input/);
+  assert.doesNotMatch(JSON.stringify(wire.input), /Later input/);
+  assert.equal(wire.tools[0].name, tool.name);
+  assert.equal(wire.reasoning.effort, "high");
+  assert.equal(wire.max_output_tokens, 789);
+  assert.equal(wire.prompt_cache_key, "old-session");
+  const rows = parseModelRequestArchive(await readFile(path, "utf8")).filter(
+    (row) => row.type === "model_request"
+  );
+  assert.equal(rows.length, 2);
+  for (const { payload } of rows) {
+    assert.equal(payload.model.api, "openai-responses");
+    assert.deepEqual(payload.request, wire);
+  }
+  assert.equal(await f.store.pending(), undefined);
+});
+
 test("a snapshot persistence failure prevents HTTP transmission", async (t) => {
   const f = await storage(t);
   await mkdir(f.store.filePath, { recursive: true });

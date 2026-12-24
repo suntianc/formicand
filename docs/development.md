@@ -57,6 +57,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **换上下文窗口或找回历史**　[交接页](../src/runtime/session-handoff.ts) → [共享换窗逻辑](../src/kit/session/context-windows.ts) → [进度显示](../web/assets/context-window-progress.js) → [换窗回归](../test/context-window-dashboard-pi.test.js)。
 - **配置或密钥未生效**　[核对启动入口](#数据布局) → [配置解析](../src/runtime/config.ts)和[凭据文件](../src/security/host-credentials.ts) → [数据目录测试](../test/data-home.test.js)。
 - **模型设置、连接和重试**　[模型选择](../web/assets/controllers/composer-model.js) → [启动选择](../src/dashboard/main-launch-choice.ts) → [连接测试](../src/kit/model/connection-test.ts) 或 [请求重试](../src/runtime/main-request-retry.ts) → [跨服务器密钥测试](../test/model-base-url.test.js)。
+- **OpenAI 工具调用**　[模型服务](../src/kit/model/model-provider.ts)按[接口兼容规则](../src/kit/model/openai-tools.ts)将 OpenAI 官方标准地址上 GPT-5.4 起带工具的 Chat 请求交给 Responses，保留推理档位。两种接口均去掉 `browser_handoff` 参数最外层的 `anyOf`，[本地校验](../src/kit/browser/handoff-schema.ts)保留每种操作的必填参数。回归见[工具协议](../test/browser-handoff-wire-schema.test.js)和[跨协议重试](../test/main-request-retry.test.js)。
 - **联网搜索**　[设置页](../web/assets/controllers/web-search-settings.js) → [设置服务](../src/dashboard/web-search-settings.ts) → [执行配置](../src/runtime/web-search-config.ts) → [搜索服务测试](../test/web-search-services.test.js)。
 - **MCP 配置与授权**　[路由](../src/dashboard/mcp-routes.ts) → [服务](../src/dashboard/mcp-service.ts)和[授权回答](../src/dashboard/mcp-answer.ts) → [配置读写](../src/runtime/mcp-config.ts) → [密钥测试](../test/mcp-secrets.test.js)。
 - **文件搜索结果不一致**　[Maestro](../.pi/runtime/tools/file-search.ts) 和 [Queen](../agent/brain/file-search.ts) 共用[磁盘搜索](../src/kit/search/file-search.mjs)。另查[项目索引](../src/runtime/indexed-file-search.ts)和 [Pi 搜索回归](../test/file-search-pi.test.js)。
@@ -126,7 +127,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 **切换模型、重试与换窗**
 
-- 任务的 `model` 记录模型名，`mainSelection` 记录供应商配置和推理强度。原请求重试先核对[请求快照](../src/storage/main-request-store.ts)和 [Pi 兼容性](../src/runtime/main-request-retry.ts)，按原协议重放。不能重放时重新装配上下文。回归见[模型请求测试](../test/main-request-retry-pi.test.js)。
+- 任务的 `model` 记录模型名，`mainSelection` 记录供应商配置和推理强度。重试先核对[请求快照](../src/storage/main-request-store.ts)和 [Pi 兼容性](../src/runtime/main-request-retry.ts)。同版本按原字节重放，遇到上述 OpenAI 工具兼容问题时，按需修正旧工具定义，或从快照中的原对话和工具重新序列化为同一服务器的 Responses 请求。[请求记录](../src/runtime/model-request-recording.ts)保存实际发送的协议和正文。Pi 版本变化时重新装配上下文。回归见[模型请求测试](../test/main-request-retry-pi.test.js)。
 - [系统提示词](../.pi/runtime/main-prompt-sources.ts)按会话装配，[工作目录](../.pi/runtime/main-context-prompt.ts)随请求更新。`/reload` 让下一轮重读配置和项目说明。`/compact`、自动换窗和请求超限的进度记在 Run 的 `main.window_*` 事件中。
 - [换窗交接](adr/0002-window-handoff-keeps-summary-and-records.md)保留总结、用户原话、当前工作、待办和笔记。超限时可直接从持久记录重建。[工作归属](../src/runtime/session-work.ts)跟随当前 Pi 分支。用 `search_history` 查编号，用 `read_history` 回读原文。
 - `clear_context` 的 `inspect` 查看[候选结果](../src/kit/session/context-review.ts)，`mark` 标记清理顺序，`window` 请求换窗。重要结论写进[会话笔记](../src/runtime/session-notes.ts)。筛选规则与[保护规则](../.pi/runtime/session-context.ts)要一起验证。

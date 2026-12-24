@@ -6,6 +6,7 @@ import {
   type AssistantMessageEvent,
   type ProviderStreams
 } from "@earendil-works/pi-ai";
+import { adaptOpenAIHandoff } from "../kit/model/openai-tools.js";
 import { ModelRequestRecorder, recordingHash } from "../storage/model-request-recorder.js";
 import { isMainRequestModel } from "../storage/main-request-store.js";
 import type { MainRequestRetry } from "./main-request-retry.js";
@@ -29,7 +30,7 @@ export function recordModelRequests(
         // request; the record states both the lineage and why it was not resent.
         const retryOf = retry?.retryOf;
         const replaySkipped = retry?.replaySkipped;
-        if (replay) options = { ...options, sessionId: replay.sessionId };
+        if (replay) options = { ...options, ...prepared.replayOptions, sessionId: replay.sessionId };
         let requestId = randomUUID();
         let httpAttempt = 0;
         let settled = false;
@@ -53,22 +54,34 @@ export function recordModelRequests(
         const source = streams[method](model, context, {
           ...options,
           onPayload: async (payload, requestModel) => {
-            const replacement = replay
-              ? JSON.parse(replayBody!)
-              : await options?.onPayload?.(payload, requestModel);
+            // Store the actual wire protocol, including automatic Chat → Responses routing.
+            if (requestModel.api !== model.api) {
+              model = { ...requestModel, thinkingLevelMap: model.thinkingLevelMap };
+              modelInfo.api = model.api;
+              modelInfo.reasoning = model.reasoning;
+            }
+            const replacement =
+              replayBody !== undefined
+                ? JSON.parse(replayBody)
+                : replay
+                  ? undefined
+                  : await options?.onPayload?.(payload, requestModel);
             preparedPayload = replacement === undefined ? payload : replacement;
             return replacement;
           },
           fetch: async (input, init) => {
             if (httpAttempt++) requestId = randomUUID();
             captured = false;
-            if (replay) {
-              // Preserve the archived bytes and parameters exactly.
+            if (replay && replayBody !== undefined) {
+              // Replays bypass SDK serialization, including the OpenAI tool adapter.
               input = replay.endpoint;
               init = { ...init, body: replayBody };
             }
             // Archive the SDK-serialized body for every HTTP attempt, including retries.
             const request = typeof init?.body === "string" ? JSON.parse(init.body) : preparedPayload;
+            // Keep the original bytes unless an older snapshot has the rejected handoff schema.
+            if (replayBody !== undefined && adaptOpenAIHandoff(model.api, request))
+              init = { ...init, body: JSON.stringify(request) };
             if (prepared?.main) {
               if (!isMainRequestModel(model)) throw new Error("模型记录无法用于原请求重试，未发送请求。");
               if (typeof init?.body !== "string")

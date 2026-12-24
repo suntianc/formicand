@@ -127,12 +127,13 @@ for (const [platform, source] of Object.entries({ mac: handoffInput, windows: ha
         assert.equal(schema.properties.url.maxLength, 8192);
         if (platform === "windows") assert.equal(schema.properties.value.maxLength, 4000);
         assert.match(schema.properties.operation.description, /click.*elementId/);
-        if (api === "anthropic-messages") assert.equal(schema.anyOf, undefined);
-        else
-          assert.deepEqual(
-            schema.anyOf,
-            branches.map((b) => ({ properties: { operation: b.properties.operation }, required: b.required }))
-          );
+        // OpenAI checks the root of every function before it starts generation.
+        for (const keyword of ["oneOf", "anyOf", "allOf", "enum", "const", "not"])
+          assert.ok(!Object.hasOwn(schema, keyword), `${api}: forbidden root ${keyword}`);
+        assert.deepEqual(
+          registered.parameters.anyOf,
+          branches.map((b) => ({ properties: { operation: b.properties.operation }, required: b.required }))
+        );
       }
     const pageId = crypto.randomUUID(),
       elementId = crypto.randomUUID() + "/7";

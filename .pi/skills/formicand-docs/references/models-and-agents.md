@@ -17,6 +17,8 @@
 | Responses          | `openai-responses`   |
 | Anthropic Messages | `anthropic-messages` |
 
+OpenAI 官方 API 建议选 Responses。对 `https://api.openai.com/v1` 上的 GPT-5.4 及更新型号，选择 Chat Completions 时，Formicand 会自动用 Responses 发送带工具的请求，保留所选推理强度。连接检查也会调用工具。旧会话详情若提示 `browser_handoff` 参数格式错误，或 `reasoning_effort` 与工具冲突，更新后在原会话点「重试」。第三方网关按你选择的协议发送。
+
 **API Key 只在设置中填写**，切勿贴到聊天里。主应用在后端所在电脑上用私有文件 `credentials.json` 保存明文密钥，通过文件权限限制访问。设置接口不会回传明文。备份和分享日志时要避开密钥，Queen 的保存位置以它自己的设置页为准。
 
 ## 哪个模型会生效

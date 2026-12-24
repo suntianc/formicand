@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { lazyStream, type AssistantMessageEvent, type ProviderStreams } from "@earendil-works/pi-ai";
+import { adaptOpenAIHandoff } from "./openai-tools.js";
 
 /** Additive metadata: SDK token counts retain their existing meaning. */
 export interface CacheUsageReport {
@@ -236,6 +237,7 @@ export function withModelCache(
             const prepared = object(replacement === undefined ? payload : replacement);
             if (!prepared) return replacement;
             const body = { ...prepared };
+            adaptOpenAIHandoff(model.api, body);
             const sessionId = options?.sessionId ?? capability.sessionId;
             if (capability.supportsPromptCacheKey && options?.cacheRetention !== "none" && sessionId)
               body.prompt_cache_key = promptCacheKey(sessionId);

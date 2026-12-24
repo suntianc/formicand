@@ -8,6 +8,7 @@ import { Type } from "typebox";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./connection-profile.js";
 import { createFormicandModel } from "./model-profile.js";
+import { needsResponsesForTools } from "./openai-tools.js";
 import { deflateSync } from "node:zlib";
 import { modelErrorCode, responseModelErrorCode } from "./model-error.js";
 
@@ -103,8 +104,17 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   if (input.supportsImages !== undefined && typeof input.supportsImages !== "boolean")
     throw new RequestInputError("图像能力设置必须为布尔值");
   const profile = parseConnectionProfile({ ...input }, connectionProfile(input));
+  const model = createFormicandModel({
+    ...input,
+    connectionId: input.connectionId,
+    api: profile.api,
+    baseUrl: url.href,
+    maxTokens: profile.mainMaxTokens,
+    contextWindow: profile.contextWindow,
+    supportsReasoningEffort: profile.supportsReasoningEffort
+  });
   const format =
-    profile.api === "openai-responses"
+    profile.api === "openai-responses" || needsResponsesForTools(model)
       ? "Responses"
       : profile.api === "anthropic-messages"
         ? "Anthropic Messages"
@@ -127,15 +137,6 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   let providerCode: "model_not_found" | undefined;
   let result;
   try {
-    const model = createFormicandModel({
-      ...input,
-      connectionId: input.connectionId,
-      api: profile.api,
-      baseUrl: url.href,
-      maxTokens: profile.mainMaxTokens,
-      contextWindow: profile.contextWindow,
-      supportsReasoningEffort: profile.supportsReasoningEffort
-    });
     const models = createModels();
     models.setProvider(
       createProvider({

@@ -4,8 +4,8 @@ import { z } from "zod";
 type Schema = z.core.JSONSchema.JSONSchema;
 type Variant = { operation: string; schema: Schema };
 
-// The provider can discard unions at the root. Keep the full input vocabulary
-// there, and retain the small operation-specific requirements for Pi and OpenAI.
+// Pi checks the operation-specific requirements locally. Providers that reject
+// root unions still receive all fields and the required arguments per operation.
 export function handoffSchema(input: z.ZodType) {
   const source = z.toJSONSchema(input);
   if (!source.oneOf?.length) throw new Error("Expected the handoff operation union");

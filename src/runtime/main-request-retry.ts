@@ -8,6 +8,8 @@ import {
   type MainRequestEnvironment
 } from "../storage/main-request-store.js";
 import { realpath } from "node:fs/promises";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
+import { needsResponsesForTools } from "../kit/model/openai-tools.js";
 import { isMainRuntimeContextText } from "./main-context.js";
 import {
   assertMainRequestExecutionScope,
@@ -32,6 +34,26 @@ export class MainRequestConflictError extends Error {
 function replaySkipReason(archived: MainRequestSnapshot, current: string): MainRequestReplaySkip | undefined {
   if (archived.piVersion === current) return undefined;
   return { reason: "pi_version_mismatch", archivedPiVersion: archived.piVersion };
+}
+
+/** Only the standard Chat endpoint may move to Responses on the very same OpenAI server. */
+function replayEndpoint(archive: MainRequestSnapshot): string {
+  if (!needsResponsesForTools(archive.model)) return archive.endpoint;
+  if (archive.endpoint !== `${archive.model.baseUrl}/chat/completions`)
+    throw new MainRequestConflictError("原请求的模型发送地址已变化，未发送请求。已有内容仍保留。");
+  return `${archive.model.baseUrl}/responses`;
+}
+
+/** Pi serializes the archived transcript as Responses using the original turn's limits. */
+function archivedChatOptions(body: string) {
+  const request: Record<string, unknown> = JSON.parse(body);
+  const effort = request.reasoning_effort;
+  const reasoning = effort === undefined || effort === "none" ? "off" : normalizeReasoningEffort(effort);
+  const maxTokens = request.max_completion_tokens ?? request.max_tokens;
+  return {
+    reasoning: reasoning === "off" ? undefined : reasoning,
+    maxTokens: typeof maxTokens === "number" ? maxTokens : undefined
+  };
 }
 
 export async function mainRequestEnvironment(
@@ -110,12 +132,14 @@ export class MainRequestRetry {
       this.deferredContext ||=
         JSON.stringify(input(context.messages)) !== JSON.stringify(input(this.replay.context.messages));
       const archived = normalizeContext(this.replay.context);
+      const changeProtocol = replayEndpoint(this.replay) !== this.replay.endpoint;
       return {
         model: this.replay.model,
         context: archived,
         main,
         replay: this.replay,
-        replayBody: this.replay.body
+        replayBody: changeProtocol ? undefined : this.replay.body,
+        replayOptions: changeProtocol ? archivedChatOptions(this.replay.body) : undefined
       };
     }
     return { model, context, main };
@@ -175,7 +199,7 @@ export class MainRequestRetry {
       } catch (error) {
         throw new MainRequestConflictError(error instanceof Error ? error.message : String(error));
       }
-      if (input.endpoint !== this.replay.endpoint)
+      if (input.endpoint !== replayEndpoint(this.replay))
         throw new MainRequestConflictError("原请求的模型发送地址已变化，未发送请求。已有内容仍保留。");
     }
     const retryOf = this.retryOf;
