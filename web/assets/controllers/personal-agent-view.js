@@ -4,7 +4,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { renderMarkdown } from "../markdown.js";
-import { modelErrorDiagnostic, modelPolicyRejection, requestErrorMessage } from "../request-error.js";
+import { modelErrorDiagnostic, modelRejection, requestErrorMessage } from "../request-error.js";
 import { projectLiveActivity } from "../activity.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { copyFromButton } from "../ui/copy.js";
@@ -197,25 +197,21 @@ const filesMarkup = (files) => sentAttachments(files, true);
  */
 export function turnFailure(reason, events = []) {
   const raw = String(reason ?? "");
-  const policy = modelPolicyRejection(raw);
+  const rejection = modelRejection(raw);
   const errorType = modelErrorDiagnostic(raw);
-  const classified = policy ?? requestErrorMessage(raw);
+  const classified = rejection?.message ?? requestErrorMessage(raw);
   const interrupted = /连接已中断/.test(classified);
   const retry = events.findLast((event) => ["auto_retry_start", "auto_retry_end"].includes(event.type));
   const retryCount = Number.isInteger(retry?.attempt) && retry.attempt > 0 ? retry.attempt : 0;
   const exhausted = retry?.type === "auto_retry_end" && retry.success === false;
   return {
-    title: policy
-      ? ui("模型服务安全策略拒绝")
-      : interrupted
-        ? ui("模型连接中断")
-        : errorType
-          ? ui("模型请求未完成")
-          : ui("这一轮没有完成"),
+    title:
+      rejection?.title ??
+      (interrupted ? ui("模型连接中断") : errorType ? ui("模型请求未完成") : ui("这一轮没有完成")),
     retryCount,
     errorType: errorType || (interrupted ? ui("连接中断") : ui("原因未确定")),
     message: (exhausted ? ui`已自动重试 ${retryCount} 次，本次请求仍未完成。` : "") + classified,
-    suggestRetry: !policy
+    suggestRetry: !rejection
   };
 }
 

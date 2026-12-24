@@ -97,6 +97,12 @@ export default {
   "原请求缺少执行归属记录，无法安全重试。历史和草稿已保留，请主动发送新消息。":
     "The original execution identity is missing. Your history and draft are saved. Send a new message to continue.",
   内容安全策略拒绝: "Content policy refusal",
+  消费上限: "Spend limit",
+  "API Key 已达到消费上限": "API key spend limit reached",
+  模型服务商的项目已达到消费上限: "Provider project spend limit reached",
+  模型服务商的组织已达到消费上限: "Provider organization spend limit reached",
+  "请在模型服务商的控制台检查消费限额，额度恢复后再重试。":
+    "Check the spend limit in your provider’s dashboard. Retry once the limit resets or is raised.",
   请求被拒绝: "Request refused",
   身份认证失败: "Authentication failed",
   访问权限不足: "Permission denied",

@@ -1,5 +1,5 @@
 import { ui } from "../ui/language.js";
-import { modelErrorDiagnostic, modelPolicyRejection, requestErrorMessage } from "../request-error.js";
+import { modelErrorDiagnostic, modelRejection, requestErrorMessage } from "../request-error.js";
 function latestModelRetry(events) {
   const retry = events
     .map((record) => (record?.type === "runtime_event" ? record.payload : record))
@@ -42,16 +42,18 @@ function stoppedRequestFailure(task, detail, exchange, submitting) {
       message: ui("本次执行进程未能正常结束。")
     };
   const raw = String((task.status === "failed" && task.lastError) || latest?.errorMessage || "");
-  const errorType = modelErrorDiagnostic(raw, terminal?.payload?.failure?.httpStatus);
-  const policy = modelPolicyRejection(raw);
-  if (policy)
+  const httpStatus = terminal?.payload?.failure?.httpStatus;
+  const errorType = modelErrorDiagnostic(raw, httpStatus);
+  const retry = latestModelRetry(exchange?.events || []);
+  const rejection = modelRejection(raw);
+  if (rejection)
     return {
-      title: ui("模型服务安全策略拒绝"),
+      title: rejection.title,
+      retryCount: retry?.attempt ?? 0,
       errorType,
-      message: policy,
+      message: rejection.message,
       suggestRetry: false
     };
-  const httpStatus = terminal?.payload?.failure?.httpStatus;
   const modelStatus =
     failureKind === "model_request" && Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599
       ? httpStatus
@@ -84,7 +86,6 @@ function stoppedRequestFailure(task, detail, exchange, submitting) {
       /upstream|HTTP\/2|stream.*fail|Failed to fetch|NetworkError|fetch failed|ECONN|ETIMEDOUT|socket|connection.*(?:reset|closed|failed)/i.test(
         raw
       ));
-  const retry = latestModelRetry(exchange?.events || []);
   const exhausted = retry?.type === "auto_retry_end" && retry.success === false;
   return {
     retryCount: retry?.attempt ?? 0,

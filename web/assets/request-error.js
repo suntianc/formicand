@@ -1,65 +1,97 @@
 import { ui } from "./ui/language.js";
 
-function policyCode(error) {
-  const raw = typeof error === "string" ? error : error?.message || "";
+function providerError(raw) {
   const start = raw.indexOf("{");
   if (start < 0) return;
   try {
     const body = JSON.parse(raw.slice(start));
-    const code = (body?.error || body)?.code;
-    if (["cyber_policy", "content_policy_violation", "content_filter"].includes(code)) return code;
+    return body?.error ?? body;
     // eslint-disable-next-line no-restricted-syntax -- 错误文本里的 JSON 片段可能被截断，解析失败时按普通错误继续分类
   } catch {
     // Unstructured errors continue through the normal safe classification.
   }
 }
 
+function statusPrefix(raw) {
+  return (
+    /^(?:HTTP(?: status(?: code)?)?\s*[:=]?\s*)?([45]\d{2})\b\s*:?\s*/i.exec(raw) ??
+    /^[\w.-]+ API error \(([45]\d{2})\):\s*/i.exec(raw)
+  );
+}
+
+const spendLimitTitles = new Map([
+  ["api_key_spend_limit_exceeded", "API Key 已达到消费上限"],
+  ["project_spend_limit_exceeded", "模型服务商的项目已达到消费上限"],
+  ["organization_spend_limit_exceeded", "模型服务商的组织已达到消费上限"]
+]);
+
+/** Pi may report a stream failure as just the message or as "code: message". */
+export function modelRejection(error) {
+  const raw = typeof error === "string" ? error : error?.message || "";
+  const body = providerError(raw);
+  const code = body?.code;
+  if (["cyber_policy", "content_policy_violation", "content_filter"].includes(code))
+    return {
+      code,
+      category: "内容安全策略拒绝",
+      title: ui("模型服务安全策略拒绝"),
+      message:
+        code === "cyber_policy"
+          ? ui(
+              "模型服务因网络安全内容策略拒绝了本次请求（cyber_policy）。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
+            )
+          : ui(
+              "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
+            )
+    };
+
+  const text = typeof body?.message === "string" ? body.message : raw.slice(statusPrefix(raw)?.[0].length);
+  const prefix = /^(?:Error Code )?(\w+)(?=:|$)/i.exec(text)?.[1];
+  const limitCode = spendLimitTitles.has(code) ? code : spendLimitTitles.has(prefix) ? prefix : undefined;
+  // A message-only Responses stream has neither an error code nor a failing HTTP status.
+  const keyLimit = /^(?:unknown:\s*)?Your API key has reached its configured spend limit(?:\.|$)/i.test(text);
+  const title = spendLimitTitles.get(limitCode) ?? (keyLimit ? "API Key 已达到消费上限" : undefined);
+  if (title)
+    return {
+      code: limitCode,
+      category: "消费上限",
+      title: ui(title),
+      message: ui("请在模型服务商的控制台检查消费限额，额度恢复后再重试。")
+    };
+}
+
 /** Display only known categories, explicit HTTP statuses and allowlisted codes. */
 export function modelErrorDiagnostic(error, httpStatus) {
   const raw = typeof error === "string" ? error : error?.message || "";
-  const prefix =
-    /^(?:HTTP(?: status(?: code)?)?\s*[:=]?\s*)?([45]\d{2})(?=\b|:)/i.exec(raw) ??
-    /^[\w.-]+ API error \(([45]\d{2})\):/i.exec(raw);
+  const prefix = statusPrefix(raw);
   const status =
     Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599
       ? httpStatus
       : prefix
         ? Number(prefix[1])
         : undefined;
-  const code = policyCode(raw);
-  const category = code
-    ? "内容安全策略拒绝"
-    : {
-        400: "请求被拒绝",
-        401: "身份认证失败",
-        403: "访问权限不足",
-        404: "接口或模型不存在",
-        429: "请求限流",
-        500: "模型服务内部错误",
-        502: "模型网关错误",
-        503: "模型服务暂不可用",
-        504: "模型网关超时"
-      }[status] || (status ? "模型服务请求失败" : undefined);
-  return [category && ui(category), status && `HTTP ${status}`, code].filter(Boolean).join(" · ");
-}
-
-/** Read only recognized structured codes; never display arbitrary provider bodies. */
-export function modelPolicyRejection(error) {
-  const code = policyCode(error);
-  if (code === "cyber_policy")
-    return ui(
-      "模型服务因网络安全内容策略拒绝了本次请求（cyber_policy）。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
-    );
-  if (code === "content_policy_violation" || code === "content_filter")
-    return ui(
-      "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
-    );
+  const rejection = modelRejection(raw);
+  const category =
+    rejection?.category ||
+    {
+      400: "请求被拒绝",
+      401: "身份认证失败",
+      403: "访问权限不足",
+      404: "接口或模型不存在",
+      429: "请求限流",
+      500: "模型服务内部错误",
+      502: "模型网关错误",
+      503: "模型服务暂不可用",
+      504: "模型网关超时"
+    }[status] ||
+    (status ? "模型服务请求失败" : undefined);
+  return [category && ui(category), status && `HTTP ${status}`, rejection?.code].filter(Boolean).join(" · ");
 }
 
 export function requestErrorMessage(error) {
   const raw = typeof error === "string" ? error : error?.message || ui("请求未能完成");
-  const policy = modelPolicyRejection(raw);
-  if (policy) return policy;
+  const rejection = modelRejection(raw);
+  if (rejection) return rejection.message;
   if (/\b401\b|authentication_error|认证失败|invalid.*key/i.test(raw))
     return ui("模型连接认证失败，请检查 API Key 后重试。");
   if (/\b429\b|rate.limit/i.test(raw)) return ui("模型服务暂时限流，请稍后重试。");

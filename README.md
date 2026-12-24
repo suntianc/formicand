@@ -289,6 +289,8 @@ The workspace supports Chat Completions, Responses and Anthropic Messages. For a
 
 Choose Responses for the official OpenAI API. For GPT-5.4 and later at `https://api.openai.com/v1`, Formicand sends requests with tools through Responses to keep your reasoning effort, even if you selected Chat Completions. Click **Retry** to resume an affected conversation.
 
+If you reach a spend limit, the error tells you whether it applies to the API key, project or organization. Check that limit in your provider’s dashboard. Once it resets or is raised, click **Retry** in the original conversation.
+
 | What to change                                        | Where to change it                                                                                                                    |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                                  |

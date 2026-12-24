@@ -2,7 +2,7 @@ import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
-import { protocolStream } from "../test/model-protocol-fixture.mjs";
+import { modelProtocolFixture, protocolStream } from "../test/model-protocol-fixture.mjs";
 
 function deferred() {
   let resolve;
@@ -162,6 +162,62 @@ test("real recovery continues the saved Pi turn without adding a user message, i
     await dashboard?.stop();
     provider.closeAllConnections();
     await new Promise((done) => provider.close(done));
+  }
+});
+
+test("a spend limit in a successful HTTP stream identifies the API key and recovers in place", async ({
+  page
+}, testInfo) => {
+  let blocked = true;
+  const provider = await modelProtocolFixture("openai-responses", () =>
+    blocked
+      ? {
+          streamError: {
+            code: "api_key_spend_limit_exceeded",
+            message:
+              "Your API key has reached its configured spend limit. Update your limit at https://example.invalid/private-key-link"
+          }
+        }
+      : { text: "已从原请求继续。" }
+  );
+  let dashboard;
+  try {
+    dashboard = await startDashboard({
+      modelEndpoint: provider.baseUrl,
+      model: "protocol-fixture",
+      env: { FORMICAND_MODEL_API: "openai-responses" }
+    });
+    await page.setViewportSize({ width: 752, height: 700 });
+    await page.goto(dashboard.base);
+    await page.locator("#new-conversation").click();
+    await page.locator("#composer-input").fill("继续处理原任务");
+    await page.locator("#send-button").click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toBeVisible({ timeout: 20_000 });
+    await expect(alert.locator("strong")).toHaveText("API Key 已达到消费上限");
+    await alert.getByRole("button", { name: "查看详情" }).click();
+    await expect(alert.locator("[data-error-type]")).toHaveText("错误类型：消费上限");
+    await expect(alert).toContainText("额度恢复后再重试");
+    await expect(alert).not.toContainText(/原因未确定|手动重试继续|HTTP|private-key-link/);
+    await alert.screenshot({ path: testInfo.outputPath("api-key-spend-limit.png") });
+    await page.evaluate(() => localStorage.setItem("formicand.language", "en"));
+    await page.reload();
+    await expect(alert.locator("strong")).toHaveText("API key spend limit reached");
+    await alert.getByRole("button", { name: "View details" }).click();
+    await expect(alert.locator("[data-error-detail]")).toContainText("Retry once");
+    await expect(alert).not.toContainText(/private-key-link|[\u4e00-\u9fff]/);
+    expect(provider.requests).toHaveLength(1);
+    blocked = false;
+    await alert.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.locator('[data-answer-kind="final"]')).toContainText("已从原请求继续", {
+      timeout: 20_000
+    });
+    await expect(alert).toHaveCount(0);
+    expect(provider.requests).toHaveLength(2);
+    expect(provider.requests[1].body).toEqual(provider.requests[0].body);
+  } finally {
+    await dashboard?.stop();
+    await provider.close();
   }
 });
 

@@ -147,6 +147,7 @@ export function protocolStream(api, reply) {
       event("message_stop", {})
     );
   }
+  if (reply.streamError) return event("error", reply.streamError);
   const item = reply.name
     ? {
         type: "function_call",

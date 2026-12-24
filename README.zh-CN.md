@@ -303,6 +303,8 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 
 使用 OpenAI 官方 API 时，建议选 Responses。连接到 `https://api.openai.com/v1` 的 GPT-5.4 及更新型号时，即使选择了 Chat Completions，Formicand 也会通过 Responses 发送带工具的请求，以保留推理强度。旧会话可直接点「重试」。
 
+如果对话提示已达到消费上限，请按提示在模型服务商的控制台核对 API Key、项目或组织的限额。额度恢复后，回到原会话点「重试」。
+
 | 想调整什么                     | 在哪里改                                                                     |
 | ------------------------------ | ---------------------------------------------------------------------------- |
 | 当前会话的模型和推理强度       | 点输入框旁的模型名。从下一轮生效，其他会话保留各自的选择。                   |
