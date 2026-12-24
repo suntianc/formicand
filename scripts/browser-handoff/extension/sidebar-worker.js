@@ -178,7 +178,10 @@ export function connectSidebars({ host, version, isCopy, recordsReady, reconnect
       .setPanelBehavior({ openPanelOnActionClick: true })
       .catch((error) => console.warn(error.message));
   } else {
-    chrome.action.onClicked.addListener(() => void chrome.tabs.create({ url: panelUrl }));
+    // The standalone tab reads the chat of the page it was opened from.
+    chrome.action.onClicked.addListener(
+      (tab) => void chrome.tabs.create({ url: panelUrl, windowId: tab.windowId, openerTabId: tab.id })
+    );
   }
   return (ids, reason = "") => {
     const changed = !available || warning !== reason;

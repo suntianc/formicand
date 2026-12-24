@@ -223,6 +223,8 @@
 #progress {
   white-space: pre-wrap;
   line-height: 1.75;
+  font-size: 13px;
+  color: var(--muted);
 }
 .reply-body {
   line-height: 1.75;
@@ -257,8 +259,4 @@
 #progress .tool {
   line-height: 1.7;
   font-size: 12px;
-}
-#progress.wait {
-  font-size: 13px;
-  color: var(--muted);
 }

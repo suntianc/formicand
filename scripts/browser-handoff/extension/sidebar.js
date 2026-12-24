@@ -10,7 +10,8 @@ import { $, button, icon, label, node, notify, report, savedIcon, setup, t, when
 setup();
 const { id: windowId } = await chrome.windows.getCurrent();
 // A standalone sidebar.html tab has its own identity. Chrome's side panel follows the active page.
-const ownTabId = (await chrome.tabs.getCurrent())?.id;
+const ownTab = await chrome.tabs.getCurrent();
+const ownTabId = ownTab?.id;
 const { appearance } = await chrome.storage.local.get("appearance");
 document.documentElement.dataset.theme = appearance || "system";
 const context = createPageContext(windowId);
@@ -21,7 +22,10 @@ const checks = new Map();
 const drafts = new Map();
 let activeTabId = ownTabId || (await chrome.tabs.query({ active: true, windowId }))[0]?.id;
 let viewTabId = activeTabId;
-const initial = await loadConversation(activeTabId);
+// A new standalone tab continues the chat of the page it was opened from.
+const initial =
+  (await loadConversation(activeTabId)) ??
+  (ownTab?.openerTabId === undefined ? undefined : await loadConversation(ownTab.openerTabId));
 let taskId = initial?.taskId,
   endpointId = initial?.id;
 let clients = [],
@@ -108,7 +112,6 @@ function nearBottom() {
 }
 function paintProgress(phase, tools = []) {
   const progress = $("progress");
-  progress.className = "wait";
   progress.replaceChildren(...tools.map(({ name, state }) => node("div", "tool", t("tool_" + state, name))));
   if (phase) progress.append(node("span", "phase", t(phase)));
 }
@@ -273,14 +276,10 @@ function switchChat(next, endpoint = client, reset = false) {
   });
 }
 function applyTabSaved(saved, tab) {
-  const found = saved?.id ? clients.find((c) => c.id === saved.id) : client || clients[0];
-  if (saved?.id && !found) {
-    // Another desktop (or an offline one) owns this tab's chat: never run it on
-    // whichever client happens to be connected now.
-    switchView(saved.taskId, null, { tab, force: true, owner: saved.id });
-    return;
-  }
-  switchView(saved?.taskId, found, { tab, force: true });
+  // Another desktop (or an offline one) may own this tab's chat: never run it on
+  // whichever client happens to be connected now. A blank tab has no such owner.
+  const found = clients.find((c) => c.id === saved?.id) ?? (saved?.taskId ? undefined : client || clients[0]);
+  switchView(saved?.taskId, found ?? null, { tab, force: true, owner: found?.id ?? saved?.id });
 }
 async function followActiveTab(tabId) {
   const seq = ++tabSeq;
@@ -315,7 +314,11 @@ function continueChat(target) {
   const tab = ownTabId || (Number.isInteger(targetTab) ? targetTab : activeTabId);
   if (switchView(targetTask, found, { tab, force: true })) pendingTarget = undefined;
   if (!ownTabId && Number.isInteger(targetTab) && targetTab !== activeTabId)
-    void chrome.tabs.update(targetTab, { active: true }).catch(report);
+    void chrome.tabs.update(targetTab, { active: true }).catch(async () => {
+      // The page closed first. Its view can never become active, so go back.
+      if (viewTabId === targetTab) await followActiveTab(activeTabId).catch(report);
+      notify(t("page_unavailable"));
+    });
 }
 function onClients(next, warning) {
   const offline = $("offline");
@@ -481,7 +484,7 @@ $("add").onclick = () =>
     [t("choose_tabs"), () => context.open().catch(report)],
     [t("follow_tab"), () => context.follow().catch(report), context.following]
   ]);
-$("new").onclick = () => switchChat(undefined, client, !taskId);
+$("new").onclick = () => switchChat(undefined, client || clients[0], !taskId);
 $("desktop").onclick = () => request(taskId ? { action: "open", taskId } : { action: "focus" }).catch(report);
 $("more").onclick = options;
 $("earlier").onclick = () => {

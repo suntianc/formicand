@@ -306,3 +306,96 @@ test("only conversation addresses are persisted to storage.session", async (t) =
     assert.deepEqual(Object.keys(value).sort(), ["id", "taskId"]);
   }
 });
+
+function sendDisabled(h) {
+  return h.document.getElementById("submit").disabled;
+}
+
+test("a blank tab uses the connected desktop when the one it last saw is gone", async (t) => {
+  const h = await launchPanel(t);
+  await h.activateTab(102);
+  await h.activateTab(101);
+  h.emitClients([{ id: "backend-2" }]);
+  await settle();
+  await h.activateTab(102);
+  assert.equal(h.state().endpointId, "backend-2");
+  assert.equal(sendDisabled(h), false);
+});
+
+test("a blank tab keeps its draft while the desktop is offline and after it returns", async (t) => {
+  const h = await launchPanel(t);
+  await h.activateTab(102);
+  await h.setPrompt("draft for B");
+  await h.activateTab(101);
+  h.emitClients([]);
+  await settle();
+  await h.activateTab(102);
+  assert.equal(h.document.getElementById("prompt").value, "draft for B");
+  assert.equal(sendDisabled(h), true);
+  h.emitClients([{ id: "backend-1" }]);
+  await settle();
+  assert.equal(h.document.getElementById("prompt").value, "draft for B");
+  assert.equal(sendDisabled(h), false);
+});
+
+test("a chat of an offline desktop stays locked, and a new chat uses the connected one", async (t) => {
+  const h = await launchPanel(t, {
+    clients: [{ id: "backend-2" }],
+    storage: { "sidebarConversation:tab:102": { id: "backend-1", taskId: "task_offline" } }
+  });
+  await h.activateTab(102);
+  assert.equal(h.state().taskId, "task_offline");
+  assert.equal(h.state().endpointId, undefined);
+  assert.equal(sendDisabled(h), true);
+  h.document.getElementById("new").onclick();
+  await settle();
+  assert.equal(h.state().taskId, undefined);
+  assert.equal(h.state().endpointId, "backend-2");
+  assert.equal(sendDisabled(h), false);
+});
+
+test("desktop continue returns to the current tab when the target page has closed", async (t) => {
+  const h = await launchPanel(t, {
+    storage: { "sidebarConversation:tab:101": { id: "backend-1", taskId: "task_one" } }
+  });
+  await h.setPrompt("follow-up draft");
+  const { update } = h.chrome.tabs;
+  h.chrome.tabs.update = async (id, change) => {
+    if (id === 999) throw new Error("No tab with id: 999.");
+    return update(id, change);
+  };
+  h.emitContinue({ id: "backend-1", taskId: "task_handoff", tabId: 999 });
+  await settle();
+  assert.equal(h.state().viewTabId, 101);
+  assert.equal(h.state().taskId, "task_one");
+  assert.equal(h.state().text, "follow-up draft");
+  assert.equal(sendDisabled(h), false);
+  assert.equal(h.document.getElementById("notice").hidden, false);
+});
+
+test("a browser without side panels opens the page's chat in a standalone sidebar", async (t) => {
+  const conversation = { id: "backend-1", taskId: "task_handoff" };
+  const storage = { "sidebarConversation:tab:101": conversation };
+  const h = await launchPanel(t, { storage });
+  const created = [];
+  let click;
+  Object.assign(h.chrome, {
+    action: { onClicked: { addListener: (fn) => (click = fn) } }
+  });
+  h.chrome.runtime.onConnect = { addListener() {} };
+  h.chrome.tabs.onRemoved = { addListener() {} };
+  h.chrome.tabs.create = async (tab) => created.push(tab);
+  const { connectSidebars } = await import(new URL("sidebar-worker.js", extensionDir).href);
+  connectSidebars({ host: "fixture", version: "1", isCopy: () => false, recordsReady: Promise.resolve() });
+  click(h.tabs[0]);
+  assert.equal(created[0].url, "chrome-extension://fixture/sidebar.html");
+
+  const standalone = await launchPanel(t, {
+    storage,
+    ownTab: 104,
+    ownActive: 104,
+    extraTabs: [{ id: 104, windowId: 10, title: "Formicand", ...created[0] }]
+  });
+  assert.equal(standalone.state().taskId, "task_handoff");
+  assert.deepEqual(standalone.storageData.get("sidebarConversation:tab:104"), conversation);
+});
