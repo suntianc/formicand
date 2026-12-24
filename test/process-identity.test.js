@@ -119,6 +119,40 @@ test("an unavailable OS query cannot confirm the exit of a live process", async 
   }
 });
 
+test("a Main taken over after a restart goes on under the place the ledger still has for it", async () => {
+  const identity = await readProcessIdentity(process.pid);
+  let owned = "claim-1";
+  const admitted = [];
+  const admission = createMainRunAdmission({
+    mainSessions: { resolve: async () => ({ sessionId: "s", entryKind: "external" }) },
+    mainCapacity: {
+      enabled: () => true,
+      requestFor: async () => owned,
+      bindProcess: async () => {},
+      admit: async (demand) => {
+        admitted.push(demand.taskId);
+        return { state: "queued", requestId: "claim-2" };
+      }
+    },
+    residentFor: async () => resident,
+    deliverResidentTurn: async () => ({ delivered: true }),
+    stopResidentMain: () => assert.fail("it goes on")
+  });
+  const resident = { observed: false, record: identity, runId: "r", requestId: "claim-1" };
+  const turn = () =>
+    admission.reuseResidentMain(
+      { task: { taskId: "live", status: "waiting" }, projectId: "p", store: {} },
+      { prompt: "继续" },
+      {}
+    );
+  assert.deepEqual(await turn(), { delivered: true });
+  assert.deepEqual(admitted, []);
+  // Its turn was stopped and the place given on, which only the ledger knows.
+  owned = undefined;
+  await turn();
+  assert.deepEqual(admitted, ["live"]);
+});
+
 test(
   "a PID whose start time this user may not read is not a Formicand process",
   { skip: process.platform !== "win32" },

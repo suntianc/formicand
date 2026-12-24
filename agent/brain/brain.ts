@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
-import { MODEL_KEY, readAgentModel } from "../model.js";
+import { readAgentModel, readModelConnection } from "../model.js";
 import { brainSearch } from "../search.js";
 import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageChoice, type MessageSource } from "./incoming.js";
@@ -146,9 +146,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private async launch(): Promise<void> {
     if (this.closing || this.child) return;
     clearTimeout(this.retryTimer);
-    const [model, key, mcpSecrets = ""] = await Promise.all([
-      readAgentModel(this.home),
-      this.store.get(MODEL_KEY),
+    const [{ model, key }, mcpSecrets = ""] = await Promise.all([
+      readModelConnection(this.home, this.store),
       this.store.get(MCP_SECRETS_KEY)
     ]);
     if (!model || key === undefined) {

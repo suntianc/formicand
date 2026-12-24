@@ -227,6 +227,26 @@ for (const platform of Object.keys(systems))
     assert.equal(said.mock.callCount(), 1);
   });
 
+test("a start that changed the data's format closes the way back at once", async (t) => {
+  const { target, linked, trial } = await updated(t);
+  const said = t.mock.method(console, "error", () => {});
+  let format = async () => "1/2/17";
+  const now = { ...target, dataFormat: () => format() };
+  assert.equal(await setup.abandonTrial(now), false);
+  await setup.checkDataFormat(now);
+  assert.equal(await linked("previous"), "0.1.0");
+  format = async () => "1/2/18";
+  await setup.checkDataFormat(now);
+  assert.equal(await linked("previous"), null);
+  assert.equal(existsSync(trial), false);
+  // Then the database is away, and the starts that fail for it cannot tell.
+  format = () => Promise.reject(new Error("数据库连不上"));
+  for (let time = 0; time < 6; time += 1) assert.equal(await setup.abandonTrial(now), false);
+  assert.equal(await linked("current"), "0.2.0");
+  assert.equal(said.mock.callCount(), 1);
+  await setup.checkDataFormat(now);
+});
+
 test("data that cannot be read says nothing about the new version", async (t) => {
   const { target, linked, trial } = await updated(t);
   const said = t.mock.method(console, "error", () => {});
@@ -347,8 +367,10 @@ async function installedServer(t) {
   }));
   await mkdir(join(made.work, "home"));
   await writeFile(join(made.work, "home/model-config.json"), "{}\n");
+  // Not on trial while it makes the data, which would close the way back.
+  await rm(join(made.root, "previous"));
   assert.equal((await made.run("SIGTERM")).up, true);
-  await rm(made.trial);
+  await pointVersion({ root: made.root, platform: process.platform }, "0.1.0", "previous");
   return made;
 }
 

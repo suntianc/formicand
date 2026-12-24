@@ -231,6 +231,7 @@ const {
   showToast,
   getCatalog: () => catalog,
   connectionChanged: (value) => backendConnection?.apply(value),
+  backendReplaced: () => void enterReplaced(),
   updateSendButton,
   localChanged: () => observation.data.localChanged()
 });
@@ -930,6 +931,17 @@ async function loadBackend(backendId) {
   void projectClones.refresh();
   updateSendButton();
 }
+/** What the menus list belongs to the backend being left. */
+function closeMenus() {
+  sessionMenu.close();
+  composerMenu.reset();
+}
+/** The computer on screen now answers with other data, as once its data home was moved: start over with that. */
+async function enterReplaced() {
+  closeMenus();
+  const { status, backendId } = await management.reconnect();
+  if (status === "connected") await loadBackend(backendId);
+}
 /** Leaving a computer ends what the page is still sending to it. */
 function canLeave() {
   if (composerAttachments.reading || delivery.submitting()) {
@@ -952,8 +964,7 @@ async function enterComputer({ computer, baseUrl, seen, taskId, again }) {
   else {
     // Also without one: a session wanted on a computer that was never reached is not this one's.
     catalog.openOn(taskId ?? null);
-    sessionMenu.close();
-    composerMenu.reset();
+    closeMenus();
     state.opensEmpty = seen?.projects.length === 0;
     await management.switchBackend({ baseUrl });
   }

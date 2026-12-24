@@ -184,7 +184,11 @@ export function createMainRunAdmission({
       // A turn takes the place its Run already owns; a resident between
       // turns (paused, or released after its last turn) is admitted first,
       // so an idle process never keeps a place it is not using.
-      let place = resident.requestId;
+      // Nobody saw the turns of one taken over after a restart end, so only the ledger knows whether it kept its place.
+      let place =
+        resident.observed || !mainCapacity
+          ? resident.requestId
+          : await mainCapacity.requestFor(taskId, resident.runId);
       let claimed = false;
       if (!place && mainCapacity && budgeted(location))
         place = await mainCapacity.requestFor(taskId, resident.runId);

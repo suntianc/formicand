@@ -295,6 +295,10 @@ export function createDashboardHandler(
             "事件订阅需要快照给出的 cursor（非负整数）；先取 GET /api/events/snapshot",
             "cursor_required"
           );
+        // Another set of data at the same address may well have come as far as this cursor.
+        const from = url.searchParams.get("backend");
+        if (from !== null && from !== ports.backendInfo().backendId)
+          throw new HttpError(409, "这个 cursor 属于另一个后端；请重新获取快照", "cursor_unknown");
         const admitted = await ports.events.cursorState(after);
         if (!admitted.ok)
           throw new HttpError(

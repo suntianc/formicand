@@ -686,6 +686,32 @@ test("a record or key that can no longer be used is set aside by a reset", async
     await last.reset();
     assert.deepEqual(heard.at(-1), [true, []]);
     assert.deepEqual(await last.status(), { device: null, agent: null, pairing: false });
+
+    // The key store is locked: nobody can be reached, and unpairing still leaves nobody.
+    await last.identity();
+    const record = JSON.parse(await readFile(join(root, "personal-agent.json"), "utf8"));
+    const agent = {
+      publicKey: record.device.publicKey,
+      fingerprint: "f",
+      host: "127.0.0.1",
+      port: 1,
+      pairedAt: "2026-12-24"
+    };
+    await writeFile(join(root, "personal-agent.json"), JSON.stringify({ ...record, agent }));
+    storage.decryptString = () =>
+      Promise.reject(Object.assign(new Error("locked"), { code: "keychain_helper_failed" }));
+    const locked = createPersonalAgentHost({
+      userData: root,
+      appRoot: process.cwd(),
+      storage,
+      onComputers: (computers) => heard.push([computers.known, computers.others])
+    });
+    await assert.rejects(locked.start(), /暂时无法读取/);
+    assert.equal((await locked.computers()).known, false);
+    heard.length = 0;
+    await locked.forget();
+    assert.deepEqual(heard.at(-1), [true, []]);
+    locked.close();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

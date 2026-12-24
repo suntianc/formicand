@@ -219,6 +219,7 @@ export class AgentClient extends EventEmitter<{
   close() {
     this.ended = true;
     clearTimeout(this.redialing);
+    this.giveUp?.abort();
     this.link?.close();
     this.link = undefined;
   }

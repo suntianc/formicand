@@ -177,7 +177,7 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
 
   /** Answer the others only while there is one that may come, so a single computer opens no port. */
   private listen() {
-    const { serve, port, addresses = tailnetAddresses } = this.options;
+    const { serve, port } = this.options;
     const wanted = !this.closed && serve !== undefined && this.guests().length > 0;
     if (!wanted) {
       clearInterval(this.refreshing);
@@ -209,10 +209,15 @@ export class Computers extends EventEmitter<{ change: []; port: [number] }> {
       }
     });
     this.listener = listener;
-    const refresh = () => void listener.setAddresses(addresses());
-    refresh();
-    this.refreshing = setInterval(refresh, ADDRESS_REFRESH_MS);
+    void this.readdress();
+    this.refreshing = setInterval(() => void this.readdress(), ADDRESS_REFRESH_MS);
     this.refreshing.unref();
+  }
+
+  /** Look at this machine's tailnet addresses again, and listen on what they are now. */
+  readdress(): Promise<void> {
+    const { addresses = tailnetAddresses } = this.options;
+    return this.listener?.setAddresses(addresses()) ?? Promise.resolve();
   }
 
   private guestOf(publicKey: Buffer): DirectoryEntry | undefined {

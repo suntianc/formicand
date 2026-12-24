@@ -201,6 +201,24 @@ test("a computer that is back is entered again only once it can be worked in", a
   assert.deepEqual([entered.length, entered.at(-1).again], [2, true]);
 });
 
+test("computers that are gone are no longer followed, also while the page is on its way back", async (t) => {
+  const HOME = "cccc-0000-0000-0003";
+  const { computers, asked } = setup({
+    enter: ({ computer }) => (computer.local ? new Promise(() => {}) : true)
+  });
+  t.after(() => computers.dispose());
+  computers.adopt(from(device(OFFICE, "公司电脑"), device(HOME, "家里的电脑")));
+  await computers.show(OFFICE);
+  await delay(20);
+  assert.ok(asked.includes(computerBaseUrl(HOME)));
+  // Unpaired: nothing is left to follow, though this computer's own page is still being entered.
+  computers.adopt(from());
+  asked.length = 0;
+  await delay(30);
+  assert.deepEqual(asked, []);
+  assert.equal(computers.lists(OFFICE), undefined);
+});
+
 test("which system a computer runs is asked again until Queen can say", async (t) => {
   const answers = [undefined, "windows"];
   let times = 0;

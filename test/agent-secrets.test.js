@@ -5,8 +5,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { MODEL_KEY, readAgentModel, saveAgentModel } from "../dist/agent/model.js";
+import { changeAgentModel, MODEL_KEY, readAgentModel, readModelConnection } from "../dist/agent/model.js";
+import { settingsAnswer } from "../dist/agent/settings.js";
 import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
@@ -149,16 +151,65 @@ test("a new server that cannot be saved leaves the old one with its own key", as
       syncBuiltinESMExports();
     });
     // Nothing was set before: the key goes again.
-    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    await assert.rejects(changeAgentModel(root, store, next, { key: "sk-new" }), { code: "ENOSPC" });
     assert.equal(await store.get(MODEL_KEY), undefined);
     full = false;
-    await saveAgentModel(root, store, old, "sk-old");
+    await changeAgentModel(root, store, old, { key: "sk-old" });
     full = true;
-    await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
+    await assert.rejects(changeAgentModel(root, store, next, { key: "sk-new" }), { code: "ENOSPC" });
     assert.deepEqual(await readAgentModel(root), old);
     assert.equal(await store.get(MODEL_KEY), "sk-old");
   });
 });
+
+test("changes to the model come one after another, so that a key stays with its server", async () => {
+  await withRoot(async (home) => {
+    const store = await openSecretStore(home, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const slow = {
+      kind: store.kind,
+      get: (name) => store.get(name),
+      delete: (name) => store.delete(name),
+      set: async (name, value) => {
+        await store.set(name, value);
+        // Long enough for all of the other change to come between a key and its server.
+        if (value === "sk-one") await delay(100);
+      }
+    };
+    const put = (path, body, fromDevice) =>
+      settingsAnswer({ home, store: slow }, { method: "PUT", path, body: async () => body, fromDevice });
+    const model = { model: "m-1", api: "openai-completions" };
+    const [old, one, two] = ["old", "one", "two"].map((name) => `https://${name}.example/v1`);
+    await changeAgentModel(home, store, { ...model, baseUrl: old }, { key: "sk-old" });
+    const changes = Promise.all([
+      put("/model", { ...model, baseUrl: one, apiKey: "sk-one" }),
+      put("/model", { ...model, baseUrl: two, apiKey: "sk-two" })
+    ]);
+    await waitForKey(store, "sk-one");
+    // The new key is there and its server is not yet named: who reads now waits for both.
+    assert.equal((await readAgentModel(home)).baseUrl, old);
+    const reading = readModelConnection(home, store);
+    // The thinking level needs no key, so it waits for none, and is kept.
+    await put("/model/thinking", { level: "low" });
+    assert.equal(await store.get(MODEL_KEY), "sk-one");
+    // A device names the address that was saved when it asked, which by its turn is another's.
+    await assert.rejects(put("/model", { ...model, baseUrl: `${two}/other` }, true), /同时填写 API Key/);
+    const read = await reading;
+    assert.ok(
+      [
+        [one, "sk-one"],
+        [two, "sk-two"]
+      ].some(([baseUrl, key]) => read.model.baseUrl === baseUrl && read.key === key),
+      JSON.stringify(read)
+    );
+    await changes;
+    const { model: saved, key } = await readModelConnection(home, store);
+    assert.deepEqual([saved.baseUrl, saved.thinking, key], [two, "low", "sk-two"]);
+  });
+});
+
+async function waitForKey(store, key) {
+  while ((await store.get(MODEL_KEY)) !== key) await delay(1);
+}
 
 test("the file store reads nothing it was not given and refuses odd names", async () => {
   await withRoot(async (root) => {

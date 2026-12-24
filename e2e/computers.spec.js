@@ -368,6 +368,40 @@ test("a computer that goes away says so, comes back on its own, and is left when
   }
 });
 
+test("a computer that comes back with other data is shown with that", async ({ page }) => {
+  const [before, after] = await Promise.all([
+    startConfiguredDashboard({ defaultProject: false }),
+    startConfiguredDashboard({ defaultProject: false })
+  ]);
+  const computers = await twoComputers(page, {
+    more: [{ id: HOME, name: "家里的 Mac mini", dashboard: before }]
+  });
+  let running = [before, after];
+  try {
+    for (const [dashboard, taskId] of [
+      [before, "home-before"],
+      [after, "home-after"]
+    ]) {
+      const { projectId } = await createProject(page, dashboard, taskId, join(dashboard.root, taskId));
+      await createTask(page, dashboard, { taskId, goal: taskId, projectId });
+    }
+    await page.goto(computers.here.base);
+    await tab(page, "家里的 Mac mini").click();
+    await expect(row(page, "home-before")).toBeVisible();
+    // Its data home was moved: another backend answers at the same address.
+    computers.queen.set(HOME, { dashboard: after });
+    await before.stop();
+    running = [after];
+    await expect(row(page, "home-after")).toBeVisible({ timeout: 20_000 });
+    await expect(row(page, "home-before")).toHaveCount(0);
+    await expect(tab(page, "家里的 Mac mini")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#connection-state")).toBeHidden();
+  } finally {
+    await computers.stop();
+    await Promise.all(running.map((dashboard) => dashboard.stop()));
+  }
+});
+
 test("a move that could not be made leaves nothing behind, and a silent computer can be tried again", async ({
   page
 }) => {

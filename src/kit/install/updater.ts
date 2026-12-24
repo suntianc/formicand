@@ -926,12 +926,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
   close({ asked }: { asked: boolean }) {
     this.closed = true;
     const { installation } = this.options;
-    if (asked && installation.kind === "versions")
-      try {
-        endTrialRun(installation.paths.root);
-      } catch (error) {
-        console.error(`[update] 没能记下服务是正常停止的：${errorText(error)}`);
-      }
+    if (asked && installation.kind === "versions") endTrialRun(installation.paths.root);
     clearTimeout(this.timer);
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();

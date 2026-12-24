@@ -245,7 +245,8 @@ export function createComputers({
   async function arrive(attempt, taskId) {
     const { id } = attempt;
     const leaving = current();
-    if (leaving)
+    // One that Queen no longer has is not kept.
+    if (leaving && find(shown))
       catalogs.set(shown, { ...leaving, projects: [...leaving.projects], tasks: [...leaving.tasks] });
     shown = id;
     unwatch(id);
@@ -329,8 +330,9 @@ export function createComputers({
         ...computer,
         system: others.find((entry) => entry.id === computer.id)?.system
       }));
-      for (const id of catalogs.keys())
-        if (id !== LOCAL && !others.some((entry) => entry.id === id)) catalogs.delete(id);
+      const gone = (id) => id !== LOCAL && !others.some((entry) => entry.id === id);
+      for (const id of [...watches.keys()].filter(gone)) unwatch(id);
+      for (const id of [...catalogs.keys()].filter(gone)) catalogs.delete(id);
       remember();
       const now = find(shown);
       if (!now) {

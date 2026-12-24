@@ -194,6 +194,9 @@ export function createPairedDevice({
   let closed = false;
   /** Whether the record was read, so that `computers` says what it holds. */
   let known = false;
+  /** The latest round of telling Queen the port, and of following her directory; one before it ends. */
+  let telling: symbol | undefined;
+  let following: symbol | undefined;
   const computers = new Computers({
     self: () => introduction(),
     ...(node ? { serve: node.serveWindow } : {}),
@@ -540,46 +543,59 @@ export function createPairedDevice({
     next.keepConnected();
   }
 
-  /** Tell Queen where the others reach this computer; they hear it from her. */
+  /** Tell Queen where the others reach this computer, until she has it: they hear it from her. */
   async function tellPort(to: AgentClient, port: number) {
-    try {
-      const response = await to.exchange({
-        method: "PUT",
-        path: "/computers/self",
-        headers: { "content-type": "application/json" },
-        body: Buffer.from(JSON.stringify({ port }))
-      });
-      response.body.resume();
-      if (response.status !== 200) console.warn(`Queen 没有记下这台电脑的端口：${String(response.status)}`);
-    } catch (error) {
-      // A link that dropped is told again once it is back.
-      if (to.connected) console.warn("没能告诉 Queen 这台电脑的端口", (error as Error).message);
+    const turn = (telling = Symbol("telling"));
+    const mine = () => telling === turn && client === to && to.connected && computers.port === port;
+    while (mine()) {
+      try {
+        const response = await to.exchange({
+          method: "PUT",
+          path: "/computers/self",
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(JSON.stringify({ port }))
+        });
+        response.body.resume();
+        // One from before directories never will.
+        if (response.status === 200 || response.status === 404) return;
+        console.warn(`Queen 没有记下这台电脑的端口：${String(response.status)}`);
+      } catch (error) {
+        // A link that dropped is told again once it is back.
+        if (mine()) console.warn("没能告诉 Queen 这台电脑的端口", (error as Error).message);
+      }
+      await delay(DIRECTORY_RETRY_MS, undefined, { ref: false });
     }
   }
 
-  /** Go by what Queen says of the owner's other computers, again whenever that changes, while a link to her is up. */
+  /** Go by what Queen says of the owner's other computers, again whenever that changes, while this link to her is up. */
   async function followDirectory(from: AgentClient, agent: PairedAgent, privateKey: KeyObject) {
+    // Another link may be made while this one's directory waits to be asked for again.
+    const turn = (following = Symbol("following"));
+    const mine = () => following === turn && client === from && from.connected;
+    // The network that brought her back, as when Tailscale starts after this app, may have given this
+    // computer an address the others are about to use.
+    await computers.readdress();
     if (computers.port !== undefined) void tellPort(from, computers.port);
-    try {
-      const response = await from.exchange({ path: "/computers" });
-      if (response.status !== 200) {
-        // One from before directories, through which no computer reaches another.
-        response.body.resume();
-        return;
+    while (mine()) {
+      try {
+        const response = await from.exchange({ path: "/computers" });
+        if (response.status === 200)
+          for await (const directory of directories(response.body)) {
+            if (!mine()) return;
+            computers.adopt(directory, privateKey);
+            await keepDirectory(from, agent, directory.computers);
+          }
+        else {
+          response.body.resume();
+          // One from before directories, through which no computer reaches another.
+          if (response.status === 404) return;
+          console.warn(`Queen 没有给出通讯录：${String(response.status)}`);
+        }
+      } catch (error) {
+        if (mine()) console.warn("读 Queen 的通讯录时出错", (error as Error).message);
       }
-      for await (const directory of directories(response.body)) {
-        if (client !== from) return;
-        computers.adopt(directory, privateKey);
-        await keepDirectory(from, agent, directory.computers);
-      }
-    } catch (error) {
-      if (client === from && from.connected)
-        console.warn("读 Queen 的通讯录时出错", (error as Error).message);
+      await delay(DIRECTORY_RETRY_MS, undefined, { ref: false });
     }
-    if (client === from && from.connected)
-      setTimeout(() => {
-        if (client === from && from.connected) void followDirectory(from, agent, privateKey);
-      }, DIRECTORY_RETRY_MS).unref();
   }
 
   /** Write down the computers Queen named, for when she is away. */
@@ -822,6 +838,8 @@ export function createPairedDevice({
       client?.close();
       client = undefined;
       closedReason = undefined;
+      // Also when the key could not be read, and with it who the others are.
+      known = true;
       computers.clear();
       if (!left) return { removed: true };
       const removed = await Promise.race([sayGoodbye(left), delay(LEAVE_MS, false, { ref: false })]);

@@ -34,6 +34,7 @@ export function createWorkBackend({
   showToast,
   getCatalog,
   connectionChanged,
+  backendReplaced,
   updateSendButton,
   localChanged
 }) {
@@ -79,6 +80,7 @@ export function createWorkBackend({
         // screen is rebuilt from that snapshot. Only a backend change discards it.
         if (reset?.reason === "backend_switched" || reset?.reason === "backend_mismatch")
           getCatalog().resetBackendView();
+        if (reset?.reason === "backend_mismatch") backendReplaced();
       },
       onStatus: (status) => {
         catalogStreaming = status === "connected";

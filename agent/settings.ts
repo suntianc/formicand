@@ -11,15 +11,16 @@ import { RequestInputError } from "../src/kit/request-input-error.js";
 import { brainThinking } from "./brain/launch.js";
 import { memoryDirectory } from "./brain/memory.js";
 import {
-  changedAgentModel,
+  changeAgentModel,
   listAgentModels,
-  MODEL_KEY,
   ModelFieldError,
   parseThinking,
   readAgentModel,
-  saveAgentModel,
+  readModelConnection,
   saveAgentThinking,
-  testAgentModel
+  testAgentModel,
+  type GivenKey,
+  type ModelChanges
 } from "./model.js";
 import { readProfile, saveProfile } from "./profile.js";
 import { agentSearchStatus, saveAgentSearch } from "./search.js";
@@ -54,31 +55,17 @@ const MEMORY = /^\/memory\/([^/?]+)$/;
 
 const ok = (body: unknown): SettingsAnswer => ({ status: 200, body });
 
-/**
- * The model fields of a request, and the key if one was typed. A device that
- * points the model at another address, even on the same server, must bring the
- * key for it: the saved key is never sent somewhere a paired device chose, so
- * a lost device cannot walk off with it.
- */
-async function modelRequest({ home }: SettingsHome, request: SettingsRequest) {
-  const body = await request.body();
-  if (body.apiKey !== undefined && typeof body.apiKey !== "string")
+/** The model fields of a request, and the key if one was typed. */
+async function modelRequest(request: SettingsRequest): Promise<{ changes: ModelChanges; given: GivenKey }> {
+  const { baseUrl, model, api, apiKey } = await request.body();
+  if (apiKey !== undefined && typeof apiKey !== "string")
     throw new ModelFieldError("apiKey", "API Key 格式不对");
-  const changes: { baseUrl?: unknown; model?: unknown; api?: unknown } = Object.fromEntries(
-    (["baseUrl", "model", "api"] as const)
-      .filter((name) => body[name] !== undefined)
-      .map((name) => [name, body[name]])
-  );
-  if (request.fromDevice && changes.baseUrl !== undefined && !body.apiKey?.trim()) {
-    const saved = await readAgentModel(home);
-    if (changes.baseUrl !== saved?.baseUrl)
-      throw new ModelFieldError("apiKey", "从设备改模型地址时要同时填写 API Key");
-  }
-  return { changes, key: body.apiKey };
+  const sent = Object.entries({ baseUrl, model, api }).filter(([, value]) => value !== undefined);
+  return { changes: Object.fromEntries(sent), given: { key: apiKey, fromDevice: request.fromDevice } };
 }
 
 async function searchStatus({ home, store }: SettingsHome): Promise<SettingsAnswer> {
-  const [model, key] = await Promise.all([readAgentModel(home), store.get(MODEL_KEY)]);
+  const { model, key } = await readModelConnection(home, store);
   return ok(await agentSearchStatus(home, store, model, key));
 }
 
@@ -86,14 +73,13 @@ type Answer = (at: SettingsHome, request: SettingsRequest) => Promise<SettingsAn
 
 const ROUTES: Record<string, Answer> = {
   "GET /model": async ({ home, store }) => {
-    const [model, key] = await Promise.all([readAgentModel(home), store.get(MODEL_KEY)]);
+    const { model, key } = await readModelConnection(home, store);
     return ok({ model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
   },
   "PUT /model": async (at, request) => {
     const { home, store, brain } = at;
-    const { changes, key } = await modelRequest(at, request);
-    const model = await changedAgentModel(home, changes);
-    await saveAgentModel(home, store, model, key);
+    const { changes, given } = await modelRequest(request);
+    const model = await changeAgentModel(home, store, changes, given);
     brain?.reload();
     return ok({ model, hasKey: true, keyStore: store.kind });
   },
@@ -108,12 +94,12 @@ const ROUTES: Record<string, Answer> = {
     return ok(brainThinking(model));
   },
   "POST /model/list": async (at, request) => {
-    const { changes, key } = await modelRequest(at, request);
-    return ok(await listAgentModels(at.home, at.store, changes, key));
+    const { changes, given } = await modelRequest(request);
+    return ok(await listAgentModels(at.home, at.store, changes, given));
   },
   "POST /model/test": async (at, request) => {
-    const { changes, key } = await modelRequest(at, request);
-    return ok(await testAgentModel(at.home, at.store, await changedAgentModel(at.home, changes), key));
+    const { changes, given } = await modelRequest(request);
+    return ok(await testAgentModel(at.home, at.store, changes, given));
   },
   "GET /search": searchStatus,
   "PUT /search": async (at, request) => {

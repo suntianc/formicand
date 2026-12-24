@@ -79,6 +79,8 @@ export class OpenLinks<T extends { device: string }> {
 
   /** Keep a link until it closes, then say so. */
   add(link: Link, about: T, closed: () => void) {
+    // One that dropped as its handshake ended would not say so again, and take a place for good.
+    if (link.closed) return;
     const others = [...this.links].filter(([, { device }]) => device === about.device);
     // Oldest first; those that dropped off the network without a word are among them.
     for (const [old] of others.slice(0, Math.max(0, others.length + 1 - MAX_LINKS_PER_DEVICE))) old.close();
@@ -112,7 +114,7 @@ export class OpenLinks<T extends { device: string }> {
  * link is for, is its owner's to say.
  */
 export class LinkListener {
-  private readonly servers = new Map<string, Server>();
+  private servers = new Map<string, Server>();
   private boundPort: number | undefined;
   private handshakes = 0;
   private readonly peerHandshakes = new Map<string, number>();
@@ -153,45 +155,54 @@ export class LinkListener {
 
   private async bind(addresses: string[]) {
     const wanted = new Set(["127.0.0.1", ...addresses]);
-    let moved = false;
-    for (const [host, server] of this.servers)
-      if (!wanted.has(host)) {
-        server.close();
-        this.servers.delete(host);
+    const left = [...this.servers].filter(([host]) => !wanted.has(host));
+    for (const [host, server] of left) {
+      server.close();
+      this.servers.delete(host);
+    }
+    const missing = [...wanted].filter((host) => !this.servers.has(host));
+    const { servers, port, taken } = await this.listen(missing, this.boundPort ?? this.options.port);
+    for (const [host, server] of servers) this.servers.set(host, server);
+    if (servers.size) this.boundPort = port;
+    let moved = left.length > 0 || servers.size > 0;
+    if (taken && this.options.anyPort) {
+      // They share one port. Another is taken for all of them only if it does at more of them: an
+      // address that refuses every port says nothing against this one.
+      const other = await this.listen([...wanted], 0);
+      const better = other.servers.size > this.servers.size;
+      for (const server of (better ? this.servers : other.servers).values()) server.close();
+      if (better) {
+        this.servers = other.servers;
+        this.boundPort = other.port;
         moved = true;
       }
-    for (const host of wanted) {
-      if (this.closed) return;
-      if (this.servers.has(host)) continue;
+    }
+    // `close` may have come while they were being bound.
+    if (this.closed) this.close();
+    else if (moved) this.options.moved?.();
+  }
+
+  /** Listen on these addresses, all at one port, any free one for 0. `taken`: it was not to be had at one of them. */
+  private async listen(hosts: string[], port: number) {
+    const servers = new Map<string, Server>();
+    let taken = false;
+    for (const host of hosts) {
+      // Whoever comes after this one may be waiting for its port.
+      if (this.closed) break;
       const server = createServer((socket) => this.arrive(socket));
       try {
-        // The first listener picks the port (any free one for 0); the rest share it.
-        await listenOn(server, host, this.boundPort ?? this.options.port).catch((error: unknown) => {
-          if (
-            this.boundPort !== undefined ||
-            !this.options.anyPort ||
-            !TAKEN.has((error as NodeJS.ErrnoException).code)
-          )
-            throw error;
-          return listenOn(server, host, 0);
-        });
+        await listenOn(server, host, port);
+        servers.set(host, server);
+        const address = server.address();
+        if (typeof address === "object" && address) port = address.port;
       } catch (error) {
+        taken ||= TAKEN.has((error as NodeJS.ErrnoException).code);
         console.error(
           `[link] 没能在 ${host} 上监听：${error instanceof Error ? error.message : String(error)}`
         );
-        continue;
       }
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `close` may have come while this one was being bound
-      if (this.closed) {
-        server.close();
-        return;
-      }
-      const address = server.address();
-      if (typeof address === "object" && address) this.boundPort = address.port;
-      this.servers.set(host, server);
-      moved = true;
     }
-    if (moved) this.options.moved?.();
+    return { servers, port, taken };
   }
 
   private arrive(socket: Socket) {

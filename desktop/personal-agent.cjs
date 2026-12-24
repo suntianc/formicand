@@ -176,7 +176,7 @@ function createPersonalAgentHost({
         return json(
           502,
           `${computer ? "连不上这台电脑" : "连不上 Queen"}：${error.message}`,
-          "computer_unreachable"
+          computer ? "computer_unreachable" : undefined
         );
       }
       // The answer shares the window's origin, so it is never a document that could run.

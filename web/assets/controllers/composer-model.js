@@ -259,9 +259,11 @@ export function createComposerModel({
       modelState.mainProviderId = typeof data.mainProviderId === "string" ? data.mainProviderId : "";
       modelState.modelProvider = data.provider ?? null;
       syncModelConnection(defaultModel, data.connectionProfileId, data.reasoningEffort ?? null, scope);
-      // eslint-disable-next-line no-restricted-syntax -- /api/models is unavailable while the backend restarts or is offline; the picker keeps a usable model instead of an empty list
-    } catch {
+    } catch (error) {
+      // /api/models is unavailable while the backend restarts or is offline; the picker keeps a usable model instead of an empty list.
       if (sequence !== modelReadSequence) return;
+      // A computer not reached yet has said nothing of its models; they are read once it is.
+      if (error.code === "backend_connecting") return;
       if (before === undefined) modelState.modelConfigured = null;
       modelState.models = modelState.model ? [modelState.model] : ["glm-5.3"];
       modelState.defaultModel ||= modelState.models[0];

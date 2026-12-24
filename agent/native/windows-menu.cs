@@ -108,11 +108,17 @@ static class Service
     }
 
     /// The same, within PROOF_MS of src/kit/link/local.ts: what took the pipe first may never answer.
+    /// .NET Framework looks at the token only before a pipe is read, so a read that waits ends with the pipe.
     static bool ProvenInTime(Stream pipe)
     {
         using (var late = new System.Threading.CancellationTokenSource(8000))
-            try { return Proven(pipe, late.Token).GetAwaiter().GetResult(); }
-            catch (OperationCanceledException) { return false; }
+        using (late.Token.Register(pipe.Dispose))
+            try { return Proven(pipe, late.Token).GetAwaiter().GetResult() && !late.IsCancellationRequested; }
+            catch (Exception)
+            {
+                if (late.IsCancellationRequested) return false;
+                throw;
+            }
     }
 
     /// A stopped service's key would only serve a program that passes for it.
