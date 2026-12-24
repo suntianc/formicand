@@ -650,7 +650,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
     } finally {
       hydrating.delete(origin);
     }
-    if (updated && !disposed) paint(collect());
+    if (updated && !disposed && visible()) paint(collect());
   }
 
   function render() {

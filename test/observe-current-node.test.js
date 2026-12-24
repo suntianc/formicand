@@ -198,3 +198,23 @@ test("a computer with many projects is asked a few things at a time", async () =
   assert.ok(most <= 16, `${most} at once`);
   port.dispose();
 });
+
+test("what the person sends does not wait behind the reads of a computer that does not answer", async () => {
+  const asked = [];
+  const port = createObserveData({
+    sources: () => [
+      computer({
+        origin: OFFICE,
+        request: (path) => {
+          asked.push(path);
+          return path.endsWith("/board") ? Promise.resolve("published") : new Promise(() => {});
+        }
+      })
+    ]
+  });
+  port.start();
+  for (let index = 0; index < 40; index += 1) void port.read(OFFICE, `/api/tasks/${index}`);
+  assert.equal(await port.send(OFFICE, "/api/projects/po/board", { method: "POST" }), "published");
+  assert.ok(asked.length < 40);
+  port.dispose();
+});

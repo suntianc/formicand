@@ -157,19 +157,29 @@ export function createObserveData({ sources, now = () => new Date() }) {
     notify();
   }
 
-  async function readFrom(entry, path, options = {}) {
-    const target = nodePath(path);
+  function ask(entry, path, options = {}) {
+    return entry.source.request(nodePath(path), {
+      ...options,
+      headers: { ...options.headers, ...READ_ONLY_HEADERS }
+    });
+  }
+
+  /** The reads of one computer take turns. */
+  async function readFrom(entry, path, options) {
     while (entry.asking >= MAX_READS) await new Promise((next) => entry.waiting.push(next));
     entry.asking += 1;
     try {
-      return await entry.source.request(target, {
-        ...options,
-        headers: { ...options.headers, ...READ_ONLY_HEADERS }
-      });
+      return await ask(entry, path, options);
     } finally {
       entry.asking -= 1;
       entry.waiting.shift()?.();
     }
+  }
+
+  function entryOf(origin) {
+    const entry = entries.get(origin);
+    if (!entry) throw new Error(ui`未知节点：${origin}`);
+    return entry;
   }
 
   function createEntry() {
@@ -274,9 +284,11 @@ export function createObserveData({ sources, now = () => new Date() }) {
     },
     statusOf: (origin) => entries.get(origin)?.status ?? "absent",
     async read(origin, path, options) {
-      const entry = entries.get(origin);
-      if (!entry) throw new Error(ui`未知节点：${origin}`);
-      return readFrom(entry, path, options);
+      return readFrom(entryOf(origin), path, options);
+    },
+    /** What the person does there goes at once, ahead of the reads that wait. */
+    async send(origin, path, options) {
+      return ask(entryOf(origin), path, options);
     },
     /**
      * Read the ledgers again: a new requirement changes no list the port is told of.

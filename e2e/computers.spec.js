@@ -337,11 +337,14 @@ test("a requirement is published where it was meant to go or not at all", async 
   }
 });
 
-test("the opened requirement is read again while another computer does not answer", async ({ page }) => {
+test("a computer that answers late neither holds back the opened requirement nor brings it back", async ({
+  page
+}) => {
   const computers = await twoComputers(page);
-  const { here, office, queen } = computers;
+  const { here, office } = computers;
   const views = [];
-  page.on("request", (request) => {
+  // Asked again while it is still being read, the same answer is waited for.
+  page.on("requestfinished", (request) => {
     if (request.url().startsWith(here.base) && request.postData()?.includes('"action":"view"'))
       views.push(request.url());
   });
@@ -362,12 +365,28 @@ test("the opened requirement is read again while another computer does not answe
     await page.locator("[data-observe-refresh]").click();
     await expect.poll(() => views.length).toBeGreaterThan(0);
 
-    queen.set(OFFICE, { trouble: "silent" });
+    const answer = Promise.withResolvers();
+    const waiting = [];
+    await page.route(`**/computers/${OFFICE}/api/projects/**`, async (route) => {
+      waiting.push(route.request());
+      await answer.promise;
+      await route.fallback();
+    });
     for (let round = 0; round < 2; round += 1) {
       const before = views.length;
       await page.locator("[data-observe-refresh]").click();
       await expect.poll(() => views.length).toBeGreaterThan(before);
     }
+
+    // The list was left before the other computer answered.
+    const layout = page.locator("#app-layout");
+    await expect(layout).toHaveAttribute("data-observe-detail", "open");
+    await page.locator('[data-observe-view="overview"]').click();
+    await expect(layout).toHaveAttribute("data-observe-detail", "closed");
+    answer.resolve();
+    await Promise.all(waiting.map(async (request) => (await request.response()).finished()));
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    await expect(layout).toHaveAttribute("data-observe-detail", "closed");
   } finally {
     await computers.stop();
   }

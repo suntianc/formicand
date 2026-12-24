@@ -171,9 +171,11 @@ export function createObservationSettings({
     const button = event.target.closest("[data-observe-conversation]");
     if (!button) return;
     const { observeConversation: taskId, observeOrigin: origin } = button.dataset;
-    const { id, shown } = computers.list().find((computer) => originOf(computer) === origin);
-    if (shown) openConversation(taskId);
-    else openOnComputer(id, taskId);
+    const computer = computers.list().find((entry) => originOf(entry) === origin);
+    // With less motion, one just removed stays in view until the next read.
+    if (!computer) return;
+    if (computer.shown) openConversation(taskId);
+    else openOnComputer(computer.id, taskId);
   }
   observePane.addEventListener("click", visitTask);
   refreshButton.addEventListener("click", refreshView);
