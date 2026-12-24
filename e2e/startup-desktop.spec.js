@@ -11,24 +11,15 @@ import { developmentExecutable, launchDesktop, quitDesktop } from "./desktop-run
 
 // The sandboxed startup view has JavaScript disabled. Exercise its links with real mouse input.
 async function waitForStartupPage(native, text) {
-  await expect
-    .poll(
-      () =>
-        native.evaluate(
-          ({ webContents }, text) =>
-            webContents.getAllWebContents().some((content) => {
-              const url = content.getURL();
-              return (
-                url.startsWith("data:text/html") &&
-                !content.isLoading() &&
-                decodeURIComponent(url).includes(text)
-              );
-            }),
-          text
-        ),
-      { timeout: 30_000 }
-    )
-    .toBe(true);
+  const startup = () => native.windows().find((page) => page.url().startsWith("data:text/html"));
+  await expect.poll(() => Boolean(startup()), { timeout: 30_000 }).toBe(true);
+  const page = startup();
+  await expect(page.getByText(text)).toBeVisible({ timeout: 30_000 });
+  return page;
+}
+
+function relayAnimations(page) {
+  return page.locator("svg").evaluate((svg) => svg.getAnimations({ subtree: true }).length);
 }
 
 async function clickStartupLink(native, action) {
@@ -88,13 +79,24 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
           return messageBox(window, options);
         };
       });
-      await waitForStartupPage(native, "正在连接本地服务");
+      const loading = await waitForStartupPage(native, "正在连接本地服务");
+      await loading.emulateMedia({ reducedMotion: "no-preference" });
+      await expect.poll(() => relayAnimations(loading)).toBeGreaterThan(0);
+      const log = loading.getByRole("link", { name: "查看启动日志" });
+      await loading.keyboard.press("Tab");
+      await expect(log).toBeFocused();
+      await expect(log).toHaveCSS("opacity", "1", { timeout: 2000 });
+      await loading.emulateMedia({ reducedMotion: "reduce" });
+      await expect.poll(() => relayAnimations(loading)).toBe(0);
+      await loading.emulateMedia({ reducedMotion: "no-preference" });
+      await expect.poll(() => relayAnimations(loading)).toBeGreaterThan(0);
       await clickStartupLink(native, "log");
       await expect
         .poll(() => native.evaluate(() => globalThis.openedStartupFile))
         .toBe(join(root, "logs", "desktop-startup.jsonl"));
     });
-    await waitForStartupPage(native, "无法连接本地服务");
+    const failedView = await waitForStartupPage(native, "无法连接本地服务");
+    await expect.poll(() => relayAnimations(failedView)).toBe(0);
     await new Promise((resolveClose) => occupied.close(resolveClose));
     await clickStartupLink(native, "retry");
     const timingFile = join(root, "logs", "desktop-startup.jsonl");
