@@ -217,7 +217,14 @@ test("list selection glides, follows a second choice and respects reduced motion
   }
 });
 
-test("system preview outline follows the sample edge, and controls share a soft fill", async ({ page }) => {
+async function expectSignatureAccent(entry) {
+  // Sample the actual dot in the upper right. An SVG <use> can be visible but lose its inherited colour.
+  const { width, height, data } = PNG.sync.read(await entry.locator(".settings-signature svg").screenshot());
+  const dot = 4 * (Math.floor(height * 0.22) * width + Math.floor(width * 0.78));
+  expect(data.toString("hex", dot, dot + 3)).toBe("ff6418");
+}
+
+test("system preview, signature accent and control fills follow the active theme", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
@@ -226,7 +233,7 @@ test("system preview outline follows the sample edge, and controls share a soft 
     const entry = await openSettings(page);
     const sample = entry.locator('[data-appearance-value="system"][aria-checked="true"] .theme-preview');
     await expect(sample).toBeVisible();
-    await expect(entry.locator(".settings-signature svg use")).toBeVisible();
+    await expectSignatureAccent(entry);
     for (const width of [1440, 973, 724]) {
       await page.setViewportSize({ width, height: 850 });
       expect(await sample.locator(".theme-outline").boundingBox()).toEqual(await sample.boundingBox());
@@ -234,6 +241,7 @@ test("system preview outline follows the sample edge, and controls share a soft 
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expectSignatureAccent(entry);
     await openSettings(page, "agents");
     const prompt = entry.locator("#agent-prompt");
     const fill = await prompt.evaluate((node) => getComputedStyle(node).backgroundColor);

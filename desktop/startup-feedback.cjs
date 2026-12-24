@@ -2,6 +2,7 @@ const { randomUUID } = require("node:crypto");
 const { appendFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const { performance } = require("node:perf_hooks");
+const { relay, relayStyle } = require("./startup-relay.cjs");
 
 const copy = {
   en: {
@@ -101,38 +102,41 @@ const actionLinks = {
   "https://startup.invalid/quit": "quit"
 };
 const fadeMs = 150;
-// The ant mark from the app icon; its head, thorax and abdomen light up in turn.
-const mark = `<svg class="mark" viewBox="18 18 92 92" aria-hidden="true"><g fill="currentColor" transform="translate(2.545 2.545)"><circle class="p" cx="36.315" cy="36.315" r="9.45"/><circle class="p" cx="54.829" cy="54.829" r="14.175"/><circle class="p" cx="80.946" cy="80.946" r="20.189"/><circle cx="76.737" cy="26.93" r="5.155"/><circle cx="26.93" cy="76.737" r="5.155"/><path transform="translate(48.45 28.776)" d="M-.389 3.049l20.337-4.723.777 3.348-20.336 4.722z"/><path transform="translate(65.44 33.349)" d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"/><path transform="translate(33.349 65.44)" d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"/><path transform="translate(35.066 77.37)" d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"/></g></svg>`;
 // Without scripts, every state is a whole page and timing lives in CSS: the log link appears after 10 seconds.
 const style = `:root{color-scheme:light dark;--ink:#18181b;--ink2:#52525b;--ink3:#64646d;--line:#0000001f;--soft:#0000000a;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--ink:#ededef;--ink2:#a1a1a8;--ink3:#8a8a92;--line:#ffffff26;--soft:#ffffff0d;--on:#111113}}
 html,body{height:100%;margin:0;background:transparent}
 body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink2);display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:0 16px 44px;box-sizing:border-box;transition:opacity ${fadeMs}ms ease-out;-webkit-user-select:none;user-select:none}
 .drag{position:fixed;inset:0 0 auto;height:44px;-webkit-app-region:drag}
-.mark{width:52px;height:52px;color:var(--ink)}
-.p{opacity:.28;animation:crawl 1.4s ease-in-out infinite}
-.p:nth-of-type(2){animation-delay:.18s}.p:nth-of-type(3){animation-delay:.36s}
-@keyframes crawl{35%{opacity:1}}
+${relayStyle}
+body:not(.failed){padding-bottom:8px}
+.connecting{position:relative;display:grid;justify-items:center;animation:show .4s ease-out both}
+.connecting h1{margin-top:clamp(3px,1vh,13px);font-size:clamp(23px,3.02vh,30px);font-weight:700;line-height:1.2;letter-spacing:-.04em}
+.connecting p{margin-top:10px;letter-spacing:.012em}
 @keyframes show{from{opacity:0;transform:translateY(4px)}}
 p{margin:0}
-.enter{animation:show .4s ease-out both}
-.log{color:var(--ink3);font-size:13px;text-underline-offset:3px;animation:show .4s ease-out 10s both}
-.failed .mark{opacity:.35}.failed .p{animation:none;opacity:1}
+.log{position:absolute;top:calc(100% + 21px);color:var(--ink3);font-size:13px;text-underline-offset:3px;animation:show .4s ease-out 10s both}
 h1{margin:0;font-size:15px;font-weight:600;color:var(--ink)}
 .detail{margin-top:-6px;font-size:13px;max-width:40ch}
 .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .actions a{font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);text-decoration:none}
 .actions a:first-child{background:var(--ink);color:var(--on);border-color:transparent}
 .actions a:focus-visible,.log:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.p{opacity:1}}`;
+.log:focus-visible{opacity:1!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
 const escape = (text) =>
   text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 function loadingPage(labels) {
-  return `<div class="drag"></div><div class="enter">${mark}</div><p class="enter" role="status">${labels.loading}</p><a class="log" href="https://startup.invalid/log">${labels.log}</a>`;
+  return `<div class="drag"></div><main class="connecting">
+    ${relay}
+    <h1>Formicand</h1>
+    <p role="status">${labels.loading}</p>
+    <a class="log" href="https://startup.invalid/log">${labels.log}</a>
+  </main>`;
 }
 function failurePage(labels, detail) {
-  return `<div class="drag"></div>${mark}<h1 role="alert">${labels.failed}</h1><p class="detail">${escape(detail)}</p><div class="actions"><a href="https://startup.invalid/retry">${labels.retry}</a><a href="https://startup.invalid/log">${labels.log}</a><a href="https://startup.invalid/quit">${labels.quit}</a></div>`;
+  return `<div class="drag"></div>${relay}<h1 role="alert">${labels.failed}</h1><p class="detail">${escape(detail)}</p><div class="actions"><a href="https://startup.invalid/retry">${labels.retry}</a><a href="https://startup.invalid/log">${labels.log}</a><a href="https://startup.invalid/quit">${labels.quit}</a></div>`;
 }
 
 /**
