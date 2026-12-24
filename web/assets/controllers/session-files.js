@@ -1,6 +1,8 @@
 import { splitUploadedFiles } from "../uploaded-files.js";
 import { splitReferences } from "../references.js";
-import { fileReference, linkedFileReference } from "../rich-blocks.js";
+import { LINK_TARGET, fileReference, linkedFileReference } from "../rich-blocks.js";
+
+const MENTION = new RegExp(`\`([^\`\\n]+)\`|\\[[^\\]\\n]*\\]\\(${LINK_TARGET}\\)|(?:^|\\s)@(\\S+)`, "gi");
 
 function messageText(content) {
   return Array.isArray(content)
@@ -40,8 +42,9 @@ export function mentionedFiles(messages, fileTarget, canOpen) {
   for (const item of messages ?? []) {
     if (item.role !== "assistant" && item.role !== "user") continue;
     const text = messageText(item.content);
-    for (const match of text.matchAll(/`([^`\n]+)`|\[[^\]\n]*\]\(([^)\n]+)\)|(?:^|\s)@(\S+)/g)) {
-      const ref = match[2] ? linkedFileReference(match[2]) : fileReference(match[1] ?? match[3]);
+    for (const [, code, wrapped, plain, named] of text.matchAll(MENTION)) {
+      const target = wrapped ?? plain;
+      const ref = target ? linkedFileReference(target) : fileReference(code ?? named);
       if (!ref || !canOpen(ref.path) || fileTarget(ref.path)) continue;
       paths.delete(ref.path);
       paths.add(ref.path);

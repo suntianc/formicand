@@ -3,6 +3,7 @@ import { protectMath } from "./math.js";
 import { ui } from "./ui/language.js";
 import { isDrivePath } from "./ui/file-path.js";
 import {
+  LINK_TARGET,
   callout,
   decodeFilePath,
   fencedBlock,
@@ -15,17 +16,16 @@ import {
   tableBlock
 } from "./rich-blocks.js";
 
+const CODE_OR_LINK = new RegExp(`(\`+)(.+?)\\1(?!\`)|!?\\[([^\\]]+)\\]\\(${LINK_TARGET}\\)`, "gi");
+const TARGET_LINE = new RegExp(`^[ \\t]*\\(${LINK_TARGET}\\)`, "i");
+
 /**
  * A model sometimes breaks a link between its label and its target:
  * `[耗时明细]` on one line and `(/path/file.tsv)` on the next. Those two lines
  * are one link.
  */
 function isSplitLinkPair(previous, line) {
-  return (
-    previous !== undefined &&
-    /\[[^\]]+\][ \t]*$/.test(previous) &&
-    /^[ \t]*\([ \t]*(?:<[^<>\r\n]+>|[^)\s]+)[ \t]*\)/.test(line)
-  );
+  return previous !== undefined && /\[[^\]]+\][ \t]*$/.test(previous) && TARGET_LINE.test(line);
 }
 
 function joinSplitLinks(lines) {
@@ -328,7 +328,8 @@ function inlineMarkdown(value, options, onReference) {
     return token;
   };
   let text = String(value).replace(
-    /(`+)(.+?)\1(?!`)|!?\[([^\]]+)\]\([ \t]*(?:<([^<>\r\n]+)>|([^\s)]+))[ \t]*\)/g,
+    // Whichever comes first, so that code keeps a link written in it.
+    CODE_OR_LINK,
     (match, ticks, code, label, wrappedUrl, plainUrl) => {
       if (code !== undefined) {
         const localPath = options.linkify === false ? undefined : localFilePath(code);

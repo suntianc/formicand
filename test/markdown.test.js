@@ -5,6 +5,7 @@ import { renderMarkdown } from "../web/assets/markdown.js";
 import { mountMarkdownAnchors, renderMarkdownDocument } from "../web/assets/controllers/preview-markdown.js";
 import { artifactReferencePath, resolveArtifactLink } from "../web/assets/artifacts.js";
 import { createConversationView } from "../web/assets/controllers/conversation-view.js";
+import { mentionedFiles } from "../web/assets/controllers/session-files.js";
 import { assistantDisplayContent, normalizeReasoningDisplay } from "../web/assets/activity.js";
 
 const documentFor = (source, options) =>
@@ -108,6 +109,50 @@ test("same basenames from different directories, other tasks and ambiguous names
   const body = artifactReply(references.join("\n"), ["a/tables.sql", "b/tables.sql"]);
   assert.equal(body.querySelectorAll(".file-chip").length, 5);
   assert.equal(body.querySelectorAll(".link-chip").length, 2);
+});
+
+test("a file link opens whatever punctuation its name carries", () => {
+  const names = [
+    "2026年度个人工作小结（含生产数据）.docx",
+    "《小结》图表，一、二.pdf",
+    "销售报表(1).xlsx",
+    "销售 报表 (1) 副本.xlsx",
+    "R&D 100%.md"
+  ];
+  const link = (name) => `[**下载**](artifacts/${name})`;
+  const doc = documentFor(
+    [
+      ...names.map((name) => `- ${link(name)}`),
+      `- **${link(names[0])}**`,
+      `- 见 ${link(names[3])}（含说明）`,
+      `- [下载](<artifacts/${names[3]}>)`,
+      "- `artifacts/" + names[0] + "`"
+    ].join("\n"),
+    { linkify: true, resolveFile: () => true }
+  );
+  assert.deepEqual(
+    [...doc.querySelectorAll("li button.file-chip")].map((node) => node.dataset.fileRef),
+    [...names, names[0], names[3], names[3], names[0]].map((name) => `artifacts/${name}`)
+  );
+  assert.equal(doc.querySelector("main").textContent.includes("]("), false);
+  assert.deepEqual(
+    mentionedFiles(
+      [{ role: "assistant", content: names.map(link).join("，") }],
+      () => undefined,
+      () => true
+    ),
+    names.map((name) => `artifacts/${name}`)
+  );
+});
+
+test("a link target ends at its own parenthesis", () => {
+  const wiki = "https://example.invalid/wiki/Topic_(version)";
+  const doc = documentFor(`（[条目](${wiki})）和 [说明](src/doc.md) (见 a.md)，[注](见附件 说明)`, {
+    linkify: true
+  });
+  assert.equal(doc.querySelector("a").getAttribute("href"), wiki);
+  assert.equal(doc.querySelectorAll(".file-chip").length, 1);
+  assert.match(doc.querySelector("p").textContent, /说明 \(见 a\.md\)，\[注\]\(见附件 说明\)$/);
 });
 
 test("parenthesized file mentions keep punctuation outside the link and preserve copied text", () => {

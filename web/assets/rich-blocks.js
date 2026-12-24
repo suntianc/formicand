@@ -366,15 +366,24 @@ const OTHER_EXTENSIONS =
 const SPECIAL_FILENAMES =
   "makefile|dockerfile(?:\\.[\\p{L}\\p{N}_-]+)?|rakefile|gemfile|procfile|\\.(?:gitignore|gitattributes|gitmodules|dockerignore|npmignore|prettierignore|eslintignore|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|env(?:\\.[\\p{L}\\p{N}_-]+)?)";
 const LINE_SUFFIX = "(?::(\\d+)(?:[-:]\\d+)?|\\s*\\((?:line|行|第)\\s*(\\d+)\\s*行?\\))";
+const BRACKETS = "（）【】《》「」";
 // A copy the system numbered, such as `报表 (1).xlsx`, is still a file name; other spaces read as a command.
 const FILE_REFERENCE = new RegExp(
-  `^((?:\\.{0,2}/)?(?:[\\p{L}\\p{N}_@.+-]+/)*(?:\\.?[\\p{L}\\p{N}_@+-][\\p{L}\\p{N}_@.+-]*(?: ?\\(\\d+\\))?\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS})|${SPECIAL_FILENAMES}))${LINE_SUFFIX}?$`,
+  `^((?:\\.{0,2}/)?(?:[\\p{L}\\p{N}_@.+${BRACKETS}-]+/)*(?:\\.?[\\p{L}\\p{N}_@+${BRACKETS}-][\\p{L}\\p{N}_@.+${BRACKETS}-]*(?: ?\\(\\d+\\))?\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS})|${SPECIAL_FILENAMES}))${LINE_SUFFIX}?$`,
   "iu"
 );
+// A link says it points somewhere, so its file may carry any name a file can have.
 const LINKED_BASENAME = new RegExp(
-  `^((?:\\.?[\\p{L}\\p{N}_@+-][\\p{L}\\p{N}_@.+~ -]*\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS}|log)|${SPECIAL_FILENAMES}))(?::(\\d+)(?:[-:]\\d+)?)?$`,
+  `^((?:\\.?[^\\s.\\\\/:*?"<>|\\p{Cc}][^\\\\/:*?"<>|\\p{Cc}]*\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS}|log)|${SPECIAL_FILENAMES}))(?::(\\d+)(?:[-:]\\d+)?)?$`,
   "iu"
 );
+
+/**
+ * What stands between a Markdown link's parentheses, for use in a pattern: a
+ * target in angle brackets, or a plain one, each its own group. A plain target
+ * may hold pairs of parentheses, and spaces when it names a file.
+ */
+export const LINK_TARGET = `[ \\t]*(?=\\S)(?:<([^<>\\r\\n]+)>|((?:\\([^\\s()]*\\)|[^\\s()])+|(?:\\([^()<>"\\r\\n]*\\)|[^()<>"\\r\\n])+?\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS}|log)(?::\\d+|#L\\d+)?|[^\\s)]+))[ \\t]*`;
 
 /** `web/app.js:12`, `stages.json` or `useChangeStages.ts (line 222)`: a path and an optional line. */
 export function fileReference(text) {
