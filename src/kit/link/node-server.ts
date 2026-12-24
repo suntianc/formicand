@@ -10,8 +10,6 @@ import { pipeline } from "node:stream/promises";
 
 /** The backend's routes for a paired Queen; what she asks herself reaches nothing outside them. */
 const NODE_ROUTES = "/api/node/";
-/** What the owner asks from the window of another of their computers, which Queen passes on. */
-const WINDOW = "/window/";
 /**
  * What a page has no use for: the desktop host's own routes, the ones Queen answers for, and the
  * sessions that let this computer's windows in.
@@ -43,17 +41,19 @@ export interface NodeBackend {
 }
 
 export interface NodeServer {
-  /** Takes one stream of the encrypted link. */
+  /** Takes one stream of the link to Queen. */
   serve(stream: Duplex): void;
+  /** Takes one stream of a direct link from another of the owner's computers. */
+  serveWindow(stream: Duplex): void;
   close(): void;
 }
 
 /**
- * Answers what comes to this computer over its link to the paired Queen, with
- * its own session: `/node/…` is Queen asking, and goes to the backend's
- * `/api/node/…`; `/window/api/…` is the owner at another of their computers,
- * and goes to the same `/api/…` this computer's own window would use. Anything
- * else is refused here.
+ * Answers what comes to this computer over its links, with its own session.
+ * On the link to the paired Queen she asks `/node/…`, which goes to the
+ * backend's `/api/node/…`. On a direct link it is the owner at another of
+ * their computers, and `/api/…` goes where this computer's own window would
+ * send it. Neither gets at what is the other's, nor at anything else.
  */
 export function createNodeServer({
   getBackend,
@@ -87,7 +87,7 @@ export function createNodeServer({
 
   /** One request of another computer's window, passed both ways as it arrives. */
   async function answerWindow(request: IncomingMessage, response: ServerResponse, backend: NodeBackend) {
-    const path = String(request.url).slice(WINDOW.length - 1);
+    const path = String(request.url);
     const { origin } = new URL(backend.url);
     const target = URL.canParse(path, origin) ? new URL(path, origin) : undefined;
     if (
@@ -123,11 +123,9 @@ export function createNodeServer({
     await pipeline(reply, response).catch(() => undefined);
   }
 
-  async function answer(request: IncomingMessage, response: ServerResponse) {
+  /** One question of Queen's. */
+  async function answerQueen(request: IncomingMessage, response: ServerResponse, backend: NodeBackend) {
     const path = String(request.url);
-    const backend = getBackend();
-    if (!backend) return refuse(response, 503, "这台电脑的 Formicand 还没有准备好");
-    if (path.startsWith(WINDOW)) return answerWindow(request, response, backend);
     const target = path.startsWith("/node/") ? new URL(`/api${path}`, backend.url) : undefined;
     // Checked once parsed, as `..` in a path is resolved by then.
     if (!target?.pathname.startsWith(NODE_ROUTES)) return refuse(response, 404, "没有这个接口");
@@ -160,18 +158,32 @@ export function createNodeServer({
     send(response, reply.status, reply.body);
   }
 
-  // Never listens: only streams of the encrypted link are handed to it.
-  const server = createServer((request, response) => {
-    answer(request, response).catch((error: unknown) => {
-      console.warn("回应 Queen 的请求失败", (error as Error).message);
-      if (response.headersSent) response.destroy();
-      else refuse(response, 500, "这台电脑的 Formicand 出错了");
+  // Neither listens: only streams of the encrypted links are handed to them.
+  const serverFor = (answer: typeof answerQueen) =>
+    createServer((request, response) => {
+      const backend = getBackend();
+      if (!backend) {
+        refuse(response, 503, "这台电脑的 Formicand 还没有准备好");
+        return;
+      }
+      answer(request, response, backend).catch((error: unknown) => {
+        console.warn("回应 Queen 或另一台电脑的请求失败", (error as Error).message);
+        if (response.headersSent) response.destroy();
+        else refuse(response, 500, "这台电脑的 Formicand 出错了");
+      });
     });
-  });
+  const queen = serverFor(answerQueen);
+  const windows = serverFor(answerWindow);
   return {
     serve: (stream) => {
-      server.emit("connection", stream);
+      queen.emit("connection", stream);
     },
-    close: () => server.closeAllConnections()
+    serveWindow: (stream) => {
+      windows.emit("connection", stream);
+    },
+    close: () => {
+      queen.closeAllConnections();
+      windows.closeAllConnections();
+    }
   };
 }

@@ -21,7 +21,7 @@ export interface AgentAddress {
   agentKey: Buffer;
 }
 
-/** What a device tells its Agent about itself. */
+/** What a device tells the other side about itself. */
 export interface DeviceSelf {
   name: string;
   /** The Formicand version. */
@@ -51,12 +51,20 @@ export function codeAddress(code: PairingCode): AgentAddress {
 }
 
 /**
- * A paired device's way to its Agent. A request dials when there is no link,
- * one dial at a time; after `keepConnected` a dropped link is dialed again by
- * itself, so the Agent can reach this device. "closed" carries the Agent's
- * reason when it ends the link itself, as when this device is removed.
+ * A paired device's way to its Agent, or to another of its owner's computers.
+ * A request dials when there is no link, one dial at a time; after
+ * `keepConnected` a dropped link is dialed again by itself, so the Agent can
+ * reach this device. "linked", "dropped" and "failed" follow the link as it
+ * comes and goes and each dial that came to nothing; "closed" carries the
+ * other side's reason when it ends the link itself, as when this device is
+ * removed.
  */
-export class AgentClient extends EventEmitter<{ closed: [string] }> {
+export class AgentClient extends EventEmitter<{
+  linked: [];
+  dropped: [];
+  failed: [Error];
+  closed: [string];
+}> {
   private link: Link | undefined;
   private dialing: Promise<Link> | undefined;
   private ended = false;
@@ -94,7 +102,9 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
       if (this.link !== link) return;
       this.link = undefined;
       if (this.kept) this.redial();
+      this.emit("dropped");
     });
+    this.emit("linked");
   }
 
   /** Stay connected until `close`: dial now, and again whenever the link drops. */
@@ -102,6 +112,13 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
     if (this.kept) return;
     this.kept = true;
     if (!this.link) this.dialAgain();
+  }
+
+  /** Dial now rather than when the wait is over, as the other side is known to be back. */
+  dialNow() {
+    if (!this.kept || this.link || this.ended) return;
+    this.wait = REDIAL_MS;
+    this.dialAgain();
   }
 
   private redial() {
@@ -137,7 +154,9 @@ export class AgentClient extends EventEmitter<{ closed: [string] }> {
         return link;
       })
       .catch((error: unknown) => {
-        this.failure = error instanceof Error ? error.message : String(error);
+        const failure = error instanceof Error ? error : new LinkError(String(error));
+        this.failure = failure.message;
+        if (!this.ended) this.emit("failed", failure);
         throw error;
       })
       .finally(() => {

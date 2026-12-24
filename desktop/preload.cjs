@@ -360,6 +360,16 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
       const listener = (_event, value) => handler(value);
       ipcRenderer.on("formicand:personal-agent-pairing", listener);
       return () => ipcRenderer.removeListener("formicand:personal-agent-pairing", listener);
+    },
+    // The owner's other computers and how each stands from here, now and whenever that changes.
+    onComputers: (handler) => {
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("formicand:personal-agent-computers", listener);
+      ipcRenderer.invoke("formicand:personal-agent", "computers").then(handler, (error) => {
+        console.warn("没能读到其他电脑", error.message);
+      });
+      return () => ipcRenderer.removeListener("formicand:personal-agent-computers", listener);
     }
   },
   notify: (notice) => ipcRenderer.invoke("formicand:notify", notice),

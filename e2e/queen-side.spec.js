@@ -92,7 +92,6 @@ async function withQueen(page, options = {}) {
     await createTask(page, dashboard, { taskId, goal, projectId });
   }
   const queen = await pairComputers(page, {
-    here,
     others: [{ id: OFFICE, name: "公司电脑", dashboard: office, system: "windows" }],
     ...options
   });

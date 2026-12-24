@@ -323,6 +323,11 @@ test("a computer that goes away says so, comes back on its own, and is left when
     await expect(toast).toContainText("家里的 Mac mini 不在线");
     await tab(page, "工作室服务器").click();
     await expect(toast).toContainText("版本太旧");
+    computers.queen.set(STUDIO, { problem: "unreachable" });
+    await expect(async () => {
+      await tab(page, "工作室服务器").click();
+      await expect(toast).toContainText("防火墙", { timeout: 500 });
+    }).toPass();
     await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
 
     await tab(page, "公司电脑").click();
@@ -339,13 +344,21 @@ test("a computer that goes away says so, comes back on its own, and is left when
     await tab(page, "公司电脑").click();
     await expect(row(page, "office-one")).toBeVisible();
 
+    // Queen being away takes nothing from it: the two are linked to each other.
+    computers.queen.reach(false);
+    await tab(page, "MacBook Pro").click();
+    await expect(row(page, "here-one")).toBeVisible();
+    await tab(page, "公司电脑").click();
+    await expect(row(page, "office-one")).toBeVisible();
+    computers.queen.reach(true);
+
     computers.queen.remove(OFFICE);
     await expect(toast).toContainText("公司电脑 已不在 Queen 的设备里");
     await expect(tab(page, "MacBook Pro")).toHaveAttribute("aria-selected", "true");
     await expect(row(page, "here-one")).toBeVisible();
     await expect(tab(page, "公司电脑")).toHaveCount(0);
 
-    // Known computers are there from the first paint, away until Queen says otherwise.
+    // Known computers are there from the first paint, with Queen or without her.
     computers.queen.reach(false);
     await page.reload();
     await expect(tab(page, "家里的 Mac mini")).toHaveClass(/is-offline/);

@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Server as HttpServer } from "node:http";
-import { BlockList, createServer, type Server, type Socket } from "node:net";
 import {
-  acceptLink,
   LINK_VERSION,
   type Arrival,
   type DeviceKind,
@@ -11,6 +9,7 @@ import {
   type Link,
   type Welcome
 } from "../src/kit/link/link.js";
+import { isLoopback, LinkListener, OpenLinks, portFrom } from "../src/kit/link/listener.js";
 import { keyFingerprint } from "../src/kit/link/noise.js";
 import type { Device, Devices } from "./devices.js";
 import type { AgentIdentity } from "./identity.js";
@@ -18,42 +17,9 @@ import type { PairingCodes } from "./pairing.js";
 
 /** The port paired devices connect to, on loopback and the machine's tailnet addresses. */
 export const LINK_PORT = 47821;
+export const linkPort = (env: NodeJS.ProcessEnv) => portFrom(env, "FORMICAND_AGENT_LINK_PORT", LINK_PORT);
 /** How long the owner has to allow a device that brought a valid pairing code. */
 export const APPROVAL_MS = 2 * 60_000;
-/** Connections still in their handshake, overall and from one address, and links open, at most. */
-const MAX_HANDSHAKES = 16;
-const MAX_HANDSHAKES_PER_PEER = 4;
-const MAX_LINKS = 32;
-/** One device needs a single link, and has another for a moment while it reconnects or takes its leave. */
-const MAX_LINKS_PER_DEVICE = 4;
-
-/** The port from FORMICAND_AGENT_LINK_PORT, for tests and a machine where the usual one is taken. */
-export function linkPort(env: NodeJS.ProcessEnv): number {
-  const value = env.FORMICAND_AGENT_LINK_PORT;
-  if (value === undefined || value === "") return LINK_PORT;
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 0 || port > 65535)
-    throw new Error(`FORMICAND_AGENT_LINK_PORT 须为 0 到 65535 的整数：${value}`);
-  return port;
-}
-
-const PEERS = new BlockList();
-PEERS.addSubnet("127.0.0.0", 8, "ipv4");
-PEERS.addAddress("::1", "ipv6");
-// Tailscale's address ranges.
-PEERS.addSubnet("100.64.0.0", 10, "ipv4");
-PEERS.addSubnet("fd7a:115c:a1e0::", 48, "ipv6");
-
-/**
- * Whether a peer address is this machine or on the tailnet. The listeners are
- * bound only to such addresses already; this holds even if one is not.
- */
-export function allowedPeer(address: string | undefined): boolean {
-  if (!address) return false;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-  if (mapped?.[1]) return PEERS.check(mapped[1], "ipv4");
-  return PEERS.check(address, address.includes(":") ? "ipv6" : "ipv4");
-}
 
 /** A device waiting for the owner to allow it. */
 export interface PairingRequest {
@@ -67,20 +33,11 @@ export interface PairingRequest {
 
 const kindOf = ({ kind }: { kind?: DeviceKind }) => (kind === undefined ? {} : { kind });
 
-/** What is known of an open link: the device it belongs to and what that said in its hello. */
+/** What is known of an open link: the device it belongs to, what that said in its hello and where it came from. */
 interface DeviceLink {
   device: string;
   hello: Hello;
-}
-
-function listenOn(server: Server, host: string, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen({ host, port, exclusive: true }, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
+  host: string;
 }
 
 /**
@@ -90,15 +47,18 @@ function listenOn(server: Server, host: string, port: number): Promise<void> {
  * coming from `deviceOf(request.socket)`.
  */
 export class LinkServer extends EventEmitter<{ request: [PairingRequest | null]; presence: [] }> {
-  private readonly servers = new Map<string, Server>();
-  private boundPort: number | undefined;
-  private handshakes = 0;
-  private readonly peerHandshakes = new Map<string, number>();
-  private addressing: Promise<void> = Promise.resolve();
-  private readonly links = new Map<Link, DeviceLink>();
-  private readonly socketDevices = new WeakMap<object, Device>();
+  private readonly listener: LinkListener;
+  private readonly links = new OpenLinks<DeviceLink>();
+  private readonly socketDevices = new WeakMap<object, { device: Device; host: string }>();
   private waiting:
-    | { request: PairingRequest; publicKey: Buffer; hello: Hello; link?: Link; timer: NodeJS.Timeout }
+    | {
+        request: PairingRequest;
+        publicKey: Buffer;
+        hello: Hello;
+        host: string;
+        link?: Link;
+        timer: NodeJS.Timeout;
+      }
     | undefined;
   private closing = false;
 
@@ -113,104 +73,62 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     }
   ) {
     super();
+    // Every device that follows the directory or the events listens here.
+    this.setMaxListeners(0);
+    this.listener = new LinkListener({
+      key: async () => (await options.identity()).privateKey,
+      port: options.port,
+      full: () => this.links.full,
+      visit: (host) => {
+        // The request this connection started, if any, so a device that leaves before it is answered withdraws it.
+        let asked: string | undefined;
+        return {
+          decide: async (arrival) => {
+            const welcome = await this.decide(arrival, host);
+            if (welcome.state === "pending") asked = this.waiting?.request.id;
+            return welcome;
+          },
+          admit: (link, welcome, hello) => this.admit(link, welcome, hello, host),
+          lost: () => {
+            if (asked) void this.settle(asked, false);
+          }
+        };
+      },
+      // The devices beside this machine are found at its addresses.
+      moved: () => {
+        if (!this.closing) this.emit("presence");
+      }
+    });
   }
 
   /** The port the listeners share, once the first is bound. */
   get port(): number | undefined {
-    return this.boundPort;
+    return this.listener.port;
   }
 
   /** The addresses it listens on now. */
   get addresses(): string[] {
-    return [...this.servers.keys()];
+    return this.listener.addresses;
+  }
+
+  /** Where other computers find this machine, when it is on a tailnet. */
+  get host(): string | undefined {
+    const [ipv4, ipv6] = [false, true].map((six) =>
+      this.addresses.find((address) => !isLoopback(address) && address.includes(":") === six)
+    );
+    return ipv4 ?? ipv6;
   }
 
   /** Listen on loopback and these addresses; addresses no longer named are let go. Calls run one at a time. */
   setAddresses(addresses: string[]): Promise<void> {
-    const run = this.addressing.then(() => this.bind(addresses));
-    this.addressing = run;
-    return run;
-  }
-
-  private async bind(addresses: string[]) {
-    const wanted = new Set(["127.0.0.1", ...addresses]);
-    for (const [host, server] of this.servers)
-      if (!wanted.has(host)) {
-        server.close();
-        this.servers.delete(host);
-      }
-    for (const host of wanted) {
-      if (this.servers.has(host)) continue;
-      const server = createServer((socket) => this.arrive(socket));
-      try {
-        // The first listener picks the port (any free one for 0); the rest share it.
-        await listenOn(server, host, this.boundPort ?? this.options.port);
-      } catch (error) {
-        console.error(
-          `[link] 没能在 ${host} 上监听：${error instanceof Error ? error.message : String(error)}`
-        );
-        continue;
-      }
-      const address = server.address();
-      if (typeof address === "object" && address) this.boundPort = address.port;
-      this.servers.set(host, server);
-    }
-  }
-
-  private arrive(socket: Socket) {
-    socket.on("error", () => {
-      // Errors end the socket; acceptLink and the link report what matters.
-    });
-    const peer = socket.remoteAddress;
-    const fromPeer = this.peerHandshakes.get(peer ?? "") ?? 0;
-    if (
-      !peer ||
-      !allowedPeer(peer) ||
-      this.handshakes >= MAX_HANDSHAKES ||
-      fromPeer >= MAX_HANDSHAKES_PER_PEER ||
-      this.links.size >= MAX_LINKS
-    ) {
-      socket.destroy();
-      return;
-    }
-    this.handshakes += 1;
-    this.peerHandshakes.set(peer, fromPeer + 1);
-    // The request this connection started, if any, so a device that leaves before it is answered withdraws it.
-    let asked: string | undefined;
-    void this.options
-      .identity()
-      .then((identity) =>
-        acceptLink(socket, {
-          staticKey: identity.privateKey,
-          decide: async (arrival) => {
-            const welcome = await this.decide(arrival);
-            if (welcome.state === "pending") asked = this.waiting?.request.id;
-            return welcome;
-          }
-        })
-      )
-      .then((accepted) => {
-        if (accepted) this.admit(accepted.link, accepted.welcome, accepted.arrival.hello);
-        else if (asked) void this.settle(asked, false);
-      })
-      .catch((error: unknown) => {
-        socket.destroy();
-        if (asked) void this.settle(asked, false);
-        console.error("[link] 处理连接失败：", error);
-      })
-      .finally(() => {
-        this.handshakes -= 1;
-        const left = (this.peerHandshakes.get(peer) ?? 1) - 1;
-        if (left > 0) this.peerHandshakes.set(peer, left);
-        else this.peerHandshakes.delete(peer);
-      });
+    return this.listener.setAddresses(addresses);
   }
 
   private refuse(reason: string): Welcome {
     return { v: LINK_VERSION, state: "refused", reason };
   }
 
-  private async decide({ remoteStatic, hello }: Arrival): Promise<Welcome> {
+  private async decide({ remoteStatic, hello }: Arrival, host: string): Promise<Welcome> {
     if (hello.v !== LINK_VERSION)
       return this.refuse(
         `协议版本不一致（设备 ${String(hello.v)}，Queen ${String(LINK_VERSION)}），请把两边升级到最新版本`
@@ -235,7 +153,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       () => void this.settle(request.id, false, "等待确认超时，请重新配对"),
       APPROVAL_MS
     );
-    this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, timer };
+    this.waiting = { request, publicKey: Buffer.from(remoteStatic), hello, host, timer };
     this.emit("request", request);
     return {
       v: LINK_VERSION,
@@ -246,7 +164,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     };
   }
 
-  private admit(link: Link, welcome: Welcome, hello: Hello) {
+  private admit(link: Link, welcome: Welcome, hello: Hello, host: string) {
     const device = this.options.devices.byKey(link.remoteStatic);
     if (link.closed) {
       if (welcome.state === "pending" && this.waiting?.publicKey.equals(link.remoteStatic))
@@ -254,7 +172,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       return;
     }
     if (welcome.state === "ready" && device) {
-      this.open(link, device, hello);
+      this.open(link, device, hello, host);
       return;
     }
     const waiting = this.waiting;
@@ -273,22 +191,17 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
     });
   }
 
-  private open(link: Link, device: Device, hello: Hello) {
+  private open(link: Link, device: Device, hello: Hello, host: string) {
     if (link.closed) return;
     if (this.closing) {
       link.close();
       return;
     }
-    const others = [...this.links].filter(([, open]) => open.device === device.id).map(([open]) => open);
-    // Oldest first; those that dropped off the network without a word are among them.
-    for (const old of others.slice(0, Math.max(0, others.length + 1 - MAX_LINKS_PER_DEVICE))) old.close();
-    this.links.set(link, { device: device.id, hello });
     link.on("stream", (stream) => {
-      this.socketDevices.set(stream, device);
+      this.socketDevices.set(stream, { device, host });
       this.options.http.emit("connection", stream);
     });
-    link.once("close", () => {
-      this.links.delete(link);
+    this.links.add(link, { device: device.id, hello, host }, () => {
       if (this.closing) return;
       // The device was here until now, however long ago it connected.
       this.options.devices
@@ -301,13 +214,12 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
 
   /** The newest open link of a device and what it said about itself; undefined while it is offline. */
   linkOf(id: string): { link: Link; hello: Hello } | undefined {
-    let newest: { link: Link; hello: Hello } | undefined;
-    for (const [link, { device, hello }] of this.links) if (device === id) newest = { link, hello };
-    return newest;
+    const newest = this.links.newest(id);
+    return newest && { link: newest.link, hello: newest.about.hello };
   }
 
-  /** The device a request on a link came from; undefined for a local one. */
-  deviceOf(socket: object): Device | undefined {
+  /** The device a request on a link came from and the address it has; undefined for a local one. */
+  senderOf(socket: object): { device: Device; host: string } | undefined {
     return this.socketDevices.get(socket);
   }
 
@@ -340,13 +252,13 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       waiting.request.kind
     );
     link.removeAllListeners("stream");
-    this.open(link, device, waiting.hello);
+    this.open(link, device, waiting.hello, waiting.host);
     link.control({ type: "paired" });
   }
 
   /** Close every link of a removed device at once. */
   disconnect(id: string) {
-    for (const [link, { device }] of this.links) if (device === id) link.closeWith("这台设备已被移除");
+    this.links.drop((device) => device === id, "这台设备已被移除");
   }
 
   close() {
@@ -355,8 +267,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null];
       clearTimeout(this.waiting.timer);
       this.waiting = undefined;
     }
-    for (const link of this.links.keys()) link.close();
-    for (const server of this.servers.values()) server.close();
-    this.servers.clear();
+    this.links.close();
+    this.listener.close();
   }
 }

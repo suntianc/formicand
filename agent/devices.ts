@@ -15,6 +15,13 @@ export interface Device {
   lastSeenAt: string;
   /** What the owner let it in as; what it says later changes nothing. */
   kind?: DeviceKind;
+  /** Where it last said the owner's other computers reach it; a null host is this machine. */
+  reach?: { host: string | null; port: number };
+}
+
+function isReach(value: unknown): boolean {
+  const { host, port } = (value ?? {}) as Record<string, unknown>;
+  return (host === null || typeof host === "string") && Number.isInteger(port);
 }
 
 function isDevice(value: unknown): value is Device {
@@ -24,7 +31,8 @@ function isDevice(value: unknown): value is Device {
     ["id", "name", "publicKey", "pairedAt", "lastSeenAt"].every(
       (field) => typeof device[field] === "string"
     ) &&
-    (device.kind === undefined || device.kind === "server")
+    (device.kind === undefined || device.kind === "server") &&
+    (device.reach === undefined || isReach(device.reach))
   );
 }
 
@@ -100,6 +108,15 @@ export class Devices {
     if (!device) return;
     device.lastSeenAt = now.toISOString();
     await this.save();
+  }
+
+  /** Remember where a device is reached; whether that is news. */
+  async reachedAt(id: string, reach: { host: string | null; port: number }): Promise<boolean> {
+    const device = this.devices.find((other) => other.id === id);
+    if (!device || (device.reach?.host === reach.host && device.reach.port === reach.port)) return false;
+    device.reach = reach;
+    await this.save();
+    return true;
   }
 
   /** Forget a device; whether it was here. */

@@ -542,6 +542,7 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
       if (!sender.isDestroyed()) sender.send("formicand:personal-agent-pairing", pending);
     });
   }
+  if (action === "computers") return personalAgent.computers();
   if (action === "local") return personalAgent.local();
   if (action === "reference") return personalAgent.reference(input);
   if (action === "pair-local") return personalAgent.pairLocal();
@@ -807,6 +808,10 @@ if (owner)
         getBackend: () => {
           const token = selectedBackend && backendAuthorization?.requestToken(selectedBackend);
           return token ? { url: selectedBackend.url, token } : undefined;
+        },
+        onComputers: (value) => {
+          if (mainWindow && !mainWindow.isDestroyed())
+            mainWindow.webContents.send("formicand:personal-agent-computers", value);
         }
       });
       await installBundledWeb({

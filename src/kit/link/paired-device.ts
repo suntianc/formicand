@@ -4,7 +4,16 @@ import { hostname as systemHostname } from "node:os";
 import { dirname, isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AgentClient, LOOPBACK, pairDevice, type AgentAddress, type DeviceSelf } from "./client.js";
-import { AGENT_BEFORE_SERVERS, deviceName, LINK_VERSION, LinkRefusedError, type DeviceKind } from "./link.js";
+import { Computers, computerPort, type ComputerState } from "./computers.js";
+import { directories, parseEntries, type DirectoryEntry } from "./directory.js";
+import {
+  AGENT_BEFORE_SERVERS,
+  deviceName,
+  LINK_VERSION,
+  LinkError,
+  LinkRefusedError,
+  type DeviceKind
+} from "./link.js";
 import {
   agentHome as defaultAgentHome,
   AgentNotRunningError,
@@ -27,6 +36,8 @@ const LEAVE_MS = 3000;
 /** How soon an Agent that has not heard it is tried again; each failure doubles the wait. */
 const LEAVE_RETRY_MS = 1000;
 const MAX_LEAVE_RETRY_MS = 60_000;
+/** How soon the directory is asked for again when Queen stopped telling it and the link still stands. */
+const DIRECTORY_RETRY_MS = 5000;
 
 const UNUSABLE = "personal_agent_record_unusable";
 /** A record or key that cannot be used again; `reset` sets it aside so the device can pair afresh. */
@@ -54,6 +65,8 @@ interface PairingRecord {
   agent?: PairedAgent;
   /** Agents still to be told that this device left. */
   leaving?: PairedAgent[];
+  /** What the Agent with this public key last said of the owner's other computers. */
+  directory?: { agent: string; computers: unknown };
 }
 
 /** How the device's key is kept in the record. */
@@ -72,8 +85,10 @@ export interface PairedDeviceOptions {
   version?: string;
   /** Set by a Formicand without a client, which can then only be worked in. */
   kind?: DeviceKind;
-  /** Answers what the Agent asks this computer; without it the device takes no requests. */
+  /** Answers what the Agent and the owner's other computers ask this one; without it the device takes no requests. */
   node?: NodeServer;
+  /** Where the owner's other computers reach this one; by default the usual port on the tailnet addresses. */
+  listen?: { port: number; addresses?: () => string[] };
   /** The data home of the personal Agent on this machine; by default where it keeps it for this user. */
   agentHome?: string;
 }
@@ -83,6 +98,17 @@ export interface PairingPending {
   /** The Agent's fingerprint, to compare with the one its owner sees. */
   fingerprint: string;
   host: string | null;
+}
+
+/** The owner's computers from where this one stands. */
+export interface KnownComputers {
+  /** False until the pairing record was read, when there is nothing to go by yet. */
+  known: boolean;
+  /** This computer's own id in the directory. */
+  id: string | null;
+  name: string;
+  /** The others; none without a Queen, or with one from before directories. */
+  others: ComputerState[];
 }
 
 export type PairedDevice = ReturnType<typeof createPairedDevice>;
@@ -120,13 +146,25 @@ const withLeaving = (
   { leaving: _leaving, ...record }: PairingRecord,
   leaving: PairedAgent[]
 ): PairingRecord => (leaving.length ? { ...record, leaving } : record);
+/** The computers a record keeps from this Agent; what another version wrote and this one cannot read is asked for again. */
+function keptComputers({ directory }: PairingRecord, { publicKey }: PairedAgent): DirectoryEntry[] {
+  if (directory?.agent !== publicKey) return [];
+  try {
+    return parseEntries(directory.computers);
+  } catch (error) {
+    if (!(error instanceof LinkError)) throw error;
+    console.warn("保存的通讯录读不出来，等 Queen 重新发来", error.message);
+    return [];
+  }
+}
 const without = (agents: PairedAgent[] = [], { publicKey }: PairedAgent) =>
   agents.filter((agent) => agent.publicKey !== publicKey);
 
 /**
  * This device's side of a personal Agent: its key, the Agent it paired with,
- * and the link to it. The desktop and the server edition each say where the
- * record is and how the key is kept.
+ * the link to it, and the owner's other computers by the Agent's directory.
+ * The desktop and the server edition each say where the record is and how the
+ * key is kept.
  */
 export function createPairedDevice({
   file,
@@ -135,6 +173,7 @@ export function createPairedDevice({
   version,
   kind,
   node,
+  listen,
   agentHome
 }: PairedDeviceOptions) {
   let queue: Promise<unknown> = Promise.resolve();
@@ -153,6 +192,16 @@ export function createPairedDevice({
   /** The Agents being told that this device left, by public key. */
   const goodbyes = new Map<string, { first: Promise<boolean>; stop: () => void; over: Promise<void> }>();
   let closed = false;
+  /** Whether the record was read, so that `computers` says what it holds. */
+  let known = false;
+  const computers = new Computers({
+    self: () => introduction(),
+    ...(node ? { serve: node.serveWindow } : {}),
+    ...(listen ?? { port: computerPort(process.env) })
+  });
+  computers.on("port", (port) => {
+    if (client?.connected) void tellPort(client, port);
+  });
 
   async function read(): Promise<PairingRecord> {
     let raw: string;
@@ -220,6 +269,7 @@ export function createPairedDevice({
       client = undefined;
       closedReason = undefined;
       deviceKey = undefined;
+      computers.clear();
     };
     const aside = `${file}.reset-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     const kept = await serial(async () => {
@@ -315,13 +365,14 @@ export function createPairedDevice({
     }
   }
 
-  /** How this device introduces itself to an Agent. */
-  const self = (): DeviceSelf => ({
+  /** How this device introduces itself, to its Agent and to the owner's other computers. */
+  const introduction = (): Omit<DeviceSelf, "serve"> => ({
     name: deviceName(hostname()),
     ...(version === undefined ? {} : { version }),
-    ...(kind === undefined ? {} : { kind }),
-    ...(node ? { serve: node.serve } : {})
+    ...(kind === undefined ? {} : { kind })
   });
+  /** Its Agent may ask it things as well. */
+  const self = (): DeviceSelf => ({ ...introduction(), ...(node ? { serve: node.serve } : {}) });
 
   const addressOf = (agent: PairedAgent): AgentAddress => ({
     host: agent.host ?? LOOPBACK,
@@ -435,12 +486,17 @@ export function createPairedDevice({
   }
 
   /** Keep a newly paired Agent, unless forgetting or resetting came in meanwhile. */
-  async function keep(next: AgentClient, agent: PairedAgent, controller: AbortController) {
+  async function keep(
+    next: AgentClient,
+    agent: PairedAgent,
+    privateKey: KeyObject,
+    controller: AbortController
+  ) {
     try {
       await serial(async () => {
         // Forgetting or resetting while the owner answered wins over the answer.
         controller.signal.throwIfAborted();
-        const { agent: before, ...record } = await read();
+        const { agent: before, directory: _before, ...record } = await read();
         // The one paired with until now has this device on its list as well.
         const left = without([...(record.leaving ?? []), ...(before ? [before] : [])], agent);
         await write(withLeaving({ ...record, agent }, left));
@@ -452,20 +508,95 @@ export function createPairedDevice({
     if (closed) next.close();
     else {
       client?.close();
-      attach(next, agent);
+      attach(next, agent, [], privateKey);
     }
     return { fingerprint: agent.fingerprint, version: next.version ?? null };
   }
 
-  function attach(next: AgentClient, agent: PairedAgent) {
+  function attach(next: AgentClient, agent: PairedAgent, before: DirectoryEntry[], privateKey: KeyObject) {
     peer.set(next, agent);
     client = next;
     closedReason = undefined;
+    known = true;
+    const mine = () => client === next;
     next.on("closed", (reason: string) => {
-      if (client === next) closedReason = reason;
+      if (mine()) closedReason = reason;
     });
+    next.on("linked", () => void followDirectory(next, agent, privateKey));
+    next.on("dropped", () => {
+      if (mine()) computers.seen([]);
+    });
+    next.on("failed", (error) => {
+      // An Agent that speaks the same version turns away only a device it does not know: one that
+      // was removed, which then has no business with the owner's other computers either.
+      if (mine() && error instanceof LinkRefusedError && error.version === LINK_VERSION) {
+        computers.clear();
+        void keepDirectory(next, agent, []);
+      }
+    });
+    computers.adopt({ computers: before, online: [] }, privateKey);
+    if (next.connected) void followDirectory(next, agent, privateKey);
     // The Agent can only reach this computer while the link is up.
     next.keepConnected();
+  }
+
+  /** Tell Queen where the others reach this computer; they hear it from her. */
+  async function tellPort(to: AgentClient, port: number) {
+    try {
+      const response = await to.exchange({
+        method: "PUT",
+        path: "/computers/self",
+        headers: { "content-type": "application/json" },
+        body: Buffer.from(JSON.stringify({ port }))
+      });
+      response.body.resume();
+      if (response.status !== 200) console.warn(`Queen 没有记下这台电脑的端口：${String(response.status)}`);
+    } catch (error) {
+      // A link that dropped is told again once it is back.
+      if (to.connected) console.warn("没能告诉 Queen 这台电脑的端口", (error as Error).message);
+    }
+  }
+
+  /** Go by what Queen says of the owner's other computers, again whenever that changes, while a link to her is up. */
+  async function followDirectory(from: AgentClient, agent: PairedAgent, privateKey: KeyObject) {
+    if (computers.port !== undefined) void tellPort(from, computers.port);
+    try {
+      const response = await from.exchange({ path: "/computers" });
+      if (response.status !== 200) {
+        // One from before directories, through which no computer reaches another.
+        response.body.resume();
+        return;
+      }
+      for await (const directory of directories(response.body)) {
+        if (client !== from) return;
+        computers.adopt(directory, privateKey);
+        await keepDirectory(from, agent, directory.computers);
+      }
+    } catch (error) {
+      if (client === from && from.connected)
+        console.warn("读 Queen 的通讯录时出错", (error as Error).message);
+    }
+    if (client === from && from.connected)
+      setTimeout(() => {
+        if (client === from && from.connected) void followDirectory(from, agent, privateKey);
+      }, DIRECTORY_RETRY_MS).unref();
+  }
+
+  /** Write down the computers Queen named, for when she is away. */
+  async function keepDirectory(from: AgentClient, { publicKey }: PairedAgent, named: DirectoryEntry[]) {
+    try {
+      await serial(async () => {
+        const record = await read();
+        // Unpairing or another Agent came first.
+        if (client !== from || record.agent?.publicKey !== publicKey) return;
+        const { directory: before, ...rest } = record;
+        const directory = named.length ? { agent: publicKey, computers: named } : undefined;
+        if (JSON.stringify(before) !== JSON.stringify(directory))
+          await write(directory ? { ...rest, directory } : rest);
+      });
+    } catch (error) {
+      console.warn("没能保存 Queen 的通讯录", (error as Error).message);
+    }
   }
 
   /** What another request or `close` left while this one waited for the key. */
@@ -478,11 +609,21 @@ export function createPairedDevice({
     // must come either before the record is read or after the link is made, which it then ends.
     return serial(async () => {
       if (held().client || held().closed) return held().client;
-      const { agent } = await read();
-      if (!agent) return undefined;
+      const record = await read();
+      const { agent } = record;
+      if (!agent) {
+        known = true;
+        computers.emit("change");
+        return undefined;
+      }
       const { privateKey } = await ensureDevice();
       if (!held().client && !held().closed)
-        attach(new AgentClient(addressOf(agent), privateKey, self()), agent);
+        attach(
+          new AgentClient(addressOf(agent), privateKey, self()),
+          agent,
+          keptComputers(record, agent),
+          privateKey
+        );
       return held().client;
     });
   }
@@ -584,7 +725,7 @@ export function createPairedDevice({
           port: code.port,
           pairedAt: new Date().toISOString()
         };
-        return await keep(next, agent, controller);
+        return await keep(next, agent, privateKey, controller);
       } finally {
         if (pairing === controller) pairing = undefined;
         void sayGoodbyes();
@@ -655,7 +796,7 @@ export function createPairedDevice({
           port: answer.port,
           pairedAt: new Date().toISOString()
         };
-        return await keep(next, agent, controller);
+        return await keep(next, agent, privateKey, controller);
       } finally {
         if (pairing === controller) pairing = undefined;
         void sayGoodbyes();
@@ -674,13 +815,14 @@ export function createPairedDevice({
     async forget() {
       pairing?.abort();
       const left = await serial(async () => {
-        const { agent, ...record } = await read();
+        const { agent, directory: _directory, ...record } = await read();
         if (agent) await write(withLeaving(record, [...without(record.leaving, agent), agent]));
         return agent;
       });
       client?.close();
       client = undefined;
       closedReason = undefined;
+      computers.clear();
       if (!left) return { removed: true };
       const removed = await Promise.race([sayGoodbye(left), delay(LEAVE_MS, false, { ref: false })]);
       return { removed };
@@ -707,9 +849,26 @@ export function createPairedDevice({
       );
     },
 
+    /** The owner's other computers and how each stands from here. */
+    computers: (): KnownComputers => ({
+      known,
+      id: deviceKey?.fingerprint ?? null,
+      name: introduction().name,
+      others: computers.list()
+    }),
+    /** Hear whenever `computers` may say something else; the answer stops that. */
+    onComputers(listener: () => void) {
+      computers.on("change", listener);
+      return () => computers.off("change", listener);
+    },
+    /** One request to another of the owner's computers over the direct link to it. */
+    askComputer: (id: string, request: Parameters<Computers["exchange"]>[1]) =>
+      computers.exchange(id, request),
+
     close() {
       closed = true;
       pairing?.abort();
+      computers.close();
       for (const goodbye of goodbyes.values()) goodbye.stop();
       client?.close();
       client = undefined;

@@ -4,6 +4,8 @@ const { pathToFileURL } = require("node:url");
 
 /** Requests from the main window under this path go to the paired personal Agent. */
 const PERSONAL_AGENT_PREFIX = "/personal-agent";
+/** Of those, the ones for another of the owner's computers, which go straight to it. */
+const COMPUTER = /^\/computers\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})(\/api\/.+)$/;
 const MAX_BODY = 32 * 1024 * 1024;
 const REQUEST_HEADERS = [
   "accept",
@@ -68,7 +70,8 @@ function systemKeySeal(storage, linuxKeyring) {
 /**
  * The desktop's side of a personal Agent: the paired device of
  * src/kit/link/paired-device.ts with its key kept by the system key store, and
- * the main window's requests passed over its link. The page never sees the key.
+ * the main window's requests passed over its links, to Queen or to another of
+ * the owner's computers. The page never sees the key.
  */
 function createPersonalAgentHost({
   userData,
@@ -77,8 +80,11 @@ function createPersonalAgentHost({
   linuxKeyring = false,
   hostname,
   version,
-  /** The backend that answers Queen, with this window's session; without it the device takes no requests. */
+  /** The backend that answers Queen and the other computers, with this window's session; without it the device takes no requests. */
   getBackend,
+  /** Hears how the owner's other computers stand, whenever that may have changed. */
+  onComputers = () => {},
+  listen,
   agentHome
 }) {
   const load = (name) => import(pathToFileURL(path.join(appRoot, "dist/src/kit/link", name)).href);
@@ -97,8 +103,10 @@ function createPersonalAgentHost({
       hostname,
       version,
       node: getBackend && createNodeServer({ getBackend }),
+      listen,
       agentHome
     });
+    paired.onComputers(() => onComputers(paired.computers()));
     if (closed) paired.close();
     return paired;
   }
@@ -119,45 +127,57 @@ function createPersonalAgentHost({
     cancelPairing: passed("cancelPairing"),
     forget: passed("forget"),
     reset: passed("reset"),
+    computers: passed("computers"),
 
-    /** Pass one request from the main window to the Agent, streaming the answer back. */
+    /** Pass one request from the main window to the Agent or another computer, streaming the answer back. */
     async forward(request, url) {
       const target = url.pathname.slice(PERSONAL_AGENT_PREFIX.length) + url.search;
       if (!target.startsWith("/")) return json(404, "没有这个接口");
+      const [, computer, asked] = COMPUTER.exec(target) ?? [];
       let reached;
-      try {
-        reached = await (await device()).reached();
-      } catch (error) {
-        return json(502, error.message);
+      if (!computer) {
+        try {
+          reached = await (await device()).reached();
+        } catch (error) {
+          return json(502, error.message);
+        }
+        if (!reached) return json(409, "还没有配对 Queen");
+        const expected = request.headers.get("x-formicand-agent");
+        if (expected !== null && expected !== reached.fingerprint)
+          return json(409, "Queen 已切换，请重新选择文件");
       }
-      if (!reached) return json(409, "还没有配对 Queen");
-      const expected = request.headers.get("x-formicand-agent");
-      if (expected !== null && expected !== reached.fingerprint)
-        return json(409, "Queen 已切换，请重新选择文件");
       let body;
       if (request.method !== "GET" && request.method !== "HEAD") {
         if (Number(request.headers.get("content-length")) > MAX_BODY) return json(413, "请求内容太大");
         body = Buffer.from(await request.arrayBuffer());
         if (body.length > MAX_BODY) return json(413, "请求内容太大");
       }
-      if (!reached.stillCurrent()) return json(409, "Queen 已切换，请重新选择文件");
+      if (reached && !reached.stillCurrent()) return json(409, "Queen 已切换，请重新选择文件");
       const headers = {};
       for (const name of REQUEST_HEADERS) {
         const value = request.headers.get(name);
         if (value !== null) headers[name] = value;
       }
+      const message = {
+        method: request.method,
+        path: asked ?? target,
+        headers,
+        body,
+        signal: request.signal
+      };
       let response;
       try {
-        response = await reached.client.exchange({
-          method: request.method,
-          path: target,
-          headers,
-          body,
-          signal: request.signal
-        });
+        response = await (computer
+          ? (await device()).askComputer(computer, message)
+          : reached.client.exchange(message));
       } catch (error) {
+        if (error.code === "computer_offline") return json(502, error.message, error.code);
         // It went out and no answer came: whoever asked cannot tell whether it was carried out.
-        return json(502, `连不上 Queen：${error.message}`, "computer_unreachable");
+        return json(
+          502,
+          `${computer ? "连不上这台电脑" : "连不上 Queen"}：${error.message}`,
+          "computer_unreachable"
+        );
       }
       // The answer shares the window's origin, so it is never a document that could run.
       const answer = new Headers({
@@ -170,7 +190,7 @@ function createPersonalAgentHost({
       }
       if (response.status < 200 || response.status > 599) {
         response.body.destroy();
-        return json(502, `Queen 回了无效的状态码 ${String(response.status)}`);
+        return json(502, `对方回了无效的状态码 ${String(response.status)}`);
       }
       if (request.method === "HEAD" || [204, 205, 304].includes(response.status)) {
         response.body.resume();

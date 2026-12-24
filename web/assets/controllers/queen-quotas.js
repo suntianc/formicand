@@ -31,7 +31,7 @@ const MOST = 32;
  * what is taken and what waits in line, and both numbers to change. They are
  * that computer's own settings, read from and written to its Formicand.
  */
-export function createComputerQuotas({ panel, client, showToast }) {
+export function createComputerQuotas({ panel, ask, showToast }) {
   /** By device id: `{ settings, used, queued }` as it last said, and the numbers being changed. */
   const known = new Map();
   const drafts = new Map();
@@ -40,7 +40,7 @@ export function createComputerQuotas({ panel, client, showToast }) {
   let expanded = null;
   let listed = [];
 
-  const path = (id) => `/computers/${encodeURIComponent(id)}/api/main-capacity`;
+  const path = "/api/main-capacity";
   const holder = (id) => panel.querySelector(`[data-pa-quota="${CSS.escape(id)}"]`);
 
   function take(id, { settings, running, queued }) {
@@ -61,7 +61,7 @@ export function createComputerQuotas({ panel, client, showToast }) {
         const before = changes.get(id);
         const overtaken = () => changes.get(id) !== before;
         try {
-          const answer = await client.request(path(id));
+          const answer = await ask(id, path);
           if (overtaken()) return;
           take(id, answer);
         } catch (error) {
@@ -122,7 +122,7 @@ export function createComputerQuotas({ panel, client, showToast }) {
     // The Queen it was changed for may have been left meanwhile.
     const stands = () => drafts.get(id) === draft;
     try {
-      const answer = await client.request(path(id), { method: "POST", body: draft.settings });
+      const answer = await ask(id, path, { method: "POST", body: draft.settings });
       if (stands()) take(id, answer);
     } catch (error) {
       // What it was before stands, such as when more is under way than the new number allows.

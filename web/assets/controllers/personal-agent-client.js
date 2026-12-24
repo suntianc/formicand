@@ -176,6 +176,8 @@ export function createPersonalAgentClient({
     forget: () => host(() => bridge.forget()),
     reset: () => host(() => bridge.reset()),
     onPairing: (handler) => bridge?.onPairing(handler) ?? (() => {}),
+    /** The owner's other computers as this one reaches them, now and whenever that changes. */
+    onComputers: (handler) => bridge?.onComputers?.(handler) ?? (() => {}),
     request,
     upload,
     follow

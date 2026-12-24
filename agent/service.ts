@@ -10,10 +10,11 @@ import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
 import { saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
-import { controllable, isComputerRequest, passToComputer } from "./computers.js";
 import { closeControl, listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
+import { isLoopback } from "../src/kit/link/listener.js";
 import { Devices, type Device } from "./devices.js";
+import { streamDirectory } from "./directory.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import {
   detectInstallation,
@@ -103,11 +104,7 @@ export type ServiceEvent =
   | { type: "outputs"; outputs: Output[] };
 
 /** A paired device as clients see it. */
-export type DeviceView = Omit<Device, "publicKey"> & {
-  online: boolean;
-  /** The owner's other computers can work in it now; an older Formicand has to be upgraded first. */
-  controllable: boolean;
-};
+export type DeviceView = Omit<Device, "publicKey" | "reach"> & { online: boolean };
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
@@ -168,6 +165,9 @@ const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
 const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
 const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop|reply))?$/;
 const MEMORY = /^\/memory\/([^/?]+)$/;
+/** The owner's other computers, as the asking one links to them itself; and where that one is reached. */
+const DIRECTORY = /^\/computers$/;
+const REACH = /^\/computers\/self$/;
 
 /**
  * What a paired device may ask over its link. Issuing pairing codes,
@@ -206,6 +206,8 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/proposals$/],
   ["POST", PROPOSAL_ANSWER],
   ["GET", /^\/devices$/],
+  ["GET", DIRECTORY],
+  ["PUT", REACH],
   ["GET", DEVICE_RESOURCES],
   // Sending, answering and stopping are the brain's; the owner does these in the conversation itself.
   ["GET", /^\/jobs\/[^/?]+\/reply$/],
@@ -215,15 +217,16 @@ const DEVICE_ROUTES: [string, RegExp][] = [
 
 /**
  * Whether a paired device may ask this. A server is worked in and given work;
- * all it may ask is whether the versions match, and to be removed itself.
+ * all it may ask is whether the versions match, who may work in it, and to be
+ * removed itself.
  */
 function deviceMay(device: Device, request: IncomingMessage): boolean {
   if (device.kind === "server")
     return (
-      (request.method === "GET" && request.url === "/status") ||
+      (request.method === "GET" && (request.url === "/status" || DIRECTORY.test(request.url ?? ""))) ||
+      (request.method === "PUT" && REACH.test(request.url ?? "")) ||
       (request.method === "DELETE" && request.url === `/devices/${device.id}`)
     );
-  if (isComputerRequest(request.url)) return true;
   return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
 }
 
@@ -304,7 +307,8 @@ export async function startAgentService(options: {
   const settings: SettingsHome = { home: options.home, store, brain };
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
-    const device = link.deviceOf(request.socket);
+    const sender = link.senderOf(request.socket);
+    const device = sender?.device;
     if (device && !deviceMay(device, request)) {
       json(response, 404, { error: "没有这个接口" });
       return;
@@ -327,8 +331,7 @@ export async function startAgentService(options: {
       body: () => readBody(request),
       fromDevice: device !== undefined
     });
-    if (device && isComputerRequest(request.url)) await passToComputer(link, request, response);
-    else if (settled) {
+    if (settled) {
       const { status: code, body } = await settled;
       json(response, code, body);
     } else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
@@ -388,7 +391,17 @@ export async function startAgentService(options: {
         devices: deviceViews(),
         request: link.request
       });
-    else if (request.method === "GET" && DEVICE_RESOURCES.test(request.url ?? "")) {
+    else if (sender && request.method === "GET" && DIRECTORY.test(request.url ?? ""))
+      streamDirectory(sender.device, sender.host, devices, link, response);
+    else if (sender && request.method === "PUT" && REACH.test(request.url ?? "")) {
+      const { port } = await readBody(request);
+      if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535)
+        throw new RequestInputError("port 须为 1 到 65535 的整数");
+      // The address is the one its link comes from; a computer beside this one has none of its own.
+      const host = isLoopback(sender.host) ? null : sender.host;
+      if (await devices.reachedAt(sender.device.id, { host, port })) link.emit("presence");
+      json(response, 200, {});
+    } else if (request.method === "GET" && DEVICE_RESOURCES.test(request.url ?? "")) {
       const id = DEVICE_RESOURCES.exec(request.url ?? "")?.[1] ?? "";
       try {
         json(response, 200, await nodes.resources(id));
@@ -543,10 +556,9 @@ export async function startAgentService(options: {
   // A computer that comes back is asked at once what it finished meanwhile.
   link.on("presence", () => jobs.look());
   const deviceViews = () =>
-    devices.list().map(({ publicKey: _key, ...shown }) => ({
+    devices.list().map(({ publicKey: _key, reach: _reach, ...shown }) => ({
       ...shown,
-      online: link.linkOf(shown.id) !== undefined,
-      controllable: controllable(link, shown.id)
+      online: link.linkOf(shown.id) !== undefined
     }));
   const server = await listenControl(address, serve);
   await link.setAddresses([]);
