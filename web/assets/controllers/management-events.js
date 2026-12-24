@@ -226,12 +226,15 @@ export function createManagementEventClient({
       const active = connection;
       if (!active) return;
       try {
-        const response = await fetchImpl(url(`${STREAM_PATH}?cursor=${cursor}`), {
-          method: "GET",
-          headers: authHeaders({ accept: "text/event-stream" }),
-          signal: active.signal,
-          cache: "no-store"
-        });
+        const response = await fetchImpl(
+          url(`${STREAM_PATH}?cursor=${cursor}&backend=${identity.backendId}`),
+          {
+            method: "GET",
+            headers: authHeaders({ accept: "text/event-stream" }),
+            signal: active.signal,
+            cache: "no-store"
+          }
+        );
         if (disposed || active !== connection) return;
         if (unauthorized(response.status)) {
           // The session ended; the owner reauthorizes or shows the refusal.

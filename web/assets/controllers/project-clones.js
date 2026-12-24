@@ -278,6 +278,7 @@ export function createProjectClones({
     refresh,
     /** The page left this backend: its clones go with its projects, and are read there again later. */
     reset() {
+      menu?.close();
       clearTimeout(timer);
       timer = undefined;
       clones = [];

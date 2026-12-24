@@ -772,6 +772,13 @@ test("an expired cursor refuses the subscription and sends the client back for a
   const future = await readStream(instance, session.token, 10_000, () => false, 5_000);
   assert.equal(future.status, 409);
   assert.equal(future.body.code, "cursor_unknown");
+  // Nor is a cursor of the backend that was at this address before, however far this one has come.
+  const at = (backend) => `/api/events/stream?cursor=10000&backend=${backend}`;
+  const foreign = await api(root, "GET", at("backend_other"), undefined, session.token);
+  assert.equal(foreign.status, 409);
+  assert.match(foreign.body.error, /另一个后端/);
+  const own = await api(root, "GET", at(instance.backendId), undefined, session.token);
+  assert.doesNotMatch(own.body.error, /另一个后端/);
 
   // The client turns that refusal into a fresh snapshot and keeps going.
   const snapshots = [];

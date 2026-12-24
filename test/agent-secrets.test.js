@@ -5,8 +5,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { MODEL_KEY, readAgentModel, saveAgentModel } from "../dist/agent/model.js";
+import { settingsAnswer } from "../dist/agent/settings.js";
 import { openSecretStore, secretsLeftWithApp } from "../dist/agent/secrets.js";
 
 const cli = resolve("dist/agent/cli.js");
@@ -157,6 +159,34 @@ test("a new server that cannot be saved leaves the old one with its own key", as
     await assert.rejects(saveAgentModel(root, store, next, "sk-new"), { code: "ENOSPC" });
     assert.deepEqual(await readAgentModel(root), old);
     assert.equal(await store.get(MODEL_KEY), "sk-old");
+  });
+});
+
+test("changes to the model come one after another, so that a key stays with its server", async () => {
+  await withRoot(async (home) => {
+    const store = await openSecretStore(home, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const slow = {
+      kind: store.kind,
+      get: (name) => store.get(name),
+      delete: (name) => store.delete(name),
+      set: async (name, value) => {
+        await store.set(name, value);
+        // Long enough for all of the other change to come between a key and its server.
+        if (value === "sk-one") await delay(100);
+      }
+    };
+    const put = (path, body) =>
+      settingsAnswer({ home, store: slow }, { method: "PUT", path, body: async () => body });
+    const model = { model: "m-1", api: "openai-completions" };
+    await saveAgentModel(home, store, { ...model, baseUrl: "https://old.example/v1" }, "sk-old");
+    await Promise.all([
+      put("/model", { ...model, baseUrl: "https://one.example/v1", apiKey: "sk-one" }),
+      put("/model", { ...model, baseUrl: "https://two.example/v1", apiKey: "sk-two" }),
+      put("/model/thinking", { level: "low" })
+    ]);
+    assert.equal((await readAgentModel(home)).baseUrl, "https://two.example/v1");
+    assert.equal((await readAgentModel(home)).thinking, "low");
+    assert.equal(await store.get(MODEL_KEY), "sk-two");
   });
 });
 

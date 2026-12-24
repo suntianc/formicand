@@ -231,6 +231,7 @@ const {
   showToast,
   getCatalog: () => catalog,
   connectionChanged: (value) => backendConnection?.apply(value),
+  backendReplaced: () => void enterReplaced(),
   updateSendButton,
   localChanged: () => observation.data.localChanged()
 });
@@ -929,6 +930,11 @@ async function loadBackend(backendId) {
   observation.settingsPages.setBackend(backendId);
   void projectClones.refresh();
   updateSendButton();
+}
+/** The computer on screen now answers with other data, as once its data home was moved: start over with that. */
+async function enterReplaced() {
+  const { status, backendId } = await management.reconnect();
+  if (status === "connected") await loadBackend(backendId);
 }
 /** Leaving a computer ends what the page is still sending to it. */
 function canLeave() {

@@ -58,6 +58,8 @@ function listenOn(server: Server, host: string, port: number): Promise<void> {
 
 /** The port belongs to another program, or on Windows is kept from every one. */
 const TAKEN = new Set<string | undefined>(["EADDRINUSE", "EACCES"]);
+/** How often another port is tried; where every one is refused, it is not the port that is the matter. */
+const MAX_PORT_CHANGES = 3;
 
 /** What becomes of one connection. */
 export interface LinkVisitor {
@@ -79,6 +81,8 @@ export class OpenLinks<T extends { device: string }> {
 
   /** Keep a link until it closes, then say so. */
   add(link: Link, about: T, closed: () => void) {
+    // One that dropped as its handshake ended would not say so again, and take a place for good.
+    if (link.closed) return;
     const others = [...this.links].filter(([, { device }]) => device === about.device);
     // Oldest first; those that dropped off the network without a word are among them.
     for (const [old] of others.slice(0, Math.max(0, others.length + 1 - MAX_LINKS_PER_DEVICE))) old.close();
@@ -114,6 +118,7 @@ export class OpenLinks<T extends { device: string }> {
 export class LinkListener {
   private readonly servers = new Map<string, Server>();
   private boundPort: number | undefined;
+  private portChanges = 0;
   private handshakes = 0;
   private readonly peerHandshakes = new Map<string, number>();
   private addressing: Promise<void> = Promise.resolve();
@@ -153,29 +158,41 @@ export class LinkListener {
 
   private async bind(addresses: string[]) {
     const wanted = new Set(["127.0.0.1", ...addresses]);
-    let moved = false;
-    for (const [host, server] of this.servers)
-      if (!wanted.has(host)) {
-        server.close();
-        this.servers.delete(host);
-        moved = true;
-      }
-    for (const host of wanted) {
+    let moved = this.letGo((host) => !wanted.has(host));
+    for (;;) {
+      const { bound, taken } = await this.listen(wanted);
+      moved ||= bound;
       if (this.closed) return;
+      // They share one port, so when another program has it at one of them, all of them change.
+      if (!taken || !this.options.anyPort || this.portChanges >= MAX_PORT_CHANGES) break;
+      this.portChanges += 1;
+      this.letGo(() => true);
+      this.boundPort = undefined;
+    }
+    if (moved) this.options.moved?.();
+  }
+
+  private letGo(which: (host: string) => boolean): boolean {
+    const gone = [...this.servers].filter(([host]) => which(host));
+    for (const [host, server] of gone) {
+      server.close();
+      this.servers.delete(host);
+    }
+    return gone.length > 0;
+  }
+
+  /** Listen on those that are not yet listened on: whether any was added, and whether the port was taken at one. */
+  private async listen(wanted: Set<string>): Promise<{ bound: boolean; taken: boolean }> {
+    const result = { bound: false, taken: false };
+    for (const host of wanted) {
+      if (this.closed) return result;
       if (this.servers.has(host)) continue;
       const server = createServer((socket) => this.arrive(socket));
       try {
         // The first listener picks the port (any free one for 0); the rest share it.
-        await listenOn(server, host, this.boundPort ?? this.options.port).catch((error: unknown) => {
-          if (
-            this.boundPort !== undefined ||
-            !this.options.anyPort ||
-            !TAKEN.has((error as NodeJS.ErrnoException).code)
-          )
-            throw error;
-          return listenOn(server, host, 0);
-        });
+        await listenOn(server, host, this.boundPort ?? (this.portChanges ? 0 : this.options.port));
       } catch (error) {
+        result.taken ||= TAKEN.has((error as NodeJS.ErrnoException).code);
         console.error(
           `[link] 没能在 ${host} 上监听：${error instanceof Error ? error.message : String(error)}`
         );
@@ -184,14 +201,14 @@ export class LinkListener {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `close` may have come while this one was being bound
       if (this.closed) {
         server.close();
-        return;
+        return result;
       }
       const address = server.address();
       if (typeof address === "object" && address) this.boundPort = address.port;
       this.servers.set(host, server);
-      moved = true;
+      result.bound = true;
     }
-    if (moved) this.options.moved?.();
+    return result;
   }
 
   private arrive(socket: Socket) {

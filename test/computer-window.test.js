@@ -11,8 +11,9 @@ import { Computers, tailnetAddresses } from "../dist/src/kit/link/computers.js";
 import { directories } from "../dist/src/kit/link/directory.js";
 import { dialLink, LinkError, LinkRefusedError, STREAM_WINDOW } from "../dist/src/kit/link/link.js";
 import { createNodeServer } from "../dist/src/kit/link/node-server.js";
-import { LinkListener } from "../dist/src/kit/link/listener.js";
+import { LinkListener, OpenLinks } from "../dist/src/kit/link/listener.js";
 import { keyFingerprint } from "../dist/src/kit/link/noise.js";
+import { createPairedDevice } from "../dist/src/kit/link/paired-device.js";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { fixtureBackend, fixtureFetch } from "./fixtures/backend-credentials.mjs";
@@ -366,6 +367,86 @@ test("a link outlives what Queen says of its address, and one that is back is di
   told({ host: "127.0.0.1", port: await open() });
   // Sooner than the second after which a dial that failed is tried again.
   await waitFor(() => stands()[1], "the new address", 25);
+});
+
+test("all addresses change to another port when it is taken at one, and a link that is over takes no place", async (t) => {
+  const taken = createServer();
+  // Nothing has it on loopback's IPv4 address, which stands first.
+  await new Promise((done) => taken.listen(0, "::1", done));
+  const { port } = taken.address();
+  const moves = [];
+  const listener = new LinkListener({
+    key: () => assert.fail("nobody connects"),
+    port,
+    anyPort: true,
+    full: () => false,
+    visit: () => assert.fail("nobody connects"),
+    moved: () => moves.push(listener.port)
+  });
+  t.after(() => {
+    listener.close();
+    taken.close();
+  });
+  await listener.setAddresses(["::1"]);
+  assert.deepEqual(listener.addresses, ["127.0.0.1", "::1"]);
+  assert.deepEqual(moves, [listener.port]);
+  assert.notEqual(listener.port, port);
+
+  const links = new OpenLinks();
+  for (let count = 0; count < 40; count += 1)
+    links.add({ closed: true, once: () => {} }, { device: String(count) }, () => assert.fail("never open"));
+  assert.equal(links.full, false);
+});
+
+test("Queen is asked for the directory and told the port until both are done, once for each link", async (t) => {
+  const queen = await queenSide(t);
+  const mac = keyPair();
+  const file = join(queen.home, "paired.json");
+  const device = createPairedDevice({
+    file,
+    key: { open: async (sealed) => sealed, seal: async (secret) => secret },
+    hostname: () => "pc",
+    node: { serve() {}, serveWindow() {}, close() {} },
+    listen: { port: 0, addresses: () => [] }
+  });
+  t.after(() => device.close());
+  await device.identity();
+  const record = JSON.parse(await readFile(file, "utf8"));
+  const { id } = await queen.devices.add(Buffer.from(record.device.publicKey, "base64url"), "pc");
+  const publicKey = queen.key.raw.toString("base64url");
+  const computers = [{ id: keyFingerprint(mac.raw), name: "mac", publicKey: mac.raw.toString("base64url") }];
+  const agent = {
+    publicKey,
+    fingerprint: keyFingerprint(queen.key.raw),
+    host: "127.0.0.1",
+    port: queen.links.port,
+    pairedAt: new Date().toISOString()
+  };
+  await writeFile(file, JSON.stringify({ ...record, agent, directory: { agent: publicKey, computers } }));
+
+  let ready = false;
+  const asked = { GET: 0, PUT: 0 };
+  const following = new Set();
+  queen.http.removeAllListeners("request");
+  queen.http.on("request", (request, response) => {
+    asked[request.method] += 1;
+    request.resume();
+    if (!ready) return void response.writeHead(500).end("{}");
+    if (request.method === "PUT") return void response.end("{}");
+    following.add(response);
+    response.once("close", () => following.delete(response));
+    response.write(`${JSON.stringify({ computers, online: [] })}\n`);
+  });
+  t.mock.method(console, "warn", () => {});
+  await device.start();
+  await waitFor(() => asked.GET === 1 && asked.PUT === 1, "both refused");
+  queen.links.linkOf(id).link.close();
+  await waitFor(() => asked.GET === 2 && asked.PUT === 2, "refused on the next link as well");
+  ready = true;
+  // The first link's round would come first, and is not to go on.
+  await waitFor(() => following.size === 1 && asked.PUT === 3, "both done");
+  await delay(500);
+  assert.deepEqual([asked, following.size], [{ GET: 3, PUT: 3 }, 1]);
 });
 
 test("only Tailscale's own addresses are listened on", () => {

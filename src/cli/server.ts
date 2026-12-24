@@ -9,7 +9,7 @@ import {
   prepareInstalledData
 } from "../../scripts/data-home.cjs";
 import { controlService, showLogs } from "../kit/install/service-commands.js";
-import { abandonTrial, rollBack, uninstall } from "../kit/install/setup.js";
+import { abandonTrial, checkDataFormat, rollBack, uninstall } from "../kit/install/setup.js";
 import { detectInstallation, githubRepository, Updater } from "../kit/install/updater.js";
 import { installedVersion, searchPath, useInstalledHome } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
@@ -81,6 +81,7 @@ async function serve(home: string, install: ServerInstall) {
       })
   });
   if (existing) throw new RequestInputError(`${home} 已经有一个后台在运行（进程 ${String(existing.pid)}）`);
+  await checkDataFormat(install);
 }
 
 /** Whether every module the backend needs loads; an update runs the new version this way before switching to it. */

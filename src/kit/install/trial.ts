@@ -75,11 +75,19 @@ export function beginTrialRun(root: string, data?: string): { failures: number; 
   return { failures: trial.failures, dataChanged: data !== before };
 }
 
+/** The format the data was in before the version on trial first touched it; undefined without one. */
+export const formatBeforeTrial = (root: string): string | undefined => readTrial(root)?.data;
+
 /** Notes that the run under way ends because it was asked to, which says nothing against its version. */
 export function endTrialRun(root: string): void {
-  rmSync(join(root, STARTS), { force: true });
-  const trial = readTrial(root);
-  if (trial) writeTrial(root, { ...trial, startedAt: undefined });
+  try {
+    rmSync(join(root, STARTS), { force: true });
+    const trial = readTrial(root);
+    if (trial) writeTrial(root, { ...trial, startedAt: undefined });
+  } catch (error) {
+    // It ends all the same; the log keeps it.
+    console.error("[update] 没能记下服务是正常停止的：", error);
+  }
 }
 
 /** The trial is over, or begins anew. */

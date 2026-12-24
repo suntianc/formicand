@@ -26,7 +26,7 @@ import {
   runCommand,
   writeCommand
 } from "./versions.js";
-import { beginTrialRun, clearTrial } from "./trial.js";
+import { beginTrialRun, clearTrial, formatBeforeTrial } from "./trial.js";
 import { pathScript, powershell, removeAfterExit } from "./windows.js";
 
 /** Where and how a product is installed for a user of this system. */
@@ -250,11 +250,7 @@ export async function abandonTrial(target: InstallTarget & { appRoot: string }):
     if (!(await supervisor?.startedThis()) || !(await exists(programOf(paths, PREVIOUS).entry))) return false;
     const { failures, dataChanged } = beginTrialRun(paths.root, await target.dataFormat?.());
     if (dataChanged) {
-      await rm(join(paths.root, PREVIOUS), { force: true });
-      clearTrial(paths.root);
-      console.error(
-        `[update] ${installed.version} 已经升级了数据格式，${previous} 读不了，以后不再自动退回，继续运行 ${installed.version}`
-      );
+      await dropWayBack(paths.root, installed.version, previous);
       return false;
     }
     if (failures + 1 < LAST_START) return false;
@@ -265,6 +261,32 @@ export async function abandonTrial(target: InstallTarget & { appRoot: string }):
     // An update problem must not keep the service from running; the log keeps it.
     console.error("[update] 没能检查新版本是否运行正常：", error);
     return false;
+  }
+}
+
+async function dropWayBack(root: string, version: string, previous: string) {
+  await rm(join(root, PREVIOUS), { force: true });
+  clearTrial(root);
+  console.error(
+    `[update] ${version} 已经升级了数据格式，${previous} 读不了，以后不再自动退回，继续运行 ${version}`
+  );
+}
+
+/**
+ * A service calls this once it is up. If this start changed the format of the
+ * data, the way back goes now: the starts after a failure may come while the
+ * data cannot be read, as with a database that is away.
+ */
+export async function checkDataFormat(target: InstallTarget & { appRoot: string }): Promise<void> {
+  const installed = installedVersion(target.appRoot);
+  if (!installed || !target.dataFormat) return;
+  try {
+    const { root } = installOf(target, target.appRoot).paths;
+    const [previous, before] = [await linkedVersion(root, PREVIOUS), formatBeforeTrial(root)];
+    if (previous === undefined || before === undefined || (await target.dataFormat()) === before) return;
+    await dropWayBack(root, installed.version, previous);
+  } catch (error) {
+    console.error("[update] 没能检查数据格式有没有升级：", error);
   }
 }
 

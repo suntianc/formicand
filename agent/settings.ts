@@ -82,6 +82,14 @@ async function searchStatus({ home, store }: SettingsHome): Promise<SettingsAnsw
   return ok(await agentSearchStatus(home, store, model, key));
 }
 
+/** The model is read, changed and written back with its key: one change at a time, so that the key stays with its server. */
+let saving: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const done = saving.then(change, change);
+  saving = done;
+  return done;
+}
+
 type Answer = (at: SettingsHome, request: SettingsRequest) => Promise<SettingsAnswer>;
 
 const ROUTES: Record<string, Answer> = {
@@ -92,8 +100,11 @@ const ROUTES: Record<string, Answer> = {
   "PUT /model": async (at, request) => {
     const { home, store, brain } = at;
     const { changes, key } = await modelRequest(at, request);
-    const model = await changedAgentModel(home, changes);
-    await saveAgentModel(home, store, model, key);
+    const model = await inTurn(async () => {
+      const changed = await changedAgentModel(home, changes);
+      await saveAgentModel(home, store, changed, key);
+      return changed;
+    });
     brain?.reload();
     return ok({ model, hasKey: true, keyStore: store.kind });
   },
@@ -103,7 +114,8 @@ const ROUTES: Record<string, Answer> = {
   },
   "PUT /model/thinking": async ({ home, brain }, request) => {
     const { level } = await request.body();
-    const model = await saveAgentThinking(home, parseThinking(level));
+    const thinking = parseThinking(level);
+    const model = await inTurn(() => saveAgentThinking(home, thinking));
     await brain?.rethink();
     return ok(brainThinking(model));
   },
