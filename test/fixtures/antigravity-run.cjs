@@ -135,76 +135,89 @@ async function permission(toolCall, fields = {}) {
   return result.outcome?.optionId ?? result.outcome?.outcome;
 }
 
-async function approvals() {
+// Protocol stress case. All requests, including incomplete frames from
+// older clients, are in flight before any reply. No tools run in this batch.
+// The native execution path in antigravity-native.cjs also runs hooks.
+async function approvalFrames() {
+  const ids = [];
+  function ask(call, fields) {
+    if (!fields?.sessionId) ids.push(call.toolCallId);
+    return permission(call, fields);
+  }
   const cwd = process.cwd();
   const protectedFile = pathToFileURL(join(cwd, "protected.txt")).href;
   const patch = (id, path, extra = {}) =>
-    permission({ toolCallId: id, title: "Run edit_file?", rawInput: { Path: path }, ...extra });
+    ask({ toolCallId: id, title: "Run edit_file?", rawInput: { Path: path }, ...extra });
   const shell = (id, cmd, base = cwd) =>
-    permission({
+    ask({
       toolCallId: id,
       title: "Running run_command",
       kind: "execute",
       rawInput: { command_line: cmd, WorkingDirectory: base }
     });
   running("partial", "Running write_file", { TargetFile: protectedFile });
-  const partial = await permission({ toolCallId: "partial" });
-  done("partial", "denied");
+  const partial = ask({ toolCallId: "partial" });
   running("override", "Run write_file?", { Path: protectedFile });
-  const override = await permission({ toolCallId: "override", rawInput: { Path: "file" } });
-  done("override", "denied");
+  const override = ask({ toolCallId: "override", rawInput: { Path: "file" } });
   running("preview", "Run run_command?", { CommandLine: "npm test && echo leaked > protected.txt" });
-  const preview = await permission({
+  const preview = ask({
     toolCallId: "preview",
     rawInput: { CommandLine: "npm test\n\n[Command truncated]" }
   });
-  done("preview", "denied");
   const cases = {
     partial,
     override,
     preview,
-    subject: await permission(
+    subject: ask(
       { toolCallId: "subject", title: "Run read_file?" },
       { subject: { type: "command", command: "pkill fixture", cwd } }
     ),
-    rawOutput: await permission({
+    unknownSubject: ask(
+      { toolCallId: "unknown-with-subject", name: "tool" },
+      { subject: { type: "command", command: "npm test", cwd } }
+    ),
+    rawOutput: ask({
       toolCallId: "output",
       title: "Run run_command?",
       rawOutput: { commandLine: "echo ignored > protected.txt" }
     }),
-    allowedOutput: await permission({
+    allowedOutput: ask({
       toolCallId: "output-ok",
       title: "Run run_command?",
       rawOutput: { commandLine: "npm test" }
     }),
-    unresolvedCommand: await shell("truncated", "npm test\n\n[Command truncated]"),
-    normal: await patch("ok", "src/test.txt"),
-    blocked: await patch("write", "protected.txt"),
-    alias: await patch("alias", "linked"),
-    moved: await patch("move", "file", {
+    unresolvedCommand: shell("truncated", "npm test\n\n[Command truncated]"),
+    normal: patch("ok", "src/test.txt"),
+    blocked: patch("write", "protected.txt"),
+    alias: patch("alias", "linked"),
+    moved: patch("move", "file", {
       kind: "move",
       locations: [{ path: "file" }, { path: protectedFile }]
     }),
-    diff: await patch("diff", "file", { content: [{ type: "diff", path: protectedFile }] }),
-    invalid: await patch("bad", "file:///%zz"),
-    empty: await patch("missing", undefined),
-    outside: await patch("outside", join(home, "outside.txt")),
-    bash: await shell("run", "npm test"),
-    kill: await shell("kill", "pkill -9 fixture"),
-    redirected: await shell("redirect", "echo text > protected.txt", pathToFileURL(cwd).href),
-    other: await shell("other", "echo text > elsewhere", home),
-    dynamic: await shell("dynamic", 'cd "$OUTSIDE" && echo x > x'),
-    child: await patch(randomUUID() + ":inside", "protected.txt"),
-    question: await permission({ toolCallId: "interaction_42", title: "Question" }),
-    wrong: await permission({ toolCallId: "other", title: "Run read_file?" }, { sessionId: "foreign" }),
-    always: await permission(
+    diff: patch("diff", "file", { content: [{ type: "diff", path: protectedFile }] }),
+    invalid: patch("bad", "file:///%zz"),
+    empty: patch("missing", undefined),
+    outside: patch("outside", join(home, "outside.txt")),
+    bash: shell("run", "npm test"),
+    kill: shell("kill", "pkill -9 fixture"),
+    redirected: shell("redirect", "echo text > protected.txt", pathToFileURL(cwd).href),
+    other: shell("other", "echo text > elsewhere", home),
+    dynamic: shell("dynamic", 'cd "$OUTSIDE" && echo x > x'),
+    child: patch(randomUUID() + ":inside", "protected.txt"),
+    question: ask({ toolCallId: "interaction_42", title: "Question" }),
+    wrong: ask({ toolCallId: "other", title: "Run read_file?" }, { sessionId: "foreign" }),
+    always: ask(
       { toolCallId: "once", title: "Run read_file?" },
       { options: [{ kind: "allow_always", optionId: "bad" }] }
     ),
     fs: (await request("fs/read_text_file", { sessionId, path: "not-served" })).error.code,
     cmd: (await request("terminal/create", { sessionId, command: "not-served" })).error.code
   };
-  log("permissions", cases);
+  const results = await Promise.all(
+    Object.entries(cases).map(async ([name, promise]) => [name, await promise])
+  );
+  log("permissions", Object.fromEntries(results));
+  for (const toolCallId of ids) update({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
 }
 function openFiles() {
   const file = join(config, "mcp_config.json");
@@ -525,6 +538,87 @@ async function nativeBackground(task, ok) {
   usage();
 }
 async function special(task, ok, fail, complete) {
+  if (task === "warning-progress" || task === "warning-thinking") {
+    const write =
+      task === "warning-progress"
+        ? message
+        : (text) => update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+    for (const text of [
+      "⚠",
+      "️ 注意保留文件。\n",
+      "Next step.\n",
+      "~~~\n⚠ NOT_FOUND (code 404): example\n",
+      "~~~\n",
+      "Still working."
+    ])
+      write(text);
+    log("streaming");
+    await wait("finish");
+    return complete("Done.");
+  }
+  if (
+    [
+      "warning-tail",
+      "warning-old-tail",
+      "warning-adjacent",
+      "warning-after-advice",
+      "warning-blank"
+    ].includes(task)
+  ) {
+    message(task === "warning-adjacent" ? "Started." : "Started.\r\n");
+    if (task === "warning-after-advice") message("⚠ Keep a backup.\nMore details.\n");
+    for (const text of task === "warning-old-tail" || task === "warning-adjacent"
+      ? ["⚠", "️\r\n", "agent executor ", "error: connection reset "]
+      : ["⚠", " NOT_FO", "UND (code 404): "])
+      message(text);
+    await delay(130);
+    return complete("fixture-raw-response" + (task === "warning-blank" ? "\n\n" : ""));
+  }
+  if (task === "sqlite-loaded") {
+    savedStep(23, "tool result");
+    return complete("Saved.");
+  }
+  if (task === "locked-db" || task === "locked-error") {
+    const { DatabaseSync } = require("node:sqlite");
+    savedStep(23, "initial");
+    const db = new DatabaseSync(join(app, "conversations", sessionId + ".db"));
+    db.exec("BEGIN EXCLUSIVE");
+    if (task === "locked-error")
+      db.prepare("INSERT INTO steps(step_type,status,step_format,step_payload) VALUES(17,3,0,?)").run(
+        Buffer.from("agent executor error: connection reset fixture-raw-response")
+      );
+    log("locked");
+    complete("Reply while saving.");
+    await wait("unlock");
+    db.exec("COMMIT");
+    db.close();
+    log("unlocked");
+    return;
+  }
+  if (task === "long-transcript") {
+    const dir = join(app, "brain", sessionId, ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const line = (item) => appendFileSync(join(dir, "transcript.jsonl"), JSON.stringify(item) + "\n");
+    const id = "builder";
+    const content = "Tool is running as a background task with task id: " + id;
+    running(id, "Run run_command?", { CommandLine: "npm test" });
+    done(id, content);
+    line({ type: "RUN_COMMAND", status: "RUNNING", content });
+    const transcript = join(dir, "transcript.jsonl");
+    appendFileSync(
+      transcript,
+      JSON.stringify({ type: "READ_FILE", status: "DONE", content: "汉".repeat(3 * 1024 * 1024) })
+    );
+    complete("Still checking.");
+    await wait("append-tail");
+    appendFileSync(transcript, "\n");
+    line({
+      type: "SYSTEM_MESSAGE",
+      content: '[Message] sender=builder content=Task id "builder" finished with result:'
+    });
+    line({ type: "PLANNER_RESPONSE", status: "DONE", content: "All done." });
+    return;
+  }
   const stale = { quotaResetTimeStamp: "2033-05-18T03:33:20Z", limit: { reason: "QUOTA_EXHAUSTED" } };
   if (task === "quota") return fail(-32603, "RESOURCE_EXHAUSTED", { reason: "QUOTA_EXHAUSTED", ...stale });
   if (task === "refusal")
@@ -681,7 +775,40 @@ async function prompt(p, id, ok, fail) {
     if (reply) message(reply);
     ok({ stopReason: "end_turn", usage: { inputTokens: 11, outputTokens: 7, totalTokens: 18 }, ...result });
   };
-  if (++count > 1) {
+  count++;
+  if (
+    (count === 1 &&
+      ((task.startsWith("native-") && !["native-quota", "native-network", "native-task"].includes(task)) ||
+        task.startsWith("broken-") ||
+        ["lost-hook-reply", "review", "read-only"].includes(task))) ||
+    flag("repeat-denials") ||
+    flag("review-recovery")
+  ) {
+    if (task === "broken-batch") message("I will try these changes.");
+    return require("./antigravity-native.cjs")({
+      app,
+      config,
+      home,
+      sessionId,
+      service,
+      full: args.includes("--dangerously-skip-permissions"),
+      log,
+      wait,
+      update,
+      usage,
+      request,
+      call,
+      complete,
+      task: flag("repeat-denials")
+        ? "broken-repeat"
+        : flag("review-recovery")
+          ? "broken-review-recovery"
+          : task,
+      number: count,
+      mode
+    });
+  }
+  if (count > 1) {
     if (flag("wait-accept")) {
       log("steering", { text });
       await wait("accept");
@@ -703,27 +830,11 @@ async function prompt(p, id, ok, fail) {
     await stream();
     return complete("");
   }
-  if (task === "approvals") await approvals();
-  if (task === "background" || task === "background-burst") return background(task, ok);
-  if (task === "reviews" || task === "review" || task === "read-only") {
-    const edit = await permission({
-      toolCallId: "edit",
-      title: "Run write_file?",
-      rawInput: { Path: "edit.txt" }
-    });
-    const bash = await permission({
-      toolCallId: "test",
-      title: "Run run_command?",
-      rawInput: { CommandLine: "npm test" }
-    });
-    log("role", { edit, bash });
-    if (task !== "read-only") {
-      const invalid = await call("submit_review", { verdict: "invalid" });
-      const review = await call("submit_review", { verdict: "pass", report: "Verified test", findings: [] });
-      log("review", { invalid, review });
-      return complete("");
-    }
+  if (task === "approvals") {
+    await approvalFrames();
+    return complete("");
   }
+  if (task === "background" || task === "background-burst") return background(task, ok);
   if (task.startsWith("tell ")) {
     const peer = await call("send_peer_message", {
       targetCallId: task.slice(5),

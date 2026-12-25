@@ -113,7 +113,7 @@ export function modeOption(session: Frame) {
   return { id: undefined, current: modes.currentModeId, entries };
 }
 
-export async function openSession(client: AgyClient, input: LocalRun) {
+export async function openSession(client: AgyClient, input: LocalRun, full: boolean) {
   const { launch, tools, original, cwd } = input;
   const { version, append, eager, resume, load } = await initialize(client);
   const instructions = [
@@ -177,15 +177,17 @@ export async function openSession(client: AgyClient, input: LocalRun) {
   }
   // agy's "auto" can edit outside the workspace without asking. Use
   // "default" for callbacks. Full access is an explicit command-line flag.
-  const mode = select(opened.configOptions, "mode")
-    ? select(options, "mode")
-    : modeOption({ ...opened, configOptions: options });
-  if (!mode?.entries.some((item) => item.value === "default")) throw new AgyFailure("mode");
-  if (mode.current !== "default") {
-    if (mode.id) options = await changeOption(client, sessionId, mode.id, "default");
-    else await client.setDefaultMode(sessionId);
+  if (!full) {
+    const mode = select(opened.configOptions, "mode")
+      ? select(options, "mode")
+      : modeOption({ ...opened, configOptions: options });
+    if (!mode?.entries.some((item) => item.value === "default")) throw new AgyFailure("mode");
+    if (mode.current !== "default") {
+      if (mode.id) options = await changeOption(client, sessionId, mode.id, "default");
+      else await client.setDefaultMode(sessionId);
+    }
+    if (mode.id && select(options, "mode")?.current !== "default") throw new AgyFailure("mode");
   }
-  if (mode.id && select(options, "mode")?.current !== "default") throw new AgyFailure("mode");
   if (select(options, "model")?.current !== launch.model) throw new AgyFailure("model", launch.model);
   if (effort && select(options, "thought_level")?.current !== effort) throw new AgyFailure("effort");
   return { version, sessionId, brief: append ? input.brief : instructions + "\n\n" + input.brief };

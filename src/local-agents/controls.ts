@@ -24,7 +24,7 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
   const events = new JsonlEventStore(eventsPath);
   const guard = taskProtectedPaths(workingDirectory);
   const receipts = new Map<string, string>();
-  const refused = new Set<string>();
+  const refused = new Map<string, string>();
   const stop: Array<() => void> = [];
   let send: Send | undefined;
   let hold: Promise<void> | undefined;
@@ -119,7 +119,7 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
     blocked: { path: string; pattern: string; reason: string }
   ) {
     if (!id || !refused.has(id)) {
-      if (id) refused.add(id);
+      if (id) refused.set(id, blocked.reason);
       await record("guard.write_refused", { path: blocked.path, pattern: blocked.pattern, toolName: name });
     }
     return blocked.reason;
@@ -128,6 +128,7 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
     beforeTool,
     readOnlyPaths: guard.readOnlyPaths,
     refuse,
+    refusalReason: (id: string) => refused.get(id),
     // Codex executes sandboxed tools without calling back for approval. Interrupt
     // that turn on pause and continue in the same thread once Maestro resumes.
     async onPause(interrupt: () => void) {

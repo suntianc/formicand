@@ -61,8 +61,15 @@ export async function continuationSession(directory: string, selected?: LocalPro
   return original;
 }
 
+export const ANTIGRAVITY_MODEL_LIMIT = "antigravity:model:";
 export const exhaustedLimit = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9_:-]{1,80}$/),
+  id: z
+    .string()
+    .refine((id) =>
+      id.startsWith(ANTIGRAVITY_MODEL_LIMIT)
+        ? isLocalModelId(id.slice(ANTIGRAVITY_MODEL_LIMIT.length))
+        : /^[a-zA-Z0-9_:-]{1,80}$/.test(id)
+    ),
   resetsAt: z.iso.datetime().optional()
 });
 export type ExhaustedLimit = z.infer<typeof exhaustedLimit>;

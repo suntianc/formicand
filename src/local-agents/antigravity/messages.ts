@@ -33,14 +33,10 @@ const retryReasons = {
   unknown: ""
 };
 const retryLine = /\b(?:retrying|retry in|will retry|retry attempt|API error \(attempt \d+)\b/i;
-const errorStarts = [
-  "⚠",
-  "agent executor error:",
-  "failed to construct executor:",
-  "API error (attempt ",
-  "Retrying after ",
-  "Retrying in "
-];
+const executorStarts = ["agent executor error:", "failed to construct executor:"];
+const warningSign = /^⚠\ufe0f?[ \t]*\r?\n$/;
+const retryNotice = /^(?:API error \(attempt \d+|Retrying (?:after|in) )/i;
+const errorStarts = ["⚠", ...executorStarts, "API error (attempt ", "Retrying after ", "Retrying in "];
 export class AgyMessages {
   private thought = false;
   private buffered = "";
@@ -91,8 +87,8 @@ export class AgyMessages {
   }
 
   // agy can split the warning sign, status and message across many frames.
-  // Hold a possible failure through the end of the model step. An example in
-  // a code fence or a warning followed by an explanation is ordinary prose.
+  // Keep at most one possible trailing error, plus the standalone warning
+  // sign used by older CLIs. A following line of prose rules it out.
   chunk(text: string, thought = false) {
     if (thought !== this.thought) {
       this.flush();
@@ -101,13 +97,30 @@ export class AgyMessages {
     }
     for (const part of text.split(/(?<=\n)/)) {
       if (!part) continue;
+      if (this.buffered && this.lineStart) {
+        const next = part.trimStart();
+        if (!next && !warningSign.test(this.buffered)) {
+          this.buffered += part;
+          continue;
+        }
+        if (
+          !warningSign.test(this.buffered) ||
+          !executorStarts.some((s) => s.startsWith(next) || next.startsWith(s))
+        ) {
+          this.publish(this.buffered);
+          this.buffered = "";
+        }
+      }
       const line = this.buffered + part;
-      const start = this.buffered || this.lineStart;
+      const start = this.buffered || this.lineStart || part.startsWith("⚠");
       this.lineStart = part.endsWith("\n");
       if (start && errorStarts.some((prefix) => prefix.startsWith(line) || line.startsWith(prefix))) {
         this.buffered = line;
-        // A complete retry notice is progress, not part of the answer.
-        if (this.lineStart && /^(?:API error \(attempt \d+|Retrying (?:after|in) )/i.test(line)) this.flush();
+        if (!this.lineStart || warningSign.test(line) || parseTurnError(line)) {
+          this.stop();
+          continue;
+        }
+        this.flush();
       } else {
         this.buffered = "";
         this.publish(line);
@@ -119,7 +132,7 @@ export class AgyMessages {
     const line = this.buffered;
     this.buffered = "";
     if (!line) return;
-    if (/^(?:API error \(attempt \d+|Retrying (?:after|in) )/i.test(line)) {
+    if (retryNotice.test(line)) {
       this.retry(line);
       return;
     }
@@ -135,8 +148,16 @@ export class AgyMessages {
     this.lineStart = true;
     return answered;
   }
-  finish() {
+  discardDraft() {
     this.step();
+    this.last = "";
+  }
+  finish(fallback?: string) {
+    this.step();
+    if (!this.last && fallback) {
+      this.chunk(fallback);
+      this.step();
+    }
     return this.last;
   }
 }

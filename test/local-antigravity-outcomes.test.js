@@ -87,6 +87,7 @@ for (const task of ["quota", "refusal", "native-quota", "quota-warning", "quota-
       /fixture-raw-response/
     );
     assert.equal(limits(f).length, 1);
+    assert.equal(limits(f)[0].id, "antigravity:model:pro");
     assert.equal(limits(f)[0].usedPercent, 100);
     if (task === "quota-warning")
       assert.ok(Math.abs(Date.parse(limits(f)[0].resetsAt) - Date.now() - 282000) < 5000);

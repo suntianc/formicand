@@ -4,6 +4,8 @@
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { isRecord } from "../../kit/is-record.js";
 import { AgyFailure } from "./errors.js";
 
 export async function managed(root: string, parts: string[], directory = false) {
@@ -88,11 +90,54 @@ function finalPlanner(payload: Uint8Array) {
   }
 }
 
-export async function nativeStep(root: string, id: string, after?: number) {
+// Match the local index's lazy SQLite load. Keep the warning filter scoped
+// to this synchronous import so unrelated diagnostics are never muted.
+let sqlite: typeof import("node:sqlite") | undefined;
+function loadSqlite() {
+  if (sqlite) return sqlite;
+  const emitWarning = process.emitWarning;
+  process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
+    if (String(warning).includes("SQLite is an experimental feature")) return;
+    Reflect.apply(emitWarning, process, [warning, ...rest]);
+  };
+  try {
+    sqlite = process.getBuiltinModule("node:sqlite");
+    return sqlite;
+  } finally {
+    process.emitWarning = emitWarning;
+  }
+}
+
+function locked(error: unknown) {
+  if (!isRecord(error)) return false;
+  if (error.code === "SQLITE_BUSY" || error.code === "SQLITE_LOCKED") return true;
+  // node:sqlite exposes extended result codes under ERR_SQLITE_ERROR.
+  return (
+    error.code === "ERR_SQLITE_ERROR" &&
+    typeof error.errcode === "number" &&
+    [5, 6].includes(error.errcode & 255)
+  );
+}
+
+export async function nativeStep(root: string, id: string, signal: AbortSignal, after?: number) {
   const db = await managed(root, ["conversations", id + ".db"]);
   if (!db?.size) return;
-  const { DatabaseSync } = await import("node:sqlite");
-  const database = new DatabaseSync(db.path, { readOnly: true });
+  // Never mistake a locked error step for a successful end_turn. Release
+  // the handle between attempts and keep the runner responsive to aborts.
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      return readStep(db.path, after);
+    } catch (error) {
+      if (!locked(error)) throw error;
+      await delay(180, undefined, { signal });
+    }
+  }
+}
+
+function readStep(path: string, after?: number) {
+  const { DatabaseSync } = loadSqlite();
+  const database = new DatabaseSync(path, { readOnly: true });
   try {
     database.exec("PRAGMA busy_timeout = 100");
     const columns = database

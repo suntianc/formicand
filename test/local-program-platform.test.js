@@ -11,7 +11,11 @@ import {
   createProgramLocator
 } from "../dist/src/platform/local-program-executable.js";
 import { appServerArgs } from "../dist/src/local-agents/codex/launch.js";
-import { localProgramCommand } from "../dist/src/platform/local-program-command.js";
+import {
+  antigravityHookCommand,
+  antigravityShell,
+  localProgramCommand
+} from "../dist/src/platform/local-program-command.js";
 import { loginTerminal } from "../dist/src/platform/local-program-login.js";
 import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
 import { fakePrograms } from "./fixtures/local-programs.mjs";
@@ -291,4 +295,86 @@ test("Windows Claude shims resolve native pnpm and Node package targets without 
     "C:\\global\\v11\\node_modules\\tool\\cli.mjs"
   );
   assert.equal(claudeLauncherTarget(shim, '@"%~dp0\\..\\different.exe" %*'), undefined);
+});
+
+for (const runtime of ["node", "desktop"])
+  test(
+    "Antigravity relays a real hook with quoted paths and an empty PATH via " + runtime,
+    { skip: runtime === "desktop" && !existsSync(resolve("node_modules/electron/path.txt")) },
+    async (t) => {
+      const { execFile } = await import("node:child_process");
+      const { createServer } = await import("node:http");
+      const { once } = await import("node:events");
+      const { backendExecutable } = require("../desktop/backend-executable.cjs");
+      const f = await fakePrograms(t);
+      const folder = join(
+        f.home,
+        process.platform === "win32" ? "App's tools & data" : 'App\'s tools & "data" $PATH'
+      );
+      await mkdir(folder);
+      const script = join(folder, "hook client.mjs");
+      const settings = join(folder, "hook pipe.json");
+      await writeFile(script, await readFile(resolve("dist/src/local-agents/antigravity/hook-client.js")));
+      const received = [];
+      const server = createServer(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        received.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
+        res.end(JSON.stringify({ decision: "allow" }));
+      });
+      server.listen(0, "127.0.0.1");
+      t.after(() => new Promise((resolve) => server.close(resolve)));
+      await once(server, "listening");
+      const auth = "Bearer fake-hook-token";
+      await writeFile(settings, JSON.stringify({ port: server.address().port, authorization: auth }));
+      const interpreter = runtime === "node" ? process.execPath : backendExecutable(require("electron"));
+      const cmd = antigravityHookCommand(interpreter, script, settings);
+      assert.doesNotMatch(cmd, /fake-hook-token/);
+      const win = process.platform === "win32";
+      const body = {
+        hookEventName: "PreToolUse",
+        cwd: folder,
+        toolCall: { id: "abc", name: "read_file", args: { Path: "guide.txt" } }
+      };
+      const run = () =>
+        new Promise((resolve, reject) => {
+          const child = execFile(
+            win ? process.env.ComSpec : "/bin/sh",
+            win ? ["/d", "/s", "/c", '"' + cmd + '"'] : ["-c", cmd],
+            {
+              env: { ...localProgramEnvironment(f.env), PATH: "", ELECTRON_RUN_AS_NODE: "" },
+              windowsVerbatimArguments: win,
+              timeout: 5000,
+              encoding: "utf8"
+            },
+            (err, stdout) => (err ? reject(err) : resolve(stdout))
+          );
+          child.stdin.on("error", reject);
+          child.stdin.end(JSON.stringify({ ...body, lastUserInput: "Must stay out of the relay" }));
+        });
+      const times = [];
+      for (let i = 0; i < 6; i++) {
+        const start = performance.now();
+        assert.deepEqual(JSON.parse(await run()), { decision: "allow" });
+        times.push(Math.round(performance.now() - start));
+        assert.deepEqual(received[i], { path: "/pre-tool-use", auth, body });
+      }
+      t.diagnostic(runtime + " hook round trips, ms: " + times.join(", "));
+      await writeFile(settings, "{}");
+      assert.equal(JSON.parse(await run()).decision, "deny");
+    }
+  );
+
+test("Antigravity quotes cmd.exe paths and fails closed for expansions and invalid quotes", async () => {
+  const exe = "C:\\Program Files\\App's & Copy\\App.exe";
+  const worker = "C:\\App\\bin & lib\\hook.js";
+  const state = "D:\\Temp Folder\\state.json";
+  const command = antigravityHookCommand(exe, worker, state, "win32");
+  assert.ok(command.startsWith('set "ELECTRON_RUN_AS_NODE=1"'));
+  for (const path of [exe, worker, state]) assert.ok(command.includes('"' + path + '"'));
+  for (const path of ['C:\\App" & run.exe', "C:\\%TEMP%\\app.exe", "C:\\App\r\na.exe"])
+    assert.throws(() => antigravityHookCommand(path, worker, state, "win32"));
+  assert.equal(antigravityShell("Set-Content protected.txt CHANGED", "win32"), "powershell");
+  assert.equal(antigravityShell("New-Item ..\\outside -ItemType File", "win32"), "powershell");
+  assert.equal(antigravityShell("pwsh -c 'Set-Content protected.txt X'", "darwin"), "powershell");
 });

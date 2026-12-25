@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { withProbeChild } from "../dist/src/local-agents/probe.js";
 import { localProgramEnvironment } from "../dist/src/local-agents/environment.js";
+import { exhaustedLimit } from "../dist/src/local-agents/launch.js";
 import { eventually, fakePrograms } from "./fixtures/local-programs.mjs";
 
 const programs = ["claude", "codex", "antigravity"];
@@ -572,3 +573,77 @@ if (process.platform !== "win32") {
     assert.throws(() => kill(pid, 0), { code: "ESRCH" });
   });
 }
+
+test("Antigravity does not block a different model on another pool's rejection", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("antigravity", "mixed-pools");
+  const { client } = f.service(["antigravity"]);
+  await assert.rejects(client.forDispatch({ program: "antigravity", model: "flash" }), /额度/);
+  const selected = await client.forDispatch({ program: "antigravity", model: "pro" });
+  assert.equal(selected.offered.id, "pro");
+});
+
+test("Antigravity preserves long or qualified model IDs across runner quota settlement", () => {
+  const id = "antigravity:model:google/gemini-4.0:" + "v".repeat(100);
+  assert.equal(exhaustedLimit.parse({ id }).id, id);
+  for (const value of ["antigravity:model:../private", id + "\nsecret", id + "v".repeat(100), "bad/id"])
+    assert.equal(exhaustedLimit.safeParse({ id: value }).success, false);
+});
+
+test("Antigravity still blocks all models on a shared pool", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("antigravity", "ready");
+  const { client } = f.service(["antigravity"]);
+  for (const model of ["flash", "pro"])
+    await assert.rejects(client.forDispatch({ program: "antigravity", model }), /额度/);
+});
+
+for (const mode of ["recovered", "no-usage", "mixed-pools", "in-flight"])
+  test(
+    "Antigravity refresh protects newer refusals and clears only confirmed recovery, " + mode,
+    async (t) => {
+      const f = await fakePrograms(t);
+      await f.set("antigravity", mode === "in-flight" ? "recovered" : mode);
+      const { client, ready } = f.service(["antigravity"]);
+      const rejection = { id: "antigravity:usage", resetsAt: "2033-05-18T03:33:20.000Z" };
+      if (mode !== "in-flight") client.recordLimit("antigravity", rejection);
+      await delay(5);
+      client.refresh("antigravity");
+      if (mode === "in-flight") client.recordLimit("antigravity", rejection);
+      const current = await ready("antigravity");
+      assert.equal(current.status, "ready");
+      assert.equal(
+        current.limits.some((l) => l.id === rejection.id),
+        mode !== "recovered"
+      );
+      if (mode === "recovered") await client.forDispatch({ program: "antigravity", model: "flash" });
+    }
+  );
+
+test("Antigravity clears an older model rejection only for the recovered model in a mixed reading", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("antigravity", "mixed-pools");
+  const { client, ready } = f.service(["antigravity"]);
+  for (const model of ["pro", "flash"])
+    client.recordLimit("antigravity", {
+      id: "antigravity:model:" + model,
+      resetsAt: "2033-05-18T03:33:20.000Z"
+    });
+  await delay(5);
+  client.refresh("antigravity");
+  const current = await ready("antigravity");
+  assert.equal(
+    current.limits.some((l) => l.id === "antigravity:model:pro"),
+    false
+  );
+  await client.forDispatch({ program: "antigravity", model: "pro" });
+  await assert.rejects(client.forDispatch({ program: "antigravity", model: "flash" }), /额度/);
+});
+
+test("Antigravity applies Gemini and third-party pools to the corresponding model family", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("antigravity", "family-pools");
+  const { client } = f.service(["antigravity"]);
+  await assert.rejects(client.forDispatch({ program: "antigravity", model: "gemini-4-neon" }), /额度/);
+  for (const model of ["claude-4", "gpt-5"]) await client.forDispatch({ program: "antigravity", model });
+});

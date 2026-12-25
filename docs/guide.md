@@ -352,6 +352,8 @@ Antigravity 需要 `agy` 1.5.1 或更高版本。在终端运行 `agy acp --logi
 
 自动处理会检查受保护路径和其他工作副本。Codex 可以联网，写入范围包括当前工作区、对应的 Git 目录和产出目录。Formicand 自动回答权限请求。完全访问会跳过可写角色的沙箱和写入检查，请只用于可信任务。Codex 的内置 Reviewer 可以在独立的临时检出里运行测试、生成缓存并写入产出目录。它没有编辑工具，也不能写入原项目和共享的 Git 目录。自定义只读 Agent 保持只读。
 
+Antigravity 不沿用个人钩子。自动处理会在工具运行前检查角色权限、文件路径和 MCP 工具的可见性。内置 Reviewer 可以在审查副本里运行命令、生成测试文件，不能用编辑工具改文件。如果拒绝操作后程序结束了当前轮且没有给出结论，Formicand 会在原会话中提醒它跳过被拒操作、继续其余工作，连续最多提醒两次。额度用完后，可在设置中重新检测。某个模型或额度池用完时，其他额度池的模型仍可派活。
+
 两档都支持途中指导和暂停。Claude 在下次调用工具前暂停。Codex 和 Antigravity 中断当前轮，恢复后在原会话继续。Antigravity 会等当前轮及后台工作结束，再把途中指导和同伴消息逐条发到原会话。Codex 子助手关闭个人通知和自定义钩子，使用派活选定的推理强度。Antigravity 等待模型回复超过 15 秒时会提示。Codex 和 Antigravity 自动重试时，进度会提示模型繁忙、网络连接中断或请求过于频繁等原因。连续重试时，同一原因只显示一次。程序不可用时，Maestro 会收到原因。额度耗尽时可按程序报告的恢复时间再派活。返工会续接原来的会话。更换程序后，请新派任务，并把原任务要点写进任务书。
 
 联网搜索会把搜索词同时发给已开启的服务，并合并结果。默认开启免密钥的 [Exa](https://exa.ai)、[Tavily](https://tavily.com)、[Firecrawl](https://www.firecrawl.dev)、[AnySearch](https://www.anysearch.com) 和 [Keenable](https://app.keenable.ai/)。[DeepSeek](https://api-docs.deepseek.com) 填了密钥（或沿用 DeepSeek 模型连接的密钥）才能开。某家当天免费次数用完会休息到世界时零点，填了自己密钥的账户额度用完，一小时后再试。读网页先在本机读，读不到再交给 Firecrawl 等服务。密钥用环境变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_KEENABLE_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY` 指定，`FORMICAND_WEB_SEARCH_SERVICES=exa,tavily` 指定只用哪几家，设 `webSearch.enabled` 为 `false` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。

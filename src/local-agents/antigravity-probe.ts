@@ -17,6 +17,7 @@ import {
 } from "./antigravity/session.js";
 import { z } from "zod";
 import { isLocalModelId } from "./selection.js";
+import { ANTIGRAVITY_MODEL_LIMIT } from "./launch.js";
 import {
   ProbeFailure,
   displayText,
@@ -31,6 +32,29 @@ import {
 } from "./probe.js";
 
 export { compareAntigravityVersions };
+
+// agy usage reports window IDs, not a list of affected models. Match only
+// named models and the shared groups reported by agy. Opaque pools are
+// still displayed, but cannot disqualify an unrelated model.
+export function antigravityPool(id: string, model: string) {
+  if (id.startsWith(ANTIGRAVITY_MODEL_LIMIT)) return id === ANTIGRAVITY_MODEL_LIMIT + model;
+  const pool = id.replace(/-(?:5h|weekly)$/, "");
+  if (pool === "all" || id === "antigravity:usage" || pool === model || id === model) return true;
+  if (pool === "gemini") return /^gemini-/i.test(model);
+  return pool === "3p" && /^(?:claude|gpt)-/i.test(model);
+}
+
+export function antigravityRecovered(id: string, limits: UsageWindow[]) {
+  if (!limits.length) return false;
+  const scoped = id.startsWith(ANTIGRAVITY_MODEL_LIMIT);
+  if (!scoped && id !== "antigravity:usage") return false;
+  const available = (row: UsageWindow) => row.usedPercent < 100;
+  if (limits.every(available)) return true;
+  if (!scoped) return false;
+  const model = id.slice(ANTIGRAVITY_MODEL_LIMIT.length);
+  const relevant = limits.filter((row) => antigravityPool(row.id, model));
+  return relevant.length > 0 && relevant.every(available);
+}
 
 const usageSchema = z.object({
   status: z.literal("SUCCESS"),

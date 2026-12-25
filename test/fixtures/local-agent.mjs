@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -138,6 +138,11 @@ export async function localAgent(t, options = {}) {
   ])
     await promisify(execFile)("git", args, { cwd: project });
   const script = await readFile(new URL(program + "-run.cjs", import.meta.url), "utf8");
+  if (program === "antigravity")
+    await copyFile(
+      new URL("antigravity-native.cjs", import.meta.url),
+      join(dirname(executablePath), "antigravity-native.cjs")
+    );
   if (program === "codex") {
     await mkdir(process.env.CODEX_HOME);
     await writeFile(join(process.env.CODEX_HOME, "auth.json"), "fixture-only");
