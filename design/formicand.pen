@@ -374611,6 +374611,2894 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "pEUAj",
+          "x": 0,
+          "y": 2528,
+          "name": "位置 · 首次安装",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 760,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "n43iwD",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "ZL1tj",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "S1qna",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "eWFto",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "oikuq",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "m2mfY",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "QhaTF",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "uyT8u",
+              "name": "安装项",
+              "width": "fill_container",
+              "gap": 12,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "tbNaP",
+                  "name": "Formicand",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "zwf0P",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qNJ7k",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "lUaKl",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Zgepa",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "text",
+                      "id": "kS8Mg",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.8 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "q9oscB",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ryMPc",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "跨电脑 AI 工作台"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ZoOZg",
+                  "name": "Queen",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "ZgXhG",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "I67jO",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "yUHnp",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "r2dm0",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "text",
+                      "id": "MzuNY",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.5 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ElV3Z",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "brwoz",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "常驻的个人助手，给各台电脑派活"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Rk2vd",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "tNAq9",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "iAdLw",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "PKZt8",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "安装到 C:\\Users\\张三\\AppData\\Local\\Programs"
+                        },
+                        {
+                          "type": "text",
+                          "id": "VIGfI",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "njNO6",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "zamxy",
+                          "name": "提示文字",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "共 1.3 GB，C 盘剩余 86 GB"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "aUxso",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "IZ9Gd",
+                      "name": "按钮 · 安装",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "jl5ix",
+                          "name": "安装",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "安装"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "O6HMaC",
+          "x": 820,
+          "y": 2528,
+          "name": "位置 · 老用户换到 D 盘",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 760,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "TfRzA",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "WVlu4",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "bNE9Z",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "nMWBs",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "nGfKe",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "H10YnS",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "nRybg",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "YBQn3",
+              "name": "安装项",
+              "width": "fill_container",
+              "gap": 12,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "j3UPA",
+                  "name": "Formicand",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "pUyLp",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "a9YbN7",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "mQZSe",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Xl8MX",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "text",
+                      "id": "seX7v",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.8 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "X30X0K",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "grNfv",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "会话、台账和设置会保留"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "mQPvm",
+                  "name": "Queen",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "M6IrWa",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "W0pMR",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "c8ePtw",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "m1qkx0",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "text",
+                      "id": "kPHno",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.5 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "g6bVG",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "AEwjU",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "对话、记忆和配对会保留"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "NQgYU",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "B7AAcE",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "OOQtl",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "nnCef",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "移到 D:\\Apps"
+                        },
+                        {
+                          "type": "text",
+                          "id": "xPkMn",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "XaV6P",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "gHWvl",
+                          "name": "注意",
+                          "width": 14,
+                          "height": 14,
+                          "fill": "$fc-warn",
+                          "fillRule": "evenodd",
+                          "geometry": "M1.75 12a10.25 10.25 0 1 0 20.5 0 10.25 10.25 0 1 0-20.5 0z m8.75-5q0-1.3 1.5-1.3t1.5 1.3l-0.4 6h-2.2z m-0.05 9.5a1.55 1.55 0 1 0 3.1 0 1.55 1.55 0 1 0-3.1 0z",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "nAaNp",
+                          "name": "提示文字",
+                          "fill": "$fc-warn",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "会关闭正在运行的 Formicand 和 Queen，没做完的任务会停下"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "PpFE5",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "RPo3s",
+                      "name": "按钮 · 取消",
+                      "height": 36,
+                      "stroke": "$fc-edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ui-control",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "k4W8Js",
+                          "name": "取消",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "取消"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Q4Gib",
+                      "name": "按钮 · 关闭并移动",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "f5u32",
+                          "name": "关闭并移动",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "关闭并移动"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "hQUjf",
+          "x": 1640,
+          "y": 2528,
+          "name": "位置 · 选的地方不能装",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 760,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "RwFvZ",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Bt2zn",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "p8SuD9",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "VsAv5",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "xZbSo",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "k48afQ",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "H41Bnt",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "lz7v9",
+              "name": "安装项",
+              "width": "fill_container",
+              "gap": 12,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ifZhO",
+                  "name": "Formicand",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "EGuSD",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "y3WTg",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "p0upd",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "dqZz4",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Y9mw9N",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.8 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "B2lNI",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "aJodE",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "跨电脑 AI 工作台"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "e2pH6",
+                  "name": "Queen",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "F4Zg0",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xtGL0",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "Nn4YR",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "oDFx2",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "text",
+                      "id": "hd4q1",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.5 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "d6itz2",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "i9mTl",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "常驻的个人助手，给各台电脑派活"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "LOjYR",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Qcedn",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "XPKxW",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "iY76A",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "安装到 C:\\Program Files"
+                        },
+                        {
+                          "type": "text",
+                          "id": "G0avux",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "u20MpY",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "nPbre",
+                          "name": "注意",
+                          "width": 14,
+                          "height": 14,
+                          "fill": "$fc-red",
+                          "fillRule": "evenodd",
+                          "geometry": "M1.75 12a10.25 10.25 0 1 0 20.5 0 10.25 10.25 0 1 0-20.5 0z m8.75-5q0-1.3 1.5-1.3t1.5 1.3l-0.4 6h-2.2z m-0.05 9.5a1.55 1.55 0 1 0 3.1 0 1.55 1.55 0 1 0-3.1 0z",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "Lojc1",
+                          "name": "提示文字",
+                          "fill": "$fc-red",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "这里需要管理员权限，请换一个位置"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "B1xrQ",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "h1WBHI",
+                      "name": "按钮 · 安装",
+                      "opacity": 0.32,
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "q5ukpG",
+                          "name": "安装",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "安装"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "eNdMe",
+          "x": 2460,
+          "y": 2528,
+          "name": "位置 · 移动完成",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 760,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "E9yCn",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "sfuQw",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "W7aUIF",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "NqXu8",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "HiRRq",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VDiJk",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "hQAfs",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "zAqq2",
+              "name": "安装项",
+              "width": "fill_container",
+              "gap": 12,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "n1iF8",
+                  "name": "Formicand",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "M6pnz",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "Rldxv",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "tKAdG",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "y7nTb",
+                          "name": "完成",
+                          "width": 14,
+                          "height": 14,
+                          "stroke": "$fc-ok",
+                          "strokeWidth": 1.5166666666666666,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "Xaxnq",
+                          "name": "说明",
+                          "fill": "$fc-ok",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "已安装"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rkWxB",
+                  "name": "Queen",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "LNRit",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "loAzL",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VBAhG",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "czQYa",
+                          "name": "完成",
+                          "width": 14,
+                          "height": 14,
+                          "stroke": "$fc-ok",
+                          "strokeWidth": 1.5166666666666666,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "MbOxS",
+                          "name": "说明",
+                          "fill": "$fc-ok",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "已在系统托盘运行"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "mqL7h",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "rq55F",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "WlyX0",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "t04Ft",
+                          "name": "提示文字",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "已移到 D:\\Apps。任务栏上固定的旧图标需要重新固定"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "aKyG3",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "GRri6",
+                      "name": "按钮 · 打开 Formicand",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "CyfPJ",
+                          "name": "打开 Formicand",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "打开 Formicand"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "gWt59",
+          "x": 0,
+          "y": 3060,
+          "name": "位置 · 只装 Formicand",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 420,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "VzaGP",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "BbdTH",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "MNvxM",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "vvRTX",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "dh1z1",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "nt7yR",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "m9nuq",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "f8fpz",
+              "name": "安装项",
+              "width": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "aHJws",
+                  "name": "Formicand",
+                  "width": 380,
+                  "height": 340,
+                  "fill": "#00000000",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "F8xNe",
+                      "x": 72,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "HQK9C",
+                      "x": 0,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "text",
+                      "id": "wrazS",
+                      "x": 230,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.8 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "EI7Mh",
+                      "x": 0,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 380,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "d9eph",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "跨电脑 AI 工作台"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "NZxz9",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "sgfO6",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "R9tZeg",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "KCoyP",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "安装到 C:\\…\\Local\\Programs"
+                        },
+                        {
+                          "type": "text",
+                          "id": "tf1Hg",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "g1Tut",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "AuZdg",
+                          "name": "提示文字",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "C 盘剩余 86 GB"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "PcHt9",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "kxoXU",
+                      "name": "按钮 · 安装",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "blhi7",
+                          "name": "安装",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "安装"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "erihJ",
+          "x": 480,
+          "y": 3060,
+          "name": "位置 · 只移动 Queen",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 420,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "iXFYA",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "OXVHI",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Queen 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "I3AE3",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "QeDkZ",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "zUp7w",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "OOo0a",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "Hsg7c",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "lTKz2",
+              "name": "安装项",
+              "width": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "rbAME",
+                  "name": "Queen",
+                  "width": 380,
+                  "height": 340,
+                  "fill": "#00000000",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "nrdmH",
+                      "x": 72,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "kCrMr",
+                      "x": 0,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "text",
+                      "id": "vZzVt",
+                      "x": 230,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.5 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "KJMpT",
+                      "x": 0,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 380,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "xEEcn",
+                          "name": "注意",
+                          "width": 14,
+                          "height": 14,
+                          "fill": "$fc-warn",
+                          "fillRule": "evenodd",
+                          "geometry": "M1.75 12a10.25 10.25 0 1 0 20.5 0 10.25 10.25 0 1 0-20.5 0z m8.75-5q0-1.3 1.5-1.3t1.5 1.3l-0.4 6h-2.2z m-0.05 9.5a1.55 1.55 0 1 0 3.1 0 1.55 1.55 0 1 0-3.1 0z",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "u38QH",
+                          "name": "说明",
+                          "fill": "$fc-warn",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "会关闭 Queen，没做完的任务会停下"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "er0Mp",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "HKSVL",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "njOFo",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "m9QHq",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "移到 D:\\Apps"
+                        },
+                        {
+                          "type": "text",
+                          "id": "y8br6",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Vidne",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "gXbFa",
+                          "name": "提示文字",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "D 盘剩余 412 GB"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "APM47",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "RPC85",
+                      "name": "按钮 · 关闭并移动",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "K0fQW",
+                          "name": "关闭并移动",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "关闭并移动"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "ugDfS",
+          "x": 960,
+          "y": 3060,
+          "name": "位置 · 深色首次安装",
+          "theme": {
+            "mode": "dark"
+          },
+          "width": 760,
+          "height": 452,
+          "stroke": "$fc-edge",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$fc-ui-canvas",
+          "cornerRadius": 8,
+          "layout": "vertical",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "ko7QZ",
+              "name": "标题栏",
+              "width": "fill_container",
+              "height": 40,
+              "padding": [
+                0,
+                0,
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "whlNB",
+                  "name": "标题",
+                  "fill": "$fc-ui-muted",
+                  "fontFamily": "Noto Sans SC",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "content": "Formicand 0.2.0 安装程序"
+                },
+                {
+                  "type": "frame",
+                  "id": "kGJdx",
+                  "name": "窗口按钮",
+                  "height": 40,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "sfQ9t",
+                      "name": "最小化",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "Rxfzh",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M4 12h16",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bFM4T",
+                      "name": "关闭",
+                      "width": 46,
+                      "height": 40,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "kcbhY",
+                          "name": "图标",
+                          "width": 12,
+                          "height": 12,
+                          "stroke": "$fc-sub",
+                          "strokeWidth": 1.3,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M5.5 5.5l13 13m0-13l-13 13",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "GWHiX",
+              "name": "安装项",
+              "width": "fill_container",
+              "gap": 12,
+              "padding": [
+                0,
+                20
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "z8JFI9",
+                  "name": "Formicand",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "V5WqHz",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Formicand 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/overview.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "V648T",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "HjRJu",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "v2iob",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Formicand"
+                    },
+                    {
+                      "type": "text",
+                      "id": "EZv3L",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.8 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pi3dC",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "tZeM3",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "跨电脑 AI 工作台"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "AKzAR",
+                  "name": "Queen",
+                  "width": 354,
+                  "height": 340,
+                  "fill": "$fc-ui-surface",
+                  "cornerRadius": 12,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "GTbUk",
+                      "x": 59,
+                      "y": 12,
+                      "name": "Queen 圆环",
+                      "width": 236,
+                      "height": 236,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "../web/assets/brand/queen-welcome.webp",
+                        "mode": "contain"
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "l8NqhC",
+                      "x": 314,
+                      "y": 20,
+                      "name": "勾选框",
+                      "width": 20,
+                      "height": 20,
+                      "fill": "$fc-ink",
+                      "cornerRadius": 6,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "C9qdsx",
+                          "name": "已勾选",
+                          "width": 13,
+                          "height": 13,
+                          "stroke": "$fc-inverse",
+                          "strokeWidth": 1.4083333333333334,
+                          "strokeLinecap": "round",
+                          "strokeLinejoin": "round",
+                          "geometry": "M3.5 12.25l5.75 5.75 11.25-11.75",
+                          "viewBox": [
+                            0,
+                            0,
+                            24,
+                            24
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "D4rP2",
+                      "x": 22,
+                      "y": 264,
+                      "name": "名称",
+                      "fill": "$fc-ink",
+                      "fontFamily": "Inter",
+                      "fontSize": 18,
+                      "fontWeight": "600",
+                      "content": "Queen"
+                    },
+                    {
+                      "type": "text",
+                      "id": "VeXvl",
+                      "x": 182,
+                      "y": 267,
+                      "name": "右侧数值",
+                      "width": 150,
+                      "fill": "$fc-ui-muted",
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal",
+                      "textAlign": "right",
+                      "content": "0.5 GB",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "gE8tj",
+                      "x": 22,
+                      "y": 295,
+                      "name": "状态行",
+                      "width": 310,
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "YoYVQ",
+                          "name": "说明",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "常驻的个人助手，给各台电脑派活"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "T1mSI2",
+              "name": "底栏",
+              "width": "fill_container",
+              "height": "fill_container",
+              "padding": [
+                0,
+                20
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "B1Z6RX",
+                  "name": "位置与提示",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "gzvWu",
+                      "name": "安装位置",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "xvmbY",
+                          "name": "位置",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "安装到 C:\\Users\\张三\\AppData\\Local\\Programs"
+                        },
+                        {
+                          "type": "text",
+                          "id": "dVp5s",
+                          "name": "更改",
+                          "fill": "$fc-ink",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "更改"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "b2emU",
+                      "name": "提示",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "D6O4na",
+                          "name": "提示文字",
+                          "fill": "$fc-ui-muted",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal",
+                          "content": "共 1.3 GB，C 盘剩余 86 GB"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ZaoUq",
+                  "name": "操作",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "pdtNc",
+                      "name": "按钮 · 安装",
+                      "height": 36,
+                      "stroke": "#00000000",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$fc-ink",
+                      "cornerRadius": 9,
+                      "padding": [
+                        0,
+                        22
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Q8f09j",
+                          "name": "安装",
+                          "fill": "$fc-inverse",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "600",
+                          "content": "安装"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     }
