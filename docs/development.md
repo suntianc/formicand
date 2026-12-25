@@ -55,6 +55,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **新增工具或修改可见范围**　[领域工具](../.pi/runtime/tools/) → [工具分组](../.pi/runtime/tools/capabilities.ts) → [按工作保存的选择](../src/runtime/task-tool-selection.ts) → [能力测试](../test/task-capabilities.test.js)。
 - **委派、回答或结算**　[协调工具](../.pi/runtime/tools/coordination.ts) → [子代理后端](../src/dashboard/subagent-backend.ts) → [进程结算](../src/runtime/subagent-processes.ts) → [收件箱送达测试](../test/p46-subagent-inbox-delivery.test.js)。
 - **换上下文窗口或找回历史**　[交接页](../src/runtime/session-handoff.ts) → [共享换窗逻辑](../src/kit/session/context-windows.ts) → [进度显示](../web/assets/context-window-progress.js) → [换窗回归](../test/context-window-dashboard-pi.test.js)。
+- **调整清理或归档时机**　[Maestro 和子角色](../.pi/runtime/session-context.ts)、[Queen](../agent/brain/extension.ts) → [共享预算与批次选择](../src/kit/session/context-budget.ts) · [近期用量与回读](../src/kit/session/context-feedback.ts) → [预算单测](../test/context-budget.test.js) · [Pi 预算回归](../test/context-budget-pi.test.js)。
 - **配置或密钥未生效**　[核对启动入口](#数据布局) → [配置解析](../src/runtime/config.ts)和[凭据文件](../src/security/host-credentials.ts) → [数据目录测试](../test/data-home.test.js)。
 - **模型设置、连接和重试**　[模型选择](../web/assets/controllers/composer-model.js) → [启动选择](../src/dashboard/main-launch-choice.ts) → [连接测试](../src/kit/model/connection-test.ts) 或 [请求重试](../src/runtime/main-request-retry.ts) → [跨服务器密钥测试](../test/model-base-url.test.js)。
 - **模型请求报错**　[错误分类](../web/assets/request-error.js)根据服务商错误码和流式错误消息区分消费上限与请求限流 → [工作区错误卡](../web/assets/controllers/conversation-failure.js)和 [Queen 错误卡](../web/assets/controllers/personal-agent-view.js) → [原请求重试回归](../e2e/request-recovery.spec.js)。
@@ -141,7 +142,9 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - 任务的 `model` 记录模型名，`mainSelection` 记录供应商配置和推理强度。重试先核对[请求快照](../src/storage/main-request-store.ts)和 [Pi 兼容性](../src/runtime/main-request-retry.ts)。同版本按原字节重放，遇到上述 OpenAI 工具兼容问题时，按需修正旧工具定义，或从快照中的原对话和工具重新序列化为同一服务器的 Responses 请求。[请求记录](../src/runtime/model-request-recording.ts)保存实际发送的协议和正文。Pi 版本变化时重新装配上下文。回归见[模型请求测试](../test/main-request-retry-pi.test.js)。
 - [系统提示词](../.pi/runtime/main-prompt-sources.ts)按会话装配，[工作目录](../.pi/runtime/main-context-prompt.ts)随请求更新。`/reload` 让下一轮重读配置和项目说明。`/compact`、自动换窗和请求超限的进度记在 Run 的 `main.window_*` 事件中。
 - [换窗交接](adr/0002-window-handoff-keeps-summary-and-records.md)保留总结、用户原话、当前工作、待办和笔记。超限时可直接从持久记录重建。[工作归属](../src/runtime/session-work.ts)跟随当前 Pi 分支。
-- [自动清理](../src/kit/session/context-windows.ts)只替换选中结果的正文，保留原调用和 `read_history` 所需的条目 ID，不依赖笔记。缺少编号时用 [search_history](../src/kit/session/session-history.ts) 查原文。用 `role: "assistant"` 和 `tool` 查指定工具的调用，单独传 `tool` 查其输出。`before` 只限制返回的条目，配对使用完整历史。`id` 指向命中条目。同条消息优先定位匹配调用，多个调用放在 `calls` 中，按工具名和片段选择。仅在本轮结果唯一时提供 `resultId`，作为 `read_history` 的 `id` 读取输出。搜索偏移量只属于命中条目。见 [Pi 回读回归](../test/session-history-pi.test.js)。
+- [自动清理](../src/kit/session/context-windows.ts)按 Pi 对当前模型生效的预留量算换窗前的空间。关闭自动压缩时按整个窗口算。近期输入增长只能提高工作缓冲。批量清理兼顾最低收益和目标水位，普通压力下才比较同优先级候选的缓存重建量。每批的估算及后续回执见[离线统计](../scripts/eval/README.md)。模型摘要仍由换窗流程生成。
+- [工具结果归档](../src/kit/session/tool-results.ts)同时限制单条和同一步的累计输入，按 UTF-8 字节估算新文本，清理已入窗的结果按 Pi 的消息估算。归档保留原文位置，清理只替换选中结果的正文，保留原调用和条目 ID，不依赖笔记。`read_history` 按剩余额度分页，用返回的结束位置续读，原文偏移按 UTF-16 码元计。最近回读的来源和分页临时保留。
+- 缺少编号时用 [search_history](../src/kit/session/session-history.ts) 查原文。用 `role: "assistant"` 和 `tool` 查指定工具的调用，单独传 `tool` 查其输出。`before` 只限制返回的条目，配对使用完整历史。`id` 指向命中条目。同条消息优先定位匹配调用，多个调用放在 `calls` 中，按工具名和片段选择。仅在本轮结果唯一时提供 `resultId`，作为 `read_history` 的 `id` 读取输出。搜索偏移量只属于命中条目。见 [Pi 回读回归](../test/session-history-pi.test.js)。
 - `clear_context` 的 `inspect` 查看[候选结果](../src/kit/session/context-review.ts)，`mark` 标记清理顺序，`window` 请求换窗。重要结论写进[会话笔记](../src/runtime/session-notes.ts)。筛选规则与[保护规则](../.pi/runtime/session-context.ts)要一起验证。
 
 ### Queen 与执行节点

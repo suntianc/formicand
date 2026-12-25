@@ -59,8 +59,12 @@ function summary(value: Record<string, unknown>) {
 }
 
 /** Always leave the archive path as the first line for read_history and forks. */
-export function computerPreview(name: string, details: unknown, path: string) {
+export function computerPreview(name: string, details: unknown, path: string, maxBytes = Infinity) {
   if (!tools.has(name) || !isRecord(details)) return;
+  const hint = name.startsWith("computer_")
+    ? " Use computer_observe with a smaller maxElements for fresh controls."
+    : " Observe the current target before further input.";
+  const reference = `\nFull evidence: read_history(${JSON.stringify({ id: path })}).${hint}`;
   const out = summary(details);
   if (isRecord(details.observation)) out.observation = summary(details.observation);
   if (name === "cua_script" && Array.isArray(details.calls)) {
@@ -71,15 +75,18 @@ export function computerPreview(name: string, details: unknown, path: string) {
       .filter((call) => typeof call.toolName === "string" && maySendInput(call.toolName, call.operation));
     out.inputCount = inputs.length;
     const calls: unknown[] = [];
+    out.recentInputs = calls;
+    const room = maxBytes - Buffer.byteLength(JSON.stringify(out) + reference) + 2; // replace []
     for (const call of inputs.slice().reverse()) {
       const item = { ...facts(call, "step action operation toolName"), ...summary(call) };
-      if (JSON.stringify([item, ...calls]).length > 6500) break;
+      const recent = JSON.stringify([item, ...calls]);
+      if (recent.length > 6500 || Buffer.byteLength(recent) > room) break;
       calls.unshift(item);
     }
-    out.recentInputs = calls;
   }
-  const hint = name.startsWith("computer_")
-    ? " Use computer_observe with a smaller maxElements for fresh controls."
-    : " Observe the current target before further input.";
-  return `${JSON.stringify(out)}\nFull evidence: read_history(${JSON.stringify({ id: path })}).${hint}`;
+  const preview = JSON.stringify(out) + reference;
+  if (Buffer.byteLength(preview) <= maxBytes) return preview;
+  // Drop optional metadata as a unit. Never truncate JSON or fall back to guest text.
+  const receipt = JSON.stringify(facts(details, resultKeys)) + "\n" + hint.trimStart();
+  return Buffer.byteLength(receipt) <= maxBytes ? receipt : "";
 }

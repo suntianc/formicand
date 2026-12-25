@@ -1,5 +1,5 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { ImageContent } from "@earendil-works/pi-ai";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { archivedToolResultPath, readArchivedToolResult, type ArchivedToolResult } from "./tool-results.js";
 
 /**
@@ -85,8 +85,37 @@ export class HistoryReadError extends Error {}
 
 export function historyPage(text: string, start = 0, end = text.length) {
   if (end < start || start > text.length) throw new HistoryReadError("Invalid history range.");
-  const limit = Math.min(end, text.length, start + HISTORY_PAGE_CHARS);
+  let limit = Math.min(end, text.length, start + HISTORY_PAGE_CHARS);
+  if (limit < end && /[\uDC00-\uDFFF]/.test(text[limit]) && /[\uD800-\uDBFF]/.test(text[limit - 1])) limit--;
   return { text: text.slice(start, limit), start, end: limit, length: text.length };
+}
+
+function pageContent(start: number, text: string, length: number): TextContent[] {
+  return [
+    { type: "text", text: `Characters ${start}–${start + text.length} of ${length}.` },
+    { type: "text", text }
+  ];
+}
+
+/**
+ * Local and project reads arrive at the result hook in the same two-block
+ * wire format. Shrink this page only, keeping its original UTF-16 offsets.
+ * Even with no headroom the cursor and one whole code point must survive.
+ */
+export function fitHistoryPage(content: (TextContent | ImageContent)[], tokens: number) {
+  const [header, body] = content;
+  if (content.length !== 2 || header.type !== "text" || body.type !== "text") return;
+  let bytes = tokens * 4 - Buffer.byteLength(header.text + "\n");
+  if (Buffer.byteLength(body.text) <= bytes || !body.text) return;
+  const range = /^Characters (\d+)–(\d+) of (\d+)\.$/.exec(header.text);
+  if (!range || Number(range[2]) - Number(range[1]) !== body.text.length) return;
+  let length = 0;
+  for (const point of body.text) {
+    bytes -= Buffer.byteLength(point);
+    if (bytes < 0 && length) break;
+    length += point.length;
+  }
+  return pageContent(Number(range[1]), body.text.slice(0, length), Number(range[3]));
 }
 
 export interface HistorySearch {
@@ -287,10 +316,7 @@ async function readEntry(
     throw new HistoryReadError("This entry has no structured result.");
   const value = read.field === "structured" ? JSON.stringify(original.structured) : original.text;
   const page = historyPage(value, read.start, read.end);
-  return [
-    { type: "text", text: `Characters ${page.start}–${page.end} of ${page.length}.` },
-    { type: "text", text: page.text }
-  ];
+  return pageContent(page.start, page.text, page.length);
 }
 
 function roleOf(entry: SessionEntry, userText: HistoryUserText): HistoryRole | undefined {

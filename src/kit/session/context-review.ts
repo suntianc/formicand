@@ -97,10 +97,10 @@ function decisionPreview(result: ReviewResult) {
  * tool-result estimate is one token per four characters. */
 export function previewResults(
   { candidates, cleanup }: ReturnType<typeof reviewResults>,
-  context: { used?: number | null; capacity?: number; remaining?: number },
+  context: { used?: number | null; capacity?: number; remaining?: number; beforeHandoff?: number },
   headroom: number
 ) {
-  const budget = Math.min(1024, headroom, (context.remaining ?? Infinity) / 10);
+  const budget = Math.min(1024, headroom, (context.beforeHandoff ?? context.remaining ?? Infinity) / 10);
   const limits = { ...cleanup, markLimit: MARK_LIMIT, shown: PREVIEW_LIMIT };
   let chars = 4 * Math.floor(budget) - JSON.stringify({ context, cleanup: limits, candidates: [] }).length;
   const shown = [];

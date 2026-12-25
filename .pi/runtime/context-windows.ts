@@ -53,8 +53,10 @@ export function registerContextWindows(
         scope,
         ...rest
       }),
-    capacityNotice(remaining, advice) {
-      const prefix = `Context capacity: about ${remaining} tokens remain. `;
+    capacityNotice(remaining, advice, beforeHandoff) {
+      const prefix =
+        `Context capacity: about ${remaining} tokens remain. ` +
+        (beforeHandoff < remaining ? `About ${beforeHandoff} before automatic handoff. ` : "");
       if (advice.kind === "review")
         return (
           prefix +
