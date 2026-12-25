@@ -172,15 +172,14 @@ function eventOf(row: EventRow): BoardEvent {
  * Board writes inside the ledger's transaction.
  *
  * A claim is a conditional update on `state = 'pending'` with the revision the
- * caller read, so two backends racing for the same entry produce one winner on
- * both engines. Every accepted transition appends one event; a repeated request
- * id reads that event and returns the committed entry instead of appending.
+ * caller read, so two backends racing for the same entry produce one
+ * winner. Every accepted transition appends one event; a repeated request id
+ * reads that event and returns the committed entry instead of appending.
  */
 export class ProjectBoardRepository {
   constructor(
     private readonly transaction: SqlTransaction,
-    private readonly ledger: ProjectDataRepository,
-    private readonly lockRows = false
+    private readonly ledger: ProjectDataRepository
   ) {}
 
   async list(projectId: string): Promise<BoardEntry[]> {
@@ -201,7 +200,7 @@ export class ProjectBoardRepository {
 
   async events(projectId: string, boardIdValue: unknown): Promise<BoardEvent[]> {
     const boardId = boardIdentifier(boardIdValue, "看板需求 ID");
-    await this.requireBoard(projectId, boardId, false);
+    await this.requireBoard(projectId, boardId);
     const rows = await this.transaction.query<EventRow>(
       "SELECT * FROM project_data_board_events WHERE project_id = ? AND board_id = ? ORDER BY revision ASC, event_id ASC",
       [projectId, boardId]
@@ -277,7 +276,7 @@ export class ProjectBoardRepository {
     const replayed = await this.replay(projectId, boardId, requestId, "claimed");
     if (replayed) return replayed;
     const expectedRevision = ledgerRevision(input.expectedRevision);
-    const current = await this.requireBoard(projectId, boardId, true);
+    const current = await this.requireBoard(projectId, boardId);
     if (Number(current.revision) !== expectedRevision) throw this.stale(current);
     if (current.state !== "pending")
       throw new ProjectDataConflictError(
@@ -354,7 +353,7 @@ export class ProjectBoardRepository {
     }
   ): Promise<BoardEntry | undefined> {
     const requirementId = boardIdentifier(requirementIdValue, "需求 ID");
-    const current = await this.requireBoardByRequirement(projectId, requirementId, input.mergeId, true);
+    const current = await this.requireBoardByRequirement(projectId, requirementId, input.mergeId);
     if (!current) return undefined;
     if (current.state === "cancelled") return entryOf(current);
     if (
@@ -445,9 +444,7 @@ export class ProjectBoardRepository {
   ): Promise<void> {
     const open = await this.rows(
       `SELECT * FROM project_data_board_entries
-        WHERE project_id = ? AND requirement_id = ? AND state NOT IN ('cancelled', 'pending_release')${
-          this.lockRows ? " FOR UPDATE" : ""
-        }`,
+        WHERE project_id = ? AND requirement_id = ? AND state NOT IN ('cancelled', 'pending_release')`,
       [projectId, requirementId]
     );
     if (!open.length) return;
@@ -512,7 +509,7 @@ export class ProjectBoardRepository {
     const replayed = await this.replay(projectId, boardId, requestId, spec.kind);
     if (replayed) return replayed;
     const expectedRevision = ledgerRevision(input.expectedRevision);
-    const current = await this.requireBoard(projectId, boardId, true);
+    const current = await this.requireBoard(projectId, boardId);
     if (Number(current.revision) !== expectedRevision) throw this.stale(current);
     if (!spec.from.includes(current.state as BoardState))
       throw new ProjectDataConflictError(
@@ -667,14 +664,8 @@ export class ProjectBoardRepository {
   private async requireBoardByRequirement(
     projectId: string,
     requirementId: string,
-    mergeId: string,
-    lock: boolean
+    mergeId: string
   ): Promise<BoardRow | undefined> {
-    if (lock && this.lockRows)
-      await this.transaction.query<{ board_id: string }>(
-        "SELECT board_id FROM project_data_board_entries WHERE project_id = ? AND requirement_id = ? FOR UPDATE",
-        [projectId, requirementId]
-      );
     const rows = await this.rows(
       `SELECT b.*
          FROM project_data_board_entries b
@@ -704,13 +695,8 @@ export class ProjectBoardRepository {
     return requirementId;
   }
 
-  private async requireBoard(projectId: string, boardIdValue: unknown, lock?: boolean): Promise<BoardRow> {
+  private async requireBoard(projectId: string, boardIdValue: unknown): Promise<BoardRow> {
     const boardId = boardIdentifier(boardIdValue, "看板需求 ID");
-    if ((lock ?? this.lockRows) && this.lockRows)
-      await this.transaction.query<{ board_id: string }>(
-        "SELECT board_id FROM project_data_board_entries WHERE project_id = ? AND board_id = ? FOR UPDATE",
-        [projectId, boardId]
-      );
     const rows = await this.rows(
       `SELECT b.*
          FROM project_data_board_entries b

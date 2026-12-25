@@ -75,7 +75,7 @@ interface MainSessionLedger {
 
 /**
  * Shared Main sessions and their Run ownership. Session and ledger writes
- * use the same transaction, including requirement locks and durable links.
+ * use the same transaction, including durable links.
  */
 export class ProjectMainSessionRepository {
   constructor(

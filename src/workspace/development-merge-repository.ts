@@ -122,7 +122,6 @@ function storedMergeChecks(raw: string): MergeCheck[] {
 export class DevelopmentMergeRepository {
   constructor(
     private readonly transaction: SqlTransaction,
-    private readonly lockRows: boolean,
     private readonly requireProject: (projectId: string) => Promise<unknown>,
     private readonly developments: Pick<DevelopmentRepository, "requireDevelopment">
   ) {}
@@ -185,14 +184,8 @@ export class DevelopmentMergeRepository {
     const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");
     const development = await this.developments.requireDevelopment(projectId, developmentId);
     const input = mergeCreate(recordOf(inputValue));
-    // Serialise the duplicate check with other creates and claims. A retry for
-    // the same candidate returns the existing open or merged operation instead
-    // of enqueueing a second application of the same version.
-    if (this.lockRows)
-      await this.transaction.query(
-        "SELECT project_id FROM project_data_merge_configs WHERE project_id = ? FOR UPDATE",
-        [projectId]
-      );
+    // A retry for the same candidate returns the existing open or merged
+    // operation instead of enqueueing a second application of the same version.
     const existing = await this.transaction.query<MergeRow>(
       `SELECT * FROM project_data_development_merges
         WHERE project_id = ? AND development_id = ? AND state IN ('waiting', 'applying', 'merged')`,
@@ -202,8 +195,8 @@ export class DevelopmentMergeRepository {
       .map(mergeOf)
       .find((entry) => entry.candidate.commit === input.candidate.commit);
     if (duplicate) return duplicate;
-    // Read under the same lock a pause or withdrawal takes: a development that
-    // stopped after the caller read it as active takes no new merge.
+    // Read in this transaction: a development that stopped after the caller
+    // read it as active takes no new merge.
     const status = developmentStatus(development.status);
     if (status !== "active")
       throw new ProjectDataConflictError(developmentNotActive(status), undefined, "development_closed");
@@ -273,7 +266,7 @@ export class DevelopmentMergeRepository {
    *
    * This is the cross-backend serialisation: a project has at most one applying
    * operation (enforced by the partial unique index) and every claim re-reads
-   * the row it expected. A per-requirement lock is not the project's coordination.
+   * the row it expected.
    */
   async claimMerge(
     projectIdValue: unknown,
@@ -283,13 +276,6 @@ export class DevelopmentMergeRepository {
     const projectId = ledgerProjectId(projectIdValue);
     const mergeId = ledgerIdentifier(mergeIdValue, "合入操作 ID");
     const input = mergeClaim(recordOf(inputValue));
-    // A stable project row serialises concurrent claims on PostgreSQL; SQLite
-    // already runs one BEGIN IMMEDIATE writer at a time.
-    if (this.lockRows)
-      await this.transaction.query(
-        "SELECT project_id FROM project_data_merge_configs WHERE project_id = ? FOR UPDATE",
-        [projectId]
-      );
     const current = await this.requireMerge(projectId, mergeId);
     if (current.state !== "waiting")
       throw new ProjectDataConflictError(
@@ -378,8 +364,7 @@ export class DevelopmentMergeRepository {
 
   private async requireMerge(projectId: string, mergeId: string): Promise<MergeRow> {
     const rows = await this.transaction.query<MergeRow>(
-      `SELECT * FROM project_data_development_merges
-        WHERE project_id = ? AND merge_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
+      "SELECT * FROM project_data_development_merges WHERE project_id = ? AND merge_id = ?",
       [projectId, mergeId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError("合入操作不存在");

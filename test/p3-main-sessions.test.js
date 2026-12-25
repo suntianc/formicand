@@ -5,17 +5,13 @@ import { deferCleanup } from "./fixtures/cleanup.mjs";
 import { createServer } from "node:http";
 import { mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
-import {
-  PROJECT_DATA_ENGINES,
-  startPostgresProjectDatabase,
-  startProjectDataDashboard
-} from "./p3-storage-fixture.mjs";
+import { startProjectDataDashboard } from "./p3-storage-fixture.mjs";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 import { readTaskRecord } from "./task-record-fixture.mjs";
 
@@ -447,30 +443,13 @@ test(
 );
 
 /**
- * The session store is shared fact too, so its contract runs on the engine the
+ * The session store is shared fact too, so its contract runs on the database the
  * project actually opened. This half only proves persistence, scope and the
  * backup boundary; the Pi transcript above is local and never moves.
  */
-let postgres;
-
-before(
-  async () => {
-    postgres = await startPostgresProjectDatabase();
-  },
-  { timeout: 180_000 }
-);
-
-after(async () => {
-  await postgres?.stop();
-});
-
-async function openService(fixture, engine, info) {
-  const config =
-    engine === "sqlite"
-      ? { sqlite: { path: info.target } }
-      : { engine, postgres: { connectionString: postgres.connectionString } };
+async function openService(fixture, info) {
   const runtime = new ProjectDataRuntime({
-    config,
+    config: { sqlite: { path: info.target } },
     configPath: join(fixture.root, "config.json"),
     dataRoot: fixture.root,
     env: {}
@@ -478,128 +457,126 @@ async function openService(fixture, engine, info) {
   return { service: await runtime.service(), close: () => runtime.close() };
 }
 
-for (const engine of PROJECT_DATA_ENGINES) {
-  test(`${engine}: Main session records stay project-scoped and survive restart and restore`, async (t) => {
-    const f = await startProjectDataDashboard(t, engine, { postgres });
-    const request = client(f);
-    const a = await createProject(request, f, `scope-${engine}`);
-    const b = await createProject(request, f, `other-${engine}`);
-    const info = await request("/api/project-data");
-    assert.equal(info.status, 200);
-    assert.equal(info.body.schemaVersion, 18);
-    const opened = await openService(f, engine, info.body);
-    deferCleanup(t, () => opened.close());
+test("Main session records stay project-scoped and survive restart and restore", async (t) => {
+  const f = await startProjectDataDashboard(t);
+  const request = client(f);
+  const a = await createProject(request, f, "scope");
+  const b = await createProject(request, f, "other");
+  const info = await request("/api/project-data");
+  assert.equal(info.status, 200);
+  assert.equal(info.body.schemaVersion, 18);
+  const opened = await openService(f, info.body);
+  deferCleanup(t, () => opened.close());
 
-    // The HTTP project catalog is local; the shared row is written when a
-    // backend first uses the project's shared data.
-    for (const project of [a, b])
-      await opened.service.ensureProject({
-        projectId: project.projectId,
-        projectName: project.projectName,
-        projectDirectory: project.projectDirectory,
-        backendId: "backend_fixture"
-      });
-    const requirement = await opened.service.createRequirement(a.projectId, {
-      title: "共享需求",
-      summary: "两种引擎都一样。"
+  // The HTTP project catalog is local; the shared row is written when a
+  // backend first uses the project's shared data.
+  for (const project of [a, b])
+    await opened.service.ensureProject({
+      projectId: project.projectId,
+      projectName: project.projectName,
+      projectDirectory: project.projectDirectory,
+      backendId: "backend_fixture"
     });
-    const created = await opened.service.createMainSession(a.projectId, {
-      title: "外部接续会话",
-      entryKind: "external",
-      kind: "continuation",
-      backendId: "backend_fixture",
-      taskId: "task-shared",
-      requirementId: requirement.requirementId
-    });
-    assert.equal(created.session.entryKind, "external");
-    assert.equal(created.session.kind, "continuation");
-    assert.equal(created.session.currentRequirementId, requirement.requirementId);
-    assert.equal(created.currentRequirementTitle, "共享需求");
-
-    const recorded = await opened.service.recordMainSessionRun(a.projectId, created.session.sessionId, {
-      runId: "run-shared",
-      taskId: "task-shared",
-      requirementId: requirement.requirementId
-    });
-    assert.equal(recorded.state, "running");
-    assert.equal(
-      await opened.service.settleMainSessionRun(a.projectId, "task-shared", "run-shared", "completed"),
-      1
-    );
-    const listed = await opened.service.listMainSessions(a.projectId);
-    assert.equal(listed.length, 1);
-    assert.equal(listed[0].runs[0].state, "completed");
-    assert.deepEqual(await opened.service.listMainSessions(b.projectId), []);
-    // A run cannot be attached to another project's history container.
-    await assert.rejects(
-      opened.service.recordMainSessionRun(a.projectId, created.session.sessionId, {
-        runId: "run-wrong",
-        taskId: "task-elsewhere"
-      }),
-      /不属于该会话/
-    );
-
-    // The snapshot carries the board and session tables in foreign-key order.
-    const entry = await opened.service.publishBoardEntry(
-      a.projectId,
-      {
-        title: "共享看板需求",
-        content: "看板与会话一起备份。",
-        source: { kind: "external", reference: "fixture" },
-        requestId: "publish-main-sessions"
-      },
-      { backendId: "backend_fixture", actor: { id: "host", host: true } }
-    );
-    assert.equal(entry.state, "pending");
-    const boardEvents = await opened.service.boardEvents(a.projectId, entry.boardId);
-    assert.equal(boardEvents.length, 1);
-    const backupPath = join(f.root, `main-sessions-${engine}.json`);
-    const backup = await opened.service.backupTo(backupPath);
-    assert.equal(backup.counts.project_data_main_sessions, 1);
-    assert.equal(backup.counts.project_data_main_session_runs, 1);
-    assert.equal(backup.counts.project_data_board_entries, 1);
-    assert.equal(backup.counts.project_data_board_events, 1);
-    await opened.service.createMainSession(a.projectId, {
-      title: "备份后新增",
-      backendId: "backend_fixture",
-      taskId: "task-after-backup"
-    });
-    assert.equal((await opened.service.listMainSessions(a.projectId)).length, 2);
-    const restored = await opened.service.restoreFrom(backupPath);
-    assert.equal(restored.counts.project_data_main_sessions, 1);
-    assert.equal(restored.counts.project_data_board_entries, 1);
-    const afterRestore = await opened.service.listMainSessions(a.projectId);
-    assert.equal(afterRestore.length, 1);
-    assert.equal(afterRestore[0].runs[0].runId, "run-shared");
-    // The board projection comes back with its session and ledger rows.
-    assert.deepEqual(
-      (await opened.service.boardEntries(a.projectId)).map((item) => [item.boardId, item.state]),
-      [[entry.boardId, "pending"]]
-    );
-    assert.equal((await opened.service.boardEvents(a.projectId, entry.boardId)).length, 1);
-
-    // A format-2 snapshot without the session tables is refused explicitly and
-    // changes nothing, so an older backup cannot silently drop sessions.
-    const partial = JSON.parse(await readFile(backupPath, "utf8"));
-    delete partial.tables.project_data_main_sessions;
-    const partialPath = join(f.root, `main-sessions-partial-${engine}.json`);
-    await writeFile(partialPath, JSON.stringify(partial));
-    await assert.rejects(opened.service.restoreFrom(partialPath), /备份文件格式不完整/);
-    assert.equal((await opened.service.listMainSessions(a.projectId)).length, 1);
-
-    // A restart reads the session back from the engine through the HTTP view.
-    await f.restart();
-    const views = (await request(`/api/projects/${encodeURIComponent(a.projectId)}/main-sessions`)).body
-      .sessions;
-    assert.equal(views.length, 1);
-    assert.equal(views[0].sessionId, created.session.sessionId);
-    assert.equal(views[0].title, "外部接续会话");
-    assert.equal(views[0].currentRequirementTitle, "共享需求");
-    // This backend does not hold the fixture's history container, so it is remote.
-    assert.equal(views[0].local, false);
-    assert.deepEqual(
-      (await request(`/api/projects/${encodeURIComponent(b.projectId)}/main-sessions`)).body.sessions,
-      []
-    );
+  const requirement = await opened.service.createRequirement(a.projectId, {
+    title: "共享需求",
+    summary: "两种引擎都一样。"
   });
-}
+  const created = await opened.service.createMainSession(a.projectId, {
+    title: "外部接续会话",
+    entryKind: "external",
+    kind: "continuation",
+    backendId: "backend_fixture",
+    taskId: "task-shared",
+    requirementId: requirement.requirementId
+  });
+  assert.equal(created.session.entryKind, "external");
+  assert.equal(created.session.kind, "continuation");
+  assert.equal(created.session.currentRequirementId, requirement.requirementId);
+  assert.equal(created.currentRequirementTitle, "共享需求");
+
+  const recorded = await opened.service.recordMainSessionRun(a.projectId, created.session.sessionId, {
+    runId: "run-shared",
+    taskId: "task-shared",
+    requirementId: requirement.requirementId
+  });
+  assert.equal(recorded.state, "running");
+  assert.equal(
+    await opened.service.settleMainSessionRun(a.projectId, "task-shared", "run-shared", "completed"),
+    1
+  );
+  const listed = await opened.service.listMainSessions(a.projectId);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].runs[0].state, "completed");
+  assert.deepEqual(await opened.service.listMainSessions(b.projectId), []);
+  // A run cannot be attached to another project's history container.
+  await assert.rejects(
+    opened.service.recordMainSessionRun(a.projectId, created.session.sessionId, {
+      runId: "run-wrong",
+      taskId: "task-elsewhere"
+    }),
+    /不属于该会话/
+  );
+
+  // The snapshot carries the board and session tables in foreign-key order.
+  const entry = await opened.service.publishBoardEntry(
+    a.projectId,
+    {
+      title: "共享看板需求",
+      content: "看板与会话一起备份。",
+      source: { kind: "external", reference: "fixture" },
+      requestId: "publish-main-sessions"
+    },
+    { backendId: "backend_fixture", actor: { id: "host", host: true } }
+  );
+  assert.equal(entry.state, "pending");
+  const boardEvents = await opened.service.boardEvents(a.projectId, entry.boardId);
+  assert.equal(boardEvents.length, 1);
+  const backupPath = join(f.root, "main-sessions.json");
+  const backup = await opened.service.backupTo(backupPath);
+  assert.equal(backup.counts.project_data_main_sessions, 1);
+  assert.equal(backup.counts.project_data_main_session_runs, 1);
+  assert.equal(backup.counts.project_data_board_entries, 1);
+  assert.equal(backup.counts.project_data_board_events, 1);
+  await opened.service.createMainSession(a.projectId, {
+    title: "备份后新增",
+    backendId: "backend_fixture",
+    taskId: "task-after-backup"
+  });
+  assert.equal((await opened.service.listMainSessions(a.projectId)).length, 2);
+  const restored = await opened.service.restoreFrom(backupPath);
+  assert.equal(restored.counts.project_data_main_sessions, 1);
+  assert.equal(restored.counts.project_data_board_entries, 1);
+  const afterRestore = await opened.service.listMainSessions(a.projectId);
+  assert.equal(afterRestore.length, 1);
+  assert.equal(afterRestore[0].runs[0].runId, "run-shared");
+  // The board projection comes back with its session and ledger rows.
+  assert.deepEqual(
+    (await opened.service.boardEntries(a.projectId)).map((item) => [item.boardId, item.state]),
+    [[entry.boardId, "pending"]]
+  );
+  assert.equal((await opened.service.boardEvents(a.projectId, entry.boardId)).length, 1);
+
+  // A format-2 snapshot without the session tables is refused explicitly and
+  // changes nothing, so an older backup cannot silently drop sessions.
+  const partial = JSON.parse(await readFile(backupPath, "utf8"));
+  delete partial.tables.project_data_main_sessions;
+  const partialPath = join(f.root, "main-sessions-partial.json");
+  await writeFile(partialPath, JSON.stringify(partial));
+  await assert.rejects(opened.service.restoreFrom(partialPath), /备份文件格式不完整/);
+  assert.equal((await opened.service.listMainSessions(a.projectId)).length, 1);
+
+  // A restart reads the session back from the file through the HTTP view.
+  await f.restart();
+  const views = (await request(`/api/projects/${encodeURIComponent(a.projectId)}/main-sessions`)).body
+    .sessions;
+  assert.equal(views.length, 1);
+  assert.equal(views[0].sessionId, created.session.sessionId);
+  assert.equal(views[0].title, "外部接续会话");
+  assert.equal(views[0].currentRequirementTitle, "共享需求");
+  // This backend does not hold the fixture's history container, so it is remote.
+  assert.equal(views[0].local, false);
+  assert.deepEqual(
+    (await request(`/api/projects/${encodeURIComponent(b.projectId)}/main-sessions`)).body.sessions,
+    []
+  );
+});

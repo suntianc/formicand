@@ -242,7 +242,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 ## 项目数据
 
-[本机索引](../src/storage/local-index.ts)保存本机项目和会话状态。[项目数据服务](../src/workspace/project-data-service.ts)持有共享项目、台账、看板、开发、审查和合入记录。服务启动时按[配置](../src/storage/project-data/config.ts)打开 SQLite 或 PostgreSQL，执行[版本迁移](../src/storage/project-data/migrations.ts)。其他后端可通过[远程客户端](../src/workspace/project-data-remote.ts)共用项目库。远端不可用时仍可列出本机项目和会话。
+[本机索引](../src/storage/local-index.ts)保存本机项目和会话状态。[项目数据服务](../src/workspace/project-data-service.ts)持有共享项目、台账、看板、开发、审查和合入记录。服务启动时按[配置](../src/storage/project-data/config.ts)打开 SQLite，执行[版本迁移](../src/storage/project-data/migrations.ts)。其他后端可通过[远程客户端](../src/workspace/project-data-remote.ts)共用项目库。远端不可用时仍可列出本机项目和会话。
 
 **目录绑定。** 添加或移动项目时，[绑定服务](../src/workspace/project-bindings.ts)核对后端、项目 ID 和目录，先确认共享记录，再写本机索引。本机写事务不等待网络。远端响应丢失时，用同一组身份和目标目录回查。日常读取和启动 Run 不改绑定。
 

@@ -22,7 +22,7 @@ async function project(f, name, directory, extra = {}) {
 }
 
 test("a published catalog move is recoverable before any other project uses the old directory", async (t) => {
-  const f = await startProjectDataDashboard(t, "sqlite");
+  const f = await startProjectDataDashboard(t);
   const original = await project(f, "历史项目", join(f.root, "x"));
   for (const path of ["y", "z"]) {
     const projectDirectory = join(f.root, path);
@@ -40,7 +40,7 @@ test("a published catalog move is recoverable before any other project uses the 
 });
 
 test("switching workspace roots never reclaims a newer binding, even on a stale PATCH", async (t) => {
-  const f = await startProjectDataDashboard(t, "sqlite");
+  const f = await startProjectDataDashboard(t);
   const x = join(f.root, "x"),
     y = join(f.root, "y"),
     z = join(f.root, "z");
@@ -71,7 +71,7 @@ test("switching workspace roots never reclaims a newer binding, even on a stale 
 });
 
 test("legacy binding recovery does not merge tasks with history or override a shared identity", async (t) => {
-  const f = await startProjectDataDashboard(t, "sqlite");
+  const f = await startProjectDataDashboard(t);
   const catalog = new ProjectCatalog(f.workspaceRoot);
   const store = new LocalWorkspaceStore(f.workspaceRoot);
   const history = await project(f, "原项目", join(f.root, "prior"));
@@ -104,7 +104,7 @@ test("legacy binding recovery does not merge tasks with history or override a sh
 
 /** Forward to a real authenticated authority, with faults only on the binding routes. */
 async function remote(t) {
-  const authority = await startProjectDataDashboard(t, "sqlite");
+  const authority = await startProjectDataDashboard(t);
   const fault = { mode: "", committed: Promise.withResolvers(), release: Promise.withResolvers() };
   const proxy = createServer((request, response) => {
     const check = request.url === "/api/project-data/bindings/check";
@@ -150,7 +150,7 @@ async function remote(t) {
     proxy.closeAllConnections();
     return new Promise((done) => proxy.close(done));
   });
-  const secondary = await startProjectDataDashboard(t, "sqlite", {
+  const secondary = await startProjectDataDashboard(t, {
     projectData: {
       authority: { url: `http://127.0.0.1:${port}`, token: fixtureBackend(authority.base).token }
     }

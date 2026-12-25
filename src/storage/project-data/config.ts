@@ -1,11 +1,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { ProjectDataError } from "../../domain/project-ledger.js";
-import { openPostgresDatabase, postgresTargetLabel, type PostgresTarget } from "./postgres-database.js";
 import { SqliteDatabase } from "./sqlite-database.js";
 import { migrateProjectData, projectDataVersion } from "./migrations.js";
-import type { SqlDatabase } from "./database.js";
-
-export type ProjectDataEngine = "sqlite" | "postgres";
 
 export interface ProjectDataAuthority {
   /** Origin of the one authoritative project data service. */
@@ -15,12 +11,11 @@ export interface ProjectDataAuthority {
 }
 
 export interface ProjectDataConfig {
-  /** Personal deployments default to SQLite; PostgreSQL is an explicit choice. */
-  engine?: ProjectDataEngine;
+  /** The one engine there is. 0.1.0 also took `postgres`, which is refused by name. */
+  engine?: "sqlite";
   sqlite?: { path?: string };
-  postgres?: PostgresTarget;
   /**
-   * A secondary backend does not open a local engine; it reads and writes the
+   * A secondary backend does not open a local database; it reads and writes the
    * same facts through the authenticated authority client.
    */
   authority?: ProjectDataAuthority;
@@ -29,11 +24,9 @@ export interface ProjectDataConfig {
 export type ResolvedProjectDataConfig =
   | {
       mode: "local";
-      engine: ProjectDataEngine;
-      /** The configuration file or environment variable that chose the engine. */
+      /** The configuration file or environment variable that chose the database. */
       source: string;
-      sqlitePath?: string;
-      postgres?: PostgresTarget;
+      sqlitePath: string;
     }
   | {
       mode: "authority";
@@ -41,21 +34,17 @@ export type ResolvedProjectDataConfig =
       authority: { url: string; token: string };
     };
 
-export type LocalProjectDataConfig = Extract<ResolvedProjectDataConfig, { mode: "local" }>;
-
-const ENGINES: readonly ProjectDataEngine[] = ["sqlite", "postgres"];
-
 function configurationError(source: string, detail: string): ProjectDataError {
   return new ProjectDataError(`项目数据配置错误（${source}）：${detail}`, 500, "storage_config");
 }
 
 /**
- * Resolve the engine once, at service start.
+ * Resolve where the data is once, at service start.
  *
- * An explicit choice is final: a bad or unreachable PostgreSQL configuration
- * refuses to start instead of silently writing a local SQLite file. Environment
- * variables override the file so an operator can point one process at a
- * dedicated database without editing user configuration.
+ * An explicit choice is final: a configuration still naming PostgreSQL refuses
+ * to start instead of silently writing a new local file, which would look like
+ * lost data. Environment variables override the file so an operator can point
+ * one process at a dedicated database without editing user configuration.
  */
 export function resolveProjectDataConfig(options: {
   config?: ProjectDataConfig;
@@ -73,11 +62,6 @@ export function resolveProjectDataConfig(options: {
     throw configurationError(configPath, "projectData.authority 必须是对象");
   if (config.sqlite !== undefined && (typeof config.sqlite !== "object" || Array.isArray(config.sqlite)))
     throw configurationError(configPath, "projectData.sqlite 必须是对象");
-  if (
-    config.postgres !== undefined &&
-    (typeof config.postgres !== "object" || Array.isArray(config.postgres))
-  )
-    throw configurationError(configPath, "projectData.postgres 必须是对象");
   const authorityUrl = env.FORMICAND_PROJECT_DATA_AUTHORITY?.trim() || config.authority?.url;
   const engineValue = env.FORMICAND_PROJECT_DATA_ENGINE?.trim() || config.engine;
   const source = env.FORMICAND_PROJECT_DATA_ENGINE?.trim()
@@ -87,8 +71,8 @@ export function resolveProjectDataConfig(options: {
     const authoritySource = env.FORMICAND_PROJECT_DATA_AUTHORITY?.trim()
       ? "FORMICAND_PROJECT_DATA_AUTHORITY"
       : `${configPath} 的 projectData.authority`;
-    if (engineValue !== undefined || config.sqlite !== undefined || config.postgres !== undefined)
-      throw configurationError(authoritySource, "authority 不能与 engine、sqlite 或 postgres 同时配置");
+    if (engineValue !== undefined || config.sqlite !== undefined)
+      throw configurationError(authoritySource, "authority 不能与 engine 或 sqlite 同时配置");
     if (typeof authorityUrl !== "string" || !authorityUrl.trim())
       throw configurationError(authoritySource, "authority.url 须为非空字符串");
     let parsed: URL;
@@ -116,51 +100,17 @@ export function resolveProjectDataConfig(options: {
       authority: { url: parsed.origin, token: token.trim() }
     };
   }
-  if (engineValue === undefined) {
-    const sqlitePath = resolveSqlitePath(config, env, dataRoot);
-    return { mode: "local", engine: "sqlite", source: `${configPath} 默认 SQLite`, sqlitePath };
-  }
-  if (typeof engineValue !== "string" || !ENGINES.includes(engineValue as ProjectDataEngine))
-    throw configurationError(source, `engine 须为 ${ENGINES.join(" / ")}`);
-  if (engineValue === "sqlite") {
-    return { mode: "local", engine: "sqlite", source, sqlitePath: resolveSqlitePath(config, env, dataRoot) };
-  }
-  const connectionString = env.FORMICAND_PROJECT_DATA_URL?.trim() || config.postgres?.connectionString;
-  const postgres = connectionString ? { ...config.postgres, connectionString } : config.postgres;
-  if (postgres?.connectionString !== undefined) {
-    if (typeof postgres.connectionString !== "string" || !postgres.connectionString.trim())
-      throw configurationError(source, "postgres.connectionString 须为非空字符串");
-    if (/^postgres(ql)?:\/\//i.test(postgres.connectionString)) {
-      try {
-        new URL(postgres.connectionString);
-      } catch {
-        throw configurationError(
-          source,
-          "postgres.connectionString 须为有效的 PostgreSQL 连接地址（postgresql://…）"
-        );
-      }
-    }
-  }
-  if (!postgres || (!postgres.connectionString && (!postgres.host || !postgres.database)))
+  if (engineValue === "postgres")
     throw configurationError(
       source,
-      "postgres 需要 connectionString，或 host 与 database（连接地址见 FORMICAND_PROJECT_DATA_URL）"
+      "Formicand 不再支持 PostgreSQL，原数据库没有改动。请先用 0.1.0 备份项目数据，再恢复到 SQLite，步骤见使用手册的「项目数据」"
     );
-  if (
-    postgres.port !== undefined &&
-    (!Number.isInteger(postgres.port) || postgres.port < 1 || postgres.port > 65535)
-  )
-    throw configurationError(source, "postgres.port 须为 1–65535 的整数");
-  if (postgres.ssl !== undefined && typeof postgres.ssl !== "boolean")
-    throw configurationError(source, "postgres.ssl 须为布尔值");
-  for (const field of ["host", "database", "user", "password"] as const)
-    if (postgres[field] !== undefined && typeof postgres[field] !== "string")
-      throw configurationError(source, `postgres.${field} 须为字符串`);
+  if (engineValue !== undefined && engineValue !== "sqlite")
+    throw configurationError(source, "engine 只能是 sqlite");
   return {
     mode: "local",
-    engine: "postgres",
-    source,
-    postgres: { ...postgres, ...(connectionString ? { connectionString } : {}) }
+    source: engineValue === undefined ? `${configPath} 默认 SQLite` : source,
+    sqlitePath: resolveSqlitePath(config, env, dataRoot)
   };
 }
 
@@ -172,29 +122,17 @@ function resolveSqlitePath(config: ProjectDataConfig, env: NodeJS.ProcessEnv, da
   return isAbsolute(value) ? resolve(value) : resolve(dataRoot, value);
 }
 
-/** Open exactly the configured engine, migrate it, and report what is being served. */
+/** Open the database, migrate it, and report what is being served. */
 export async function openProjectDataDatabase(
-  config: LocalProjectDataConfig
-): Promise<{ database: SqlDatabase; serverVersion: string; schemaVersion: number }> {
-  if (config.engine === "sqlite") {
-    const path = config.sqlitePath!;
-    const database = await SqliteDatabase.open(path);
-    try {
-      const version = await migrateProjectData(database);
-      const software = await database.query<{ version: string }>("SELECT sqlite_version() AS version");
-      return { database, serverVersion: software[0]?.version ?? "unknown", schemaVersion: version };
-    } catch (error) {
-      // eslint-disable-next-line no-restricted-syntax -- 这里关闭的是迁移失败的 SQLite 连接；close 自身的失败不能覆盖下面要抛出的原始迁移错误
-      await database.close().catch(() => undefined);
-      throw error;
-    }
-  }
-  const database = await openPostgresDatabase(config.postgres!);
+  path: string
+): Promise<{ database: SqliteDatabase; serverVersion: string; schemaVersion: number }> {
+  const database = await SqliteDatabase.open(path);
   try {
-    const version = await migrateProjectData(database);
-    return { database, serverVersion: await database.probe(), schemaVersion: version };
+    const schemaVersion = await migrateProjectData(database);
+    const software = await database.query<{ version: string }>("SELECT sqlite_version() AS version");
+    return { database, serverVersion: software[0]?.version ?? "unknown", schemaVersion };
   } catch (error) {
-    // eslint-disable-next-line no-restricted-syntax -- 这里关闭的是迁移失败的 PostgreSQL 连接池；close 自身的失败不能覆盖下面要抛出的原始迁移错误
+    // eslint-disable-next-line no-restricted-syntax -- 这里关闭的是迁移失败的 SQLite 连接；close 自身的失败不能覆盖下面要抛出的原始迁移错误
     await database.close().catch(() => undefined);
     throw error;
   }
@@ -205,17 +143,10 @@ export async function storedProjectDataVersion(
   config: ResolvedProjectDataConfig
 ): Promise<number | undefined> {
   if (config.mode === "authority") return undefined;
-  const database =
-    config.engine === "sqlite"
-      ? await SqliteDatabase.open(config.sqlitePath!)
-      : await openPostgresDatabase(config.postgres!);
+  const database = await SqliteDatabase.open(config.sqlitePath);
   try {
     return await projectDataVersion(database);
   } finally {
     await database.close();
   }
-}
-
-export function projectDataTarget(config: LocalProjectDataConfig): string {
-  return config.engine === "sqlite" ? config.sqlitePath! : postgresTargetLabel(config.postgres ?? {});
 }

@@ -52,7 +52,7 @@ const waitFor = async (check, message, timeout = 15_000) => {
 async function toolFixture(t) {
   const dashboard = await startDashboard({
     defaultProject: false,
-    config: { projectData: projectDataConfig("sqlite") }
+    config: { projectData: projectDataConfig() }
   });
   deferCleanup(t, () => dashboard.stop());
   const request = async (path, body, method = body === undefined ? "GET" : "POST") => {

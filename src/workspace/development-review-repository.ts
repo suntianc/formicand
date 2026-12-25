@@ -108,7 +108,6 @@ function reviewOf(row: ReviewRow): DevelopmentReview {
 export class DevelopmentReviewRepository {
   constructor(
     private readonly transaction: SqlTransaction,
-    private readonly lockRows: boolean,
     private readonly requireProject: (projectId: string) => Promise<unknown>,
     private readonly developments: Pick<DevelopmentRepository, "requireDevelopment">
   ) {}
@@ -212,7 +211,7 @@ export class DevelopmentReviewRepository {
         : {}),
       developmentId
     });
-    // The development row stays locked while the new review joins its chain.
+    // The new review joins its chain in the transaction that read the chain's end.
     const previous = (
       await this.transaction.query<ReviewRow>(
         "SELECT * FROM project_data_development_reviews WHERE project_id = ? AND development_id = ? ORDER BY created_at DESC, review_id DESC LIMIT 1",
@@ -324,8 +323,7 @@ export class DevelopmentReviewRepository {
 
   private async requireReview(projectId: string, reviewId: string): Promise<ReviewRow> {
     const rows = await this.transaction.query<ReviewRow>(
-      `SELECT * FROM project_data_development_reviews
-        WHERE project_id = ? AND review_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
+      "SELECT * FROM project_data_development_reviews WHERE project_id = ? AND review_id = ?",
       [projectId, reviewId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError("审查记录不存在");

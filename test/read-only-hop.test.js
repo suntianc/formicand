@@ -42,6 +42,21 @@ test("gateway reads carry the read-only marker; writes do not", async () => {
   assert.equal(seen[0].headers["x-formicand-read-only"], undefined);
 });
 
+test("a shared service still at 0.1.0 serves from PostgreSQL; an answer without an engine is refused", async () => {
+  const open = (engine) =>
+    RemoteProjectDataService.open({
+      url: "http://127.0.0.1:9",
+      token: "token",
+      backendId: "backend_reader",
+      fetchImpl: async (url) =>
+        new URL(url).pathname === "/api/session"
+          ? json({ session: { token: "session-token" } })
+          : json({ engine, schemaVersion: 18 })
+    });
+  assert.equal((await open("postgres")).description.engine, "postgres");
+  for (const engine of [undefined, "", 18]) await assert.rejects(open(engine), /没有报告可用引擎/);
+});
+
 test("a read-only phase read finds the local project without binding it", async () => {
   const ensured = [];
   const gateway = {

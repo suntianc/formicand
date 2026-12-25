@@ -35,7 +35,7 @@ async function dataCommand() {
       action === "backup"
         ? await service.backupTo(resolve(args[1]))
         : await service.restoreFrom(resolve(args[1]));
-    console.log(JSON.stringify({ engine: service.description.engine, ...result }, null, 2));
+    console.log(JSON.stringify(result, null, 2));
   } finally {
     await runtime.close();
   }

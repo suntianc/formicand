@@ -131,7 +131,7 @@ export class RemoteProjectDataService implements ProjectDataGateway {
       method: "GET",
       headers: { "x-formicand-token": sessionToken }
     });
-    if (info.engine !== "sqlite" && info.engine !== "postgres")
+    if (typeof info.engine !== "string" || !info.engine)
       throw new ProjectDataUnavailableError("共享项目数据服务没有报告可用引擎");
     return new RemoteProjectDataService(options, sessionToken, {
       engine: info.engine,

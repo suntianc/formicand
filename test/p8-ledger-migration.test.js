@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomBytes } from "node:crypto";
-import { before, after, test } from "node:test";
-import pg from "pg";
-import { PROJECT_DATA_ENGINES, startPostgresProjectDatabase } from "./p3-storage-fixture.mjs";
+import { test } from "node:test";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 import { SqliteDatabase } from "../dist/src/storage/project-data/sqlite-database.js";
-import { PostgresDatabase } from "../dist/src/storage/project-data/postgres-database.js";
 
 /**
  * A version 8 ledger, written with that version's own schema, is converted in
@@ -17,19 +13,6 @@ import { PostgresDatabase } from "../dist/src/storage/project-data/postgres-data
  * features with a summary and history, developments may be many, and every
  * project gains its miscellaneous requirement.
  */
-let postgres;
-
-before(
-  async () => {
-    postgres = await startPostgresProjectDatabase();
-  },
-  { timeout: 180_000 }
-);
-
-after(async () => {
-  await postgres?.stop();
-});
-
 const at = "2026-03-01T08:00:00.000Z";
 const later = "2026-03-02T08:00:00.000Z";
 const project = "project_migrated";
@@ -165,91 +148,73 @@ async function seedVersion8(database) {
   });
 }
 
-async function version8Database(t, engine) {
-  if (engine === "sqlite") {
-    const directory = await mkdtemp(join(tmpdir(), "formicand-ledger-v8-"));
-    deferCleanup(t, () => rm(directory, { recursive: true, force: true }));
-    const path = join(directory, "project-data.sqlite");
-    const database = await SqliteDatabase.open(path);
-    await seedVersion8(database);
-    await database.close();
-    return { config: { sqlite: { path } }, dataRoot: directory };
-  }
-  const name = `formicand_v8_${randomBytes(4).toString("hex")}`;
-  const admin = new pg.Client({ connectionString: postgres.connectionString });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${name}`);
-  deferCleanup(t, () => admin.end().catch(() => undefined));
-  deferCleanup(t, () => admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => undefined));
-  const url = new URL(postgres.connectionString);
-  url.pathname = `/${name}`;
-  const database = new PostgresDatabase({ connectionString: url.toString() });
-  await seedVersion8(database);
-  await database.close();
+async function version8Database(t) {
   const directory = await mkdtemp(join(tmpdir(), "formicand-ledger-v8-"));
   deferCleanup(t, () => rm(directory, { recursive: true, force: true }));
-  return { config: { engine, postgres: { connectionString: url.toString() } }, dataRoot: directory };
+  const path = join(directory, "project-data.sqlite");
+  const database = await SqliteDatabase.open(path);
+  await seedVersion8(database);
+  await database.close();
+  return { config: { sqlite: { path } }, dataRoot: directory };
 }
 
-for (const engine of PROJECT_DATA_ENGINES) {
-  test(`${engine}: a version 8 ledger is converted to long-lived features`, async (t) => {
-    const legacy = await version8Database(t, engine);
-    const runtime = new ProjectDataRuntime({
-      config: legacy.config,
-      env: {},
-      configPath: join(legacy.dataRoot, "config.json"),
-      dataRoot: legacy.dataRoot
-    });
-    const service = await runtime.service();
-    assert.equal(service.description.schemaVersion, 18);
-
-    const requirements = await service.queryRequirements(project);
-    assert.deepEqual(requirements.map((entry) => [entry.kind, entry.title, entry.status]).sort(), [
-      ["feature", "导入", "retired"],
-      ["feature", "导出", "active"],
-      ["misc", "杂项", "active"]
-    ]);
-
-    // The content and the decisions still in force make the summary; a
-    // retracted decision and the delivery become history lines.
-    const exported = await service.getRequirement(project, "requirement_export");
-    assert.equal(exported.summary, "export 输出 CSV。\n- 列只能往后加。");
-    assert.equal(exported.description, "export 输出 CSV。");
-    assert.deepEqual(
-      exported.history.map((entry) => [entry.day, entry.text]),
-      [
-        ["2026-03-01", "不再生效的决定：日期写成 MM/DD/YYYY。"],
-        ["2026-03-02", "合入 0123456789ab"]
-      ]
-    );
-    assert.equal(exported.revisions[0].summary, "export 输出 CSV。");
-    assert.equal(exported.revisions[0].status, "active");
-    assert.equal(exported.source.reference, "工单 7");
-
-    // The delivered development is closed, so the feature takes a new one.
-    const developments = await service.queryDevelopments(project);
-    assert.deepEqual(
-      developments.map((entry) => [entry.developmentId, entry.status]),
-      [["development_export", "merged"]]
-    );
-    const [card] = await service.boardEntries(project);
-    assert.deepEqual(
-      [card.title, card.content, card.source.kind, card.state],
-      ["导出", "export 输出 CSV。", "external", "pending_release"]
-    );
-    const [delivery] = await service.queryDeliveries(project);
-    assert.equal(delivery.state, "synced");
-
-    // Opening again leaves the converted database as it is.
-    await runtime.close();
-    const reopened = new ProjectDataRuntime({
-      config: legacy.config,
-      env: {},
-      configPath: join(legacy.dataRoot, "config.json"),
-      dataRoot: legacy.dataRoot
-    });
-    deferCleanup(t, () => reopened.close());
-    const again = await reopened.service();
-    assert.equal((await again.queryRequirements(project)).length, 3);
+test("a version 8 ledger is converted to long-lived features", async (t) => {
+  const legacy = await version8Database(t);
+  const runtime = new ProjectDataRuntime({
+    config: legacy.config,
+    env: {},
+    configPath: join(legacy.dataRoot, "config.json"),
+    dataRoot: legacy.dataRoot
   });
-}
+  const service = await runtime.service();
+  assert.equal(service.description.schemaVersion, 18);
+
+  const requirements = await service.queryRequirements(project);
+  assert.deepEqual(requirements.map((entry) => [entry.kind, entry.title, entry.status]).sort(), [
+    ["feature", "导入", "retired"],
+    ["feature", "导出", "active"],
+    ["misc", "杂项", "active"]
+  ]);
+
+  // The content and the decisions still in force make the summary; a
+  // retracted decision and the delivery become history lines.
+  const exported = await service.getRequirement(project, "requirement_export");
+  assert.equal(exported.summary, "export 输出 CSV。\n- 列只能往后加。");
+  assert.equal(exported.description, "export 输出 CSV。");
+  assert.deepEqual(
+    exported.history.map((entry) => [entry.day, entry.text]),
+    [
+      ["2026-03-01", "不再生效的决定：日期写成 MM/DD/YYYY。"],
+      ["2026-03-02", "合入 0123456789ab"]
+    ]
+  );
+  assert.equal(exported.revisions[0].summary, "export 输出 CSV。");
+  assert.equal(exported.revisions[0].status, "active");
+  assert.equal(exported.source.reference, "工单 7");
+
+  // The delivered development is closed, so the feature takes a new one.
+  const developments = await service.queryDevelopments(project);
+  assert.deepEqual(
+    developments.map((entry) => [entry.developmentId, entry.status]),
+    [["development_export", "merged"]]
+  );
+  const [card] = await service.boardEntries(project);
+  assert.deepEqual(
+    [card.title, card.content, card.source.kind, card.state],
+    ["导出", "export 输出 CSV。", "external", "pending_release"]
+  );
+  const [delivery] = await service.queryDeliveries(project);
+  assert.equal(delivery.state, "synced");
+
+  // Opening again leaves the converted database as it is.
+  await runtime.close();
+  const reopened = new ProjectDataRuntime({
+    config: legacy.config,
+    env: {},
+    configPath: join(legacy.dataRoot, "config.json"),
+    dataRoot: legacy.dataRoot
+  });
+  deferCleanup(t, () => reopened.close());
+  const again = await reopened.service();
+  assert.equal((await again.queryRequirements(project)).length, 3);
+});

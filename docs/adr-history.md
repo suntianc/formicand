@@ -9,6 +9,7 @@
 | 一次请求一条需求，开发记录与需求一一对应    | [需求是长期功能](adr/0001-requirement-is-a-long-lived-feature.md)                | `git show 75b62015:docs/context-retrieval-design.md` 第四节                                                   |
 | 换窗只由模型写摘要                          | [换窗交接同时也带原始记录](adr/0002-window-handoff-keeps-summary-and-records.md) | `git show 75b62015:docs/memory-and-compaction-design.md` 第三、七节                                           |
 | 项目经验、自动学习作为跨会话记忆（P4.6 前） | [跨会话记忆分两级](adr/0003-memory-is-user-and-project-scoped.md)                | `git show 39565e96:docs/p4-retrospective.md`、`git show 75b62015:docs/memory-and-compaction-design.md` 第一节 |
+| 项目数据可选 SQLite 或 PostgreSQL           | 只用 SQLite，多个后端经持有数据的那个后端共用                                    | `git show 4fbc2f1f4`、[项目数据](development.md#项目数据)                                                     |
 
 ## 已删除文档
 

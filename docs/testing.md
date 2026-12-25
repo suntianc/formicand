@@ -54,14 +54,12 @@ npx playwright test e2e/conversation-menu.spec.js --output=.tmp/playwright-menu
 
 ## 专项测试
 
-**项目数据，两种引擎。** SQLite 和 PostgreSQL 跑同一组场景：
+**项目数据。** 两个后端共用一份台账，覆盖看板认领、名额排队和重启恢复：
 
 ```sh
-docker pull postgres:18.6-alpine3.24
 node scripts/test.mjs --skip-build --file test/p3-foundation-integration.test.js
+npx playwright test e2e/p45-observe-requirements.spec.js e2e/workspace-projects.spec.js
 ```
-
-没有 Docker 或 PostgreSQL 时这个测试会失败，不会算跳过。只想跑 SQLite 时设置 `FORMICAND_TEST_ENGINES=sqlite`，但合入前要两种都跑。界面流程：`npx playwright test e2e/p3-foundation-flow.spec.js --workers=1`。
 
 **性能。** 先查读取次数、并发请求和 DOM 是否保留，再测耗时：
 

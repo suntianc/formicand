@@ -118,7 +118,6 @@ function workspaceOf(row: DevelopmentWorkspaceRow): DevelopmentWorkspace {
 export class DevelopmentRepository {
   constructor(
     private readonly transaction: SqlTransaction,
-    private readonly lockRows: boolean,
     private readonly ledger: DevelopmentLedger
   ) {}
 
@@ -299,8 +298,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     backendIdValue: unknown
   ): Promise<void> {
     const action = status === "paused" ? "pause" : status === "withdrawn" ? "cancel" : "resume";
-    // The requirement lock comes first, as it does when a card is published, so
-    // a card published meanwhile is seen and cancelled with the rest.
     const requirement = await this.ledger.requireRequirement(projectId, current.requirement_id);
     await this.ledger.board().followDevelopment(projectId, current.requirement_id, action, {
       developmentId: current.development_id,
@@ -455,19 +452,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     developmentId: string,
     notFoundMessage = "找不到该需求的开发记录"
   ): Promise<DevelopmentRow> {
-    // PostgreSQL cannot lock the nullable side of an outer join, so the row is
-    // locked on its own table and the requirement title is read separately.
     const rows = await this.transaction.query<DevelopmentRow>(
-      `SELECT * FROM project_data_developments
-        WHERE project_id = ? AND development_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
+      `SELECT d.*, r.title AS requirement_title
+         FROM project_data_developments d
+         LEFT JOIN project_data_requirements r
+           ON r.project_id = d.project_id AND r.requirement_id = d.requirement_id
+        WHERE d.project_id = ? AND d.development_id = ?`,
       [projectId, developmentId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError(notFoundMessage);
-    const titles = await this.transaction.query<{ title: string }>(
-      "SELECT title FROM project_data_requirements WHERE project_id = ? AND requirement_id = ?",
-      [projectId, rows[0].requirement_id]
-    );
-    return { ...rows[0], requirement_title: titles[0]?.title ?? null };
+    return rows[0];
   }
 
   private async developmentWorkspaceFor(

@@ -80,8 +80,7 @@ const ERROR_MAX = 2000;
 export class ProjectDeliveryRepository {
   constructor(
     private readonly transaction: SqlTransaction,
-    private readonly ledger: ProjectDataRepository,
-    private readonly lockRows = false
+    private readonly ledger: ProjectDataRepository
   ) {}
 
   async list(projectIdValue: unknown, developmentIdValue?: unknown): Promise<DevelopmentDelivery[]> {
@@ -143,7 +142,7 @@ export class ProjectDeliveryRepository {
    *
    * Both are written together with the `synced` row, so a reader never sees a
    * delivered requirement without its board projection (or the opposite). A
-   * repeated application re-reads the row under its lock and is a no-op.
+   * repeated application re-reads the row and is a no-op.
    */
   async apply(
     projectIdValue: unknown,
@@ -154,7 +153,7 @@ export class ProjectDeliveryRepository {
     const deliveryId = ledgerIdentifier(deliveryIdValue, "交付记录 ID");
     const backendId = ledgerIdentifier(backendIdValue, "交付执行后端");
     const { timestamp } = await this.ledger.nextLedgerTime(projectId);
-    const row = await this.requireDelivery(projectId, deliveryId, true);
+    const row = await this.requireDelivery(projectId, deliveryId);
     if (row.state === "synced") return deliveryOf(row);
     const receipt: DeliveryReceipt = deliveryReceipt({
       mergeId: row.merge_id,
@@ -252,10 +251,9 @@ export class ProjectDeliveryRepository {
     return ledger ? { ledger } : {};
   }
 
-  private async requireDelivery(projectId: string, deliveryId: string, lock = false): Promise<DeliveryRow> {
+  private async requireDelivery(projectId: string, deliveryId: string): Promise<DeliveryRow> {
     const rows = await this.transaction.query<DeliveryRow>(
-      `SELECT * FROM project_data_deliveries
-        WHERE project_id = ? AND delivery_id = ?${lock && this.lockRows ? " FOR UPDATE" : ""}`,
+      "SELECT * FROM project_data_deliveries WHERE project_id = ? AND delivery_id = ?",
       [projectId, deliveryId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError("找不到该交付记录");

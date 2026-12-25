@@ -132,9 +132,9 @@ export function createDashboardApplication(options: DashboardOptions) {
   /**
    * The shared project ledger's one authority.
    *
-   * Opened from the resolved configuration and reported through `ready`: an
-   * explicit PostgreSQL choice that cannot be reached refuses to start rather
-   * than falling back to a local SQLite database.
+   * Opened from the resolved configuration and reported through `ready`: a
+   * configuration that cannot be served refuses to start rather than falling
+   * back to a new local database.
    */
   const projectData = new ProjectDataRuntime({
     config: runtimeConfig.projectData,

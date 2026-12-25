@@ -5,26 +5,9 @@ import { requirementContext } from "../dist/src/dashboard/requirement-context.js
 import { readFile, mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomBytes } from "node:crypto";
-import { before, after, test } from "node:test";
-import pg from "pg";
-import { PROJECT_DATA_ENGINES, startPostgresProjectDatabase } from "./p3-storage-fixture.mjs";
+import { test } from "node:test";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 import { SqliteDatabase } from "../dist/src/storage/project-data/sqlite-database.js";
-import { PostgresDatabase } from "../dist/src/storage/project-data/postgres-database.js";
-let postgres;
-
-before(
-  async () => {
-    postgres = await startPostgresProjectDatabase();
-  },
-  { timeout: 180_000 }
-);
-
-after(async () => {
-  await postgres?.stop();
-});
-
 const at = "2026-03-01T08:00:00.000Z";
 const later = "2026-03-02T08:00:00.000Z";
 const project = "project_migrated";
@@ -187,76 +170,54 @@ async function seedVersion16(database) {
     attempts: 1
   });
 }
-async function legacyDatabase(t, engine) {
-  if (engine === "sqlite") {
-    const directory = await mkdtemp(join(tmpdir(), "formicand-ledger-v16-"));
-    deferCleanup(t, () => rm(directory, { recursive: true, force: true }));
-    const path = join(directory, "project-data.sqlite");
-    const database = await SqliteDatabase.open(path);
-    await seedVersion16(database);
-    const before = await preserved(database);
-    await database.close();
-    return { before, config: { sqlite: { path } }, dataRoot: directory };
-  }
-  const name = `formicand_v16_${randomBytes(4).toString("hex")}`;
-  const admin = new pg.Client({ connectionString: postgres.connectionString });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${name}`);
-  deferCleanup(t, () => admin.end().catch(() => undefined));
-  deferCleanup(t, () => admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => undefined));
-  const url = new URL(postgres.connectionString);
-  url.pathname = `/${name}`;
-  const database = new PostgresDatabase({ connectionString: url.toString() });
+async function legacyDatabase(t) {
+  const directory = await mkdtemp(join(tmpdir(), "formicand-ledger-v16-"));
+  deferCleanup(t, () => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "project-data.sqlite");
+  const database = await SqliteDatabase.open(path);
   await seedVersion16(database);
   const before = await preserved(database);
   await database.close();
-  const directory = await mkdtemp(join(tmpdir(), "formicand-ledger-v16-"));
-  deferCleanup(t, () => rm(directory, { recursive: true, force: true }));
-  return { before, config: { engine, postgres: { connectionString: url.toString() } }, dataRoot: directory };
+  return { before, config: { sqlite: { path } }, dataRoot: directory };
 }
 
-for (const engine of PROJECT_DATA_ENGINES) {
-  test(`${engine}: upgrade a Full development without losing history, work or deliveries`, async (t) => {
-    const { before, config, dataRoot } = await legacyDatabase(t, engine);
-    const runtime = new ProjectDataRuntime({
-      config,
-      dataRoot,
-      configPath: join(dataRoot, "config.json"),
-      env: {}
-    });
-    deferCleanup(t, () => runtime.close());
-    const service = await runtime.service();
-    assert.equal(service.description.schemaVersion, 18);
-    const current = await service.getDevelopment(project, "open", "backend");
-    assert.equal(current.workspace.directory, "/fixture/open");
-    assert.equal(current.status, "active");
-    assert.equal(current.baseline.commit, "a".repeat(40));
-    assert.deepEqual(current.unintegratedWorkspaces, ["/fixture/wip"]);
-    assert.ok(!("route" in current));
-    const [review] = await service.queryReviews(project, "open");
-    assert.equal(review.findings[0].title, "缺少列");
-    assert.ok(!("ruling" in review.findings[0]));
-    assert.ok(!("reworks" in review));
-    const [merge] = await service.queryMerges(project);
-    assert.equal(merge.mergeCommit, "c".repeat(40));
-    assert.equal(merge.acceptance.ledger.history, "支持 CSV");
-    assert.ok(!("retro" in merge.acceptance));
-    const changed = await service.updateDevelopment(project, "open", {
-      expectedRevision: 1,
-      goal: "继续开发"
-    });
-    assert.equal(changed.goal, "继续开发");
-    const db =
-      engine === "sqlite"
-        ? await SqliteDatabase.open(config.sqlite.path)
-        : new PostgresDatabase(config.postgres);
-    try {
-      assert.deepEqual(await preserved(db), before);
-    } finally {
-      await db.close();
-    }
+test("upgrade a Full development without losing history, work or deliveries", async (t) => {
+  const { before, config, dataRoot } = await legacyDatabase(t);
+  const runtime = new ProjectDataRuntime({
+    config,
+    dataRoot,
+    configPath: join(dataRoot, "config.json"),
+    env: {}
   });
-}
+  deferCleanup(t, () => runtime.close());
+  const service = await runtime.service();
+  assert.equal(service.description.schemaVersion, 18);
+  const current = await service.getDevelopment(project, "open", "backend");
+  assert.equal(current.workspace.directory, "/fixture/open");
+  assert.equal(current.status, "active");
+  assert.equal(current.baseline.commit, "a".repeat(40));
+  assert.deepEqual(current.unintegratedWorkspaces, ["/fixture/wip"]);
+  assert.ok(!("route" in current));
+  const [review] = await service.queryReviews(project, "open");
+  assert.equal(review.findings[0].title, "缺少列");
+  assert.ok(!("ruling" in review.findings[0]));
+  assert.ok(!("reworks" in review));
+  const [merge] = await service.queryMerges(project);
+  assert.equal(merge.mergeCommit, "c".repeat(40));
+  assert.equal(merge.acceptance.ledger.history, "支持 CSV");
+  assert.ok(!("retro" in merge.acceptance));
+  const changed = await service.updateDevelopment(project, "open", {
+    expectedRevision: 1,
+    goal: "继续开发"
+  });
+  assert.equal(changed.goal, "继续开发");
+  const db = await SqliteDatabase.open(config.sqlite.path);
+  try {
+    assert.deepEqual(await preserved(db), before);
+  } finally {
+    await db.close();
+  }
+});
 async function preserved(db) {
   const rows = {};
   for (const table of [
@@ -274,7 +235,7 @@ async function preserved(db) {
 }
 
 test("SQLite 17 to 18 backfills by the first parent once, including deleted and non-ASCII paths", async (t) => {
-  const { config, dataRoot } = await legacyDatabase(t, "sqlite");
+  const { config, dataRoot } = await legacyDatabase(t);
   const options = { config, dataRoot, configPath: join(dataRoot, "config.json"), env: {} };
   const first = new ProjectDataRuntime(options);
   await first.service();

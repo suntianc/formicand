@@ -213,7 +213,7 @@ test(
   { timeout: 120_000 },
   async (t) => {
     const local = await provider(t);
-    const authority = await startProjectDataDashboard(t, "sqlite", {});
+    const authority = await startProjectDataDashboard(t);
     const authorityToken = (await backendInstance(authority))?.token;
     assert.ok(authorityToken, "the authority published its local credential");
     const project = await createProject(client(authority), authority, "shared-authority");

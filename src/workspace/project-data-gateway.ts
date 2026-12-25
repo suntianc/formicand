@@ -19,7 +19,6 @@ import {
   type BoardEvent,
   type BoardPublishInput
 } from "../domain/project-board.js";
-import { type ProjectDataEngine } from "../storage/project-data/config.js";
 import type { CatalogEntry, LookupResult } from "../domain/ledger-lookup.js";
 import { ProjectMainSessionRepository, type MainSessionRecord } from "./project-main-session.js";
 import type { MainSessionRun } from "../domain/main-session.js";
@@ -122,8 +121,9 @@ export interface MergeConfigInput {
 }
 
 export interface ProjectDataDescription {
-  engine: ProjectDataEngine;
-  /** A locatable target: the SQLite file or `postgresql://host:port/database`. */
+  /** `sqlite`; a shared service still at 0.1.0 may report `postgres`. */
+  engine: string;
+  /** A locatable target: the SQLite file, or the origin of the shared service. */
   target: string;
   serverVersion: string;
   schemaVersion: number;
@@ -132,7 +132,6 @@ export interface ProjectDataDescription {
 
 export interface ProjectDataBackup {
   path: string;
-  engine: ProjectDataEngine;
   takenAt: string;
   schemaVersion: number;
   counts: Record<string, number>;
@@ -146,7 +145,7 @@ export interface ProjectDataRestore {
 /**
  * The business surface every consumer uses.
  *
- * A local authority serves this from SQLite/PostgreSQL; a secondary backend
+ * A local authority serves this from SQLite; a secondary backend
  * serves the same surface through the authenticated remote client. HTTP routes
  * and the Main tool therefore never branch on where the fact is stored.
  */

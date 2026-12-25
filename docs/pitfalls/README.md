@@ -14,7 +14,6 @@
 | 新环境运行读取 Electron.app 的检查               | [Electron 运行时尚未准备](testing.md#electron-运行时尚未准备)                                                                  |
 | 提交后在 clean 工作树运行 `format:check`         | [格式检查没有选中文件](testing.md#提交后格式检查没有选中文件)                                                                  |
 | 从 OS UI 开始真实模型验收                        | [产品连接未配置](testing.md#真实模型验收前产品连接未配置)                                                                      |
-| 长检查中 PostgreSQL fixture 报"已退出：没有输出" | [Docker 守护进程停止](testing.md#docker-守护进程停止后-postgresql-契约成批失败)                                                |
 | 电脑操控、原生窗口检查与预期状态不符             | [锁屏或本机系统权限](testing.md#锁屏或本机系统权限改变界面检查结果)                                                            |
 | 测试假服务器读取含中文的请求体                   | [多字节字符被切断](testing.md#测试假服务器在块边界切断多字节字符)                                                              |
 | 中断过的测试后负载偏高、时序用例偶发失败         | [遗留无头测试浏览器](testing.md#遗留的无头测试浏览器推高负载)                                                                  |

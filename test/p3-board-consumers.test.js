@@ -15,7 +15,7 @@ import { createProjectLedgerTool } from "../dist/src/runtime/project-ledger-tool
  * Task binding.
  */
 test("the production board publishes, claims and lists through the real HTTP backend", async (t) => {
-  const dashboard = await startProjectDataDashboard(t, "sqlite");
+  const dashboard = await startProjectDataDashboard(t);
   const directory = join(dashboard.root, "board-project");
   await mkdir(directory, { recursive: true });
   const created = await dashboard.request("/api/projects", {

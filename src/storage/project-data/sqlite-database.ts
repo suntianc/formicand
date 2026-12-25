@@ -1,7 +1,7 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { ProjectDataError } from "../../domain/project-ledger.js";
-import { storageFailure, type SqlDatabase, type SqlParameter, type SqlTransaction } from "./database.js";
+import { ProjectDataConflictError, ProjectDataError } from "../../domain/project-ledger.js";
+import type { SqlParameter, SqlTransaction } from "./database.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { dirname } from "node:path";
 
@@ -11,13 +11,27 @@ function bindable(params: readonly SqlParameter[]): Array<string | number | null
   return params.map((value) => (typeof value === "boolean" ? (value ? 1 : 0) : value));
 }
 
+/** Map a driver failure onto the domain's observable outcomes. */
+function storageFailure(path: string, error: unknown): ProjectDataError {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/UNIQUE constraint failed/i.test(message))
+    return new ProjectDataConflictError("项目数据已存在", undefined, "duplicate");
+  if (/FOREIGN KEY constraint failed/i.test(message))
+    return new ProjectDataConflictError("关联的项目或需求不存在", undefined, "missing_reference");
+  if (/CHECK constraint failed/i.test(message))
+    return new ProjectDataConflictError("项目数据不满足约束", undefined, "constraint");
+  if (/database is locked|SQLITE_BUSY/i.test(message))
+    return new ProjectDataConflictError("项目数据正被占用，请重试", undefined, "busy");
+  return new ProjectDataError(`项目数据操作失败（${path}）：${message}`, 500, "storage_error");
+}
+
 /**
- * `node:sqlite` is synchronous; this adapter keeps the shared asynchronous
- * contract and serialises transactions on the one connection.
+ * `node:sqlite` is synchronous; this keeps an asynchronous contract and runs
+ * one transaction at a time on the one connection. A write takes the file's
+ * write lock before it reads, so what it read still holds when it commits,
+ * whichever process wrote before it.
  */
-export class SqliteDatabase implements SqlDatabase {
-  readonly dialect = "sqlite" as const;
-  readonly label: string;
+export class SqliteDatabase implements SqlTransaction {
   private readonly database: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -27,7 +41,6 @@ export class SqliteDatabase implements SqlDatabase {
     database: DatabaseSync
   ) {
     this.database = database;
-    this.label = path;
   }
 
   static async open(path: string): Promise<SqliteDatabase> {
@@ -60,7 +73,7 @@ export class SqliteDatabase implements SqlDatabase {
       } catch (error) {
         const remaining = deadline - performance.now();
         if (!(error instanceof Error && "errcode" in error && error.errcode === 5) || remaining <= 0)
-          throw storageFailure("sqlite", this.label, error);
+          throw storageFailure(this.path, error);
         await delay(Math.min(25, remaining));
       }
     }

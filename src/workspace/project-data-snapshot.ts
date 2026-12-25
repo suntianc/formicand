@@ -2,8 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { ProjectDataInvalidError } from "../domain/project-ledger.js";
 import { now } from "../domain/types.js";
-import { type ProjectDataEngine } from "../storage/project-data/config.js";
-import type { SqlDatabase } from "../storage/project-data/database.js";
+import type { SqliteDatabase } from "../storage/project-data/sqlite-database.js";
 
 import type { ProjectDataDescription } from "./project-data-gateway.js";
 const SNAPSHOT_VERSION = 9;
@@ -262,7 +261,8 @@ const TABLE_COLUMNS: Record<SnapshotTable, readonly string[]> = {
 
 interface ProjectDataSnapshot {
   version: number;
-  engine: ProjectDataEngine;
+  /** `postgres` in a backup 0.1.0 took of a PostgreSQL database; its rows are the same. */
+  engine: "sqlite" | "postgres";
   takenAt: string;
   schemaVersion: number;
   tables: Record<SnapshotTable, Array<Record<string, unknown>>>;
@@ -270,12 +270,11 @@ interface ProjectDataSnapshot {
 
 /** A consistent logical snapshot of every ledger table, portable across restarts. */
 export async function backupProjectData(
-  database: SqlDatabase,
+  database: SqliteDatabase,
   description: ProjectDataDescription,
   path: string
 ): Promise<{
   path: string;
-  engine: ProjectDataEngine;
   takenAt: string;
   schemaVersion: number;
   counts: Record<SnapshotTable, number>;
@@ -289,7 +288,7 @@ export async function backupProjectData(
   });
   const snapshot: ProjectDataSnapshot = {
     version: SNAPSHOT_VERSION,
-    engine: description.engine,
+    engine: "sqlite",
     takenAt,
     schemaVersion: description.schemaVersion,
     tables
@@ -300,7 +299,6 @@ export async function backupProjectData(
   await rename(temporary, path);
   return {
     path,
-    engine: snapshot.engine,
     takenAt,
     schemaVersion: snapshot.schemaVersion,
     counts: Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, tables[table].length])) as Record<
@@ -312,15 +310,11 @@ export async function backupProjectData(
 
 /** Replace the ledger tables from a snapshot; a damaged file changes nothing. */
 export async function restoreProjectData(
-  database: SqlDatabase,
+  database: SqliteDatabase,
   description: ProjectDataDescription,
   path: string
 ): Promise<{ takenAt: string; counts: Record<SnapshotTable, number> }> {
   const snapshot = parseSnapshot(await readFile(path, "utf8"));
-  if (snapshot.engine !== description.engine)
-    throw new ProjectDataInvalidError(
-      `备份来自 ${snapshot.engine}，当前数据库是 ${description.engine}；请用同一模式的数据库恢复`
-    );
   if (snapshot.schemaVersion !== description.schemaVersion)
     throw new ProjectDataInvalidError(
       `备份 schema 版本为 ${snapshot.schemaVersion}，当前为 ${description.schemaVersion}；请用对应版本恢复`

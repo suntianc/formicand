@@ -354,7 +354,7 @@ test("a project that never used the ledger is deleted without one", async (t) =>
 });
 
 test("the project routes archive and delete, and a remote backend lets go of the shared ledger", async (t) => {
-  const dashboard = await startProjectDataDashboard(t, "sqlite");
+  const dashboard = await startProjectDataDashboard(t);
   const repository = join(dashboard.root, "repository");
   await mkdir(repository, { recursive: true });
   const created = await dashboard.request("/api/projects", {

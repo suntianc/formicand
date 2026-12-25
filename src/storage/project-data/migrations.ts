@@ -1,6 +1,7 @@
 import { id, now } from "../../domain/types.js";
 import { describeFeature, ProjectDataError } from "../../domain/project-ledger.js";
-import type { SqlDatabase, SqlTransaction } from "./database.js";
+import type { SqlTransaction } from "./database.js";
+import type { SqliteDatabase } from "./sqlite-database.js";
 
 /**
  * The project data schema this build writes.
@@ -9,7 +10,7 @@ import type { SqlDatabase, SqlTransaction } from "./database.js";
  * version this build knows (8 to 17) is converted in the same transaction that
  * records the new version; any other version is refused with its location and
  * version, without being rewritten. Date/time values are ISO text and booleans
- * are integers so one business query serves both engines.
+ * are integers.
  */
 export const PROJECT_DATA_SCHEMA_VERSION = 18;
 
@@ -389,7 +390,7 @@ async function storedVersion(transaction: SqlTransaction): Promise<number> {
 }
 
 /** The version a database is at now; nothing is migrated. */
-export const projectDataVersion = (database: SqlDatabase) => database.transaction(storedVersion);
+export const projectDataVersion = (database: SqliteDatabase) => database.transaction(storedVersion);
 
 /**
  * The version row is written in the same transaction as the tables, so a
@@ -397,12 +398,12 @@ export const projectDataVersion = (database: SqlDatabase) => database.transactio
  * unknown version is left byte for byte as it was: the transaction rolls back
  * and nothing is migrated, downgraded or rebuilt.
  */
-export async function migrateProjectData(database: SqlDatabase): Promise<number> {
+export async function migrateProjectData(database: SqliteDatabase): Promise<number> {
   return database.transaction(async (transaction) => {
     const version = await storedVersion(transaction);
     if (version === PROJECT_DATA_SCHEMA_VERSION) return version;
     if (![0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(version))
-      throw incompatibleVersion(database.label, version);
+      throw incompatibleVersion(database.path, version);
     if (version === 9) await upgradeVersion9(transaction);
     if (version === 9 || version === 10) await upgradeVersion10(transaction);
     if (version === 12) await upgradeVersion12(transaction);
@@ -612,7 +613,7 @@ type Version8Rows = Record<(typeof VERSION_8_TABLES)[number], Row[]>;
 /**
  * Read every version 8 row and drop the tables, children first so no drop
  * cascades into a table still holding rows. The new schema is then created
- * from scratch, which both engines do inside the open transaction.
+ * from scratch inside the open transaction.
  */
 async function dropVersion8(transaction: SqlTransaction): Promise<Version8Rows> {
   const rows = {} as Version8Rows;

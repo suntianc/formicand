@@ -152,10 +152,7 @@ function likePattern(text: string): string {
  * can be committed together with the requirement it projects.
  */
 export class ProjectLedgerRepository {
-  constructor(
-    protected readonly transaction: SqlTransaction,
-    protected readonly lockRows = false
-  ) {}
+  constructor(protected readonly transaction: SqlTransaction) {}
 
   /** Match a catalog page without exposing the other directories held by the authority. */
   async checkBindings(backendId: string, input: ProjectBindingTarget[]): Promise<ProjectBindingCheck[]> {
@@ -201,23 +198,17 @@ export class ProjectLedgerRepository {
     const projectName = ledgerProjectName(input.projectName);
     const projectDirectory = ledgerProjectDirectory(input.projectDirectory);
     const timestamp = now();
-    // Serialize changes to an existing project with releaseProject. Concurrent
-    // first use on two backends elects one creator of the misc requirement.
-    const readProject = async () =>
-      (
-        await this.transaction.query<ProjectRow>(
-          `SELECT * FROM project_data_projects WHERE project_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
-          [projectId]
-        )
-      ).at(0);
-    let existing = await readProject();
+    const existing = (
+      await this.transaction.query<ProjectRow>("SELECT * FROM project_data_projects WHERE project_id = ?", [
+        projectId
+      ])
+    ).at(0);
     if (!existing) {
-      const created = await this.transaction.execute(
-        "INSERT INTO project_data_projects (project_id, project_name, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (project_id) DO NOTHING",
+      await this.transaction.execute(
+        "INSERT INTO project_data_projects (project_id, project_name, created_at, updated_at) VALUES (?, ?, ?, ?)",
         [projectId, projectName, timestamp, timestamp]
       );
-      if (created) await insertMiscRequirement(this.transaction, projectId, timestamp);
-      else existing = await readProject();
+      await insertMiscRequirement(this.transaction, projectId, timestamp);
     }
     const createdAt = existing?.created_at ?? timestamp;
     if (existing && existing.project_name !== projectName)
@@ -266,12 +257,6 @@ export class ProjectLedgerRepository {
    */
   async releaseProject(projectIdValue: unknown, backendId: string): Promise<{ deleted: boolean }> {
     const projectId = ledgerProjectId(projectIdValue);
-    // Two backends letting go at once take turns, so one of them sees no binding left.
-    if (this.lockRows)
-      await this.transaction.query(
-        "SELECT project_id FROM project_data_projects WHERE project_id = ? FOR UPDATE",
-        [projectId]
-      );
     await this.transaction.execute(
       "DELETE FROM project_data_bindings WHERE backend_id = ? AND project_id = ?",
       [backendId, projectId]
@@ -624,7 +609,7 @@ export class ProjectLedgerRepository {
 
   /** Serialize snapshot and delivery timestamps even if the host clocks tie or move backwards. */
   async nextLedgerTime(projectId: string): Promise<{ timestamp: string; tidiedAt: string | null }> {
-    const project = await this.requireProject(projectId, true);
+    const project = await this.requireProject(projectId);
     const timestamp = new Date(
       Math.max(Date.now(), project.ledger_clock ? Date.parse(project.ledger_clock) + 1 : 0)
     ).toISOString();
@@ -635,9 +620,9 @@ export class ProjectLedgerRepository {
     return { timestamp, tidiedAt: project.ledger_tidied_at };
   }
 
-  protected async requireProject(projectId: string, lock = false): Promise<ProjectRow> {
+  protected async requireProject(projectId: string): Promise<ProjectRow> {
     const rows = await this.transaction.query<ProjectRow>(
-      `SELECT * FROM project_data_projects WHERE project_id = ?${lock && this.lockRows ? " FOR UPDATE" : ""}`,
+      "SELECT * FROM project_data_projects WHERE project_id = ?",
       [projectId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError("找不到该项目的共享记录");
@@ -646,9 +631,7 @@ export class ProjectLedgerRepository {
 
   protected async requireRequirement(projectId: string, requirementId: string): Promise<RequirementRow> {
     const rows = await this.transaction.query<RequirementRow>(
-      `SELECT * FROM project_data_requirements WHERE project_id = ? AND requirement_id = ?${
-        this.lockRows ? " FOR UPDATE" : ""
-      }`,
+      "SELECT * FROM project_data_requirements WHERE project_id = ? AND requirement_id = ?",
       [projectId, requirementId]
     );
     if (!rows.length) throw new ProjectDataNotFoundError("找不到该需求");
@@ -658,7 +641,7 @@ export class ProjectLedgerRepository {
   /** How many developments each requirement has had. */
   private async developmentCounts(projectId: string, requirementIds: string[]): Promise<Map<string, number>> {
     if (!requirementIds.length) return new Map();
-    const rows = await this.transaction.query<{ requirement_id: string; count: number | string }>(
+    const rows = await this.transaction.query<{ requirement_id: string; count: number }>(
       `SELECT requirement_id, COUNT(*) AS count FROM project_data_developments WHERE project_id = ? AND requirement_id IN (${requirementIds
         .map(() => "?")
         .join(", ")}) GROUP BY requirement_id`,

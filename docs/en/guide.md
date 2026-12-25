@@ -389,23 +389,12 @@ Archiving hides the project and its conversations. Add the original folder again
 
 ### Project data
 
-Formicand stores project, requirement, review and merge records in `~/.formicand/runtime/project-data.sqlite` by default. You can also use PostgreSQL or a shared backend. Task files, conversation contents and worktrees stay on the computer that runs the task. See the [data layout](../development.md#数据布局) (Chinese).
+Formicand stores project, requirement, review and merge records in `~/.formicand/runtime/project-data.sqlite` by default. Several computers can share one ledger by connecting to a shared backend. Task files, conversation contents and worktrees stay on the computer that runs the task. See the [data layout](../development.md#数据布局) (Chinese).
 
 When you add a folder again, Formicand reuses the original project ID if it can verify ownership. If the folder is still linked to a project in another workspace, the dialog shows its name. Choose **Restore project** to reconnect its ledger, or choose another folder for a separate project. Existing conversation files stay in their original workspace.
 
 <details>
 <summary>Shared project data, backup and restore from a source checkout</summary>
-
-The backend selects its storage engine at startup. Set `FORMICAND_PROJECT_DATA_ENGINE` to `sqlite` or `postgres`. This example connects to PostgreSQL.
-
-```json
-{
-  "projectData": {
-    "engine": "postgres",
-    "postgres": { "connectionString": "postgresql://formicand@db.example:5432/formicand" }
-  }
-}
-```
 
 To share project records across backends, configure `url` and `token` under `projectData.authority`. Run backups and restores on the backend that owns the data.
 
@@ -415,11 +404,17 @@ The following command backs up the project ledger only. In a built Formicand che
 npm run data -- backup --to ~/backups/project-data.json
 ```
 
-**Restoring replaces the ledger for all projects in the target database. Changes made since the snapshot will be lost.** Check the snapshot, database engine and schema version. Stop all backends writing to that database and take a separate backup of its current state before running the restore.
+**Restoring replaces the ledger for all projects in the target database. Changes made since the snapshot will be lost.** Check the snapshot and schema version. Stop all backends writing to that database and take a separate backup of its current state before running the restore.
 
 ```sh
 npm run data -- restore --from ~/backups/project-data.json
 ```
+
+**Moving from PostgreSQL to SQLite.** PostgreSQL is no longer supported from 0.2.0. If the configuration still selects it, the backend does not start and the original database is left unchanged.
+
+1. Keep the original configuration and run the backup command above in a 0.1.0 checkout. The desktop app’s configuration file is `~/.formicand/model-config.json`. Point the `FORMICAND_CONFIG` environment variable to it before both backup and restore. The backup came from the right database only if the output shows `engine` as `postgres`.
+2. Remove `engine` and `postgres` from `projectData` in the configuration file. If you selected it with environment variables, unset `FORMICAND_PROJECT_DATA_ENGINE` and `FORMICAND_PROJECT_DATA_URL`.
+3. Run the restore command above in a 0.2.0 checkout, start Formicand and check your projects and requirements. Keep the original database until you have confirmed them.
 
 </details>
 

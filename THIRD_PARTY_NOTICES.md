@@ -92,10 +92,6 @@ personal Agent 的 Windows 配对窗口使用 Microsoft WebView2 SDK `1.0.4370.2
 
 The personal Agent's Windows pairing window uses the Microsoft WebView2 SDK `1.0.4370.26` (`Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll`), downloaded at build time from [nuget.org](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) by version and SHA-512 and redistributed under its BSD 3-Clause license; the license and third-party notices ship unchanged beside it as `WebView2-LICENSE.txt` and `WebView2-NOTICE.txt`.
 
-项目数据的 PostgreSQL 适配器使用 `pg`（node-postgres）`8.23.1`，随 App 生产依赖分发，保留其 [MIT 许可证](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz)。来源为 [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1)。数据库连接属于运行配置，源码和发行包不包含真实数据库凭据。
-
-The project data PostgreSQL adapter uses `pg` (node-postgres) `8.23.1`, distributed as a App production dependency with its [MIT license](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz). Source: [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1). Database connections are runtime configuration; the source and released packages carry no real database credential.
-
 Browser Use 使用 `playwright-core` `1.63.0`，保留 [Apache-2.0 许可证](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)与 [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz)。来源为 [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0)。Formicand 以及 macOS 和 Windows 版 Queen 随包提供 Chrome Headless Shell（Playwright 修订号 1243），保留发行目录中的 `ABOUT` 和 `LICENSE.headless_shell` 等文件。
 
 Browser Use uses `playwright-core` `1.63.0` with its [Apache-2.0 license](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz) and [NOTICE](https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz), from [Playwright v1.63.0](https://github.com/microsoft/playwright/tree/v1.63.0). Formicand and the macOS and Windows builds of Queen bundle Chrome Headless Shell (Playwright Chromium revision 1243), including its `ABOUT` and `LICENSE.headless_shell` files.

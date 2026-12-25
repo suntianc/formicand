@@ -13,8 +13,8 @@
 ```sh
 BASE=/path/to/ctx-base  # ad8eab44
 MAIN=/path/to/main
-FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match cache-report
-EVAL_BASE_TREE="$BASE" EVAL_TARGET_TREE="$MAIN" FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-eval
+node scripts/test.mjs --match cache-report
+EVAL_BASE_TREE="$BASE" EVAL_TARGET_TREE="$MAIN" node scripts/test.mjs --match context-eval
 ```
 
 ### 用 DeepSeek 实测
@@ -67,8 +67,8 @@ node scripts/eval/cache-report.mjs "$OUT/after/01" --hit-price 0.02 --miss-price
 
 ```sh
 npm run build:runtime
-FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-marking-eval
-EVAL_CONTEXT_MARKING=deepseek FORMICAND_TEST_ENGINES=sqlite node scripts/test.mjs --match context-marking-eval
+node scripts/test.mjs --match context-marking-eval
+EVAL_CONTEXT_MARKING=deepseek node scripts/test.mjs --match context-marking-eval
 ```
 
 实测经本机网关 `http://127.0.0.1:3425/v1` 使用 `workbuddy/deepseek-v4.1-flash`。需要认证时通过环境变量 `EVAL_CONTEXT_MARKING_KEY` 提供，不读取桌面版凭据。查看输出中的两行 JSON。第一行应有 `atMark < start` 和 `prefixUnchanged: true`。第二行应有 `atCleanup > start`，首批 `released` 的前两项依次为第一行的 `marked` 和第二行的 `repeated`。模型漏标、提前清理、修改旧记录或顺序不符都会导致验收失败。

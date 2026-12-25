@@ -2,7 +2,7 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,11 +11,6 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
-import {
-  PROJECT_DATA_ENGINES,
-  projectDataConfig,
-  startPostgresProjectDatabase
-} from "./p3-storage-fixture.mjs";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 import { RemoteProjectDataService } from "../dist/src/workspace/project-data-remote.js";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
@@ -474,173 +469,151 @@ test(
 );
 
 /**
- * The same review records on SQLite and PostgreSQL, with a backup/restore and
- * a restart in between. The candidate and the Reviewer's checkout are real
+ * The same review records with a backup/restore and a restart in between. The candidate and the Reviewer's checkout are real
  * worktrees; only the model session is represented by the recorded call facts.
  */
-let postgres;
-
-before(
-  async () => {
-    postgres = await startPostgresProjectDatabase();
-  },
-  { timeout: 180_000 }
-);
-
-after(async () => {
-  await postgres?.stop();
-});
-
-for (const engine of PROJECT_DATA_ENGINES) {
-  test(`${engine}: review plans, fixed candidates and findings survive restart and backup`, async (t) => {
-    const root = await mkdtemp(join(tmpdir(), `formicand-p4-review-${engine}-`));
-    deferCleanup(t, () => rm(root, { recursive: true, force: true }));
-    const repository = await makeRepository(join(root, "repository"));
-    const developmentRoot = join(root, "development-workspaces");
-    const runtime = new ProjectDataRuntime({
-      config:
-        engine === "sqlite"
-          ? { sqlite: { path: join(root, "project-data.sqlite") } }
-          : projectDataConfig(engine, { postgres }),
-      configPath: join(root, "config.json"),
-      dataRoot: root,
-      env: {}
-    });
-    let runtimeClosed = false;
-    deferCleanup(t, async () => {
-      if (!runtimeClosed) await runtime.close();
-    });
-    const gateway = await runtime.service();
-    await gateway.ensureProject({
-      projectId: "project-review",
-      projectName: "审查项目",
-      projectDirectory: repository,
-      backendId: "backend-review"
-    });
-    const requirement = await gateway.createRequirement("project-review", {
-      title: "审查契约",
-      content: "验证审查记录。"
-    });
-    await gateway.setMergeConfig(
-      "project-review",
-      { repository, targetBranch: "main", executionBackendId: "backend-review" },
-      "backend-review"
-    );
-    const calls = {};
-    const service = createProjectDevelopmentService({
-      runtime,
-      backendId: "backend-review",
-      developmentRoot,
-      project: async (id) =>
-        id === "project-review"
-          ? { projectId: id, projectName: "审查项目", projectDirectory: repository }
-          : undefined,
-      taskProject: async (id) =>
-        id === "task-review"
-          ? { projectId: "project-review", projectName: "审查项目", projectDirectory: repository }
-          : undefined,
-      call: async (_taskId, callId) => calls[callId]
-    });
-    const development = await service.createForTask("task-review", {
-      requirementId: requirement.requirementId,
-      goal: "导出包含合计行",
-      completionCriteria: ["最后一行为 total"]
-    });
-    const integration = development.workspace.directory;
-    await writeFile(join(integration, "export.txt"), "header\nbody\n");
-    await git(integration, ["add", "."]);
-    await git(integration, ["commit", "-m", "candidate one"]);
-    const candidateOne = await git(integration, ["rev-parse", "HEAD"]);
-
-    await service.setReviewPlanForTask("task-review", {
-      developmentId: development.developmentId,
-      channel: "independent",
-      basis: "需要独立核验",
-      checks: [{ name: "自检", command: "head -1 export.txt", exitCode: 0, output: "header" }]
-    });
-    let review = await service.startReviewForTask("task-review", {
-      developmentId: development.developmentId
-    });
-    assert.equal(review.candidate.commit, candidateOne);
-    const reviewerSite = join(developmentRoot, "work-items", "call-reviewer");
-    await prepareWorkItemSite({
-      developmentDirectory: integration,
-      directory: reviewerSite,
-      branch: "formicand/work/call-reviewer"
-    });
-    calls["call-reviewer"] = {
-      callId: "call-reviewer",
-      agentId: "subagent-reviewer",
-      role: "reviewer",
-
-      reviewId: review.reviewId,
-      review: {
-        verdict: "changes_requested",
-        report: "缺少合计行",
-        findings: [
-          {
-            title: "缺少合计行",
-            basis: "CC1",
-            location: "export.txt:1",
-            evidence: "缺少合计行",
-            blocking: true
-          }
-        ]
-      },
-      workspace: reviewerSite,
-      developmentId: development.developmentId,
-      status: "completed"
-    };
-    review = await service.attachReviewerForTask("task-review", {
-      reviewId: review.reviewId,
-      callId: "call-reviewer"
-    });
-    const findingId = review.findings[0].findingId;
-    assert.equal(review.state, "failed");
-
-    // Backup includes the new shared tables; restoring removes a later review.
-    const backupPath = join(root, `review-backup-${engine}.json`);
-    const backup = await gateway.backupTo(backupPath);
-    assert.equal(backup.counts.project_data_development_review_plans, 1);
-    assert.equal(backup.counts.project_data_development_reviews, 1);
-    await writeFile(join(integration, "later.txt"), "later\n");
-    await git(integration, ["add", "."]);
-    await git(integration, ["commit", "-m", "candidate two"]);
-    const later = await service.startReviewForTask("task-review", {
-      developmentId: development.developmentId,
-      previousReviewId: review.reviewId
-    });
-    assert.equal((await service.queryReviewsForTask("task-review")).length, 2);
-    const restored = await gateway.restoreFrom(backupPath);
-    assert.equal(restored.counts.project_data_development_reviews, 1);
-    assert.equal((await service.queryReviewsForTask("task-review")).length, 1);
-
-    await runtime.close();
-    runtimeClosed = true;
-    const reopened = new ProjectDataRuntime({
-      config:
-        engine === "sqlite"
-          ? { sqlite: { path: join(root, "project-data.sqlite") } }
-          : projectDataConfig(engine, { postgres }),
-      configPath: join(root, "config.json"),
-      dataRoot: root,
-      env: {}
-    });
-    deferCleanup(t, () => reopened.close());
-    const afterRestart = await reopened.service();
-    const reads = await afterRestart.queryReviews("project-review", development.developmentId);
-    assert.equal(reads.length, 1);
-    assert.equal(reads[0].reviewId, review.reviewId);
-    assert.equal(reads[0].candidate.commit, candidateOne);
-    assert.equal(reads[0].findings[0].findingId, findingId);
-
-    assert.equal(reads[0].verdict.summary, "缺少合计行");
-    const afterPlan = await afterRestart.reviewPlan("project-review", development.developmentId);
-    assert.equal(afterPlan.channel, "independent");
-    // The later candidate's review was the one the restore removed.
-    assert.equal(later.reviewId === reads[0].reviewId, false);
+test("review plans, fixed candidates and findings survive restart and backup", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-p4-review-"));
+  deferCleanup(t, () => rm(root, { recursive: true, force: true }));
+  const repository = await makeRepository(join(root, "repository"));
+  const developmentRoot = join(root, "development-workspaces");
+  const runtime = new ProjectDataRuntime({
+    config: { sqlite: { path: join(root, "project-data.sqlite") } },
+    configPath: join(root, "config.json"),
+    dataRoot: root,
+    env: {}
   });
-}
+  let runtimeClosed = false;
+  deferCleanup(t, async () => {
+    if (!runtimeClosed) await runtime.close();
+  });
+  const gateway = await runtime.service();
+  await gateway.ensureProject({
+    projectId: "project-review",
+    projectName: "审查项目",
+    projectDirectory: repository,
+    backendId: "backend-review"
+  });
+  const requirement = await gateway.createRequirement("project-review", {
+    title: "审查契约",
+    content: "验证审查记录。"
+  });
+  await gateway.setMergeConfig(
+    "project-review",
+    { repository, targetBranch: "main", executionBackendId: "backend-review" },
+    "backend-review"
+  );
+  const calls = {};
+  const service = createProjectDevelopmentService({
+    runtime,
+    backendId: "backend-review",
+    developmentRoot,
+    project: async (id) =>
+      id === "project-review"
+        ? { projectId: id, projectName: "审查项目", projectDirectory: repository }
+        : undefined,
+    taskProject: async (id) =>
+      id === "task-review"
+        ? { projectId: "project-review", projectName: "审查项目", projectDirectory: repository }
+        : undefined,
+    call: async (_taskId, callId) => calls[callId]
+  });
+  const development = await service.createForTask("task-review", {
+    requirementId: requirement.requirementId,
+    goal: "导出包含合计行",
+    completionCriteria: ["最后一行为 total"]
+  });
+  const integration = development.workspace.directory;
+  await writeFile(join(integration, "export.txt"), "header\nbody\n");
+  await git(integration, ["add", "."]);
+  await git(integration, ["commit", "-m", "candidate one"]);
+  const candidateOne = await git(integration, ["rev-parse", "HEAD"]);
+
+  await service.setReviewPlanForTask("task-review", {
+    developmentId: development.developmentId,
+    channel: "independent",
+    basis: "需要独立核验",
+    checks: [{ name: "自检", command: "head -1 export.txt", exitCode: 0, output: "header" }]
+  });
+  let review = await service.startReviewForTask("task-review", {
+    developmentId: development.developmentId
+  });
+  assert.equal(review.candidate.commit, candidateOne);
+  const reviewerSite = join(developmentRoot, "work-items", "call-reviewer");
+  await prepareWorkItemSite({
+    developmentDirectory: integration,
+    directory: reviewerSite,
+    branch: "formicand/work/call-reviewer"
+  });
+  calls["call-reviewer"] = {
+    callId: "call-reviewer",
+    agentId: "subagent-reviewer",
+    role: "reviewer",
+
+    reviewId: review.reviewId,
+    review: {
+      verdict: "changes_requested",
+      report: "缺少合计行",
+      findings: [
+        {
+          title: "缺少合计行",
+          basis: "CC1",
+          location: "export.txt:1",
+          evidence: "缺少合计行",
+          blocking: true
+        }
+      ]
+    },
+    workspace: reviewerSite,
+    developmentId: development.developmentId,
+    status: "completed"
+  };
+  review = await service.attachReviewerForTask("task-review", {
+    reviewId: review.reviewId,
+    callId: "call-reviewer"
+  });
+  const findingId = review.findings[0].findingId;
+  assert.equal(review.state, "failed");
+
+  // Backup includes the new shared tables; restoring removes a later review.
+  const backupPath = join(root, "review-backup.json");
+  const backup = await gateway.backupTo(backupPath);
+  assert.equal(backup.counts.project_data_development_review_plans, 1);
+  assert.equal(backup.counts.project_data_development_reviews, 1);
+  await writeFile(join(integration, "later.txt"), "later\n");
+  await git(integration, ["add", "."]);
+  await git(integration, ["commit", "-m", "candidate two"]);
+  const later = await service.startReviewForTask("task-review", {
+    developmentId: development.developmentId,
+    previousReviewId: review.reviewId
+  });
+  assert.equal((await service.queryReviewsForTask("task-review")).length, 2);
+  const restored = await gateway.restoreFrom(backupPath);
+  assert.equal(restored.counts.project_data_development_reviews, 1);
+  assert.equal((await service.queryReviewsForTask("task-review")).length, 1);
+
+  await runtime.close();
+  runtimeClosed = true;
+  const reopened = new ProjectDataRuntime({
+    config: { sqlite: { path: join(root, "project-data.sqlite") } },
+    configPath: join(root, "config.json"),
+    dataRoot: root,
+    env: {}
+  });
+  deferCleanup(t, () => reopened.close());
+  const afterRestart = await reopened.service();
+  const reads = await afterRestart.queryReviews("project-review", development.developmentId);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].reviewId, review.reviewId);
+  assert.equal(reads[0].candidate.commit, candidateOne);
+  assert.equal(reads[0].findings[0].findingId, findingId);
+
+  assert.equal(reads[0].verdict.summary, "缺少合计行");
+  const afterPlan = await afterRestart.reviewPlan("project-review", development.developmentId);
+  assert.equal(afterPlan.channel, "independent");
+  // The later candidate's review was the one the restore removed.
+  assert.equal(later.reviewId === reads[0].reviewId, false);
+});
 
 /**
  * A secondary backend's review writes travel through the authority.

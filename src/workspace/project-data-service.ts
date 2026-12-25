@@ -19,11 +19,10 @@ import {
 import { id } from "../domain/types.js";
 import {
   openProjectDataDatabase,
-  projectDataTarget,
   resolveProjectDataConfig,
   type ProjectDataConfig
 } from "../storage/project-data/config.js";
-import type { SqlDatabase } from "../storage/project-data/database.js";
+import type { SqliteDatabase } from "../storage/project-data/sqlite-database.js";
 import { ProjectMainSessionRepository } from "./project-main-session.js";
 import { RemoteProjectDataService } from "./project-data-remote.js";
 
@@ -63,11 +62,11 @@ export type { MainSessionRecord } from "./project-main-session.js";
 /**
  * The authoritative project data service: shared identity, the requirement
  * ledger, and the backup/restore pair. HTTP, the Main tool and source maintenance use
- * this one interface, so engine choice never changes business behaviour.
+ * this one interface.
  */
 export class ProjectDataService implements ProjectDataGateway {
   constructor(
-    private readonly database: SqlDatabase,
+    private readonly database: SqliteDatabase,
     readonly description: ProjectDataDescription
   ) {}
 
@@ -75,10 +74,7 @@ export class ProjectDataService implements ProjectDataGateway {
     action: (repository: ProjectDataRepository) => Promise<T>,
     mode: "read" | "write" = "write"
   ): Promise<T> {
-    return this.database.transaction(
-      (transaction) => action(new ProjectDataRepository(transaction, this.database.dialect === "postgres")),
-      mode
-    );
+    return this.database.transaction((transaction) => action(new ProjectDataRepository(transaction)), mode);
   }
 
   checkBindings(backendId: string, targets: ProjectBindingTarget[]) {
@@ -412,9 +408,8 @@ export class ProjectDataService implements ProjectDataGateway {
 /**
  * Open once at service start and keep the promise for every consumer.
  *
- * Startup failure is a refusal to serve, not a reason to fall back to another
- * engine: an explicit PostgreSQL configuration that cannot be reached must
- * never quietly write a local SQLite file instead.
+ * Startup failure is a refusal to serve: a configuration that names another
+ * place for the data must never quietly write a new local file instead.
  */
 export class ProjectDataRuntime {
   readonly ready: Promise<void>;
@@ -437,10 +432,10 @@ export class ProjectDataRuntime {
           backendId: options.backendId ?? id("backend"),
           source: resolved.source
         });
-      const { database, serverVersion, schemaVersion } = await openProjectDataDatabase(resolved);
+      const { database, serverVersion, schemaVersion } = await openProjectDataDatabase(resolved.sqlitePath);
       return new ProjectDataService(database, {
-        engine: resolved.engine,
-        target: projectDataTarget(resolved),
+        engine: "sqlite",
+        target: resolved.sqlitePath,
         serverVersion,
         schemaVersion,
         source: resolved.source

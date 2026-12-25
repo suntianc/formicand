@@ -4,16 +4,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { observeModelRequests, protocolStream } from "./model-protocol-fixture.mjs";
-import {
-  PROJECT_DATA_ENGINES,
-  startPostgresProjectDatabase,
-  startProjectDataDashboard
-} from "./p3-storage-fixture.mjs";
+import { startProjectDataDashboard } from "./p3-storage-fixture.mjs";
 
 /**
  * External Main capacity against the real Dashboard, a real Pi launcher and a
@@ -22,8 +18,7 @@ import {
  * The budget is a local execution fact, so the proof is process behavior: the
  * fake model shows which Runs were actually asked to work, and the capacity
  * page shows who owns a slot and who is still waiting for one. The shared
- * session rows come from the engine the fixture opened, so the saved-session
- * limit is asserted on both SQLite and PostgreSQL.
+ * session rows come from the database the fixture opened.
  */
 async function provider(t) {
   const { requests, record, waitForCount } = observeModelRequests(t.signal);
@@ -122,192 +117,173 @@ async function settle(request, taskId, status) {
   return (await taskDetail(request, taskId)).body;
 }
 
-let postgres;
-before(
-  async () => {
-    postgres = await startPostgresProjectDatabase();
-  },
-  { timeout: 180_000 }
-);
-after(async () => {
-  await postgres?.stop();
+/**
+ * The saved-session limit and the running-slot limit are separate
+ * facts: two saved regular sessions are already at the limit before either
+ * runs, and a saved session still blocks nothing while another project runs.
+ */
+test("external quotas bound running Mains and project sessions", { timeout: 180_000 }, async (t) => {
+  const local = await provider(t);
+  const dashboard = await startProjectDataDashboard(t, {
+    modelEndpoint: local.base,
+    model: "fixture-model",
+    config: { mainCapacity: { resident: 2, continuation: 1 } },
+    // A resident Main holds its external slot between turns; the idle exit
+    // is what frees it, as spec rule 10 describes.
+    env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "1200" }
+  });
+  const request = client(dashboard);
+  const a = await createProject(request, dashboard, "cap-a");
+  const b = await createProject(request, dashboard, "cap-b");
+
+  const initial = await capacity(request);
+  assert.equal(initial.status, 200, JSON.stringify(initial.body));
+  assert.deepEqual(initial.body.settings, { resident: 2, continuation: 1 });
+  assert.deepEqual(initial.body.running, []);
+  assert.deepEqual(initial.body.queued, []);
+
+  // Two saved regular sessions fill project A's limit; the third is refused
+  // even though neither conversation is running.
+  const first = await createSession(request, a.projectId, { title: "常规一", entryKind: "external" });
+  const second = await createSession(request, a.projectId, { title: "常规二", entryKind: "external" });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  const third = await createSession(request, a.projectId, { title: "常规三", entryKind: "external" });
+  assert.equal(third.status, 409, JSON.stringify(third.body));
+  assert.match(third.body.error, /上限/);
+  // A continuation session is not part of the project's regular limit.
+  const continuation = await createSession(request, a.projectId, {
+    title: "接续一",
+    entryKind: "external",
+    kind: "continuation"
+  });
+  assert.equal(continuation.status, 201, JSON.stringify(continuation.body));
+  const internal = await createSession(request, a.projectId, { title: "内部一" });
+  assert.equal(internal.status, 201, JSON.stringify(internal.body));
+  const other = await createSession(request, b.projectId, { title: "B 常规", entryKind: "external" });
+  assert.equal(other.status, 201, JSON.stringify(other.body));
+
+  // A saved session occupies no slot: one external regular Main runs while A
+  // still counts two saved sessions.
+  local.hold();
+  const running = await runTask(request, other.body.session.taskId, {
+    prompt: "先运行 B 项目。",
+    mainSessionId: other.body.session.sessionId
+  });
+  assert.equal(running.status, 202, JSON.stringify(running.body));
+  assert.equal(running.body.status, "running");
+  await waitFor(async () => {
+    const view = await capacity(request);
+    return externalRegular(view.body).length === 1;
+  }, "the first external regular Main did not take a slot");
+
+  const saving = await capacity(request);
+  assert.deepEqual(
+    Object.fromEntries(
+      saving.body.projects.map((project) => [project.projectId, [project.regular, project.continuation]])
+    ),
+    { [a.projectId]: [2, 1], [b.projectId]: [1, 0] }
+  );
+
+  // The second regular Run fills resident; the third waits instead of
+  // borrowing the reserved continuation slot.
+  const secondRun = await runTask(request, first.body.session.taskId, {
+    prompt: "运行 A 项目常规一。",
+    mainSessionId: first.body.session.sessionId
+  });
+  assert.equal(secondRun.status, 202, JSON.stringify(secondRun.body));
+  assert.equal(secondRun.body.status, "running");
+  const queued = await runTask(request, second.body.session.taskId, {
+    prompt: "运行 A 项目常规二。",
+    mainSessionId: second.body.session.sessionId
+  });
+  assert.equal(queued.status, 202, JSON.stringify(queued.body));
+  assert.equal(queued.body.status, "queued", JSON.stringify(queued.body));
+  const waitingDetail = await taskDetail(request, second.body.session.taskId);
+  assert.equal(waitingDetail.body.runtime.active, false);
+  assert.equal(waitingDetail.body.task.activeRunId ?? null, null);
+
+  const full = await capacity(request);
+  assert.equal(externalRegular(full.body).length, 2);
+  assert.deepEqual(
+    full.body.queued.map((entry) => [entry.taskId, entry.position]),
+    [[second.body.session.taskId, 1]]
+  );
+  // The continuation slot is still free, and only a continuation may use it.
+  assert.equal(externalContinuation(full.body).length, 0);
+  const continuationRun = await runTask(request, continuation.body.session.taskId, {
+    prompt: "运行接续会话。",
+    mainSessionId: continuation.body.session.sessionId
+  });
+  assert.equal(continuationRun.status, 202, JSON.stringify(continuationRun.body));
+  assert.equal(continuationRun.body.status, "running");
+  // An internal Main never spends the external budget.
+  const internalRun = await runTask(request, internal.body.session.taskId, {
+    prompt: "运行内部会话。",
+    mainSessionId: internal.body.session.sessionId
+  });
+  assert.equal(internalRun.status, 202, JSON.stringify(internalRun.body));
+  assert.equal(internalRun.body.status, "running");
+  const withInternal = await capacity(request);
+  assert.equal(externalRegular(withInternal.body).length, 2);
+  assert.equal(externalContinuation(withInternal.body).length, 1);
+  assert.equal(withInternal.body.queued.length, 1);
+
+  // A reduction below real use is refused with its reason, not applied.
+  const reducedRunning = await setCapacity(request, { resident: 1 });
+  assert.equal(reducedRunning.status, 409, JSON.stringify(reducedRunning.body));
+  assert.match(reducedRunning.body.error, /正在运行 2 个外部常规 Maestro/);
+  assert.deepEqual((await capacity(request)).body.settings, { resident: 2, continuation: 1 });
+
+  // Hold all four in-flight model calls. Cancelling the other project's
+  // Main must admit the queued demand while the remaining slots stay busy.
+  await local.waitForCount(4);
+  const cancelled = await cancel(request, other.body.session.taskId);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  await waitFor(async () => {
+    const view = await capacity(request);
+    return (
+      externalRegular(view.body).some((entry) => entry.taskId === second.body.session.taskId) &&
+      view.body.queued.length === 0
+    );
+  }, "the queued demand did not take the freed slot");
+  await local.waitForCount(5);
+  local.release();
+
+  await settle(request, first.body.session.taskId, "completed");
+  await settle(request, second.body.session.taskId, "completed");
+  await settle(request, continuation.body.session.taskId, "completed");
+  await settle(request, internal.body.session.taskId, "completed");
+
+  // Saved sessions are still there, so a quota below them is refused too.
+  // The running Mains exit on the idle timeout first, so the refusal names
+  // the saved sessions rather than the slots they held.
+  await waitFor(
+    async () => (await capacity(request)).body.running.length === 0,
+    "the idle resident Mains to release their slots"
+  );
+  const reducedSessions = await setCapacity(request, { resident: 1 });
+  assert.equal(reducedSessions.status, 409, JSON.stringify(reducedSessions.body));
+  assert.match(reducedSessions.body.error, /已有 2 个外部常规会话/);
+  assert.match(reducedSessions.body.error, new RegExp("cap-a"));
+
+  // Illegal values are refused and leave the readable settings untouched.
+  for (const invalid of [{ resident: 0 }, { continuation: -1 }, { resident: 1.5 }, { resident: "2" }]) {
+    const refused = await setCapacity(request, invalid);
+    assert.equal(refused.status, 400, `${JSON.stringify(invalid)} ${JSON.stringify(refused.body)}`);
+  }
+  assert.deepEqual((await capacity(request)).body.settings, { resident: 2, continuation: 1 });
+
+  // Raising the quotas is accepted and observable.
+  const raised = await setCapacity(request, { resident: 3, continuation: 2 });
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  assert.deepEqual(raised.body.settings, { resident: 3, continuation: 2 });
+  assert.deepEqual((await capacity(request)).body.settings, { resident: 3, continuation: 2 });
+  assert.deepEqual(local.failures, []);
 });
 
 /**
- * The saved-session limit and the running-slot limit are separate facts on both
- * engines: two saved regular sessions are already at the limit before either
- * runs, and a saved session still blocks nothing while another project runs.
- */
-for (const engine of PROJECT_DATA_ENGINES) {
-  test(
-    `${engine}: external quotas bound running Mains and project sessions`,
-    { timeout: 180_000 },
-    async (t) => {
-      const local = await provider(t);
-      const dashboard = await startProjectDataDashboard(t, engine, {
-        postgres,
-        modelEndpoint: local.base,
-        model: "fixture-model",
-        config: { mainCapacity: { resident: 2, continuation: 1 } },
-        // A resident Main holds its external slot between turns; the idle exit
-        // is what frees it, as spec rule 10 describes.
-        env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "1200" }
-      });
-      const request = client(dashboard);
-      const a = await createProject(request, dashboard, `cap-${engine}-a`);
-      const b = await createProject(request, dashboard, `cap-${engine}-b`);
-
-      const initial = await capacity(request);
-      assert.equal(initial.status, 200, JSON.stringify(initial.body));
-      assert.deepEqual(initial.body.settings, { resident: 2, continuation: 1 });
-      assert.deepEqual(initial.body.running, []);
-      assert.deepEqual(initial.body.queued, []);
-
-      // Two saved regular sessions fill project A's limit; the third is refused
-      // even though neither conversation is running.
-      const first = await createSession(request, a.projectId, { title: "常规一", entryKind: "external" });
-      const second = await createSession(request, a.projectId, { title: "常规二", entryKind: "external" });
-      assert.equal(first.status, 201, JSON.stringify(first.body));
-      assert.equal(second.status, 201, JSON.stringify(second.body));
-      const third = await createSession(request, a.projectId, { title: "常规三", entryKind: "external" });
-      assert.equal(third.status, 409, JSON.stringify(third.body));
-      assert.match(third.body.error, /上限/);
-      // A continuation session is not part of the project's regular limit.
-      const continuation = await createSession(request, a.projectId, {
-        title: "接续一",
-        entryKind: "external",
-        kind: "continuation"
-      });
-      assert.equal(continuation.status, 201, JSON.stringify(continuation.body));
-      const internal = await createSession(request, a.projectId, { title: "内部一" });
-      assert.equal(internal.status, 201, JSON.stringify(internal.body));
-      const other = await createSession(request, b.projectId, { title: "B 常规", entryKind: "external" });
-      assert.equal(other.status, 201, JSON.stringify(other.body));
-
-      // A saved session occupies no slot: one external regular Main runs while A
-      // still counts two saved sessions.
-      local.hold();
-      const running = await runTask(request, other.body.session.taskId, {
-        prompt: "先运行 B 项目。",
-        mainSessionId: other.body.session.sessionId
-      });
-      assert.equal(running.status, 202, JSON.stringify(running.body));
-      assert.equal(running.body.status, "running");
-      await waitFor(async () => {
-        const view = await capacity(request);
-        return externalRegular(view.body).length === 1;
-      }, "the first external regular Main did not take a slot");
-
-      const saving = await capacity(request);
-      assert.deepEqual(
-        Object.fromEntries(
-          saving.body.projects.map((project) => [project.projectId, [project.regular, project.continuation]])
-        ),
-        { [a.projectId]: [2, 1], [b.projectId]: [1, 0] }
-      );
-
-      // The second regular Run fills resident; the third waits instead of
-      // borrowing the reserved continuation slot.
-      const secondRun = await runTask(request, first.body.session.taskId, {
-        prompt: "运行 A 项目常规一。",
-        mainSessionId: first.body.session.sessionId
-      });
-      assert.equal(secondRun.status, 202, JSON.stringify(secondRun.body));
-      assert.equal(secondRun.body.status, "running");
-      const queued = await runTask(request, second.body.session.taskId, {
-        prompt: "运行 A 项目常规二。",
-        mainSessionId: second.body.session.sessionId
-      });
-      assert.equal(queued.status, 202, JSON.stringify(queued.body));
-      assert.equal(queued.body.status, "queued", JSON.stringify(queued.body));
-      const waitingDetail = await taskDetail(request, second.body.session.taskId);
-      assert.equal(waitingDetail.body.runtime.active, false);
-      assert.equal(waitingDetail.body.task.activeRunId ?? null, null);
-
-      const full = await capacity(request);
-      assert.equal(externalRegular(full.body).length, 2);
-      assert.deepEqual(
-        full.body.queued.map((entry) => [entry.taskId, entry.position]),
-        [[second.body.session.taskId, 1]]
-      );
-      // The continuation slot is still free, and only a continuation may use it.
-      assert.equal(externalContinuation(full.body).length, 0);
-      const continuationRun = await runTask(request, continuation.body.session.taskId, {
-        prompt: "运行接续会话。",
-        mainSessionId: continuation.body.session.sessionId
-      });
-      assert.equal(continuationRun.status, 202, JSON.stringify(continuationRun.body));
-      assert.equal(continuationRun.body.status, "running");
-      // An internal Main never spends the external budget.
-      const internalRun = await runTask(request, internal.body.session.taskId, {
-        prompt: "运行内部会话。",
-        mainSessionId: internal.body.session.sessionId
-      });
-      assert.equal(internalRun.status, 202, JSON.stringify(internalRun.body));
-      assert.equal(internalRun.body.status, "running");
-      const withInternal = await capacity(request);
-      assert.equal(externalRegular(withInternal.body).length, 2);
-      assert.equal(externalContinuation(withInternal.body).length, 1);
-      assert.equal(withInternal.body.queued.length, 1);
-
-      // A reduction below real use is refused with its reason, not applied.
-      const reducedRunning = await setCapacity(request, { resident: 1 });
-      assert.equal(reducedRunning.status, 409, JSON.stringify(reducedRunning.body));
-      assert.match(reducedRunning.body.error, /正在运行 2 个外部常规 Maestro/);
-      assert.deepEqual((await capacity(request)).body.settings, { resident: 2, continuation: 1 });
-
-      // Hold all four in-flight model calls. Cancelling the other project's
-      // Main must admit the queued demand while the remaining slots stay busy.
-      await local.waitForCount(4);
-      const cancelled = await cancel(request, other.body.session.taskId);
-      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
-      await waitFor(async () => {
-        const view = await capacity(request);
-        return (
-          externalRegular(view.body).some((entry) => entry.taskId === second.body.session.taskId) &&
-          view.body.queued.length === 0
-        );
-      }, "the queued demand did not take the freed slot");
-      await local.waitForCount(5);
-      local.release();
-
-      await settle(request, first.body.session.taskId, "completed");
-      await settle(request, second.body.session.taskId, "completed");
-      await settle(request, continuation.body.session.taskId, "completed");
-      await settle(request, internal.body.session.taskId, "completed");
-
-      // Saved sessions are still there, so a quota below them is refused too.
-      // The running Mains exit on the idle timeout first, so the refusal names
-      // the saved sessions rather than the slots they held.
-      await waitFor(
-        async () => (await capacity(request)).body.running.length === 0,
-        "the idle resident Mains to release their slots"
-      );
-      const reducedSessions = await setCapacity(request, { resident: 1 });
-      assert.equal(reducedSessions.status, 409, JSON.stringify(reducedSessions.body));
-      assert.match(reducedSessions.body.error, /已有 2 个外部常规会话/);
-      assert.match(reducedSessions.body.error, new RegExp(`cap-${engine}-a`));
-
-      // Illegal values are refused and leave the readable settings untouched.
-      for (const invalid of [{ resident: 0 }, { continuation: -1 }, { resident: 1.5 }, { resident: "2" }]) {
-        const refused = await setCapacity(request, invalid);
-        assert.equal(refused.status, 400, `${JSON.stringify(invalid)} ${JSON.stringify(refused.body)}`);
-      }
-      assert.deepEqual((await capacity(request)).body.settings, { resident: 2, continuation: 1 });
-
-      // Raising the quotas is accepted and observable.
-      const raised = await setCapacity(request, { resident: 3, continuation: 2 });
-      assert.equal(raised.status, 200, JSON.stringify(raised.body));
-      assert.deepEqual(raised.body.settings, { resident: 3, continuation: 2 });
-      assert.deepEqual((await capacity(request)).body.settings, { resident: 3, continuation: 2 });
-      assert.deepEqual(local.failures, []);
-    }
-  );
-}
-
-/**
- * The third regular demand waits behind two running Mains on the default
- * engine, and getting a slot back advances it before the reserved continuation
+ * The third regular demand waits behind two running Mains, and getting a slot back advances it before the reserved continuation
  * capacity is ever considered.
  */
 test(

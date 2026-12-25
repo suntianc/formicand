@@ -2,18 +2,13 @@ import { ProjectBoardRepository } from "./project-board.js";
 import { ProjectDeliveryRepository } from "./project-delivery.js";
 import { ProjectMainSessionRepository } from "./project-main-session.js";
 
-import type { SqlTransaction } from "../storage/project-data/database.js";
 import { ProjectLedgerRepository } from "./project-ledger-repository.js";
 import { LedgerMaintenanceRepository } from "./ledger-maintenance-repository.js";
 import { DevelopmentRepository } from "./development-repository.js";
 import { DevelopmentReviewRepository } from "./development-review-repository.js";
 import { DevelopmentMergeRepository } from "./development-merge-repository.js";
-/** Transaction-scoped project data. Every repository shares the same SQL connection and locks. */
+/** Transaction-scoped project data. Every repository shares the same SQL connection. */
 export class ProjectDataRepository extends ProjectLedgerRepository {
-  constructor(transaction: SqlTransaction, lockRows = false) {
-    super(transaction, lockRows);
-  }
-
   private readonly maintenance = new LedgerMaintenanceRepository(this.transaction, {
     requireProject: this.requireProject.bind(this),
     requireRequirement: this.requireRequirement.bind(this),
@@ -24,7 +19,7 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
     requirement: this.requirement.bind(this),
     nextLedgerTime: this.nextLedgerTime.bind(this)
   });
-  private readonly developments = new DevelopmentRepository(this.transaction, this.lockRows, {
+  private readonly developments = new DevelopmentRepository(this.transaction, {
     requireProject: this.requireProject.bind(this),
     requireRequirement: this.requireRequirement.bind(this),
     updateRequirement: this.updateRequirement.bind(this),
@@ -32,13 +27,11 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   });
   private readonly reviews = new DevelopmentReviewRepository(
     this.transaction,
-    this.lockRows,
     this.requireProject.bind(this),
     this.developments
   );
   private readonly merges = new DevelopmentMergeRepository(
     this.transaction,
-    this.lockRows,
     this.requireProject.bind(this),
     this.developments
   );
@@ -88,11 +81,11 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
 
   /** Board writes share this transaction, so a published entry commits with its requirement. */
   board(): ProjectBoardRepository {
-    return new ProjectBoardRepository(this.transaction, this, this.lockRows);
+    return new ProjectBoardRepository(this.transaction, this);
   }
 
   /** Delivery rows use this same transaction, so the ledger, board and receipt commit together. */
   delivery(): ProjectDeliveryRepository {
-    return new ProjectDeliveryRepository(this.transaction, this, this.lockRows);
+    return new ProjectDeliveryRepository(this.transaction, this);
   }
 }

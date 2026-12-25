@@ -48,14 +48,6 @@
 - **Avoid：** 独立审查已提交候选时记录并验证基线：`git rev-parse --verify '<变更前提交>^{commit}'`；按 [格式检查说明](../testing.md) 使用 `FORMAT_BASE`。未提交修改仍用默认命令。
 - **Sources：** 2026-11-07 科学剪枝格式检查记录（原文见 [架构决定历史](../adr-history.md)）。
 
-## Docker 守护进程停止后 PostgreSQL 契约成批失败
-
-- **Trigger：** 运行 `npm run verify:full`、`node scripts/test.mjs` 或集成门禁时，Docker Desktop 没有运行或在中途停止。
-- **What happens：** PostgreSQL fixture 起不来，用例报 `PostgreSQL fixture 已退出：没有输出`。停止发生在检查中途时，Node 套件只剩 1 项失败；开跑前就已停止时，失败多达 48 项。集成门禁只打印尾部汇总，看不到失败的用例名，容易误判为偶发。
-- **Confirm：** 运行 `docker info --format '{{.ServerVersion}}'`，连接失败即为此原因。在同一候选上启动 Docker 后，单独重跑 Node 套件，结果应为 0 失败。
-- **Avoid：** 长时间检查开跑前确认 `docker info` 成功。失败时先查看完整日志里的失败用例名，`PostgreSQL fixture` 类错误直接核对 Docker 状态，不要重复跑整轮门禁。
-- **Sources：** 2026-11-11 P4.5 复盘（原文见 [架构决定历史](../adr-history.md)）。#14 集成连续两轮各失败 1 项，手动复现时失败 48 项，启动 Docker 后为 0 失败。
-
 ## 锁屏或本机系统权限改变界面检查结果
 
 - **Trigger：** 运行涉及电脑操控设置或原生窗口的检查（如 `e2e/computer-use.spec.js`、`e2e/p45-english-catalogue.spec.js` 的设置页用例），同时屏幕锁定，或本机已授予屏幕录制、辅助功能权限。

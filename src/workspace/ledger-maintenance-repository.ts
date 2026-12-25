@@ -90,7 +90,7 @@ export class LedgerMaintenanceRepository {
   }
 
   async mergedSinceTidy(projectIdValue: unknown): Promise<number> {
-    const rows = await this.transaction.query<{ merged: number | string }>(
+    const rows = await this.transaction.query<{ merged: number }>(
       `SELECT COUNT(d.delivery_id) AS merged FROM project_data_projects p
          LEFT JOIN project_data_deliveries d ON d.project_id = p.project_id AND d.created_at > COALESCE(p.ledger_tidied_at, '')
          WHERE p.project_id = ? GROUP BY p.project_id`,

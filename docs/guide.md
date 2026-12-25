@@ -402,23 +402,12 @@ Queen 派来的新活占这台电脑的常驻名额，默认同时最多 3 件�
 
 ### 项目数据
 
-项目、需求、审查和合入记录默认存入 `~/.formicand/runtime/project-data.sqlite`。也可使用 PostgreSQL 或共享后端。任务文件、会话内容和开发副本留在执行任务的电脑上。详见[数据布局](development.md#数据布局)。
+项目、需求、审查和合入记录默认存入 `~/.formicand/runtime/project-data.sqlite`。多台电脑共用一份时，可以连接共享后端。任务文件、会话内容和开发副本留在执行任务的电脑上。详见[数据布局](development.md#数据布局)。
 
 重新添加原文件夹时，Formicand 会沿用可核实的项目身份。如果文件夹仍绑定着另一个工作区的项目，添加窗口会显示原项目名称。要继续使用它的台账，选择 **恢复原项目**。要创建独立项目，请换一个文件夹。原有会话文件留在原工作区。
 
 <details>
 <summary>配置共享台账、备份和恢复（源码环境）</summary>
-
-后端启动时确定数据引擎，可用 `FORMICAND_PROJECT_DATA_ENGINE` 指定 `sqlite` 或 `postgres`。例如，下面的配置连接 PostgreSQL。
-
-```json
-{
-  "projectData": {
-    "engine": "postgres",
-    "postgres": { "connectionString": "postgresql://formicand@db.example:5432/formicand" }
-  }
-}
-```
 
 多个后端共用项目数据时，可以配置 `projectData.authority` 的 `url` 和 `token`，在持有台账的后端上备份和恢复。
 
@@ -428,11 +417,17 @@ Queen 派来的新活占这台电脑的常驻名额，默认同时最多 3 件�
 npm run data -- backup --to ~/backups/project-data.json
 ```
 
-**恢复将用快照覆盖目标台账中所有项目的相关记录，之后新增或修改的记录会丢失。** 先核对快照、引擎和数据库结构版本，停止向该库写入的所有后端，把当前状态另存一份。确认要整体恢复时再执行下面的命令。
+**恢复将用快照覆盖目标台账中所有项目的相关记录，之后新增或修改的记录会丢失。** 先核对快照和数据库结构版本，停止向该库写入的所有后端，把当前状态另存一份。确认要整体恢复时再执行下面的命令。
 
 ```sh
 npm run data -- restore --from ~/backups/project-data.json
 ```
+
+**从 PostgreSQL 换到 SQLite。** 0.2.0 起不再支持 PostgreSQL。配置里仍指定它时后端不会启动，原数据库不会改动。
+
+1. 保持原来的配置，在 0.1.0 的源码目录运行上面的备份命令。桌面版的配置文件是 `~/.formicand/model-config.json`，备份和恢复前都要先用环境变量 `FORMICAND_CONFIG` 指定它。输出里的 `engine` 是 `postgres` 才说明备份对了库。
+2. 从配置文件的 `projectData` 里删掉 `engine` 和 `postgres`。用环境变量指定的，去掉 `FORMICAND_PROJECT_DATA_ENGINE` 和 `FORMICAND_PROJECT_DATA_URL`。
+3. 在 0.2.0 的源码目录运行上面的恢复命令，再启动 Formicand，核对项目和需求。确认无误前保留原数据库。
 
 </details>
 

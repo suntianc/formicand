@@ -120,11 +120,10 @@ function failedChecks(checks: unknown): Record<string, unknown>[] {
  * The development-record service: shared goal, criteria, route and baseline,
  * plus this backend's isolated Git checkout.
  *
- * The shared record is written through the unified project-data gateway, so
- * SQLite and PostgreSQL behave the same; the repository check and the
- * `git worktree` are host facts and stay in this backend. A failed checkout is
- * recorded and returned rather than thrown away, so the requirement and the
- * workspace it names remain findable.
+ * The shared record is written through the unified project-data gateway; the
+ * repository check and the `git worktree` are host facts and stay in this
+ * backend. A failed checkout is recorded and returned rather than thrown away,
+ * so the requirement and the workspace it names remain findable.
  */
 export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) {
   const gateway = () => ports.runtime.service();

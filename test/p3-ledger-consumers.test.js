@@ -54,7 +54,7 @@ test("ledger configuration is checked when the tool runs, not when it registers"
 async function toolFixture(t) {
   const dashboard = await startDashboard({
     defaultProject: false,
-    config: { projectData: projectDataConfig("sqlite") }
+    config: { projectData: projectDataConfig() }
   });
   t.after(() => dashboard.stop());
   const request = async (path, body, method = "POST") => {

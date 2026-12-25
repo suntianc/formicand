@@ -47,7 +47,6 @@ test("source maintenance selects the project config and restores its ledger into
   }
   const backup = join(cwd, "project backup.json");
   const taken = await data(["backup", "--to", backup], home);
-  assert.equal(taken.engine, "sqlite");
   assert.ok(taken.counts.project_data_requirements >= 1);
   const target = join(cwd, "restored");
   const restored = await data(["restore", "--from", backup], target);

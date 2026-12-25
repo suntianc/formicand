@@ -30,7 +30,7 @@ export interface FormicandConfig extends RuntimeSettingsConfig, WebSearchConfig 
   model?: string;
   workspaceRoot?: string;
   taskId?: string;
-  /** Default SQLite; an explicit PostgreSQL choice is never replaced by a fallback. */
+  /** A local SQLite file unless it names a shared service; neither is replaced by a fallback. */
   projectData?: ProjectDataConfig;
   /** External Main quotas; absent keeps the internal-only behavior of an old entry. */
   mainCapacity?: MainCapacitySettings;

@@ -3,13 +3,12 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Loaded before each test worker: changing defaults must never read or write a real user's home.
-// FORMICAND_PYTHON (the explicit interpreter for document fixtures) and FORMICAND_TEST_ENGINES (which storage
-// engines run) choose how tests run; neither is user data.
+// FORMICAND_PYTHON (the explicit interpreter for document fixtures) chooses how tests run and is not user data.
 const home = mkdtempSync(join(tmpdir(), "formicand-test-home-"));
 for (const key of Object.keys(process.env))
   if (
     /^(?:FORMICAND_|FORMICAND_|PI_)/.test(key) &&
-    !["FORMICAND_TEST_CLI_ENTRY", "FORMICAND_PYTHON", "FORMICAND_TEST_ENGINES"].includes(key)
+    !["FORMICAND_TEST_CLI_ENTRY", "FORMICAND_PYTHON"].includes(key)
   )
     delete process.env[key];
 // The person's own home stays out of reach too (skills under ~/.agents, git's global config). Caches that
