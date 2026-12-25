@@ -305,10 +305,10 @@
 /* Each directory has two independent scroll areas. A thumb must never cover
    the row actions, model controls or the sticky Save button. */
 .settings-panel:is(.skill-settings:not(.agent-settings), .agent-settings.is-browsing) {
-  padding-bottom: clamp(14px, 8dvh - 18px, 54px);
+  padding-bottom: var(--directory-footer-gap, clamp(14px, 8dvh - 18px, 54px));
 }
 .settings-panel:is(.skill-settings:not(.agent-settings), .agent-settings.is-browsing) > .skill-head {
-  margin-bottom: clamp(14px, 4dvh - 12px, 24px);
+  margin-bottom: var(--directory-head-gap, clamp(14px, 4dvh - 12px, 24px));
   padding-bottom: clamp(14px, 5dvh - 14px, 31px);
   border-bottom: 1px solid var(--color-line);
 }

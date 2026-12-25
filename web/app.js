@@ -384,11 +384,12 @@ window.addEventListener("pagehide", () => composerSession.save());
 const humanQuestions = createHumanQuestions($("#human-questions"), {
   onError: showToast,
   // An MCP card's secrets go beside the answer, never in it.
-  submit: (taskId, requestId, answer, secrets, parts) =>
+  agentModels: () => ({ api, programs, recent, identity: settingsIdentity, onError: showToast }),
+  submit: (taskId, requestId, answer, secrets, parts, agentModel) =>
     humanAction(
       taskId,
       `human/${encodeURIComponent(requestId)}/answer`,
-      parts ? { parts } : secrets ? { answer, secrets } : { answer }
+      parts ? { parts } : { answer, secrets, agentModel }
     ),
   resume: (taskId) => humanAction(taskId, "human/resume", {}),
   onEditProposal: (proposal) => observation.openAgentProposal(proposal),

@@ -1,4 +1,16 @@
 export default {
+  "请先登录 ": "Sign in to ",
+  "请在设置中启用 ": "Enable in Settings · ",
+  "请安装或检查程序位置 ": "Install or check the path to ",
+  "请更新程序 ": "Update ",
+  " 已下架该模型，请在设置中重新选择": " no longer offers this model. Choose another in Settings.",
+  " 额度已用完，预计恢复时间 ": " has reached its limit. Expected reset at ",
+  " 额度已用完，请稍后重新检测": " has reached its limit. Check again later.",
+  " 暂不支持运行，请在设置中选择其他程序": " cannot run in this version. Choose another program in Settings.",
+  "无法续接，请改派新任务，把原任务的要点写进任务书。":
+    "This session cannot resume. Start a new task and include the original context.",
+  "本机程序不可用，请在设置中检查所选程序和模型":
+    "The local program is unavailable. Check the program and model in Settings.",
   全部项目: "All projects",
   " 个节点": " nodes",
   执行节点: "Node",

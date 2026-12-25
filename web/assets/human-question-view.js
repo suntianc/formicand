@@ -1,3 +1,4 @@
+import { agentModelRow } from "./controllers/agent-model-view.js";
 import { agentAvatar } from "./agent-names.js";
 import { icon } from "./ui/icons.js";
 import { ui } from "./ui/language.js";
@@ -129,27 +130,37 @@ const AGENT_ACTION = {
   enable: "启用 Agent"
 };
 
-/**
- * A change Main asks the user to approve: the Agent's name and file, what it
- * may use in two rows, its prompt folded. Typed changes go back to Main.
- */
+/** Only an Inbox create or update can carry a replacement model with the confirmation. */
 function renderAgentProposal(request, draft, { busy, error, index, total }) {
   const { proposal } = request;
   const definition = proposal.definition;
-  const chips = (list, mark = "", tone = "") =>
-    list
-      .map((name) => `<span class="proposal-chip${tone}">${mark ? icon(mark) : ""}${esc(name)}</span>`)
-      .join("") || `<span class="proposal-plain">${esc(ui("无"))}</span>`;
+  const choice = draft.agentModel ?? definition;
+  const locked = busy || request.delivery !== "inbox" || !["create", "update"].includes(proposal.action);
+  const placeholder = {
+    name: choice.model || choice.profile || ui("沿用角色的模型"),
+    level: choice.thinking
+  };
+  const path = proposal.displayPath ?? proposal.path;
+  const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const file =
+    end > 0 ? `${esc(path.slice(0, end))}<span class="sr-only">${esc(path.slice(end))}</span>` : esc(path);
   const fact = (label, value) =>
     `<span class="proposal-fact"><span class="proposal-key">${label}</span>${value}</span>`;
-  const plain = (text) => `<span class="proposal-plain">${esc(text)}</span>`;
-  const tag = (mark, label) => `<span class="proposal-tag">${icon(mark)}${esc(label)}</span>`;
+  const plain = (list, fallback = ui("无")) =>
+    `<span class="proposal-plain">${esc(list?.join(", ") || fallback)}</span>`;
+  const tag = (label) => `<span class="proposal-tag">${esc(label)}</span>`;
+  const permission = definition.permission === "read" ? ui("只读") : ui("可写");
+  const resources = `${fact(ui("技能"), plain(definition.skills, definition.skills ? ui("无") : ui("全部技能")))}${fact("MCP", plain(definition.mcp))}`;
+  const prompt = definition.prompt
+    ? ui`<details class="proposal-prompt"><summary>${resources}<span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>`
+    : `<div class="proposal-facts">${resources}</div>`;
   return ui`<form class="human-question-form human-confirm agent-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total, agentAvatar(definition.name, request.taskId))}
-    <div class="human-card-body"><div class="agent-proposal-details"><div class="proposal-title"><h3 id="human-question-title">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
-    <div class="proposal-facts">${fact(ui("范围"), proposal.scope === "project" ? tag("folder", ui("项目")) : tag("globe", ui("全局")))}${fact(ui("权限"), definition.permission === "read" ? tag("eye", ui("只读")) : tag("pencil", ui("可写")))}${fact(ui("模型"), plain(definition.model || ui("沿用角色的模型")))}</div>
-    <div class="proposal-facts">${fact(ui("工具"), definition.tools ? chips(definition.tools) : plain(ui("按权限的默认工具")))}${fact("MCP", chips(definition.mcp ?? [], "", " is-ok"))}${fact(ui("技能"), definition.skills ? chips(definition.skills) : plain(ui("全部技能")))}</div>
-    ${definition.prompt ? ui`<details class="proposal-prompt"><summary><span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>` : ""}</div></div>
+    ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total, agentAvatar(definition.name))}
+    <div class="human-card-body"><div class="agent-proposal-details">
+    <div class="proposal-title"><h3 id="human-question-title">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(path)}">${file}</span></div>
+    ${agentModelRow(placeholder, { locked })}
+    <div class="proposal-facts">${fact(ui("范围"), tag(proposal.scope === "project" ? ui("项目") : ui("全局")))}${fact(ui("权限"), tag(permission) + '<span class="proposal-tag" data-agent-run-summary hidden></span>')}${fact(ui("工具"), `<span class="proposal-plain" data-agent-tools-summary>${esc(definition.tools?.join(", ") ?? ui("按权限的默认工具"))}</span>`)}</div>
+    ${prompt}</div></div>
     ${confirmFooter(request, draft, { busy, error }, `${feedbackField(draft, busy, ui("写修改意见，比如「改成只读」"))}<button class="human-secondary" type="button" data-human-edit ${busy ? "disabled" : ""}>${ui("在设置里修改")}</button>`)}</form>`;
 }
 

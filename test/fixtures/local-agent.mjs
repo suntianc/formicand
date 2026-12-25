@@ -33,6 +33,19 @@ export async function lines(path) {
   }
 }
 
+export async function installClaudeFixture(executablePath) {
+  const script = await readFile(new URL("claude-run.cjs", import.meta.url), "utf8");
+  if (process.platform === "win32") {
+    const dir = join(dirname(executablePath), "node_modules", "@anthropic-ai", "claude-code");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "cli.js"), script);
+    await writeFile(
+      executablePath,
+      '@"' + process.execPath + '" "%~dp0node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n'
+    );
+  } else await writeFile(executablePath, "#!/usr/bin/env node\n" + script, { mode: 0o755 });
+}
+
 // A real backend, durable queue, isolated work sites and the actual SDK transport.
 export async function localAgent(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "delegated-cli-"));
@@ -124,16 +137,7 @@ export async function localAgent(t, options = {}) {
     ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture"]
   ])
     await promisify(execFile)("git", args, { cwd: project });
-  const script = await readFile(new URL("claude-run.cjs", import.meta.url), "utf8");
-  if (process.platform === "win32") {
-    const dir = join(root, "fake bin", "node_modules", "@anthropic-ai", "claude-code");
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "cli.js"), script);
-    await writeFile(
-      executablePath,
-      '@"' + process.execPath + '" "%~dp0node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n'
-    );
-  } else await writeFile(executablePath, "#!/usr/bin/env node\n" + script, { mode: 0o755 });
+  await installClaudeFixture(executablePath);
   const store = new LocalWorkspaceStore(workspaceRoot);
   await store.createTask("task", { projectDirectory: project });
   await store.createRun("task", "run");

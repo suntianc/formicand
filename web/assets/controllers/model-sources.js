@@ -93,7 +93,11 @@ export function findModel(sources, { profileId, providerId, model }) {
     const match = source.models.find((entry) =>
       profileId ? entry.profileId === profileId : entry.id === model
     );
-    if (match) return match;
+    if (!match) continue;
+    // A custom Agent may request a different model on the same API connection.
+    if (profileId && model && !source.program && model !== match.id)
+      return source.models.find((entry) => entry.id === model) ?? { ...match, id: model, name: model };
+    return match;
   }
 }
 

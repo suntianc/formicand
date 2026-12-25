@@ -1003,3 +1003,17 @@ html[data-theme] .observe-view[data-observe-panel="runs"] {
     padding-block: 18px;
   }
 }
+
+.runs-sublane .runs-sublane-label:has(.subagent-model) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  row-gap: 0;
+  padding-block: 3px;
+}
+.runs-sublane-label:has(.subagent-model) .agent-avatar {
+  grid-row: 1 / 3;
+}
+.runs-sublane-label .subagent-model {
+  grid-column: 2 / -1;
+  color: var(--color-text-3);
+}

@@ -1,6 +1,8 @@
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TaskRecord } from "../domain/types.js";
+import { isRecord } from "../kit/is-record.js";
+import { isLocalModelId, isLocalProgram, type LocalSelection } from "../local-agents/selection.js";
 import { agentDisplayName } from "./agent-identity.js";
 
 /**
@@ -10,7 +12,8 @@ import { agentDisplayName } from "./agent-identity.js";
  * runtime output and each Subagent's trace — never from the model request path:
  * a reader on another node can rebuild the same window from disk, and nothing
  * here changes what the agents do. The payload carries counts, byte totals and
- * stage names only: no conversation text, tool arguments or credentials.
+ * stage names plus the selected local program and model. Never publish conversation
+ * text, tool arguments or credentials.
  */
 export const ACTIVITY_SLICE_MS = 60_000;
 /** Retained window; the 5 minute / 30 minute / 2 hour views all read from it. */
@@ -51,6 +54,10 @@ export interface AgentActivityMetrics {
   role: "main" | "subagent";
   /** Executor or reviewer when the work item was dispatched with a role. */
   workRole?: "executor" | "reviewer";
+  /** From the last launch of this call, including when the role inherited its model. */
+  program?: LocalSelection["program"];
+  model?: string;
+  modelName?: string;
   /** The durable work item this agent runs; absent for Main. */
   callId?: string;
   /** When the work item was handed out; absent for Main. */
@@ -95,6 +102,18 @@ interface WorkItemRecord {
   payload?: { delegation?: { role?: unknown }; agentDefinition?: { name?: unknown } };
 }
 
+/** Only display fields from an actual launch may travel with the lane or the historical call. */
+export function recordedLocalModel(payload: unknown) {
+  const choice = isRecord(payload) ? payload.modelSelection : undefined;
+  if (!isRecord(choice) || !isLocalProgram(choice.program) || !isLocalModelId(choice.model)) return;
+  return {
+    program: choice.program,
+    model: choice.model,
+    ...(typeof choice.modelName === "string" ? { modelName: choice.modelName.slice(0, 200) } : {}),
+    ...(typeof choice.thinkingLevel === "string" ? { thinkingLevel: choice.thinkingLevel.slice(0, 16) } : {})
+  };
+}
+
 interface TraceAccumulator {
   identity: string;
   offset: number;
@@ -103,6 +122,7 @@ interface TraceAccumulator {
   /** Used for records that carry no time of their own, such as a tool start. */
   fallbackMs: number;
   buckets: Map<number, ActivitySample>;
+  selections?: Map<string, LocalSelection & { modelName?: string }>;
   /** Start of the activity stretch in progress; a longer pause starts a new one. */
   workingSinceMs?: number;
   lastProgressMs?: number;
@@ -188,7 +208,11 @@ export async function readTaskActivity(input: {
     { agentId: "main", path: join(runRoot, "runtime-output.log") },
     ...subagentMembers
   ];
-  const read = await Promise.all(members.map((member) => readTrace(member.path, startedMs)));
+  // Reuse the bounded incremental reader. A queued role can change model before launch.
+  const [read, ledger] = await Promise.all([
+    Promise.all(members.map((member) => readTrace(member.path, startedMs))),
+    subagentMembers.length ? readTrace(join(runRoot, "run_events.jsonl"), startedMs, true) : undefined
+  ]);
   const lastProgressMs = read.reduce<number | undefined>(
     (latest, state) =>
       state.lastProgressMs === undefined ? latest : Math.max(latest ?? 0, state.lastProgressMs),
@@ -246,7 +270,9 @@ export async function readTaskActivity(input: {
       ...(typeof work?.payload?.agentDefinition?.name === "string"
         ? { workAgent: work.payload.agentDefinition.name }
         : {}),
-      ...(typeof work?.stepId === "string" ? { callId: work.stepId } : {}),
+      ...(typeof work?.stepId === "string"
+        ? { callId: work.stepId, ...ledger?.selections?.get(work.stepId) }
+        : {}),
       ...(typeof work?.createdAt === "string" ? { startedAt: work.createdAt } : {}),
       state: agentState,
       stage,
@@ -283,8 +309,9 @@ function stageChangedAt(state: TraceAccumulator, nowMs: number, startedMs: numbe
 }
 
 /** Read a trace, reusing everything already parsed and only reading new bytes. */
-async function readTrace(path: string, fallbackMs: number): Promise<TraceAccumulator> {
+async function readTrace(path: string, fallbackMs: number, ledger = false): Promise<TraceAccumulator> {
   const current = accumulator(path, fallbackMs);
+  if (ledger) current.selections ??= new Map();
   try {
     current.busy ??= refresh(path, current).finally(() => {
       current.busy = undefined;
@@ -328,6 +355,7 @@ async function refresh(path: string, state: TraceAccumulator): Promise<void> {
       state.pending = Buffer.alloc(0);
       state.skipLine = false;
       state.buckets.clear();
+      state.selections?.clear();
       state.workingSinceMs = undefined;
       state.lastProgressMs = undefined;
     }
@@ -386,12 +414,21 @@ function prune(state: TraceAccumulator): void {
 }
 
 function consume(state: TraceAccumulator, line: string): void {
+  if (state.selections && !line.includes("call.model_selected")) return;
   if (!line.trim()) return;
-  let record: Record<string, unknown>;
+  let record: unknown;
   try {
-    record = JSON.parse(line) as Record<string, unknown>;
+    record = JSON.parse(line);
     // eslint-disable-next-line no-restricted-syntax -- 进程被杀可能留下半行，跳过它并继续统计同一文件里的完整记录
   } catch {
+    return;
+  }
+  if (!isRecord(record)) return;
+  if (state.selections) {
+    if (record.type !== "call.model_selected" || typeof record.callId !== "string") return;
+    const choice = recordedLocalModel(record.payload);
+    if (choice) state.selections.set(record.callId, choice);
+    else state.selections.delete(record.callId);
     return;
   }
   const wrapped =

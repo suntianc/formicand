@@ -1,3 +1,4 @@
+import { agentProposalChoice, createAgentProposalModel } from "./controllers/agent-proposal-model.js";
 import { ui } from "./ui/language.js";
 import { escapeHtml as esc } from "./ui/html.js";
 import { icon } from "./ui/icons.js";
@@ -21,7 +22,7 @@ export {
 /** Keep form DOM and drafts stable across polling, navigation and restarts. */
 export function createHumanQuestions(
   root,
-  { submit, resume, onVisibility, onError, onEditProposal, isCurrent = () => true, onRetryStop }
+  { submit, resume, onVisibility, onError, onEditProposal, agentModels, isCurrent = () => true, onRetryStop }
 ) {
   const drafts = new Map();
   const pendingStorage = new Map();
@@ -32,6 +33,7 @@ export function createHumanQuestions(
   const busy = new Set();
   const selected = new Map();
   const retainedFocus = new Map();
+  let proposalModel;
   let detail;
   let signature;
   let displayedKey;
@@ -71,6 +73,16 @@ export function createHumanQuestions(
         const index = (value) => Number.isSafeInteger(value) && value >= 0;
         if (saved && typeof saved === "object") {
           if (typeof saved.text === "string") draft.text = saved.text;
+          const choice = saved.agentModel;
+          if (
+            choice &&
+            typeof choice === "object" &&
+            !Array.isArray(choice) &&
+            Object.entries(choice).every(
+              ([key, value]) => ["profile", "model", "thinking"].includes(key) && typeof value === "string"
+            )
+          )
+            draft.agentModel = choice;
           if (index(saved.step)) draft.step = saved.step;
           if (Array.isArray(saved.parts))
             draft.parts = saved.parts.map((part) => ({
@@ -104,6 +116,7 @@ export function createHumanQuestions(
     else if (active.matches("[data-human-step]"))
       selector = `[data-human-step="${active.dataset.humanStep}"]`;
     else if (active.matches("[data-human-move]")) selector = ".human-card-footer .human-submit";
+    else if (active.matches("[data-agent-model]")) selector = "[data-agent-model]";
     else if (active.matches(".human-submit")) selector = ".human-submit";
     else if (active.matches("[data-human-history]")) selector = "[data-human-history]";
     if (!selector) {
@@ -273,6 +286,7 @@ export function createHumanQuestions(
       stop
     ]);
     if (signature === next) return;
+    proposalModel?.close();
     const ownedFocus = sameQuestion && root.contains(document.activeElement);
     const leaving = displayedTaskId === taskId && root.contains(document.activeElement) && !sameQuestion;
     if (displayedKey && root.querySelector("form")) rememberFocus(displayedKey);
@@ -374,6 +388,20 @@ export function createHumanQuestions(
     });
     const form = root.querySelector("form");
     if (!form) return;
+    if (request.proposal?.kind === "agent" && agentModels) {
+      proposalModel ??= createAgentProposalModel(agentModels());
+      const { definition } = agentProposalChoice(request.proposal, draft.agentModel);
+      void proposalModel.connect(
+        form,
+        definition,
+        detail.projectId ?? detail.task.projectId,
+        (agentModel) => {
+          const next = { ...draftFor(key), agentModel };
+          drafts.set(key, next);
+          persist(key, next);
+        }
+      );
+    }
     root.querySelectorAll("[data-human-secret]").forEach((input) => {
       input.value = secrets.get(key)?.[input.dataset.humanSecret] ?? "";
     });
@@ -427,7 +455,7 @@ export function createHumanQuestions(
       const current = draftFor(key);
       const text = form.querySelector("textarea")?.value ?? "";
       let draft;
-      if (isProposal(request)) draft = { text };
+      if (isProposal(request)) draft = { ...current, text };
       else {
         const step = Math.min(current.step ?? 0, steps - 1);
         const parts = Array.from(
@@ -541,7 +569,7 @@ export function createHumanQuestions(
       );
     form.querySelector("[data-human-edit]")?.addEventListener("click", () => {
       void send(taskId, key, request, ui("我会在设置里自己修改，这次不要保存"));
-      onEditProposal?.(request.proposal);
+      onEditProposal?.(agentProposalChoice(request.proposal, draftFor(key).agentModel));
     });
     restoreFocus(key, ownedFocus);
   }
@@ -567,8 +595,19 @@ export function createHumanQuestions(
     render();
     try {
       const parts = request && !isProposal(request) ? replies(request, draftFor(key)) : [];
+      const agentModel =
+        request?.proposal?.kind === "agent" && chosen === request.options?.[0]
+          ? draftFor(key).agentModel
+          : undefined;
       const result = request
-        ? await submit(taskId, request.requestId, answer, typed, parts.includes(null) ? parts : undefined)
+        ? await submit(
+            taskId,
+            request.requestId,
+            answer,
+            typed,
+            parts.includes(null) ? parts : undefined,
+            agentModel
+          )
         : await resume(taskId);
       const outcome = result.resume || result;
       if (outcome.status === "error")

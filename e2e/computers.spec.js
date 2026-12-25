@@ -872,7 +872,8 @@ test("settings name the computer they change, and keep nothing of the one left",
     await expect(row(page, "office-one")).toBeVisible();
     await page.locator("#user-menu-button").click();
     await expect(agents.locator('input[value="half-written"]')).toHaveCount(0);
-    await expect(agents.getByLabel("名称").first()).not.toHaveValue("half-written");
+    await expect(agents.locator("[data-agent-detail] h2")).toHaveText("Maestro");
+    await expect(agents.locator("#agent-name")).toHaveCount(0);
     await section("general");
     await expect(marked).toBeHidden();
     await section("models");

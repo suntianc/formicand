@@ -19,6 +19,7 @@ export interface SubagentProgress {
   role?: "executor" | "reviewer";
   /** Model and connection the latest attempt actually selected (no endpoint or key). */
   model?: string;
+  modelName?: string;
   connectionName?: string | null;
   program?: LocalProgram;
   thinkingLevel?: string;
@@ -158,6 +159,7 @@ export async function readSubagentProgress(input: {
                 model?: string;
                 connectionName?: string | null;
                 program?: unknown;
+                modelName?: unknown;
                 thinkingLevel?: unknown;
               };
             }
@@ -184,6 +186,7 @@ export async function readSubagentProgress(input: {
           ...(isLocalProgram(selection?.program)
             ? {
                 program: selection.program,
+                ...(typeof selection.modelName === "string" ? { modelName: selection.modelName } : {}),
                 ...(typeof selection.thinkingLevel === "string"
                   ? { thinkingLevel: selection.thinkingLevel }
                   : {})

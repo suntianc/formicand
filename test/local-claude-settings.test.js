@@ -138,6 +138,17 @@ test("project proxies survive launch and loopback MCP bypasses them", async (t) 
   assert.ok((await f.wait("list")).names.includes("ask_main"));
 });
 
+test("built-in local tool choices filter only optional tools on the program's MCP server", async (t) => {
+  const f = await localAgent(t);
+  f.config.roleModels.host.executor.localTools = [];
+  const call = await f.dispatch("inspect");
+  const reply = await f.callback(call);
+  assert.equal(reply.status, "succeeded", reply.error);
+  const list = await f.wait("list");
+  assert.deepEqual(list.names.sort(), ["ask_main", "load_skill", "send_peer_message"]);
+  assert.ok((await f.wait("run")).tools.includes("Bash"));
+});
+
 test("the Formicand entrypoint requires a confirmed subscription", async (t) => {
   const f = await localAgent(t, { settings: { formicandEntrypoint: true } });
   const call = await f.dispatch("work");

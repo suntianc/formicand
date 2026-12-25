@@ -272,7 +272,30 @@ test("readTaskTimingEvents preserves boundaries across older Runs and past the 3
   );
   await writeFile(
     join(oldRun, "run_events.jsonl"),
-    [boundary("run-1", "spawned", 0), boundary("run-1", "completed", 9_000)]
+    [
+      boundary("run-1", "spawned", 0),
+      {
+        type: "call.model_selected",
+        callId: "one",
+        payload: {
+          modelSelection: {
+            program: "claude",
+            model: "sonnet",
+            modelName: "Claude Sonnet",
+            thinkingLevel: "high",
+            runPermission: "full",
+            other: "private"
+          }
+        }
+      },
+      {
+        type: "call.model_selected",
+        callId: "two",
+        payload: { modelSelection: { program: "claude", model: "old" } }
+      },
+      { type: "call.model_selected", callId: "two", payload: { modelSelection: { model: "api" } } },
+      boundary("run-1", "completed", 9_000)
+    ]
       .map((item) => JSON.stringify(item))
       .join("\n") + "\n"
   );
@@ -290,7 +313,16 @@ test("readTaskTimingEvents preserves boundaries across older Runs and past the 3
   );
 
   const ledger = await readTaskTimingEvents(root, taskId);
-  assert.equal(ledger.length, 4);
+  assert.equal(ledger.length, 5);
+  const launch = ledger.find((event) => event.type === "call.model_selected");
+  assert.equal(launch.runId, "run-1");
+  assert.equal(launch.callId, "one");
+  assert.deepEqual(launch.payload.modelSelection, {
+    program: "claude",
+    model: "sonnet",
+    modelName: "Claude Sonnet",
+    thinkingLevel: "high"
+  });
   assert.equal(executionElapsedMs(runtime("run-1"), ledger), 9_000);
   assert.equal(executionElapsedMs(runtime("run-2"), ledger), 20_000);
 });

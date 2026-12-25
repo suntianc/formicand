@@ -12,7 +12,7 @@ const preload = fileURLToPath(new URL("./renderer-preload.js", import.meta.url))
 // Isolated renderer tests import source modules directly. The shipped shell
 // bundles these same dependencies into app.js and its chunks at build time.
 const sharedModules = new Map(
-  ["tool-labels", "thinking-motion", "gravity", "local-day"].map((name) => {
+  ["tool-labels", "thinking-motion", "gravity", "local-day", "model-picker"].map((name) => {
     const path = `/scripts/browser-handoff/extension/${name}.js`;
     return [path, fileURLToPath(new URL(".." + path, import.meta.url))];
   })

@@ -129,7 +129,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       case "account/read":
         if (mode === "old-rpc") return fail(-32601, "missing");
         if (mode === "abrupt") return process.exit(1);
-        if (mode === "delayed-account") {
+        if (mode === "delayed-account" || mode === "available-delayed") {
           // A stale reply and an unrelated notification precede the actual account.
           send({ jsonrpc: "2.0", id: -1, result: { account: null } });
           send({ method: "account/updated", params: { ignored: true } });
@@ -173,7 +173,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return success({
           rateLimits: {
             limitId: "codex",
-            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1924992000 },
+            primary: {
+              usedPercent: mode === "available-delayed" ? 20 : 100,
+              windowDurationMins: 300,
+              resetsAt: 1924992000
+            },
             secondary: { usedPercent: 30, windowDurationMins: 10080 }
           },
           rateLimitsByLimitId: {

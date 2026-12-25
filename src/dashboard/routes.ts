@@ -1,3 +1,4 @@
+import { LocalSelectionError } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
@@ -314,6 +315,7 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, error: 
             : error instanceof ProjectDataError && error.code === "storage_unavailable"
               ? "项目数据存储不可用，请检查共享服务或本地数据库"
               : "服务内部错误",
+      ...(error instanceof LocalSelectionError ? { code: "local_program_unavailable" } : {}),
       ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
       ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
       ...(error instanceof ProjectDirectoryConflictError && error.restoreProject

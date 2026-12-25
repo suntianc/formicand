@@ -107,7 +107,8 @@ async function inspect(
         : program === "codex"
           ? await probeCodex(context)
           : await probeAntigravity(context, version);
-    if (result.loggedIn === false) throw new ProbeFailure("not_logged_in");
+    if (result.loggedIn !== true)
+      throw new ProbeFailure(result.loggedIn === false ? "not_logged_in" : "error");
     return { ...info, ...result, status: "ready" };
   } catch (error) {
     if (signal.aborted) return { ...info, status: "timeout", error: label + " 检测超时，请重新检测" };
@@ -313,6 +314,37 @@ export function createLocalPrograms(options: Options) {
         subscription: Boolean(ready && current.plan),
         offered
       };
+    },
+    /** Main has no SSE subscription. Wait for the shared probes and expose only selectable models. */
+    async availableModels() {
+      const pending: Promise<void>[] = [];
+      for (const program of LOCAL_PROGRAMS) {
+        start(program);
+        const job = cache.get(program)?.job;
+        if (job) pending.push(job.done);
+      }
+      await Promise.all(pending);
+      return LOCAL_PROGRAMS.map(view).flatMap(({ program, status, loggedIn, models, limits, settings }) => {
+        if (status !== "ready" || loggedIn !== true || !settings.enabled) return [];
+        const available = models
+          .filter(
+            ({ id, hidden }) =>
+              !hidden &&
+              !limits?.some(
+                (row) => row.usedPercent >= 100 && exhausted({ program, model: id }, row.id, row.resetsAt)
+              )
+          )
+          .map(({ profileId, id, name, levels, defaultEffort }) => ({
+            profile: profileId,
+            id,
+            name,
+            levels,
+            defaultEffort
+          }));
+        return available.length
+          ? [{ program, runPermission: settings.runPermission, models: available }]
+          : [];
+      });
     },
     status() {
       for (const program of LOCAL_PROGRAMS) start(program);

@@ -867,7 +867,22 @@ test("a delegate row gains its local program and model when the queued work star
   };
   render();
   assert.equal(document.querySelector(".subagent-step"), row);
-  assert.equal(row.querySelector(".tool-subject").textContent, "Claude · sonnet · 核对链接");
+  assert.equal(row.querySelector(".tool-subject").textContent, "核对链接");
+  assert.equal(row.querySelector(".subagent-model [data-logo]").dataset.logo, "claude");
+  assert.match(row.querySelector(".subagent-model").textContent, /sonnet/);
+  // The active Run changed. Only the launch ledger still describes this call.
+  state.detail.progress = { agents: [] };
+  state.detail.events = [
+    {
+      type: "call.model_selected",
+      callId: "one",
+      runId: "previous",
+      payload: { modelSelection: { program: "claude", model: "sonnet", modelName: "Sonnet 5" } }
+    }
+  ];
+  render();
+  assert.match(document.querySelector(".subagent-details summary").textContent, /Sonnet 5/);
+  assert.equal(document.querySelector(".subagent-details [data-logo]").dataset.logo, "claude");
 });
 
 test("a delegate row waits for its dispatch to return and then appears whole", () => {
@@ -2813,4 +2828,51 @@ test("a folded Direct round exposes its latest result and opens an escaped diff"
   expandDetails(document, ".direct-preview .tool-details", render, messages);
   assert.match(document.querySelector(".direct-preview .diff-row.is-add").textContent, /green/);
   assert.equal(document.querySelector(".direct-preview script"), null);
+});
+test("a folded round keeps the local refusal and the latest Direct preview across an interjection", () => {
+  const { document, state, render } = fixture("folded-refusal", "");
+  const steer = { role: "user", id: "more", content: "再检查草稿", timestamp: 3, interjected: true };
+  const answer = { id: "end", role: "assistant", content: "已看过", timestamp: 4, stopReason: "stop" };
+  const refusal = (id) => [
+    update("toolcall_end", 1, { toolCall: { id, name: "call_subagent", arguments: { task: "检查" } } }),
+    {
+      type: "tool_execution_end",
+      toolCallId: id,
+      toolName: "call_subagent",
+      isError: true,
+      result: {
+        details: {
+          accepted: false,
+          errorCode: "local_program_unavailable",
+          error: "Claude 尚未登录，请先登录"
+        }
+      }
+    }
+  ];
+  const preview = [
+    update("toolcall_end", 2, {
+      toolCall: { id: "draft", name: "project_development", arguments: { action: "preview_direct" } }
+    }),
+    {
+      type: "tool_execution_end",
+      toolCallId: "draft",
+      toolName: "project_development",
+      result: { details: { direct: { files: ["changed.txt"], checksPassed: true } } }
+    }
+  ];
+  state.detail.runtime.active = false;
+  state.detail.task.status = "completed";
+  state.detail.runtimeEvents = [
+    { type: "message_start", message: user },
+    ...refusal("first"),
+    ...refusal("second"),
+    { type: "message_start", message: steer },
+    ...preview,
+    { type: "message_end", message: answer }
+  ];
+  render([user, steer, answer]);
+  assert.equal(document.querySelectorAll(".execution-history:not([open])").length, 1);
+  assert.equal(document.querySelectorAll(".subagent-refusal").length, 1);
+  assert.match(document.querySelector(".subagent-refusal").textContent, /Claude 尚未登录/);
+  assert.match(document.querySelector(".direct-preview").textContent, /changed.txt/);
 });

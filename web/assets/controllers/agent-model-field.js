@@ -1,16 +1,17 @@
 import { ROLE_NAMES } from "../agent-names.js";
-import { escapeHtml as esc } from "../ui/html.js";
-import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
-import { LEVEL_LABELS } from "./model-picker.js";
-import { apiSources, findModel, modelEffort, modelLabel, sourceLogo } from "./model-sources.js";
+import { agentModelInfo, agentModelLabel, agentWarning } from "./agent-model-view.js";
+import { apiSources, findModel, modelEffort } from "./model-sources.js";
 import { createModelPopover } from "./model-popover.js";
 
+const parentRole = (draft) =>
+  draft.builtin ? "main" : draft.permission === "read" ? "reviewer" : "executor";
+
 /** Inheritance is a reference, not a copy of the currently resolved profile. */
-function inheritedChoice(view, draft, builtinOf) {
+function inheritedChoice(view, draft, builtinOf, previewGlobal = false) {
   const project = draft.builtin && view.scope === "project";
-  const role = draft.builtin ? "main" : draft.permission === "read" ? "reviewer" : "executor";
+  const role = parentRole(draft);
   const parent = project ? builtinOf(draft.name)?.builtin.global : builtinOf(role)?.builtin.effective;
   const label = project
     ? ui("跟随全局")
@@ -22,7 +23,9 @@ function inheritedChoice(view, draft, builtinOf) {
     (project
       ? draft.profileId === parent?.profileId && draft.thinking === parent?.thinkingLevel
       : !draft.profileId);
-  if (!project && draft.builtin && draft.name === "main") {
+  if (!draft.builtin && !parent)
+    return { label, selected, model: view.rolesFailed ? ui("角色读取失败") : ui("正在读取…") };
+  if (draft.builtin && draft.name === "main" && (!project || !parent?.profileId)) {
     // With no saved binding, the launch environment can select a later model.
     // When clearing a binding, /api/models still describes the old bound model.
     const current = !parent?.profileId && findModel(view.sources, view.main);
@@ -33,13 +36,19 @@ function inheritedChoice(view, draft, builtinOf) {
         label,
         selected,
         ...view.main,
-        thinkingLevel: reset ? current.defaultEffort : view.main.thinkingLevel
+        thinkingLevel: project
+          ? (parent?.thinkingLevel ?? view.main.thinkingLevel)
+          : reset
+            ? current.defaultEffort
+            : view.main.thinkingLevel
       };
     }
     const first = view.sources[0]?.models[0];
     return { label, selected, profileId: first?.profileId, model: first?.id };
   }
-  const main = builtinOf("main")?.builtin.effective;
+  // A delegated role without a binding uses this project's Maestro. The hint
+  // beside an override still describes what the same role uses globally.
+  const main = builtinOf("main")?.builtin[previewGlobal ? "global" : "effective"];
   const profileId =
     parent?.profileId ?? (draft.builtin && draft.name === "main" ? undefined : main?.profileId);
   return {
@@ -53,8 +62,18 @@ function inheritedChoice(view, draft, builtinOf) {
   };
 }
 
-export function createAgentModelField({ view, builtinOf, programs, recent, button, edit, api, hint }) {
-  let unwatch;
+export function createAgentModelField({
+  id = "agent-model-menu",
+  view,
+  builtinOf,
+  programs,
+  recent,
+  button,
+  edit,
+  api,
+  onPaint,
+  onChoose
+}) {
   let sequence = 0;
   let loading = false;
 
@@ -98,19 +117,53 @@ export function createAgentModelField({ view, builtinOf, programs, recent, butto
     return modelEffort(entry(draft.profileId)) ?? undefined;
   }
 
+  function parentSettings(draft) {
+    return draft.builtin
+      ? view.scope === "project"
+        ? builtinOf(draft.name)?.builtin.global
+        : undefined
+      : builtinOf(parentRole(draft))?.builtin.effective;
+  }
+
+  function choices(draft, parent) {
+    const catalog = sources();
+    // An environment-only connection has no profile to replace a local binding.
+    // A bare model id would still dispatch to the parent's local program.
+    if ((draft.builtin && view.scope !== "project") || (parent && !parent.profileId?.startsWith("local:")))
+      return catalog;
+    return catalog.map((source) => {
+      if (source.program || source.models.every((model) => model.profileId)) return source;
+      return {
+        ...source,
+        models: source.models.filter((model) => model.profileId),
+        emptyMessage: ui("请先在设置 · 模型中添加 API 供应商")
+      };
+    });
+  }
+
+  function effectiveChoice(draft, inherit, parent) {
+    if (inherit.selected || (!draft.profileId && (draft.builtin || !parent))) return inherit;
+    // An older file or a proposal may specify a bare model on the role's connection.
+    if (!draft.profileId && draft.model && parent?.profileId)
+      return { ...draft, profileId: parent.profileId };
+    return draft;
+  }
+
   function state() {
     const draft = view.draft;
     const inherit = inherited();
+    const parent = parentSettings(draft);
     // A project can override just the effort while still using the inherited model.
-    const model = draft.builtin && !draft.profileId ? inherit : draft;
+    const model = effectiveChoice(draft, inherit, parent);
     const selection = {
       profileId: model.profileId,
       providerId: model.providerId,
       model: model.model,
       inheritsEffort: draft.builtin && draft.inheritsEffort,
+      fallback: draft.builtin ? undefined : parent?.thinkingLevel,
       thinkingLevel: draft.thinking === projectDefaultEffort() ? undefined : draft.thinking
     };
-    const catalog = sources();
+    const catalog = choices(draft, parent);
     // Even with local programs available, keep the API's loading/error state
     // reachable while the very first provider list is unavailable.
     if (local() && !view.sources.length && (loading || view.modelsFailed)) {
@@ -127,65 +180,92 @@ export function createAgentModelField({ view, builtinOf, programs, recent, butto
     };
   }
 
-  function label() {
-    const { inherit, selection, sources } = state();
-    const effective = inherit.selected ? inherit : selection;
-    const { source, name, level } = modelLabel(sources, effective, selection.thinkingLevel);
-    const value = [name, LEVEL_LABELS[level]].filter(Boolean).join(" ");
-    const mark = source ? sourceLogo(source, 16, name) : "";
-    const text = inherit.selected
-      ? `<span class="model-reference">${esc(inherit.label)}</span>${mark}<small>${esc(value)}</small>`
-      : `${mark}<span>${esc(name)}</span>${level ? `<small>${esc(LEVEL_LABELS[level])}</small>` : ""}<small class="agent-model-source">${esc(source?.name)}</small>`;
-    return `<span class="sr-only">${ui("模型")}</span><span class="role-picker-text" title="${esc([value, source?.name].filter(Boolean).join(" · "))}">${text}</span>${icon("chevrons-up-down")}`;
+  function info(draft = view.draft) {
+    const inherit = inheritedChoice(view, draft, builtinOf);
+    const parent = parentSettings(draft);
+    const selection = effectiveChoice(draft, inherit, parent);
+    const result = agentModelInfo(
+      [...programs.current(), ...view.sources],
+      {
+        ...selection,
+        thinkingLevel:
+          draft.thinking ?? selection.thinkingLevel ?? (!draft.builtin ? parent?.thinkingLevel : undefined)
+      },
+      programs
+    );
+    return {
+      ...result,
+      reference: inherit.selected ? inherit.label : undefined,
+      permission:
+        draft.runPermission ?? (draft.builtin ? parent?.runPermission : undefined) ?? result.permission
+    };
   }
+
   function paint() {
     const node = button();
     if (!node || !view.draft) return;
-    reconcileMarkup(node, label());
-    const hintLabel = node.parentElement.querySelector("[data-agent-model-hint]");
-    if (hintLabel) hintLabel.textContent = hint();
+    const current = info();
+    reconcileMarkup(node, agentModelLabel(current));
+    const warning = node.parentElement.querySelector(".agent-model-warning");
+    warning.hidden = !current.warning;
+    reconcileMarkup(warning, agentWarning(current, node.disabled));
+    onPaint?.(current);
+  }
+
+  function choose({ entry, thinkingLevel, inherited, levelOnly }) {
+    edit?.();
+    const draft = view.draft;
+    if (!levelOnly) {
+      draft.profileId = entry?.profileId;
+      draft.model = draft.builtin || entry?.source.program ? undefined : entry?.id;
+      if (inherited && draft.builtin && view.scope === "project")
+        draft.profileId = builtinOf(draft.name).builtin.global?.profileId;
+    }
+    draft.thinking = thinkingLevel ?? projectDefaultEffort();
+    if (draft.builtin) draft.inheritsEffort = !thinkingLevel;
+    onChoose?.(draft);
+    paint();
   }
 
   const popover = createModelPopover({
-    id: "agent-model-menu",
+    id,
     recent,
     programs,
     view: state,
-    choose({ entry, thinkingLevel, inherited, levelOnly }) {
-      edit();
-      const draft = view.draft;
-      if (!levelOnly) {
-        draft.profileId = entry?.profileId;
-        draft.model = draft.builtin || entry?.source.program ? undefined : entry?.id;
-        if (inherited && draft.builtin && view.scope === "project")
-          draft.profileId = builtinOf(draft.name).builtin.global?.profileId;
-      }
-      draft.thinking = thinkingLevel ?? projectDefaultEffort();
-      if (draft.builtin) draft.inheritsEffort = !thinkingLevel;
-      paint();
-    },
+    choose,
     onClose() {
       sequence++;
       loading = false;
-      unwatch?.();
-      unwatch = undefined;
     }
   });
+
+  function toggle(trigger) {
+    if (!trigger || trigger.disabled) return;
+    popover.toggle(trigger);
+    if (!popover.isOpen) return;
+    void refresh();
+    if (local()) programs.changed();
+  }
   return {
     acceptModels,
     entry,
-    inheritedModel: () => modelLabel(sources(), inherited()),
-    label,
+    info,
+    inheritedModel: () =>
+      agentModelInfo(sources(), inheritedChoice(view, view.draft, builtinOf, true), programs),
+    follow() {
+      choose({ inherited: true });
+    },
+    update() {
+      paint();
+      popover.render();
+    },
     close: () => popover.close(false),
-    toggle(trigger) {
-      popover.toggle(trigger);
-      if (!popover.isOpen) return;
-      void refresh();
-      if (local())
-        unwatch = programs.watch(() => {
-          paint();
-          popover.render();
-        });
+    toggle,
+    resolve(action) {
+      const program = info().source?.program;
+      if (action === "login" && program) void programs.login(program);
+      else if (action === "refresh" && program) void programs.refresh(program);
+      else toggle(button());
     }
   };
 }

@@ -641,3 +641,85 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
     padding: 10px 0 0;
   }
 }
+
+/* Agent bindings are shared by the settings editor and confirmation cards. */
+.agent-model-row {
+  min-width: 0;
+}
+.agent-model-row .agent-model-picker {
+  width: 100%;
+  grid-column: 1 / -1;
+}
+.agent-model-picker > .model-overview-expand {
+  display: none;
+}
+.agent-model-row .agent-model-level {
+  flex: none;
+  font-size: 13px;
+}
+.agent-model-row .model-reference ~ .agent-model-name {
+  color: var(--color-text-3);
+}
+.agent-model-row:has(.agent-model-warning:not([hidden])) {
+  .agent-model-picker:not([aria-expanded="true"]) {
+    border-color: var(--color-warn);
+  }
+  .agent-model-source {
+    color: var(--color-warn);
+  }
+}
+.agent-model-warning:not([hidden]),
+[data-agent-model-summary],
+[data-agent-model-hint],
+[data-agent-follow-model] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--color-text-3);
+  font: 400 12px/18px var(--ui-font);
+}
+[data-agent-model-hint] > span:not(.provider-logo) {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+[data-agent-model-summary] {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.agent-model-warning:not([hidden]) {
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-top: 8px;
+  color: var(--color-text-2);
+}
+.agent-model-warning > .ui-icon,
+[data-agent-follow-model] > .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--color-warn);
+}
+.agent-model-warning button,
+button[data-agent-follow-model] {
+  flex: none;
+  font: 600 12px/18px var(--ui-font);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  cursor: pointer;
+  gap: 5px;
+}
+[data-agent-follow-model] > .ui-icon {
+  color: currentColor;
+}
+.agent-model-warning button {
+  margin-left: auto;
+}
+.agent-model-warning button:hover,
+[data-agent-follow-model]:hover {
+  text-decoration: underline;
+}

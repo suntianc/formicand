@@ -1,5 +1,5 @@
 html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"])
-  .settings-entry:has(.model-settings:not([hidden])) {
+  .settings-entry:has(:is(.model-settings, .agent-settings):not([hidden])) {
   --color-bg: #f1f1f0;
   --panel-fill: #fbfbfb;
   --panel-shadow: none;
@@ -9,6 +9,10 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   --color-hot: #f85a14;
   --color-action: #dd4e09;
   background-color: var(--color-bg);
+  &:has(.agent-settings:not([hidden])) {
+    --color-bg: #f2f2f0;
+    --panel-fill: #fcfcfb;
+  }
 }
 
 /* A directory and a separately scrolling detail. Keep the divider attached to the page header. */

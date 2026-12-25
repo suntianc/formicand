@@ -50,6 +50,34 @@ async function backend(t, config = {}) {
   return { ...f, request, dashboard, json, read, ready };
 }
 
+test("Maestro can list selectable local profiles on a cold catalog without receiving private settings", async (t) => {
+  const f = await backend(t);
+  await f.set("codex", "available-delayed");
+  const { localPrograms } = await f.json("/api/agents/models");
+  assert.deepEqual(
+    localPrograms.map((row) => row.program),
+    ["codex"]
+  );
+  assert.deepEqual(
+    localPrograms[0].models.map((row) => row.profile),
+    [profileId, "local:codex#mini"]
+  );
+  assert.equal(localPrograms[0].runPermission, "auto");
+  assert.doesNotMatch(JSON.stringify(localPrograms), /fake bin|executablePath|limits|plus|token|account/i);
+});
+
+test("Maestro does not offer programs with exhausted quota or a missing login", async (t) => {
+  const f = await backend(t);
+  assert.deepEqual(await f.json("/api/agents/models"), { localPrograms: [] });
+  await f.set("codex", "login");
+  await f.json(root + "/settings", {
+    program: "codex",
+    settings: { ...f.settings.codex, inheritUserConfig: false }
+  });
+  assert.deepEqual(await f.json("/api/agents/models"), { localPrograms: [] });
+  assert.equal((await f.ready()).status, "not_logged_in");
+});
+
 test("status, explicit refresh and the delegated picker stay responsive while one CLI hangs", async (t) => {
   const f = await backend(t);
   await f.set("codex", "hang-version");
@@ -149,6 +177,7 @@ test("the existing catalog SSE publishes redacted refresh notifications, includi
 
 test("settings persist per program, hidden models remain valid and local profiles never enter Main's providers", async (t) => {
   const f = await backend(t);
+  await f.set("codex", "no-usage");
   const codex = {
     ...f.settings.codex,
     runPermission: "full",
@@ -176,6 +205,12 @@ test("settings persist per program, hidden models remain valid and local profile
     ["local:codex#mini"]
   );
   assert.doesNotMatch(JSON.stringify(picker), /fake bin|executablePath|limits|plus/);
+  const { localPrograms } = await f.json("/api/agents/models");
+  assert.deepEqual(
+    localPrograms[0].models.map((row) => row.profile),
+    ["local:codex#mini"]
+  );
+  assert.equal(localPrograms[0].runPermission, "full");
   for (const path of [
     "/api/models",
     "/api/models?role=main",
@@ -287,6 +322,12 @@ test("HTTP refuses command injection and unknown settings before consulting any 
     { target, name: "reviewer", settings: { profileId: "local:other#model" } },
     400
   );
+  for (const [name, localTools] of [
+    ["executor", ["bash"]],
+    ["reviewer", "search"],
+    ["main", []]
+  ])
+    await f.json("/api/agents/builtin", { target, name, settings: { localTools } }, 400);
   for (const problem of [
     { runPermission: "ask" },
     { profile: "local:claude#bad#model" },

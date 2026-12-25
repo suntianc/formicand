@@ -1,3 +1,4 @@
+import { subagentModel } from "./subagent-model.js";
 import { agentAvatar, agentDisplayName, ROLE_NAMES } from "../agent-names.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { computerIcon } from "../ui/computer-usage.js";
@@ -244,6 +245,7 @@ export function createObserveRunMarkup(subsShown) {
         ${agentAvatar(agent.agentId, lane.task.taskId)}
         <span class="runs-role">${esc(role)}</span>
         <span class="runs-agent">${esc(name)}</span>
+        ${subagentModel(agent)}
       </div>
       ${wave}
       <div class="runs-lane-right">${
@@ -344,7 +346,7 @@ export function createObserveRunMarkup(subsShown) {
     const role = agent ? WORK_ROLE_LABEL[agent.workRole] || "Subagent" : ui(lane.stage.label);
     return `<footer class="runs-handoff">
       ${agentAvatar(agent?.agentId ?? "main", lane.task.taskId)}
-      <div><strong>${esc(name)} · ${esc(role)}</strong><span>${esc(lane.requirementTitle || lane.title)}</span></div>
+      <div><strong>${esc(name)} · ${esc(role)} ${subagentModel(agent)}</strong><span>${esc(lane.requirementTitle || lane.title)}</span></div>
       <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}" data-observe-origin="${esc(lane.origin)}">${ui("查看会话")}</button>
     </footer>`;
   }

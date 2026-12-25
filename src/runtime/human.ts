@@ -156,6 +156,8 @@ export interface HumanRequest extends HumanQuestion {
 export interface ProposalOutcome {
   applied: boolean;
   installed?: string[];
+  /** User's replacement on an Agent card. The original proposal stays intact. */
+  agentModel?: Pick<AgentDefinition, "profile" | "model" | "thinking">;
 }
 
 export class HumanRequestClosed extends Error {}

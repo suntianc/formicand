@@ -6,6 +6,8 @@ import { countOwedNotices } from "../../../dist/src/runtime/owed-notices.js";
 import { readSubagentProgress } from "../../../dist/src/runtime/progress.js";
 import { assessTaskCompletion } from "../../../dist/src/runtime/task-completion.js";
 import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
+import { LocalSelectionError } from "../../../dist/src/local-agents/selection.js";
+import { jsonResult } from "./tool-result.ts";
 import { createSubagentClient } from "../../../dist/src/runtime/subagent-client.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
@@ -247,24 +249,34 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       const developmentId = params.developmentId?.trim();
       if (!developmentId && !requestedReview && !continueCallId && context.files.unavailable())
         throw new Error("请先恢复工作目录，再向当前草稿派单。");
-      const accepted = await createSubagentClient({ taskId: context.taskId }).dispatch({
-        task: goal,
-        ...(!developmentId && !requestedReview && !continueCallId && context.files.draftId()
-          ? { draftId: context.files.draftId() }
-          : {}),
-        role,
-        ...(agent ? { agent } : {}),
-        ...(dependsOn.length > 0 ? { dependsOn } : {}),
-        ...(developmentId ? { developmentId } : {}),
-        ...(continueCallId ? { continueCallId } : {}),
-        ...(requestedReview ? { reviewId: requestedReview } : {}),
-        ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
-        ...(typeof params.profileId === "string" && params.profileId.trim()
-          ? { profileId: params.profileId.trim() }
-          : {}),
-        ...(typeof params.model === "string" && params.model.trim() ? { model: params.model.trim() } : {}),
-        thinkingLevel: context.currentThinkingLevel()
-      });
+      const accepted = await createSubagentClient({ taskId: context.taskId })
+        .dispatch({
+          task: goal,
+          ...(!developmentId && !requestedReview && !continueCallId && context.files.draftId()
+            ? { draftId: context.files.draftId() }
+            : {}),
+          role,
+          ...(agent ? { agent } : {}),
+          ...(dependsOn.length > 0 ? { dependsOn } : {}),
+          ...(developmentId ? { developmentId } : {}),
+          ...(continueCallId ? { continueCallId } : {}),
+          ...(requestedReview ? { reviewId: requestedReview } : {}),
+          ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
+          ...(typeof params.profileId === "string" && params.profileId.trim()
+            ? { profileId: params.profileId.trim() }
+            : {}),
+          ...(typeof params.model === "string" && params.model.trim() ? { model: params.model.trim() } : {}),
+          thinkingLevel: context.currentThinkingLevel()
+        })
+        .catch((error: unknown) => {
+          if (error instanceof LocalSelectionError) return error;
+          throw error;
+        });
+      if (accepted instanceof LocalSelectionError)
+        return jsonResult(
+          { accepted: false, errorCode: "local_program_unavailable", error: accepted.message },
+          true
+        );
       const callId = String(accepted.callId ?? "");
       const acceptedPayload = {
         callId,

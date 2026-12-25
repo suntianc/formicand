@@ -495,9 +495,11 @@ export function createConversationRounds({
           round,
           criteriaReceipt(segmentResults.flatMap((result) => result.criteriaRecords ?? []))
         ) + (windowDividers.get(finalMessage) ?? "");
+      const notices = new Set(segmentResults.flatMap((result) => result.notices ?? []));
       const preview = historyOpen
         ? ""
-        : (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");
+        : [...notices].join("") +
+          (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");
       return `${leadUsers}${fold}${middle}${preview}${finalMarkup}`;
     }
     return round.exchanges

@@ -6,6 +6,25 @@ import { escapeHtml } from "../web/assets/ui/html.js";
 
 const args = { command: "python3 agents/main/work/create_harness_ppt.py", timeout: 120 };
 const envelope = (details) => ({ content: [{ type: "text", text: JSON.stringify(details) }], details });
+test("a local dispatch refusal is public only on a typed, failed and unaccepted delegation", () => {
+  const error = "Claude 尚未登录，请先登录";
+  const failure = { accepted: false, errorCode: "local_program_unavailable", error };
+  const call = { name: "call_subagent", completed: true, failed: true, result: envelope(failure) };
+  assert.equal(presentToolCall(call).dispatchError, error);
+  for (const change of [
+    { name: "read" },
+    { result: envelope({ error }) },
+    { result: envelope({ ...failure, accepted: true }) },
+    { result: envelope({ ...failure, errorCode: "other" }) }
+  ])
+    assert.equal(presentToolCall({ ...call, ...change }).dispatchError, undefined);
+  const args = { callId: "call", program: "claude", model: "wrong" };
+  const accepted = { name: "call_subagent", completed: true, result: envelope(args) };
+  assert.equal(presentToolCall(accepted).agent.program, undefined);
+  const detail = { progress: { agents: [{ ...args, model: "sonnet", modelName: "Sonnet" }] } };
+  assert.equal(presentToolCall(accepted, { detail }).agent.modelName, "Sonnet");
+});
+
 const command = (overrides = {}) => ({ name: "bash", arguments: JSON.stringify(args), ...overrides });
 /** Pi returns command output as content text; details carry only Pi's own metadata. */
 const result = (text = "", details = {}) => ({ content: [{ type: "text", text }], details });

@@ -2,7 +2,7 @@ import { RequestInputError } from "../kit/request-input-error.js";
 import { HumanRequestClosed, HumanRequestStore, type HumanRequest } from "../runtime/human.js";
 import { HttpError } from "./http.js";
 import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
-import { applyProposalAnswer } from "./proposal-answer.js";
+import { applyProposalAnswer, readAgentModelChoice } from "./proposal-answer.js";
 import { unarchiveOnMessage } from "./catalog-publication.js";
 import type { DashboardRoutePorts } from "./routes.js";
 
@@ -60,7 +60,7 @@ export async function answerHumanRequest(
   ports: HumanAnswerPorts,
   taskId: string,
   requestId: string,
-  readReply: () => Promise<{ answer?: unknown; parts?: unknown; secrets?: unknown }>
+  readReply: () => Promise<{ answer?: unknown; parts?: unknown; secrets?: unknown; agentModel?: unknown }>
 ) {
   const { locateTask } = ports;
   const location = await locateTask(taskId);
@@ -88,8 +88,9 @@ export async function answerHumanRequest(
         latest.workspaceRoot !== location.workspaceRoot
       )
         throw new HumanRequestClosed("question scope changed");
+      const agentModel = readAgentModelChoice(current, text, reply.agentModel);
       change.mcp = await applyMcpAnswer(ports.mcp, current, text, reply.secrets);
-      const proposalOutcome = await applyProposalAnswer(ports, location.projectId, current, text);
+      const proposalOutcome = await applyProposalAnswer(ports, location.projectId, current, text, agentModel);
       change.accepted = true;
       return { skipped, proposalOutcome, ...(change.mcp ? { mcpOutcome: change.mcp.outcome } : {}) };
     });

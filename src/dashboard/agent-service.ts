@@ -60,6 +60,8 @@ export interface AgentView {
   readonly: boolean;
   /** Missing or disabled model, skill and MCP references for this scope. */
   problems: string[];
+  /** The entry in problems that a live program report can supersede. */
+  localProblem?: string;
   /** A built-in Agent's settings: what this page saved, and what the place runs with. */
   builtin?: BuiltinView;
 }
@@ -150,17 +152,18 @@ export function createAgentService(options: AgentServiceOptions) {
   function problems(
     definition: Pick<AgentDefinition, "skills" | "mcp" | "profile"> | undefined,
     known: Awaited<ReturnType<typeof references>>
-  ): string[] {
-    if (!definition) return [];
+  ): Pick<AgentView, "problems" | "localProblem"> {
+    if (!definition) return { problems: [] };
     const found: string[] = [];
+    let localProblem: string | undefined;
     if (definition.profile) {
       const local = parseLocalSelection(definition.profile);
       if (local) {
-        const problem =
+        localProblem =
           options.builtins.config().localPrograms?.[local.program]?.enabled === false
             ? PROGRAM_LABELS[local.program] + " 已停用"
             : options.localProgramProblem?.(local);
-        if (problem) found.push(problem);
+        if (localProblem) found.push(localProblem);
       } else if (!known.profiles.has(definition.profile)) found.push("模型连接不存在或已停用");
     }
     for (const skill of definition.skills ?? [])
@@ -170,7 +173,7 @@ export function createAgentService(options: AgentServiceOptions) {
       if (!record) found.push(`MCP 服务 ${server} 未配置`);
       else if (!record.enabled) found.push(`MCP 服务 ${server} 已停用`);
     }
-    return found;
+    return { problems: found, ...(localProblem ? { localProblem } : {}) };
   }
 
   async function views(target: AgentScope) {
@@ -225,7 +228,7 @@ export function createAgentService(options: AgentServiceOptions) {
       source: "builtin",
       definition,
       readonly: true,
-      problems: problems(
+      ...problems(
         {
           profile: merged.profileId,
           // Only names the user picked; the default list is the bundle's own.
@@ -269,7 +272,7 @@ export function createAgentService(options: AgentServiceOptions) {
       ...(entry.error ? { error: entry.error } : {}),
       ...(entry.shadowedBy ? { shadowedBy: entry.shadowedBy } : {}),
       readonly: entry.source === "builtin",
-      problems: problems(entry.definition, known)
+      ...problems(entry.definition, known)
     };
   }
 

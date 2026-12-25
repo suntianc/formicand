@@ -715,3 +715,15 @@ html[data-theme] .session-menu.project-clone-menu {
 html[data-theme] .project-clone .project-row {
   padding-right: 64px;
 }
+
+html[data-theme] .subagent-row:has(.subagent-model) {
+  display: grid;
+  grid-template-columns: 10px 16px minmax(0, 1fr) auto;
+  row-gap: 1px;
+}
+.subagent-row .subagent-model {
+  grid-column: 3 / -1;
+  grid-row: 2;
+  color: var(--color-text-3);
+  font-size: 11px;
+}

@@ -124,6 +124,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
       if (searching) message = esc(ui("没有匹配的模型"));
       else if (history) message = esc(ui("还没有最近用过的模型"));
       else if (unavailable) message = programState(source);
+      else if (source?.emptyMessage) message = esc(source.emptyMessage);
       else if (page.loading)
         message = `<formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>${ui("正在读取模型列表…")}`;
       else if (page.retry)

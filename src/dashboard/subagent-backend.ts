@@ -225,6 +225,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
             },
             snapshot: {
               ...selection,
+              ...(offered?.name ? { modelName: offered.name } : {}),
               thinkingLevel: effort,
               connectionName: PROGRAM_LABELS[selection.program]
             }

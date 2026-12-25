@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { runPermissionSchema } from "../local-agents/selection.js";
+import { localToolsSchema } from "../runtime/role-models.js";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import type { AgentScope } from "./agent-service.js";
 import type { DashboardRoutePorts } from "./routes.js";
@@ -24,6 +25,7 @@ const builtinSchema = z
     settings: z
       .object({
         runPermission: runPermissionSchema.optional(),
+        localTools: localToolsSchema.optional(),
         profileId: z.string().trim().min(1).max(200).optional(),
         thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
         skills: nameChoice.optional(),
@@ -59,7 +61,7 @@ export async function handleAgentRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  { agents, access }: Pick<DashboardRoutePorts, "agents" | "access">
+  { agents, access, localPrograms }: Pick<DashboardRoutePorts, "agents" | "access" | "localPrograms">
 ): Promise<boolean> {
   if (!agents || !url.pathname.startsWith("/api/agents")) return false;
   const get = () => {
@@ -75,6 +77,10 @@ export async function handleAgentRequest(
     case "/api/agents":
       get();
       sendJson(response, 200, await agents.list(scopeFromQuery(url)));
+      return true;
+    case "/api/agents/models":
+      get();
+      sendJson(response, 200, { localPrograms: (await localPrograms?.availableModels()) ?? [] });
       return true;
     case "/api/agents/options":
       get();

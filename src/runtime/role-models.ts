@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   assertApiSelection,
   assertApiModel,
@@ -65,6 +66,7 @@ const ROLE_LABELS: Record<ModelRoleKey, string> = {
  * widen what the global setting narrowed.
  */
 export interface RoleSettings {
+  localTools?: LocalTool[];
   runPermission?: RunPermission;
   profileId?: string;
   thinkingLevel?: PiThinkingLevel;
@@ -83,6 +85,7 @@ export interface RoleModelConfig {
 
 /** What a built-in Agent runs with once defaults are applied. */
 export interface BuiltinAgentSettings {
+  localTools?: LocalTool[];
   runPermission?: RunPermission;
   skills: string[] | "all";
   mcp: string[] | "all";
@@ -170,7 +173,18 @@ function isRoleKey(value: unknown): value is ModelRoleKey {
   return typeof value === "string" && (MODEL_ROLE_KEYS as readonly string[]).includes(value);
 }
 
-const SETTING_KEYS = ["profileId", "runPermission", "thinkingLevel", "skills", "mcp", "prompt"];
+/** Optional Formicand tools exposed to a local program. Never applies to the Pi tool set. */
+export const LOCAL_TOOLS = ["browse_workspace", "search", "visit"] as const;
+type LocalTool = (typeof LOCAL_TOOLS)[number];
+export const localToolsSchema = z.array(z.enum(LOCAL_TOOLS)).max(LOCAL_TOOLS.length);
+
+function parseLocalTools(value: unknown): LocalTool[] {
+  const parsed = localToolsSchema.safeParse(value);
+  if (!parsed.success) throw new RequestInputError("本机程序的附加工具不合法");
+  return LOCAL_TOOLS.filter((tool) => parsed.data.includes(tool));
+}
+
+const SETTING_KEYS = ["localTools", "profileId", "runPermission", "thinkingLevel", "skills", "mcp", "prompt"];
 
 function nameList(value: unknown, scope: string, field: string): string[] | "all" {
   if (value === "all") return value;
@@ -196,6 +210,10 @@ export function parseRoleSettings(value: unknown, scope: string, role?: ModelRol
     settings.profileId = record.profileId.trim();
     assertRoleProfile(role, settings.profileId);
     parseLocalSelection(settings.profileId);
+  }
+  if (record.localTools !== undefined) {
+    if (!isDelegatedModelRole(role)) throw new RequestInputError("只有子助手能设置本机程序的附加工具");
+    settings.localTools = parseLocalTools(record.localTools);
   }
   if (record.runPermission !== undefined) settings.runPermission = parseRunPermission(record.runPermission);
   if (record.thinkingLevel !== undefined)
@@ -292,6 +310,7 @@ export function parseBuiltinAgentSettings(value: unknown): BuiltinAgentSettings 
     skills: nameList(record.skills, "内置 Agent", "技能"),
     mcp: nameList(record.mcp, "内置 Agent", " MCP "),
     prompt: record.prompt,
+    ...(record.localTools !== undefined ? { localTools: parseLocalTools(record.localTools) } : {}),
     ...(record.runPermission !== undefined ? { runPermission: parseRunPermission(record.runPermission) } : {})
   };
 }
@@ -333,6 +352,7 @@ export function builtinAgentSettings(
     skills: settings.skills ?? defaults.skills,
     mcp: settings.mcp ?? defaults.mcp,
     prompt: settings.prompt ?? defaults.prompt,
+    ...(settings.localTools ? { localTools: settings.localTools } : {}),
     ...(runPermission ? { runPermission } : {})
   };
 }

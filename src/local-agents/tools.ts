@@ -21,6 +21,7 @@ import { agentToolNames } from "../runtime/agent-definitions.js";
 import { capabilityProvider } from "../runtime/capability-provider.js";
 import type { FormicandConfig } from "../runtime/config.js";
 import { readMcpServers } from "../runtime/mcp-config.js";
+import { LOCAL_TOOLS } from "../runtime/role-models.js";
 import { configuredSubagentQuestionTimeout, runtimeSettingsEnv } from "../runtime/runtime-settings.js";
 import type { SubagentContext } from "../runtime/subagent-context.js";
 import { subagentRolePrompt } from "../runtime/subagent-prompt.js";
@@ -47,9 +48,11 @@ export async function localTools(
   abort: AbortController
 ) {
   const { role, agent, builtin, grants, harnessRoot } = context;
+  const additions = builtin?.localTools ?? LOCAL_TOOLS;
+  const disabled = new Set<string>(LOCAL_TOOLS.filter((tool) => !additions.includes(tool)));
   const allowed = agent
     ? [...agentToolNames(agent), ...capabilityToolNames(grants)]
-    : subagentToolNames(role, grants);
+    : subagentToolNames(role, grants).filter((name) => !disabled.has(name));
   const env = runtimeSettingsEnv(config);
   const tools = new Map<string, RuntimeTool>();
   let review: ReviewConclusion | undefined;

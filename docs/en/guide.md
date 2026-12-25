@@ -305,7 +305,7 @@ Click the model at the lower right of the composer. The picker opens at your cur
 
 Click or drag the slider to change reasoning effort. When switching models, a manual choice moves to the nearest supported level. The slider is hidden when the model has one level or no adjustable effort. Changes take effect immediately and the picker stays open. Use Tab to move between controls, the arrow keys to navigate, Enter to select and Esc to close.
 
-**Default models** saves changes to the model and effort immediately. Choose the inherited option to reset a role. For project overrides, open **Settings → Agent**, select a project, edit the role and click **Save**.
+**Default models** saves changes to the model and effort immediately. Choose the inherited option to reset a role. For project overrides, open **Settings → Agent → Manage agents → Project**, select a project, edit the role and click **Save**.
 
 </details>
 
@@ -324,7 +324,15 @@ Under **API providers**, search by provider or model, or filter for disabled pro
 </details>
 
 <details>
-<summary>Role defaults, skills and MCP</summary>
+<summary>Manage agents, role defaults, skills and MCP</summary>
+
+**Settings → Agent** opens on Maestro. Choose **Manage agents**, then pick a global or project role. The icon on the right identifies its model source. Click the model to choose a model and reasoning effort together. A project override shows the global choice alongside it. Use **Follows global** to restore just the model and effort, then click **Save**. **Follow global for all** clears all project overrides for this role.
+
+A custom agent can follow Executor for write access or Reviewer for read-only access. The field shows the actual model. If the role changes programs, the tools and run permissions update with it. A local program uses its own file and command tools. You can also select `browse_workspace`, `search` and `visit`. Switching back to an API provider restores the tool list with your selections. Read-only rules and explicit tool limits still apply.
+
+You can ask Maestro to list available local programs and models, then create or update an agent. Click the model on the conversation card to change it. Confirm to save the selection shown on the card. Rejecting the proposal or sending feedback leaves the definition unchanged.
+
+Choose **Sign in** if prompted. When a limit is reached, wait for the displayed reset time or choose **Switch model**. Choose **Reselect** if a model has been removed. The conversation shows why an assignment was refused. Once a subagent starts, check its program and model in the sidebar, the conversation history or **Observe**. Expand the assignment row for details.
 
 Without a model assignment, Maestro uses the first model of the first enabled provider. Executor and Reviewer follow Maestro. New sessions prefer the most recent manual selection if it is still available.
 
@@ -351,7 +359,7 @@ The desktop-managed backend uses `~/.formicand/model-config.json` by default. A 
 
 The optional `localPrograms` section stores separate settings for `claude`, `codex` and `antigravity`. Set `executablePath` to the absolute path of `claude`, `codex` or `agy`. Both `enabled` and `inheritUserConfig` default to true. Use `hiddenModels` to hide models and `modelEfforts` to select a default reasoning level by model ID. Only Claude supports `formicandEntrypoint`, which defaults to false. Sign in through each program and keep account details and tokens out of this file.
 
-Executor and Reviewer store `local:program#model-id` in `profileId`. Custom agents use `profile`. Set `runPermission` to `auto` (automatic handling) or `full` (full access). Project settings inherit each unspecified built-in role field from the global settings. When a role or custom agent omits the permission, it uses the program default, initially `auto`. Maestro, the router and the utility model require an API provider.
+Executor and Reviewer store `local:program#model-id` in `profileId`. Custom agents use `profile`. For built-in subagents, `localTools` controls the three additional tools. Omitting it enables all three and an empty array disables all three. For a custom agent, `tools` lists every allowed tool, including file and command tools. Set `runPermission` to `auto` (automatic handling) or `full` (full access). Project settings inherit each unspecified built-in role field from the global settings. When a role or custom agent omits the permission, it uses the program default, initially `auto`. Maestro, the router and the utility model require an API provider.
 
 For example, sign in to Claude Code on the backend computer. If it offers `sonnet`, set the Executor's `"profileId": "local:claude#sonnet"`. The subagent uses that sign-in and needs no separate API key. Once it starts, the assignment row in the conversation shows the program and model. When `formicandEntrypoint` is enabled and a subscription is detected, Claude runs with the Formicand entrypoint. Turning off `inheritUserConfig` keeps the project's `AGENTS.md` and `CLAUDE.md` accessible, along with skills and MCP servers assigned to the agent.
 

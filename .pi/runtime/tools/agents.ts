@@ -128,10 +128,10 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
     name: "manage_agent",
     label: "Manage Agent",
     description:
-      "List the user's custom Agents, or propose creating, changing, switching off or on one. A proposal is shown to the user as the full definition and is written only after they confirm; any other answer writes nothing. MCP servers must already be configured: you can name them, not add them.",
+      "List the user's custom Agents and available local program models, or propose creating, changing, switching off or on one. A proposal is shown to the user as the full definition and is written only after they confirm; any other answer writes nothing. MCP servers must already be configured: you can name them, not add them.",
     promptSnippet: "List or propose changes to the user's custom Agents",
     promptGuidelines: [
-      "Use manage_agent when the user asks for a reusable Agent or a change to one. Call action=list first to see what exists.",
+      "Use manage_agent when the user asks for a reusable Agent or a change to one. Call action=list first for existing definitions and available localPrograms. Use a returned models[].profile unchanged for Claude, Codex or Antigravity. Omit model for local programs. Users can change the model and reasoning effort on the confirmation card.",
       "Draft the whole definition: a short name, a description that tells Maestro when to delegate to it, permission (write changes code in its own checkout, read examines a copy and answers in text), the tools it needs, skills (omit for all), MCP servers it needs (only configured ones) and extra instructions.",
       "If the user answers with changes instead of confirming, revise the definition and call manage_agent again. Nothing was saved."
     ],
@@ -160,7 +160,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
               profile: Type.Optional(
                 Type.String({
                   description:
-                    "A provider profile ID or local:<claude|codex|antigravity>#<model>. Omit to inherit the role's choice."
+                    "API profile ID or local:<claude|codex|antigravity>#<model> from action=list. Omit profile and model to follow Executor (write) or Reviewer (read)."
                 })
               ),
               model: Type.Optional(
@@ -183,7 +183,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
               tools: Type.Optional(
                 Type.Array(Type.String(), {
                   description:
-                    "From read, bash, edit, write, grep, find, ls, browse_workspace, search, visit; read Agents cannot have edit or write."
+                    "Omit for the role defaults. If supplied, include the whole allowlist (read, bash, edit, write, grep, find, ls, browse_workspace, search, visit), including native file and shell tools needed by local programs. browse_workspace, search and visit are optional Formicand additions. Never grant edit or write to read Agents."
                 })
               ),
               skills: Type.Optional(Type.Array(Type.String(), { description: "Omit to see every skill." })),
@@ -201,7 +201,10 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       if (params.action === "list") {
         const { locations, entries } = await places();
+        const backend = backendRequest();
+        const catalog = backend ? await backend("/api/agents/models", undefined, signal) : undefined;
         return jsonResult({
+          localPrograms: catalog?.localPrograms ?? [],
           projectTrusted: locations.projectTrusted,
           agents: entries.map((entry) => ({
             name: entry.name,
@@ -218,6 +221,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
                     ? { runPermission: entry.definition.runPermission }
                     : {}),
                   enabled: entry.definition.enabled !== false,
+                  ...(entry.definition.tools ? { tools: entry.definition.tools } : {}),
                   ...(entry.definition.skills ? { skills: entry.definition.skills } : {}),
                   ...(entry.definition.mcp ? { mcp: entry.definition.mcp } : {})
                 }

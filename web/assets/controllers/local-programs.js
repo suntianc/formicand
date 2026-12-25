@@ -27,6 +27,9 @@ export function createProgramCatalog({ api, identity, showToast }) {
   let backend;
   let revision = 0;
   let reports;
+  // Keep display names only, so a saved binding is recognizable after sign-out
+  // or removal. Availability, levels and usage always come from the new report.
+  const labels = new Map();
   let sources;
   let writes;
   let reread = false;
@@ -40,6 +43,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
       revision++;
       writes = [];
       reread = false;
+      labels.clear();
       reports = initial();
       sources = programSources(reports);
     }
@@ -50,7 +54,15 @@ export function createProgramCatalog({ api, identity, showToast }) {
     reports = next.map((item) => {
       // A real status response must confirm the account before its models,
       // subscription and limits can be offered, even if an old list is present.
-      if (item.status === "ready" && item.loggedIn === true && Array.isArray(item.models)) return item;
+      if (item.status === "ready" && item.loggedIn === true && Array.isArray(item.models)) {
+        for (const { profileId, name } of item.models) {
+          if (!profileId || !name) continue;
+          labels.delete(profileId);
+          labels.set(profileId, name);
+          if (labels.size > 512) labels.delete(labels.keys().next().value);
+        }
+        return item;
+      }
       const waiting = item.status === "unknown" && item.refreshing === true;
       const invalid = item.status === "ready" || (item.status === "unknown" && !waiting);
       const unavailable = {
@@ -196,6 +208,10 @@ export function createProgramCatalog({ api, identity, showToast }) {
     current() {
       followBackend();
       return writes.length ? programSources(preview()) : sources;
+    },
+    displayName(profileId) {
+      followBackend();
+      return labels.get(profileId);
     },
     list() {
       followBackend();

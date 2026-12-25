@@ -1,8 +1,17 @@
-import { searchField, selectListRow } from "../ui/list-view.js";
+import { searchField } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { createConfirm } from "../ui/confirm-dialog.js";
-import { agentDetailHeader, agentEditorMarkup, agentLabel } from "./agent-settings-editor.js";
+import { reconcileMarkup, reconcileParts } from "../ui/reconcile.js";
+import { escapeHtml as esc } from "../ui/html.js";
+import { sourceLogo } from "./model-sources.js";
+import { DEFAULT_TOOLS, LOCAL_TOOLS } from "./agent-model-view.js";
+import {
+  agentAccessMarkup,
+  agentDetailHeader,
+  agentEditorMarkup,
+  agentLabel
+} from "./agent-settings-editor.js";
 import { agentListMarkup } from "./agent-settings-list.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { createAgentModelField } from "./agent-model-field.js";
@@ -25,7 +34,7 @@ import {
  * Agents that project can also use). The detail pane is the editor: what Main
  * reads to choose the Agent, its permission, model and effort, tools, skills,
  * MCP servers and extra prompt. A built-in keeps its name, description,
- * permission and tools; the rest is saved with the host's role settings, and
+ * permission and API tools; the rest is saved with the host's role settings, and
  * a project can override each field. A running work item keeps what it was
  * dispatched with, so an edit only affects later ones.
  */
@@ -42,6 +51,7 @@ function agentDescription(agent) {
 const FIELD_LABEL = {
   profileId: "模型",
   runPermission: "运行权限",
+  localTools: "工具",
   thinkingLevel: "推理强度",
   skills: "技能",
   mcp: "MCP",
@@ -85,6 +95,9 @@ export function createAgentSettings({
     touched = false;
   }
   let backend = identity();
+  // While a write is in flight a parallel list read can still return the old binding.
+  let posting;
+  const draftKey = () => JSON.stringify([backend, scopeQuery(view), view.selected]);
 
   const confirm = createConfirm();
   const target = () => scopeTarget(view);
@@ -92,10 +105,10 @@ export function createAgentSettings({
 
   panel.innerHTML = ui`<div class="skill-head">
       <h1 class="settings-page-title">Agent</h1>
-      <button type="button" class="agent-directory-toggle" data-agent-directory aria-expanded="false" aria-controls="agent-catalog">${icon("chevrons-up-down")}<span>管理 Agent</span></button>
+      <button type="button" class="agent-directory-toggle" data-agent-directory aria-label="管理 Agent" aria-expanded="false" aria-controls="agent-catalog">${icon("chevrons-up-down")}<span>管理 Agent</span></button>
       ${scopeSwitchMarkup("agent", "global", "全局")}
       <span class="settings-group-spacer"></span>
-      ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask>${icon("sparkles")}<span>${ui("让 Maestro 帮我写")}</span></button>` : ""}
+      ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask aria-label="${ui("让 Maestro 帮我写")}">${icon("sparkles")}<span>${ui("让 Maestro 帮我写")}</span></button>` : ""}
       <button class="app-button is-primary skill-add" type="button" data-agent-new>${icon("plus")}<span>新建</span></button>
     </div>
     <p class="agent-intro">定义子助手的权限与可访问范围</p>
@@ -113,6 +126,7 @@ export function createAgentSettings({
 
   function showCatalog(open) {
     panel.classList.toggle("is-browsing", open);
+    modelField.close();
     $("[data-agent-directory]").setAttribute("aria-expanded", String(open));
   }
   $("[data-agent-directory]").addEventListener("click", () => {
@@ -152,7 +166,7 @@ export function createAgentSettings({
         // eslint-disable-next-line no-restricted-syntax -- 模型列表读不到时只少了可选模型，编辑页仍可用「沿用」
         api("/api/models").catch(() => null)
       ]);
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq || backend !== identity()) return;
       view.data = data;
       view.options = options;
       modelField.acceptModels(models);
@@ -167,9 +181,9 @@ export function createAgentSettings({
         };
         view.pending = undefined;
         touched = true;
-      } else if (view.selected !== NEW && !touched) dropDraft();
+      } else if (view.selected !== NEW && !touched && posting?.key !== draftKey()) dropDraft();
     } catch (error) {
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq || backend !== identity()) return;
       view.data = { agents: [] };
       view.error = error?.message || ui("Agent 列表读取失败");
     } finally {
@@ -192,7 +206,21 @@ export function createAgentSettings({
     button: () => $("[data-agent-model]"),
     edit: editDraft,
     api,
-    hint: () => inheritHint(selectedAgent(), "model")
+    onPaint(model) {
+      const hint = $("[data-agent-model-summary]");
+      if (hint) reconcileMarkup(hint, modelSummary(selectedAgent()));
+      const fields = $(".agent-access-fields");
+      if (fields) {
+        const locked = !editable(selectedAgent());
+        reconcileMarkup(
+          fields,
+          agentAccessMarkup({ draft: view.draft, options: view.options, locked, model })
+        );
+        const run = fields.querySelector("[data-agent-run-permission]");
+        if (run) run.value = model.permission ?? "";
+      }
+      renderList();
+    }
   });
   const levelLabel = (level) => (level ? ui(LEVEL_LABELS[level] || level) : "");
 
@@ -202,6 +230,8 @@ export function createAgentSettings({
     const defaults = agent.builtin.defaults;
     return {
       profileId: saved.profileId,
+      runPermission: saved.runPermission,
+      localTools: saved.localTools ?? LOCAL_TOOLS,
       thinking: saved.thinkingLevel,
       skills: saved.skills ?? defaults.skills,
       mcp: saved.mcp ?? defaults.mcp,
@@ -211,6 +241,8 @@ export function createAgentSettings({
   /** The draft's built-in fields in the same shape. */
   const draftValue = (draft) => ({
     profileId: draft.profileId,
+    runPermission: draft.runPermission,
+    localTools: draft.localTools ?? LOCAL_TOOLS,
     thinking: draft.thinking,
     skills: draft.skills ?? "all",
     mcp: draft.mcp,
@@ -254,7 +286,9 @@ export function createAgentSettings({
     const definition = agent.definition;
     if (definition.enabled === false) return ui("已停用");
     if (agent.builtin && view.scope === "project") {
-      const fields = Object.keys(agent.builtin.settings);
+      const fields = Object.keys(agent.builtin.settings).filter(
+        (field) => field !== "thinkingLevel" || !agent.builtin.settings.profileId
+      );
       return fields.length
         ? ui`本项目单独设置了${fields.map((field) => ui(FIELD_LABEL[field])).join(ui("、"))}`
         : ui("跟随全局");
@@ -278,16 +312,38 @@ export function createAgentSettings({
   function renderList() {
     const all = rows();
     const shown = directory.turnPage(all, PAGE_SIZE);
-    if (!view.loading && view.selected !== NEW && !all.some((row) => keyOf(row.agent) === view.selected))
+    if (!view.loading && view.selected !== NEW && !all.some((row) => keyOf(row.agent) === view.selected)) {
+      dropDraft();
       view.selected = shown[0] ? keyOf(shown[0].agent) : "";
-    $("[data-agent-list]").innerHTML = agentListMarkup(shown, {
+    }
+    const list = $("[data-agent-list]");
+    const content = agentListMarkup(shown, {
       scope: view.scope,
       agents: view.data.agents,
       selected: view.selected,
       keyOf,
       summary,
-      emptyText
+      emptyText,
+      modelIcon(agent) {
+        if (!agent.definition) return "";
+        const saved = agent.builtin
+          ? {
+              builtin: true,
+              name: agent.name,
+              profileId: agent.builtin.effective.profileId,
+              thinking: agent.builtin.effective.thinkingLevel
+            }
+          : { ...agent.definition, profileId: agent.definition.profile };
+        const { source, name } = modelField.info(
+          keyOf(agent) === view.selected && view.draft ? view.draft : saved
+        );
+        return source
+          ? `<span class="agent-source" title="${esc([source.name, name].filter(Boolean).join(" · "))}">${sourceLogo(source, 15, name)}</span>`
+          : "";
+      }
     });
+    // The selection animation owns a temporary layer before the list items.
+    reconcileParts(list, [content], list.querySelector(":scope > li"));
   }
 
   /**
@@ -308,7 +364,9 @@ export function createAgentSettings({
       view.draft = {
         ...agent.definition,
         builtin: true,
-        tools: undefined,
+        localTools: effective.localTools,
+        // Keep the explicit override separate from the program's changing default.
+        runPermission: agent.builtin.settings.runPermission ?? agent.builtin.global?.runPermission,
         profileId: effective.profileId,
         thinking: effective.thinkingLevel,
         // A project can have its own profile and still run at the host's level.
@@ -336,13 +394,31 @@ export function createAgentSettings({
     if (!agent?.builtin || view.scope !== "project") return "";
     const global = globalValue(agent);
     const value = draftValue(view.draft);
-    const keys = field === "model" ? ["profileId", "thinking"] : [field];
-    if (keys.every((key) => same(value[key], global[key]))) return ui("跟随全局");
-    if (field === "model") {
-      const { name, level } = modelField.inheritedModel();
-      return ui`全局：${[name || ui("未选择"), levelLabel(level)].filter(Boolean).join(" · ")}`;
+    return same(value[field], global[field]) ? ui("跟随全局") : "";
+  }
+
+  function modelSummary(agent) {
+    if (!agent?.builtin || view.scope !== "project") return "";
+    const global = globalValue(agent);
+    const { profileId, thinking } = view.draft;
+    if (profileId === global.profileId && thinking === global.thinking)
+      return `<small data-agent-model-hint>${ui("跟随全局")}</small>`;
+    const { source, name, level } = modelField.inheritedModel();
+    const value = [name || ui("未选择"), levelLabel(level)].filter(Boolean).join(" · ");
+    return `<small data-agent-model-hint>${ui("全局：")}${source ? sourceLogo(source, 13, name) : ""}<span title="${esc(value)}">${esc(value)}</span></small>
+      <button type="button" data-agent-follow-model>${icon("undo")}${ui("跟随全局")}</button>`;
+  }
+
+  // Maestro uses only API providers. Reading its settings must not launch any CLI probes.
+  let active = false;
+  let unwatch;
+  function watchPrograms(draft) {
+    if (active && draft && !(draft.builtin && draft.name === "main")) {
+      unwatch ??= programs.watch(() => modelField.update());
+    } else {
+      unwatch?.();
+      unwatch = undefined;
     }
-    return "";
   }
 
   function renderDetail() {
@@ -351,11 +427,16 @@ export function createAgentSettings({
     const agent = view.selected === NEW ? undefined : selectedAgent();
     if (!agent && view.selected !== NEW) {
       if (!view.loading) showCatalog(true);
+      watchPrograms();
       detail.innerHTML = "";
       return;
     }
-    if (!view.draft && agent?.definition) startDraft(agent);
+    if (!view.draft && agent?.definition) {
+      if (posting?.key === draftKey()) view.draft = posting.draft;
+      else startDraft(agent);
+    }
     const draft = view.draft;
+    watchPrograms(draft);
     const locked = !editable(agent);
     const header = agentDetailHeader({ agent, draft, scope: view.scope, project: view.data.project, locked });
     detail.innerHTML =
@@ -366,11 +447,12 @@ export function createAgentSettings({
             draft,
             locked,
             options: view.options,
-            saving: view.saving,
             inheritHint: (field) => inheritHint(agent, field),
-            modelLabel: modelField.label()
+            model: modelField.info(),
+            modelHint: `<span data-agent-model-summary>${modelSummary(agent)}</span>`
           })
         : "");
+    syncWriteButtons();
   }
 
   function render() {
@@ -387,18 +469,25 @@ export function createAgentSettings({
 
   /* ---------------------------------------------------------------- editing */
 
-  /** Read the form back into the draft on every edit, so a re-render at any time keeps it. */
-  function editDraft() {
+  /** Only the control being edited writes to the draft. In particular a local view never
+   * replaces the API-only choices with its three visible checkboxes. */
+  function editDraft(event) {
     touched = true;
-    const form = $("[data-agent-form]");
-    if (!form || !view.draft) return;
-    // Disabled identity fields show localized labels, not the role keys in the draft.
-    for (const field of form.querySelectorAll("[data-agent-field]:enabled"))
-      view.draft[field.dataset.agentField] = field.value;
-    const permission = form.querySelector("[data-agent-permission]:checked");
-    if (permission) view.draft.permission = permission.value;
-    if (!view.draft.builtin)
-      view.draft.tools = [...form.querySelectorAll("[data-agent-tool]:checked")].map((box) => box.value);
+    const draft = view.draft;
+    const control = event?.target;
+    if (!control || !draft) return;
+    if (control.matches("[data-agent-field]")) draft[control.dataset.agentField] = control.value;
+    if (control.matches("[data-agent-run-permission]")) draft.runPermission = control.value;
+    if (control.matches("[data-agent-permission]")) draft.permission = control.value;
+    if (control.matches("[data-agent-tool]")) {
+      const field = draft.builtin ? "localTools" : "tools";
+      const chosen = new Set(draft[field] ?? (draft.builtin ? LOCAL_TOOLS : DEFAULT_TOOLS[draft.permission]));
+      if (control.checked) chosen.add(control.value);
+      else chosen.delete(control.value);
+      draft[field] = (draft.builtin ? LOCAL_TOOLS : view.options.tools.write).filter((name) =>
+        chosen.has(name)
+      );
+    }
   }
 
   /** What a built-in's draft saves: on the project page, only the fields that differ from the global value. */
@@ -409,13 +498,16 @@ export function createAgentSettings({
         ? globalValue(agent)
         : {
             profileId: undefined,
+            localTools: LOCAL_TOOLS,
             thinking: undefined,
             skills: agent.builtin.defaults.skills,
             mcp: agent.builtin.defaults.mcp,
             prompt: ""
           };
     const settings = {};
-    if (agent.builtin.settings.runPermission) settings.runPermission = agent.builtin.settings.runPermission;
+    if (value.runPermission && value.runPermission !== base.runPermission)
+      settings.runPermission = value.runPermission;
+    if (!same(value.localTools, base.localTools)) settings.localTools = value.localTools;
     if (value.profileId && value.profileId !== base.profileId) settings.profileId = value.profileId;
     if (value.thinking && value.thinking !== base.thinking) settings.thinkingLevel = value.thinking;
     if (!same(value.skills, base.skills)) settings.skills = value.skills;
@@ -424,26 +516,44 @@ export function createAgentSettings({
     return settings;
   }
 
+  // These actions replace (or delete) a whole definition. A second write must
+  // wait for the first, including after a redraw. Fields remain editable.
+  function syncWriteButtons() {
+    for (const button of panel.querySelectorAll(
+      "[data-agent-save], [data-agent-delete], [data-agent-enabled]"
+    ))
+      button.disabled = view.saving;
+    const reset = $("[data-agent-reset]");
+    if (reset) reset.disabled = view.saving || !Object.keys(selectedAgent()?.builtin?.settings ?? {}).length;
+  }
+
   /**
    * Send the draft. What is edited or opened before the answer stays as it is; the
    * rest is read again from what was saved, or kept as unsaved when that failed.
    */
-  async function send(path, json, saved) {
+  async function send(path, json, saved, { keepEdits = false } = {}) {
+    if (view.saving) return;
     const { draft } = view;
     const unsaved = touched;
+    const origin = backend;
     view.saving = true;
-    touched = false;
-    render();
+    posting = { key: draftKey(), draft };
+    if (!keepEdits) touched = false;
+    syncWriteButtons();
     try {
       await post(path, json);
+      posting = undefined;
+      if (origin !== identity()) return;
       saved(draft);
       await load();
     } catch (error) {
+      if (origin !== identity()) return;
       if (view.draft === draft) touched ||= unsaved;
       showToast(error?.message || ui("保存未完成"));
     } finally {
+      posting = undefined;
       view.saving = false;
-      render();
+      syncWriteButtons();
     }
   }
 
@@ -454,6 +564,7 @@ export function createAgentSettings({
     });
 
   async function save() {
+    if (view.saving || !view.draft || !editable(selectedAgent())) return;
     const agent = view.selected === NEW ? undefined : selectedAgent();
     const draft = view.draft;
     if (agent?.builtin) return saveBuiltin(agent, builtinSettings(agent, draft), ui("已保存"));
@@ -466,44 +577,41 @@ export function createAgentSettings({
       ...(draft.runPermission ? { runPermission: draft.runPermission } : {}),
       ...(draft.model ? { model: draft.model } : {}),
       ...(draft.thinking ? { thinking: draft.thinking } : {}),
-      tools: (draft.tools ?? []).filter((tool) => allowed.has(tool)),
+      ...(draft.tools ? { tools: draft.tools.filter((tool) => allowed.has(tool)) } : {}),
       ...(draft.skills ? { skills: draft.skills } : {}),
       ...(draft.mcp?.length ? { mcp: draft.mcp } : {}),
       ...(draft.enabled === false ? { enabled: false } : {}),
       prompt: draft.prompt
     };
-    const { selected } = view;
+    const selected = draftKey();
     await send(
       "/api/agents/save",
       { target: target(), definition, ...(agent ? { previousName: agent.name } : {}) },
       (sent) => {
         showToast(ui("已保存"));
         // Another new Agent may have been started since; that one is not saved.
-        if (view.selected === selected && (agent || view.draft === sent))
+        if (draftKey() === selected && view.draft === sent)
           view.selected = `${view.scope}:${definition.name}`;
       }
     );
   }
 
   async function remove(agent) {
+    const selected = draftKey();
     const agreed = await confirm.ask({
       title: ui`删除 ${agent.name}？`,
       copy: ui`将删除文件 ${agent.path}，无法撤销。正在运行的工作项不受影响，之后再派给它会报错。`,
       okLabel: ui("删除")
     });
-    if (!agreed) return;
-    try {
-      await post("/api/agents/delete", { target: target(), name: agent.name });
+    if (!agreed || draftKey() !== selected) return;
+    await send("/api/agents/delete", { target: target(), name: agent.name }, () => {
       showToast(ui("已删除"));
       // Another one may have been opened since.
-      if (view.selected === keyOf(agent)) {
+      if (draftKey() === selected) {
         view.selected = "";
         dropDraft();
       }
-      await load();
-    } catch (error) {
-      showToast(error?.message || ui("操作未完成"));
-    }
+    });
   }
 
   /* ---------------------------------------------------------------- wiring */
@@ -531,10 +639,11 @@ export function createAgentSettings({
   $("[data-agent-list]").addEventListener("click", (event) => {
     const row = event.target.closest("[data-agent-select]");
     if (!row) return;
+    if (view.selected === row.dataset.agentSelect) return;
     view.selected = row.dataset.agentSelect;
     dropDraft();
-    selectListRow(event.currentTarget, row);
     renderDetail();
+    renderList();
   });
   $("[data-agent-new]").addEventListener("click", () => {
     showCatalog(true);
@@ -555,7 +664,12 @@ export function createAgentSettings({
       if (agent.builtin) {
         view.draft.description = agentDescription(agent);
         delete view.draft.builtin;
-        view.draft.tools = undefined;
+        if (view.draft.localTools) {
+          view.draft.tools = DEFAULT_TOOLS[view.draft.permission].filter(
+            (tool) => !LOCAL_TOOLS.includes(tool) || view.draft.localTools.includes(tool)
+          );
+          delete view.draft.localTools;
+        }
         if (view.draft.mcp === "all") view.draft.mcp = [];
         // A copy names the model the built-in used, so it keeps running there.
         const entry = modelField.entry(view.draft.profileId);
@@ -571,16 +685,16 @@ export function createAgentSettings({
       return;
     }
     if (event.target.closest("[data-agent-enabled]") && agent) {
-      const { draft } = view;
       const enabled = agent.definition.enabled === false;
-      try {
-        await post("/api/agents/enabled", { target: target(), name: agent.name, enabled });
-        // Unsaved edits stay, and saving them later does not undo the switch.
-        draft.enabled = enabled;
-        await load();
-      } catch (error) {
-        showToast(error?.message || ui("操作未完成"));
-      }
+      await send(
+        "/api/agents/enabled",
+        { target: target(), name: agent.name, enabled },
+        (draft) => {
+          // Saving unsent edits later must not undo this switch.
+          draft.enabled = enabled;
+        },
+        { keepEdits: true }
+      );
       return;
     }
     if (event.target.closest("[data-agent-cancel]")) {
@@ -593,6 +707,13 @@ export function createAgentSettings({
       await saveBuiltin(agent, {}, ui("已改为跟随全局"));
       return;
     }
+    if (event.target.closest("[data-agent-follow-model]")) {
+      modelField.follow();
+      $("[data-agent-model]").focus({ preventScroll: true });
+      return;
+    }
+    const action = event.target.closest("[data-agent-resolve]");
+    if (action) return modelField.resolve(action.dataset.agentResolve);
     const picker = event.target.closest("[data-agent-model]");
     if (picker && !picker.disabled) {
       modelField.toggle(picker);
@@ -649,10 +770,8 @@ export function createAgentSettings({
       return;
     }
     if (event.target.matches("[data-agent-permission]")) {
-      editDraft();
-      const allowed = new Set(view.options?.tools[view.draft.permission] ?? []);
-      view.draft.tools = (view.draft.tools ?? []).filter((tool) => allowed.has(tool));
-      render();
+      editDraft(event);
+      modelField.update();
     }
   });
   detail.addEventListener("submit", (event) => {
@@ -664,8 +783,15 @@ export function createAgentSettings({
 
   onSection("agents", () => {
     // Coming back starts from what is saved; only a new Agent's draft waits.
-    if (view.selected !== NEW) dropDraft();
+    if (view.selected !== NEW && !view.saving) dropDraft();
+    active = true;
     void load();
+    return () => {
+      active = false;
+      watchPrograms();
+      modelField.close();
+      requestSeq++;
+    };
   });
 
   return {

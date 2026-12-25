@@ -318,7 +318,7 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 
 点按或拖动底部滑条调整推理强度。切换模型时，手动选择的强度会靠到最近的可用档位。只有一档或不支持调整时会隐藏滑条。选择立即更新，浮窗保持打开。按 Tab 在搜索、来源、模型和强度之间移动，用方向键选择、回车应用，按 Esc 关闭。
 
-在「默认模型」里，选择模型或调整强度后立即保存。点「沿用」可恢复继承。要为单个项目调整角色，打开「设置 → Agent」，选项目，编辑后点「保存」。
+在「默认模型」里，选择模型或调整强度后立即保存。点「沿用」可恢复继承。要为单个项目调整角色，打开「设置 → Agent → 管理 Agent → 项目」，选项目和角色，编辑后点「保存」。
 
 </details>
 
@@ -337,7 +337,15 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 </details>
 
 <details>
-<summary>角色默认值、技能和 MCP</summary>
+<summary>管理 Agent、角色默认值、技能和 MCP</summary>
+
+「设置 → Agent」先显示 Maestro。点「管理 Agent」，在全局或项目列表里选角色，右侧图标标出模型来源。点模型栏可同时选模型和推理强度。项目里单独设置过的模型旁会列出全局选择。点「跟随全局」只恢复模型和强度，点「保存」生效。要一次清除这个角色的全部项目设置，点「全部跟随全局」。
+
+自定义 Agent 选「沿用」时，可写角色跟随 Executor，只读角色跟随 Reviewer。右侧显示实际模型。上级角色换了程序，这里也会更新工具和运行权限。用本机程序时，文件和命令由程序自带的工具处理，还可勾选 `browse_workspace`、`search` 和 `visit`。换回 API 供应商后能看到原来的工具选择。只读限制和已指定的工具清单继续生效。
+
+也可以让 Maestro 列出本机可用的程序和模型，再请它创建或修改 Agent。点会话确认卡里的模型即可更换，确认后按卡片上的选择保存。拒绝或只发修改意见会保留原来的定义。
+
+需要登录时点「去登录」。额度用完后可等到显示的恢复时间，或点「换一个」。模型已下架时点「重新选」。派活被拒时会话会显示原因。派活成功后，在侧栏、会话的处理过程和「观测」里都能核对启动时的程序和模型，点开派活行可看详情。
 
 未指定模型时，Maestro 使用首个已启用供应商的首个模型，Executor 和 Reviewer 跟随 Maestro。新会话会优先沿用最近一次仍可用的手动选择。
 
@@ -364,7 +372,7 @@ Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默
 
 子助手的本机程序设置保存在可选的 `localPrograms` 中，按 `claude`、`codex`、`antigravity` 分开。用 `executablePath` 指定 `claude`、`codex` 或 `agy` 的绝对路径。`enabled` 和 `inheritUserConfig` 默认开启，`hiddenModels` 隐藏指定模型，`modelEfforts` 按模型编号保存默认推理强度。只有 Claude 支持 `formicandEntrypoint`，默认关闭。登录由程序自己完成，配置中无需填写账号或令牌。
 
-Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，自定义 Agent 使用 `profile`。`runPermission` 可选 `auto`（自动处理）或 `full`（完全访问）。内置角色的项目设置逐项继承全局设置，角色或自定义 Agent 未选权限时采用该程序的默认值，默认为 `auto`。Maestro、路由和辅助模型只接受 API 供应商的模型。
+Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，自定义 Agent 使用 `profile`。内置子助手的 `localTools` 只控制三个附加工具，省略时全部可用，空数组关闭全部三项。自定义 Agent 的 `tools` 是完整的工具清单，包含允许的文件和命令工具。`runPermission` 可选 `auto`（自动处理）或 `full`（完全访问）。内置角色的项目设置逐项继承全局设置，角色或自定义 Agent 未选权限时采用该程序的默认值，默认为 `auto`。Maestro、路由和辅助模型只接受 API 供应商的模型。
 
 例如，在后端所在电脑上登录 Claude Code，确认它提供 `sonnet` 后，可给 Executor 设置 `"profileId": "local:claude#sonnet"`。派活沿用本机登录，子助手无需另配 API 密钥。启动后，会话的派活行会显示程序和模型名。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。关闭 `inheritUserConfig` 后，仍可读取项目里的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。
 

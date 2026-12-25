@@ -52,9 +52,8 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     await expect(list.locator(".skill-row-name")).toHaveText(["Maestro"]);
     await settings.locator("[data-agent-search]").clear();
     await list.getByRole("button", { name: /Reviewer/ }).click();
-    await expect(detail.getByLabel("名称")).toBeDisabled();
-    await expect(detail.getByLabel("职责")).toBeDisabled();
-    await expect(detail.getByLabel("职责")).toHaveValue("独立检查改动，找出影响交付的具体问题。");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
+    await expect(detail.locator(".agent-summary")).toHaveText("独立检查改动，找出影响交付的具体问题。");
     await expect(detail.locator("[data-agent-permission]").first()).toBeDisabled();
     await expect(detail.locator('[data-agent-tool][value="read"]')).toBeDisabled();
     await expect(detail.getByLabel("附加提示词")).toBeEnabled();
@@ -136,17 +135,16 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
         .roles;
     const host = async (role) => (await roles()).find((entry) => entry.role === role).host;
 
-    // Maestro: its duty is shown, it has no permission field and its tools are a fixed line.
+    // Maestro has no editable identity, permission or tools.
     await list.locator('[data-agent-select="builtin:main"]').click();
-    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
     await expect(detail.locator("h2")).toHaveText("Maestro");
-    await expect(detail.getByLabel("职责")).toBeDisabled();
     await expect(detail.locator("[data-agent-permission]")).toHaveCount(0);
-    await expect(detail.locator(".agent-tools-text")).toBeVisible();
+    await expect(detail.locator("[data-agent-tool]")).toHaveCount(0);
     await expect(detail.locator('[data-agent-mcp-mode-value="all"]')).toHaveAttribute("aria-checked", "true");
     await detail.locator('[data-agent-skill-mode-value="some"]').click();
     await detail.getByLabel("添加技能").selectOption("pg-migration");
-    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
     await detail.locator('[data-agent-mcp-mode-value="some"]').click();
     await detail.getByLabel("附加提示词").fill("回答用中文。");
     await detail.getByRole("button", { name: "保存" }).click();
