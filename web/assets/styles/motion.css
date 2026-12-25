@@ -148,18 +148,6 @@
     /* As wide as it is open: the track, the wider gap it takes back, and its two borders. */
     min-width: calc(var(--progress-column) + 10px - var(--panel-gap) - 2px);
   }
-  html[data-theme]
-    body[data-layout-animating="pane"].output-collapsed
-    .app-layout:not([data-entry="observe"])
-    .agent-pane {
-    animation: motion-fade-out var(--motion-layout) var(--ease-exit) both;
-  }
-  html[data-theme]
-    body[data-layout-animating="pane"]:not(.output-collapsed)
-    .app-layout:not([data-entry="observe"])
-    .agent-pane {
-    animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
-  }
 }
 /* The file panel shares the work area with the conversation. Keep its contents
    at the chosen width as the grid uncovers them, just like the progress pane.
@@ -267,11 +255,6 @@
 }
 @keyframes motion-fade-in {
   from {
-    opacity: 0;
-  }
-}
-@keyframes motion-fade-out {
-  to {
     opacity: 0;
   }
 }

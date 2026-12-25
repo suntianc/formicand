@@ -330,6 +330,7 @@ test("the conversation is laid out once and glides while the side panel opens an
         panel: document.querySelector(".requirement-panel").offsetWidth,
         card: at("#work-entry").right,
         composer: at("#work-entry .composer").left,
+        opacity: Number(getComputedStyle(document.querySelector(".agent-pane")).opacity),
         toggle: at("#output-pane-toggle").right
       });
     });
@@ -371,6 +372,8 @@ test("the conversation is laid out once and glides while the side panel opens an
     // Turned back halfway it goes on from there, and leaves nothing behind.
     const turned = (await play(2)).filter((frame) => frame.animating === "pane");
     expect(turned[0].card).toBeGreaterThan(open.card);
+    expect(turned[0].opacity).toBeGreaterThan(0);
+    expect(turned[0].opacity).toBeLessThan(1);
     await play(2);
     expect(await look()).toEqual(closed);
     await expect(chat).not.toHaveAttribute("style", /width/);

@@ -12,7 +12,7 @@
 
 所有动效和图标以性能与流畅度为先。桌面端的已有和新增动效都优先采用系统原生合成。只要目标平台能在保持外观、节奏、流畅度和交互行为的前提下独立播放该效果，就使用原生图层。新增动效从设计时选型；存量动效按组件逐步迁移，优先处理长时间播放或频繁触发的效果。
 
-- 动画只改 `transform` 和 `opacity`。需要尺寸、位置或阴影变化时，用缩放、位移、裁剪或预先画好的伪元素淡入实现，不对宽高、边距、`top`/`left`、`box-shadow`、`filter` 做过渡。现有例外只有切换那一刻过渡网格列。左侧栏由 [sidebar-fold.js](assets/controllers/sidebar-fold.js) 收起和展开，需求进度和 Queen 的右侧栏由 [pane-slide.js](assets/ui/pane-slide.js) 开合：点击时会话按最终宽度排一次版，之后只做位移。会话宽度逐帧变化会让整段会话重排，会话越长越卡。文件面板和窄条停靠用 `animateLayout`。
+- 动画只改 `transform` 和 `opacity`。需要尺寸、位置或阴影变化时，用缩放、位移、裁剪或预先画好的伪元素淡入实现，不对宽高、边距、`top`/`left`、`box-shadow`、`filter` 做过渡。现有例外只有切换那一刻过渡网格列。左侧栏由 [sidebar-fold.js](assets/controllers/sidebar-fold.js) 收起和展开，需求进度和 Queen 的右侧栏由 [pane-slide.js](assets/ui/pane-slide.js) 开合：点击时会话按最终宽度排一次版，之后只做位移，时长和缓动与左侧栏相同。会话宽度逐帧变化会让整段会话重排，会话越长越卡。文件面板和窄条停靠用 `animateLayout`。
 - 切换布局状态时会改变的自定义属性用 `@property` 声明为不继承，只在用到它的元素上取值；依赖 `body` 状态的选择器不以 `*` 结尾。否则一次切换会让整段会话重算样式。
 - CSS 过渡列出实际变化的属性，不写 `transition: all`。Web 实现优先使用 CSS 或 Web Animations，确需逐帧计算时才用局部的 `requestAnimationFrame`。
 - `will-change` 只在动画开始前加、结束后移除，不写进常驻样式。新界面不使用 `backdrop-filter` 和大面积模糊。

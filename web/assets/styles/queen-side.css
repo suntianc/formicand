@@ -46,10 +46,6 @@
   /* The panel keeps its width while the grid uncovers or covers it. */
   body[data-layout-animating="queen"] .app-layout[data-entry="work"] .queen-pane {
     display: flex;
-    animation: motion-fade-out var(--motion-layout) var(--ease-exit) both;
-  }
-  body[data-layout-animating="queen"] .app-layout[data-entry="work"][data-queen-pane] .queen-pane {
-    animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
   }
   body[data-layout-animating="queen"]
     .queen-pane

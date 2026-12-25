@@ -224,7 +224,7 @@ export function createQueenSide({
     };
     const inside = pane.contains(document.activeElement);
     if (open) opener = document.activeElement;
-    if (animate && wide.matches) slidePane(change, "queen");
+    if (animate && wide.matches) slidePane(change, "queen", pane);
     else change();
     if (open && !wide.matches) focusFirst();
     else if (!open && inside)
