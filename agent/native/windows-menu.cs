@@ -16,6 +16,9 @@
 //   formicand-agent-menu.exe               opens the window once started
 //   formicand-agent-menu.exe --background  only shows the icon (start at login)
 //
+// Started again, from the Start menu or the setup window, it opens the window
+// of the copy that already runs.
+//
 // Written for the C# 5 compiler that comes with Windows.
 using System;
 using System.Collections.Generic;
@@ -26,6 +29,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -191,7 +195,7 @@ sealed class Keeper
     readonly string node;
     readonly string entry;
     readonly string app;
-    readonly Timer timer = new Timer { Interval = 30000 };
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30000 };
     Process child;
     bool stopping;
     bool checking;
@@ -303,7 +307,7 @@ sealed class Keeper
         process.OutputDataReceived += write;
         process.ErrorDataReceived += write;
         var ui = TaskScheduler.FromCurrentSynchronizationContext();
-        process.Exited += delegate { Task.Factory.StartNew(Stopped, System.Threading.CancellationToken.None, TaskCreationOptions.None, ui); };
+        process.Exited += delegate { Task.Factory.StartNew(Stopped, CancellationToken.None, TaskCreationOptions.None, ui); };
         try
         {
             process.Start();
@@ -326,7 +330,7 @@ sealed class Keeper
         if (stopping) return;
         failures = (DateTime.UtcNow - startedAt).TotalSeconds > 60 ? 0 : failures + 1;
         var wait = Math.Min(60.0, Math.Pow(2, Math.Max(failures - 1, 0)));
-        var again = new Timer { Interval = (int)(wait * 1000) };
+        var again = new System.Windows.Forms.Timer { Interval = (int)(wait * 1000) };
         again.Tick += delegate
         {
             again.Stop();
@@ -544,12 +548,29 @@ sealed class PopupForm : Form
 
 static class Program
 {
+    const int AnyProcess = -1;
+
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int process);
 
     [STAThread]
     static void Main(string[] args)
     {
+        var background = Array.IndexOf(args, "--background") >= 0;
+        // One icon for each copy of the program: a checkout runs beside an installed one.
+        bool first;
+        var opened = new EventWaitHandle(
+            false, EventResetMode.AutoReset,
+            @"Local\FormicandAgentMenu:" + Application.ExecutablePath.ToLowerInvariant().Replace('\\', '/'), out first);
+        if (!first)
+        {
+            if (background) return;
+            AllowSetForegroundWindow(AnyProcess);
+            opened.Set();
+            return;
+        }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -586,7 +607,10 @@ static class Program
             // The click that took focus from the window has already closed it.
             else if ((DateTime.UtcNow - popup.HiddenAt).TotalMilliseconds > 300) popup.ShowPopup(true);
         };
-        if (Array.IndexOf(args, "--background") < 0) popup.ShowPopup(false);
+        var ui = SynchronizationContext.Current;
+        ThreadPool.RegisterWaitForSingleObject(
+            opened, delegate { ui.Post(delegate { popup.ShowPopup(false); }, null); }, null, Timeout.Infinite, false);
+        if (!background) popup.ShowPopup(false);
         Application.Run();
         icon.Dispose();
     }
