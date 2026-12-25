@@ -7,7 +7,7 @@ import { AgentInboxDelivery, formatAgentInboxMessage } from "../runtime/agent-in
 import { onProcessWake, startAgentWake, stopAgentWake } from "../runtime/agent-wake.js";
 import { watchFiles } from "../runtime/file-watch.js";
 import type { SubagentContext } from "../runtime/subagent-context.js";
-import { readSubagentPause } from "../runtime/subagent-pause.js";
+import { readSubagentPause, subagentPausePath } from "../runtime/subagent-pause.js";
 import { JsonlEventStore } from "../storage/event-store.js";
 import { writeTargets } from "../tools/protected-call.js";
 
@@ -126,6 +126,19 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
   }
   return {
     beforeTool,
+    readOnlyPaths: guard.readOnlyPaths,
+    refuse,
+    // Codex executes sandboxed tools without calling back for approval. Interrupt
+    // that turn on pause and continue in the same thread once Maestro resumes.
+    async onPause(interrupt: () => void) {
+      const check = async () => {
+        if (!signal.aborted && (await readSubagentPause(workspaceRoot, taskId, runId))) interrupt();
+      };
+      stop.push(
+        await watchFiles([subagentPausePath(workspaceRoot, taskId, runId)], () => void check().catch(report))
+      );
+      await check();
+    },
     denyFileTool(name: string, input: unknown, id?: string) {
       return refuse(name, id, {
         path: writeTargets(name, input).at(0)?.path ?? "",

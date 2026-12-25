@@ -3,6 +3,7 @@
 import { createInterface } from "node:readline";
 import { isRecord } from "../kit/is-record.js";
 import { readCodexModelPages } from "./codex-model-pages.js";
+import { appServerArgs, codexHome } from "./codex/launch.js";
 import {
   displayText,
   isLoginError,
@@ -17,7 +18,7 @@ import {
   type UsageWindow
 } from "./probe.js";
 
-function rateLimits(value: unknown) {
+export function rateLimits(value: unknown) {
   const limits: UsageWindow[] = [];
   let plan: string | undefined;
   if (isRecord(value)) {
@@ -54,9 +55,10 @@ function rateLimits(value: unknown) {
 }
 
 /** A one-shot app-server handshake. There is no thread, turn or prompt. */
-export function probeCodex(context: ProbeContext): Promise<ProbeResult> {
+export async function probeCodex(context: ProbeContext, inherit = true): Promise<ProbeResult> {
+  const home = await codexHome(context.env, inherit);
   return withProbeChild(context, async (launch) => {
-    const child = launch(context.executablePath, ["app-server"]);
+    const child = launch(context.executablePath, appServerArgs(), home.env);
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     const input = lines[Symbol.asyncIterator]();
     let nextId = 1;
@@ -84,12 +86,16 @@ export function probeCodex(context: ProbeContext): Promise<ProbeResult> {
       }
     };
     try {
-      await request("initialize", { clientInfo: { name: "formicand", title: "Formicand", version: "1" } });
+      const init = await request("initialize", {
+        clientInfo: { name: "formicand", title: "Formicand", version: "1" }
+      });
+      if (!isRecord(init) || typeof init.userAgent !== "string" || !init.userAgent.trim())
+        throw new ProbeFailure("outdated");
       send({ method: "initialized", params: {} });
       const account = await request("account/read", { refreshToken: false });
       if (!isRecord(account) || !("account" in account)) throw new ProbeFailure();
       if (account.account === null) return { loggedIn: false, models: [] };
-      if (!isRecord(account.account)) throw new ProbeFailure();
+      if (!isRecord(account.account) || !displayText(account.account.type)) throw new ProbeFailure();
       const page = await readCodexModelPages((params) => request("model/list", params));
       const models = page.data.flatMap((row) => {
         if (row.hidden === true) return [];
@@ -114,5 +120,5 @@ export function probeCodex(context: ProbeContext): Promise<ProbeResult> {
     } finally {
       lines.close();
     }
-  });
+  }).finally(home.close);
 }

@@ -93,7 +93,11 @@ if (command === "agy" && args[0] !== "acp") {
   });
   return;
 }
-if (command === "codex" && args.join(" ") !== "app-server") unexpected();
+if (
+  command === "codex" &&
+  (args[0] !== "app-server" || !args.includes("notify=[]") || !args.includes("features.hooks=false"))
+)
+  unexpected();
 if (command === "agy" && args.join(" ") !== "acp") unexpected();
 
 const option = (id, currentValue, values) => ({
@@ -123,10 +127,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     switch (method) {
       case "initialize":
         send({ method: "account/updated", params: { ignored: true } });
+        if (mode === "missing-handshake") {
+          hang();
+          return success({});
+        }
         return success({ userAgent: "fixture" });
       case "initialized":
         return;
       case "account/read":
+        if (mode === "missing-account-type") return success({ account: {} });
         if (mode === "old-rpc") return fail(-32601, "missing");
         if (mode === "abrupt") return process.exit(1);
         return success({

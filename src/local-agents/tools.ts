@@ -105,6 +105,7 @@ export async function localTools(
   const service = await serve(tools, controls, abort.signal);
   return {
     ...service,
+    names: [...tools.keys()],
     prompt,
     allowed,
     servers,

@@ -6,11 +6,9 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SDKUserMessage, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../kit/is-record.js";
-import type { LocalControls } from "../controls.js";
-import type { LocalEvents } from "../events.js";
-import { LocalFailure, NEW_WORK, saveLocalSession, type LocalLaunch, type LocalSession } from "../launch.js";
+import { LocalFailure, NEW_WORK, saveLocalSession } from "../launch.js";
 import { untilAborted } from "../probe.js";
-import type { LocalTools } from "../tools.js";
+import type { LocalRun } from "../runner.js";
 import { ClaudeBackgroundWork } from "./background-work.js";
 import { claudeError, exhausted, usageLimit } from "./errors.js";
 import { createAsyncMessageInput } from "./input.js";
@@ -37,19 +35,7 @@ async function projectInstructions(cwd: string, inherit: boolean) {
   return [...parts].map(([text, name]) => "Project instructions from " + name + ":\n" + text);
 }
 
-export async function runClaude(input: {
-  launch: LocalLaunch;
-  executablePath: string;
-  env: NodeJS.ProcessEnv;
-  cwd: string;
-  sessionDirectory: string;
-  original?: LocalSession;
-  brief: string;
-  tools: LocalTools;
-  controls: LocalControls;
-  events: LocalEvents;
-  signal: AbortSignal;
-}) {
+export async function runClaude(input: LocalRun) {
   const { launch, original, tools, controls, events, signal } = input;
   const { model, effort } = launch;
   const stream = createAsyncMessageInput<SDKUserMessage>();

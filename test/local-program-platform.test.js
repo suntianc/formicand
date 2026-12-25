@@ -10,6 +10,7 @@ import {
   commonCliDirectories,
   createProgramLocator
 } from "../dist/src/platform/local-program-executable.js";
+import { appServerArgs } from "../dist/src/local-agents/codex/launch.js";
 import { localProgramCommand } from "../dist/src/platform/local-program-command.js";
 import { loginTerminal } from "../dist/src/platform/local-program-login.js";
 import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
@@ -142,6 +143,12 @@ test("Windows npm wrappers accept fixed switches with a space in the executable 
   const path = "C:\\Program Files\\npm\\codex.cmd";
   const launch = localProgramCommand(path, ["app-server"], {}, "win32");
   assert.equal(launch.batch, true);
+  const server = localProgramCommand(path, appServerArgs(), {}, "win32");
+  assert.ok(
+    server.args
+      .at(-1)
+      .includes("app-server -c thread_unload_delay_secs=0 -c notify=[] -c features.hooks=false")
+  );
   assert.equal(launch.file, "C:\\Windows\\System32\\cmd.exe");
   assert.equal(launch.args.at(-1), '""' + path + '" app-server"');
   assert.equal(localProgramCommand("C:\\apps\\codex.exe", ["login"], {}, "win32").batch, false);

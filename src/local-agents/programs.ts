@@ -105,7 +105,7 @@ async function inspect(
             }
           })
         : program === "codex"
-          ? await probeCodex(context)
+          ? await probeCodex(context, settings.inheritUserConfig)
           : await probeAntigravity(context, version);
     if (result.loggedIn === false) throw new ProbeFailure("not_logged_in");
     return { ...info, ...result, status: "ready" };

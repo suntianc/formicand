@@ -40,7 +40,9 @@ export async function localAgent(t, options = {}) {
   const project = join(root, "project");
   const home = join(root, "data");
   const configPath = join(home, "config.json");
-  const executablePath = join(root, "fake bin", process.platform === "win32" ? "claude.cmd" : "claude");
+  const program = options.program ?? "claude";
+  const profileId = program === "codex" ? "local:codex#mini" : "local:claude#sonnet";
+  const executablePath = join(root, "fake bin", program + (process.platform === "win32" ? ".cmd" : ""));
   const taskRoot = join(workspaceRoot, "task");
   const runRoot = join(taskRoot, "runs", "run");
   const log = join(root, "calls.jsonl");
@@ -50,6 +52,7 @@ export async function localAgent(t, options = {}) {
   Object.assign(process.env, {
     HOME: root,
     USERPROFILE: root,
+    CODEX_HOME: join(root, "own codex"),
     FORMICAND_HOME: home,
     FORMICAND_CONFIG: configPath,
     FORMICAND_API_KEY: "fixture-host-key",
@@ -76,12 +79,12 @@ export async function localAgent(t, options = {}) {
     GIT_TRACE_SETUP: "0"
   });
   const config = {
-    localPrograms: { claude: { executablePath, ...options.settings } },
+    localPrograms: { [program]: { executablePath, ...options.settings } },
     roleModels: {
       version: 1,
       host: {
-        executor: { profileId: "local:claude#sonnet", thinkingLevel: "high", ...options.executor },
-        reviewer: { profileId: "local:claude#sonnet" }
+        executor: { profileId, thinkingLevel: "high", ...options.executor },
+        reviewer: { profileId, ...options.reviewer }
       }
     },
     ...options.config
@@ -124,8 +127,15 @@ export async function localAgent(t, options = {}) {
     ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture"]
   ])
     await promisify(execFile)("git", args, { cwd: project });
-  const script = await readFile(new URL("claude-run.cjs", import.meta.url), "utf8");
-  if (process.platform === "win32") {
+  const script = await readFile(new URL(program + "-run.cjs", import.meta.url), "utf8");
+  if (program === "codex") {
+    await mkdir(process.env.CODEX_HOME);
+    await writeFile(join(process.env.CODEX_HOME, "config.toml"), 'model_reasoning_effort = "persistent"\n');
+  }
+  if (process.platform === "win32" && program === "codex") {
+    await writeFile(executablePath + ".cjs", script);
+    await writeFile(executablePath, '@"' + process.execPath + '" "%~f0.cjs" %*\r\n');
+  } else if (process.platform === "win32") {
     const dir = join(root, "fake bin", "node_modules", "@anthropic-ai", "claude-code");
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "cli.js"), script);

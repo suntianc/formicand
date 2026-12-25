@@ -284,6 +284,8 @@ for (const [mode, expected] of [
   ["crash", "error"],
   ["garbled", "error"],
   ["old-rpc", "outdated"],
+  ["missing-handshake", "outdated"],
+  ["missing-account-type", "error"],
   ["unsupported", "outdated"],
   ["bad-page", "error"],
   ["loop", "error"],
@@ -295,6 +297,10 @@ for (const [mode, expected] of [
     assert.equal(state.status, expected);
     assert.doesNotMatch(JSON.stringify(state), /private-|secret|example.invalid/);
     assert.deepEqual(state.models, []);
+    if (mode === "missing-handshake") {
+      const { pid } = (await f.calls()).find((row) => row.method === "initialize");
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    }
   });
 }
 

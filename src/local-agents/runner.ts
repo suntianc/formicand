@@ -12,9 +12,30 @@ import { subagentContext } from "../runtime/subagent-context.js";
 import { finishSubagent } from "../runtime/subagent-result.js";
 import { localControls } from "./controls.js";
 import { LocalEvents } from "./events.js";
-import { continuationSession, LocalFailure, localLaunch } from "./launch.js";
+import {
+  continuationSession,
+  LocalFailure,
+  localLaunch,
+  type LocalLaunch,
+  type LocalSession
+} from "./launch.js";
 import { PROGRAM_LABELS } from "./selection.js";
 import { localTools, type LocalTools } from "./tools.js";
+
+export interface LocalRun {
+  launch: LocalLaunch;
+  executablePath: string;
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+  deliverablesDirectory: string;
+  sessionDirectory: string;
+  original?: LocalSession;
+  brief: string;
+  tools: LocalTools;
+  controls: ReturnType<typeof localControls>;
+  events: LocalEvents;
+  signal: AbortSignal;
+}
 
 async function readBrief() {
   let text = "";
@@ -73,10 +94,13 @@ async function run() {
       }
     }
     signal.throwIfAborted();
-    if (launch.program !== "claude")
+    if (launch.program === "antigravity")
       throw new LocalFailure(PROGRAM_LABELS[launch.program] + " 暂不支持本机派活。");
-    const { runClaude } = await import("./claude/agent.js");
-    const text = await runClaude({
+    const execute =
+      launch.program === "codex"
+        ? (await import("./codex/agent.js")).runCodex
+        : (await import("./claude/agent.js")).runClaude;
+    const text = await execute({
       ...found,
       launch,
       sessionDirectory,
@@ -86,7 +110,8 @@ async function run() {
       controls,
       events,
       signal,
-      cwd: context.workingDirectory
+      cwd: context.workingDirectory,
+      deliverablesDirectory: context.deliverablesDirectory
     });
     signal.throwIfAborted();
     response = String(sanitizeRecording(text, secrets));

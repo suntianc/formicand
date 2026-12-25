@@ -125,7 +125,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       async changed() {}
     });
   async function checkLocal(selection: LocalSelection) {
-    if (selection.program !== "claude")
+    if (selection.program === "antigravity")
       throw new LocalSelectionError(
         PROGRAM_LABELS[selection.program] + " 尚不支持在此版本运行，请在设置中选择其他程序"
       );
