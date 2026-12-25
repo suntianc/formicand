@@ -8,7 +8,10 @@ import { access, constants, open, stat } from "node:fs/promises";
 import { readCommand, untilAborted } from "../local-agents/probe.js";
 import { PROGRAM_COMMANDS, type LocalProgram } from "../local-agents/selection.js";
 import { findExecutable } from "../kit/executable.js";
-import { localProgramEnvironment } from "../local-agents/environment.js";
+import { localProgramEnvironment, localRunEnvironment } from "../local-agents/environment.js";
+
+/** Claude's native shell tools when a delegated role grants command execution. */
+export const claudeShellTools = process.platform === "win32" ? ["Bash", "PowerShell"] : ["Bash"];
 
 export function commonCliDirectories(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
   if (platform === "win32") {
@@ -90,6 +93,30 @@ async function executableFile(path: string): Promise<boolean> {
   }
 }
 
+/** The probe may have found an absolute CLI without opening a shell. Its projects still need
+ * the login shell's PATH. Import only PATH so shell startup cannot reintroduce credentials. */
+export async function locateRunProgram(
+  program: LocalProgram,
+  explicit: string | undefined,
+  signal: AbortSignal
+) {
+  const env = localRunEnvironment(process.env, process.env.PATH ?? process.env.Path ?? "");
+  const login = await loginPath(env, signal);
+  signal.throwIfAborted();
+  const paths = [
+    ...new Set([
+      ...login.split(delimiter).filter(isAbsolute),
+      ...(env.PATH ?? "").split(delimiter).filter(isAbsolute),
+      ...commonCliDirectories(env)
+    ])
+  ];
+  const executablePath =
+    explicit ?? (await findExecutable(PROGRAM_COMMANDS[program], { PATH: paths.join(delimiter) }));
+  if (!executablePath || !isAbsolute(executablePath) || !(await executableFile(executablePath))) return;
+  const path = [...new Set([...paths, dirname(executablePath)])].join(delimiter);
+  return { executablePath, env: { ...env, PATH: path } };
+}
+
 /** Dock can find a wrapper by absolute path while /usr/bin/env still cannot find its interpreter. */
 async function missingInterpreter(file: string, inherited: string[]) {
   if (process.platform === "win32") return false;
@@ -113,9 +140,49 @@ async function missingInterpreter(file: string, inherited: string[]) {
   return !(await findExecutable(interpreter, { PATH: [dirname(file), ...inherited].join(delimiter) }));
 }
 
+/**
+ * pnpm installs global packages under a content-hashed directory, so only its launcher
+ * records where the package lives: a line `@"%~dp0\..\global\v11\<hash>\node_modules\...\claude.exe"  %*`.
+ */
+const PNPM_LAUNCHER_TARGET = /^@"%~dp0\\([^"%\r\n]+)"[ \t]+%\*[ \t]*\r?$/m;
+const CLAUDE_PACKAGE_EXECUTABLE_SUFFIX = "\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
+/**
+ * pnpm's cmd-shim for a JS bin runs `"%~dp0\node.exe"`, bare `node`, or a pinned `"...\node.exe"`
+ * against `"%~dp0\<target>" %*`. Only lowercase `.js`/`.mjs` pass the SDK's Node-script check;
+ * anything else would be spawned as a native binary.
+ */
+const PNPM_NODE_LAUNCHER_TARGET =
+  /^[ \t]*@?(?:"(?:[^"\r\n]*[\\/])?[nN][oO][dD][eE](?:\.[eE][xX][eE])?"|[nN][oO][dD][eE](?:\.[eE][xX][eE])?)[ \t]+"%~dp0\\([^"%\r\n]+\.m?js)"[ \t]+%\*[ \t]*\r?$/m;
+/**
+ * npm's cmd-shim for a package bin run by node ends `"%_prog%"  "%dp0%\\node_modules\\<pkg>\\<bin>.js" %*`.
+ * Third-party wrappers around Claude Code install this way; the SDK runs such script entries through node.
+ */
+const NPM_NODE_LAUNCHER_TARGET = /"%_prog%"[ \t]+"%dp0%\\([^"%\r\n]+\.m?js)"[ \t]+%\*/;
+
+/** Parse the installed wrapper as data. Never run the command text through cmd.exe. */
+export function claudeLauncherTarget(shimPath: string, contents: string): string | undefined {
+  const shimDirectory = win32.dirname(shimPath);
+  const pnpmTarget = PNPM_LAUNCHER_TARGET.exec(contents)?.[1];
+  if (pnpmTarget !== undefined) {
+    const executable = win32.join(shimDirectory, pnpmTarget);
+    return executable.toLowerCase().endsWith(CLAUDE_PACKAGE_EXECUTABLE_SUFFIX) ? executable : undefined;
+  }
+  const scriptTarget =
+    PNPM_NODE_LAUNCHER_TARGET.exec(contents)?.[1] ?? NPM_NODE_LAUNCHER_TARGET.exec(contents)?.[1];
+  return scriptTarget === undefined ? undefined : win32.join(shimDirectory, scriptTarget);
+}
+
 /** Claude's SDK must receive a real program on Windows, even with an npm or WinGet launcher. */
 export async function claudeSdkExecutable(path: string) {
   if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(path)) return path;
+  const file = await open(path, "r");
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(64 * 1024), 0, 64 * 1024, 0);
+    const target = claudeLauncherTarget(path, buffer.toString("utf8", 0, bytesRead));
+    if (target && (await executableFile(target))) return target;
+  } finally {
+    await file.close();
+  }
   const directory = dirname(path);
   for (const relative of [
     "node_modules/@anthropic-ai/claude-code/bin/claude.exe",

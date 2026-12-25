@@ -53,6 +53,18 @@ test("returned async tools retain real work status through progress, callbacks a
           task: { taskId: "fixture", status: "running" },
           runtime: { active: true },
           runtimeEvents,
+          progress: {
+            agents: [
+              {
+                callId: "one",
+                status: "running",
+                program: "claude",
+                connectionName: "Claude",
+                model: "sonnet",
+                thinkingLevel: "high"
+              }
+            ]
+          },
           coordination: {
             calls: [
               { callId: "one", status: "running" },
@@ -83,6 +95,7 @@ test("returned async tools retain real work status through progress, callbacks a
     expect(second.top).toBeGreaterThanOrEqual(first.bottom - 0.5);
     expect(second.left).toBe(first.left);
     await expect(agent.locator(".subagent-status")).toHaveText("运行中");
+    await expect(agent.locator(".tool-subject")).toHaveText("Claude · sonnet · 独立核验曲轴、活塞和凸轮联动");
     await expect(agent.locator("formicand-thinking")).toHaveCount(0);
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
     await expect(agent.locator("summary")).toHaveCount(0);
@@ -106,6 +119,7 @@ test("returned async tools retain real work status through progress, callbacks a
     await page.evaluate(() => {
       const fixture = window.lifecycleFixture;
       fixture.state.detail.runtime.active = false;
+      fixture.state.detail.progress.agents[0].status = "succeeded";
       fixture.state.detail.coordination = {
         calls: [{ callId: "one", status: "completed" }],
         callbackPending: ["one"]
@@ -121,6 +135,9 @@ test("returned async tools retain real work status through progress, callbacks a
     });
     await expect(agent.locator(".subagent-status")).toHaveText("完成");
     await expect(page.locator(".subagent-group")).toHaveCount(1);
+    await page.setViewportSize({ width: 752, height: 700 });
+    await expect(agent.locator(".tool-subject")).toHaveAttribute("title", /Claude · sonnet/);
+    await expect(agent.locator(".subagent-status")).toBeInViewport();
     // A finished round's long task ellipsizes inside the reading column instead of widening its row past it.
     const widths = await page.$$eval(".subagent-group > .subagent-step", (rows) =>
       rows.map((row) => [row.getBoundingClientRect().width, row.parentElement.getBoundingClientRect().width])

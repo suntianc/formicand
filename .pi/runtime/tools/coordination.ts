@@ -220,8 +220,6 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     ),
     executionMode: "parallel",
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
-      if (!context.baseUrl || !context.apiKey)
-        throw new Error("Formicand requires FORMICAND_API_BASE/FORMICAND_API_KEY or .formicand/config.json");
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- task 由模型以 JSON 参数传入，运行期可能缺失；空串回退后由下面的 !goal 拒绝，否则 String(undefined) 会变成 "undefined" 通过校验
       const goal = String(params.task ?? "").trim();
       if (!goal) throw new Error("call_subagent requires task");

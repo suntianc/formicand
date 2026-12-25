@@ -42,11 +42,22 @@ export class DurableScheduler {
   private mutex: Promise<void> = Promise.resolve();
   constructor(private readonly queuePath: string) {}
 
-  async enqueue(input: Omit<WorkItem, "status" | "attempts" | "createdAt" | "updatedAt">): Promise<WorkItem> {
+  async enqueue(
+    input: Omit<WorkItem, "status" | "attempts" | "createdAt" | "updatedAt">,
+    options: { requireIdleAgent?: boolean } = {}
+  ): Promise<WorkItem> {
     return this.withLock(async () => {
       const items = await this.readItems();
       const existing = items.find((item) => item.stepId === input.stepId);
       if (existing) return existing;
+      // Two rework requests may both finish preflight before either queues.
+      // Reserve the one session and checkout under the same lock as the write.
+      if (options.requireIdleAgent) {
+        const busy = items.find(
+          (item) => item.agentId === input.agentId && (item.status === "queued" || item.status === "leased")
+        );
+        if (busy) throw new Error("该子助手已有一个续接工作项在运行（" + busy.stepId + "）");
+      }
       const item: WorkItem = {
         ...input,
         maxAttempts: Math.max(1, input.maxAttempts ?? 1),

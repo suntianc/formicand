@@ -405,6 +405,12 @@ export function createDashboardApplication(options: DashboardOptions) {
         throw new ComputerUseError(409, "任务已结束", "task_ended");
     }
   );
+  const modelSettings = createModelSettings(projectRoot, runtimeConfig);
+  const localPrograms = createLocalPrograms({
+    config: () => runtimeConfig.localPrograms,
+    save: modelSettings.saveLocalProgram,
+    changed: catalogEvents.localProgram
+  });
   const uploads = new InputStore(join(dirname(globalIndexPath), "uploads"));
   /**
    * Delegated execution for every workspace root this backend serves.
@@ -414,6 +420,7 @@ export function createDashboardApplication(options: DashboardOptions) {
    * root, so concurrent hosts cannot take the same work item.
    */
   const subagents = createSubagentBackend({
+    localPrograms,
     projectRoot,
     dashboardUrl,
     locateTask,
@@ -632,12 +639,6 @@ export function createDashboardApplication(options: DashboardOptions) {
   }
 
   const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
-  const modelSettings = createModelSettings(projectRoot, runtimeConfig);
-  const localPrograms = createLocalPrograms({
-    config: () => runtimeConfig.localPrograms,
-    save: modelSettings.saveLocalProgram,
-    changed: catalogEvents.localProgram
-  });
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
     workspaces,
     coordinator,

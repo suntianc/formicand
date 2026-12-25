@@ -59,6 +59,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **配置或密钥未生效**　[核对启动入口](#数据布局) → [配置解析](../src/runtime/config.ts)和[凭据文件](../src/security/host-credentials.ts) → [数据目录测试](../test/data-home.test.js)。
 - **模型设置、连接和重试**　[模型选择](../web/assets/controllers/composer-model.js) → [启动选择](../src/dashboard/main-launch-choice.ts) → [连接测试](../src/kit/model/connection-test.ts) 或 [请求重试](../src/runtime/main-request-retry.ts) → [跨服务器密钥测试](../test/model-base-url.test.js)。
 - **子助手的本机程序**　[选择编码](../src/local-agents/selection.ts)和[程序设置](../src/local-agents/settings.ts) → [角色解析](../src/runtime/role-models.ts)和[Agent 定义](../src/runtime/agent-definitions.ts) → [选择与继承测试](../test/local-agent-selection.test.js)。检测从[程序状态](../src/local-agents/programs.ts)进入，核对[可执行文件查找](../src/platform/local-program-executable.ts)、[终端登录](../src/platform/local-program-login.ts)、[协议测试](../test/local-program-probes.test.js)和[平台与打包测试](../test/local-program-platform.test.js)。
+- **Claude 派活与续接**　[派活校验](../src/runtime/subagent-dispatch.ts) → [进程宿主](../src/runtime/agent-process.ts) → [运行进程](../src/local-agents/runner.ts) → [Claude 流式会话](../src/local-agents/claude/agent.ts) → [事件合并](../src/local-agents/events.ts)和[结算](../src/runtime/subagent-settlement.ts)。工具与权限见[共用工具](../src/runtime/subagent-tools.ts)、[回环 MCP 服务](../src/local-agents/tools.ts)、[暂停与写入检查](../src/local-agents/controls.ts)和[进程回收](../src/platform/local-program-owner.ts)。[派活行](../web/assets/tool-presentation.js)读取[进度](../src/runtime/progress.ts)中的程序和模型。验收见[会话显示](../e2e/tool-lifecycle.spec.js)、[真实派活](../test/local-claude.test.js)、[设置与隔离](../test/local-claude-settings.test.js)、[续接与接管](../test/local-claude-lifecycle.test.js)。
 - **模型请求报错**　[错误分类](../web/assets/request-error.js)根据服务商错误码和流式错误消息区分消费上限与请求限流 → [工作区错误卡](../web/assets/controllers/conversation-failure.js)和 [Queen 错误卡](../web/assets/controllers/personal-agent-view.js) → [原请求重试回归](../e2e/request-recovery.spec.js)。
 - **OpenAI 工具调用**　[模型服务](../src/kit/model/model-provider.ts)按[接口兼容规则](../src/kit/model/openai-tools.ts)将 OpenAI 官方标准地址上 GPT-5.4 起带工具的 Chat 请求交给 Responses，保留推理档位。两种接口均去掉 `browser_handoff` 参数最外层的 `anyOf`，[本地校验](../src/kit/browser/handoff-schema.ts)保留每种操作的必填参数。回归见[工具协议](../test/browser-handoff-wire-schema.test.js)和[跨协议重试](../test/main-request-retry.test.js)。
 - **联网搜索**　[设置页](../web/assets/controllers/web-search-settings.js) → [设置服务](../src/dashboard/web-search-settings.ts) → [执行配置](../src/runtime/web-search-config.ts) → [搜索服务测试](../test/web-search-services.test.js)。
@@ -135,7 +136,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 **一次 Run 的消息如何送达**
 
 1. 后端按[会话选择](../src/dashboard/main-launch-choice.ts)确定模型和推理强度，恢复或启动 Maestro。界面称为 Maestro，内部角色和消息仍用 `main`。一轮回复结束后进程可以留驻，空闲退出后由下一条消息接续。
-2. `call_subagent` 将工作项写入当前 Run 的持久队列。后端按依赖启动独立 Pi 进程，结算后回调 Maestro。需要等待时用 `wait_for_subagents`。后端重启按持久记录接管，避免重复派单。
+2. `call_subagent` 将工作项写入当前 Run 的持久队列。后端按依赖启动独立的 Pi 或[本机程序运行进程](#本机程序接口)，结算后回调 Maestro。需要等待时用 `wait_for_subagents`。后端重启按持久记录接管，避免重复派单。
 3. 追加消息、回调和提问的回答先写入目标收件箱。进程空闲时收到唤醒，回合边界重读，写入会话后再确认送达。暂停期间保留回答，停止本轮会取消待答问题。
 4. [后台命令](../.pi/runtime/tools/jobs.ts)沿用当前工作目录和写入权限。结束时由[结束报告](../src/runtime/job-notices.ts)投递 `job.finished`。检查完成状态时同时看未结派单、后台任务、待答问题、未读消息和已落盘的输出。
 
@@ -284,6 +285,10 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - 客户端在[已有 SSE 订阅](#断线重试与冲突)收到 `localProgram.changed` 后重新读取状态，载荷只含 `program` 和 `refreshing`。`GET /api/models?role=executor` 或 `role=reviewer` 另返 `localPrograms`，排除停用程序和隐藏模型。主对话的模型与供应商列表保持独立。`GET /api/agents` 按需在后台检测已引用的程序。隐藏模型仍可引用，只有已知停用、缺失、未登录、版本过低或下架时才提示。
 
 [Claude](../src/local-agents/claude-probe.ts) 通过 SDK 初始化和用量控制请求读取状态，[Codex](../src/local-agents/codex-probe.ts) 向 `app-server` 请求 `account/read`、`model/list` 和 `account/rateLimits/read`，[Antigravity](../src/local-agents/antigravity-probe.ts) 通过 ACP 空会话读取模型和强度，使用版本支持的用量命令。探测使用独立临时目录和[筛选后的环境](../src/local-agents/environment.ts)，保留 `HOME`，不发送模型提示，不读取或复制登录凭据。
+
+派活前复用一分钟内的检测结果。缺失或过期时，同一程序共用一次探测，从探测启动起最多等 4 秒。超时或状态未知时交给程序执行。停用、未安装、未登录、模型下架或额度用完时直接报错。运行中收到的额度错误在回调 Maestro 前更新缓存。
+
+Claude 运行进程继承开发环境，使用登录 shell 的 PATH，移除父会话、宿主变量和 API 密钥。选定的 MCP 服务通过 SDK 初始化消息交给 Claude，密钥保留在各服务的请求头或环境字段中。`call.model_selected` 记录 `program`、`model` 和 `thinkingLevel`。会话目录中的 `local-session.json` 保存程序、会话编号、模型和版本。返工复用原程序的会话编号，跨程序续接会在入队前被拒绝。
 
 ### 断线、重试与冲突
 

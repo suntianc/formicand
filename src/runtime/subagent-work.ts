@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "./agent-definitions.js";
+import type { LocalProgram } from "../local-agents/selection.js";
 import type { BuiltinAgentSettings } from "./role-models.js";
 import type { WorkItemSite } from "../workspace/work-item-workspace.js";
 import type { ReviewScope } from "./subagent-review.js";
@@ -65,6 +66,7 @@ export async function hasUnfinishedSubagentWork(input: {
 }
 
 export interface SubagentWorkPayload {
+  localProgram?: LocalProgram;
   draftId?: string;
   developmentId?: string;
   task?: string;
