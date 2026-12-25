@@ -354,8 +354,7 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   white-space: pre;
 }
 /* Grow the hit target towards the inside of the scroll container. */
-.provider-detail .settings-icon-button:last-child::after,
-.provider-model-row [data-model-settings]::after {
+.provider-detail .settings-icon-button:last-child::after {
   inset-inline: -8px 0;
 }
 .provider-head .settings-icon-button,
@@ -464,7 +463,6 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
 .provider-models .provider-model-rows > .provider-model-row {
   flex: none;
   min-height: 49px;
-  position: relative;
   border-top: 0;
   content-visibility: auto;
   contain-intrinsic-block-size: auto 48px;
@@ -484,11 +482,19 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   flex: 0 1 auto;
   max-width: 50%;
 }
+/* Reserve the remove target in the row even while hidden. The label sizes itself in each language. */
+.provider-model-row [data-model-remove] {
+  flex: none;
+  width: 32px;
+  height: 30px;
+}
+.provider-model-row [data-model-remove]::after {
+  content: none;
+}
 .provider-model-row [data-model-settings] {
   display: flex;
   flex: none;
-  width: 94px;
-  justify-content: flex-end;
+  width: auto;
   height: 30px;
   gap: 8px;
   color: var(--color-text-2);
@@ -518,9 +524,8 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
     :is([data-model-remove], .provider-model-id, .model-tag:not(.is-context)) {
     opacity: 0;
   }
-  .provider-model-row [data-model-remove] {
-    position: absolute;
-    right: 68px;
+  .provider-model-row:not(:hover, :focus-within) [data-model-remove] {
+    pointer-events: none;
   }
 }
 @container (max-width: 530px) {
@@ -547,10 +552,7 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   }
   .provider-model-row [data-model-settings] {
     width: 28px;
-  }
-  .provider-model-row [data-model-remove] {
-    position: relative;
-    right: auto;
+    justify-content: flex-end;
   }
   .provider-model-row [data-model-settings] span,
   .model-settings .provider-model-row .provider-model-id {

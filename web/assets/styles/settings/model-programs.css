@@ -66,6 +66,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.program-banner:has([data-program-login]) .model-setting-label > span,
+.setup-program .model-setting-label > span {
+  font-weight: 600;
+}
 .program-banner .model-setting-label small {
   font-size: 13px;
   line-height: 19px;
@@ -141,6 +145,9 @@ html[data-theme] .program-choice select:not([multiple], [size]) {
   padding: 6px 20px 6px 7px;
   font: 400 13px/20px var(--ui-font);
   cursor: pointer;
+}
+html[data-theme] .program-choice select[data-program-permission] {
+  color: var(--color-text);
 }
 .program-preferences {
   margin-top: 12px;
@@ -276,7 +283,7 @@ html[data-theme] .program-choice select:not([multiple], [size]) {
   border: 1px solid var(--model-edge);
   border-radius: 10px;
   background: light-dark(#f3f3f2, var(--color-raised));
-  font: 500 14px/20px var(--ui-font);
+  font: 600 13px/20px var(--ui-font);
   color: var(--color-text);
   cursor: pointer;
 }
@@ -306,8 +313,12 @@ html[data-theme] .program-choice select:not([multiple], [size]) {
 .setup-program-state {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 8px;
-  color: var(--color-text-2);
+  font-weight: 400;
+}
+.setup-program-state:has(.is-ok) {
+  color: var(--model-muted);
 }
 .setup-program-state .ui-icon {
   width: 16px;

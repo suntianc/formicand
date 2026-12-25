@@ -32,8 +32,9 @@ export function createModelPrograms({ panel, detail, programs, selected, createD
   function close(restore = false) {
     events?.abort();
     events = undefined;
-    actions?.dispose();
+    const activeMenu = actions;
     actions = undefined;
+    activeMenu?.dispose();
     info.hidden = true;
     anchor?.setAttribute("aria-expanded", "false");
     if (restore && anchor?.isConnected) anchor.focus({ preventScroll: true });
@@ -61,8 +62,7 @@ export function createModelPrograms({ panel, detail, programs, selected, createD
         toggleOnClick: false,
         onOpen: place,
         onClose: () => {
-          events?.abort();
-          anchor = undefined;
+          if (actions) close();
         }
       });
       actions.open();

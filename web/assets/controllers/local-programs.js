@@ -125,10 +125,15 @@ export function createProgramCatalog({ api, identity, showToast }) {
       for (const change of writes)
         if (change.program === item.program && settings) settings = change.edit(settings);
       if (settings === item.settings) return item;
+      // Reports fold saved overrides into defaultEffort. A reset must stop showing
+      // that override until the program's own default arrives with the response.
+      const savedEfforts = item.settings.modelEfforts ?? {};
       const models = item.models.map((model) => ({
         ...model,
         hidden: settings.hiddenModels?.includes(model.id) ?? model.hidden,
-        defaultEffort: settings.modelEfforts?.[model.id] ?? model.defaultEffort
+        defaultEffort:
+          settings.modelEfforts?.[model.id] ??
+          (Object.hasOwn(savedEfforts, model.id) ? undefined : model.defaultEffort)
       }));
       return { ...item, settings, models };
     });

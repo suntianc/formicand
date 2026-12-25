@@ -111,6 +111,11 @@ const missing = { program: "antigravity", status: "not_installed", settings: { e
 
 test.describe("Model settings layouts", () => {
   test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
+  async function expectWeights(rows, count, weight) {
+    await expect(rows).toHaveCount(count);
+    const weights = await rows.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).fontWeight));
+    expect.soft(weights, rows.toString()).toEqual(Array(count).fill(String(weight)));
+  }
   for (const theme of ["light", "dark", "first"]) {
     test(`shows model settings in ${theme} mode`, async ({ page }) => {
       const dashboard = await startDashboard({ defaultProject: false });
@@ -146,12 +151,21 @@ test.describe("Model settings layouts", () => {
         if (theme === "first") {
           await expect(page.locator(".provider-empty h2")).toHaveText("连接第一个模型");
           await expect(page.locator(".provider-empty")).toContainText("没有找到 agy");
+          await expectWeights(page.locator(".provider-quick button"), 4, 600);
+          await expect(page.locator(".provider-quick button").first()).toHaveCSS("font-size", "13px");
+          await expectWeights(page.locator(".setup-program .model-setting-label > span"), 3, 600);
+          await expect(page.getByRole("link", { name: "查看安装方法" })).toHaveCSS("font-weight", "600");
+          await expect(page.locator(".setup-program-state").first()).toHaveCSS("color", "rgb(115, 117, 124)");
           await shot(page, "07-设置模型-第一次使用-浅.png");
         } else if (theme === "light") {
           await expect(roleButton(page, "executor")).toContainText("GPT-6.3-Astra");
           await expect(pagePanel(page)).toContainText("Claude Sonnet 5.6");
+          await expectWeights(page.locator(".model-default-setting .model-setting-label > span"), 6, 500);
           await shot(page, "03-设置模型-默认模型-浅.png");
           await programRow(page, "claude").click();
+          await expectWeights(page.locator(".program-model > span"), 4, 500);
+          await expectWeights(page.locator(".program-preferences > div"), 3, 500);
+          await expect(page.locator("[data-program-permission]")).toHaveCSS("color", "rgb(27, 27, 28)");
           await page.locator("[data-entrypoint-info]").click();
           await expect(page.getByRole("tooltip")).toContainText("API Key");
           await shot(page, "04-设置模型-Claude-浅.png");
@@ -172,6 +186,7 @@ test.describe("Model settings layouts", () => {
           await openSettings(page, "models");
           await programRow(page, "codex").click();
           await expect(pagePanel(page)).toContainText("登录后才能使用");
+          await expect(page.getByText("登录后才能使用", { exact: true })).toHaveCSS("font-weight", "600");
           await shot(page, "05-设置模型-Codex需要登录-深.png");
         }
       } finally {
@@ -487,6 +502,41 @@ test("login, redetection and installation actions use the selected program and h
   );
 });
 
+for (const dismissal of ["Escape", "outside click", "refresh"]) {
+  test(`a dismissed program menu ignores IME arrow keys after ${dismissal}`, async ({ page }) => {
+    await withPrograms(page, async ({ panel }) => {
+      await openSettings(page, "models");
+      await programRow(page, "claude").click();
+      const more = panel.locator("[data-program-more]");
+      const menu = page.locator(".program-menu");
+      const refresh = menu.locator("[data-program-refresh]");
+      await expect(panel.locator("[data-program-permission]")).toBeVisible();
+      await more.click();
+      await expect(refresh).toBeFocused();
+      // Check the same trigger before a completed probe can redraw the header.
+      const held = dismissal === "refresh" && (await holdResponse(page, "local-programs/refresh"));
+      try {
+        if (held) {
+          await refresh.click();
+          await held.entered;
+        } else if (dismissal === "Escape") await page.keyboard.press("Escape");
+        else await panel.locator(".program-detail h2").click();
+        await expect(menu).toBeHidden();
+        await more.focus();
+        await more.dispatchEvent("keydown", { key: "ArrowDown", isComposing: true });
+        expect(await menu.isVisible()).toBe(false);
+      } finally {
+        if (held) await held.release();
+      }
+      await expect(panel.locator(".program-detail .provider-head .ui-spinner")).toHaveCount(0);
+      await more.press("ArrowUp");
+      await expect(menu.locator("[data-program-location]")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(more).toBeFocused();
+    });
+  });
+}
+
 test("changing the executable path supports cancellation, validation, a desktop file and automatic discovery", async ({
   page
 }) => {
@@ -573,6 +623,39 @@ test("first use offers the API presets first, and returns from a local program w
   );
 });
 
+for (const [status, label] of [
+  ["ready", "可用"],
+  ["disabled", "已停用"],
+  ["error", "检测失败"],
+  ["timeout", "检测超时"]
+]) {
+  test(`first use opens the program from its right-hand status (${status})`, async ({ page }) => {
+    const dashboard = await startDashboard({ defaultProject: false });
+    const programs = examplePrograms();
+    programs[0] = {
+      ...programs[0],
+      status,
+      loggedIn: status === "ready",
+      settings: { enabled: status !== "disabled" }
+    };
+    const panel = pagePanel(page);
+    try {
+      await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs } }));
+      await page.goto(dashboard.base);
+      await openSettings(page, "models");
+      const row = panel.locator('[data-setup-program="claude"]');
+      await expect(row).toContainText(label);
+      const state = row.locator(".setup-program-state");
+      await (status === "ready" ? state : state.locator("svg")).click();
+      await expect(panel.locator(".program-detail")).toHaveAttribute("data-program", "claude");
+      await panel.locator("[data-model-defaults]").click();
+      await expect(row.getByRole("button")).toHaveAccessibleName(new RegExp(label));
+    } finally {
+      await dashboard.stop();
+    }
+  });
+}
+
 // Hold delivery until a later user action. The server can finish the first write
 // before the renderer gets its response, or refuse just that write.
 async function holdResponse(page, path, failure) {
@@ -598,6 +681,53 @@ async function holdResponse(page, path, failure) {
     }
   };
 }
+
+test("resetting a saved program effort previews Auto in the select and picker until the write settles", async ({
+  page
+}) => {
+  await withPrograms(
+    page,
+    async ({ panel, menu, request }) => {
+      const id = "sonnet[1m]";
+      await request("agents/builtin", {
+        name: "executor",
+        target: host,
+        settings: { profileId: `local:claude#${id}` }
+      });
+      await openSettings(page, "models");
+      const level = effort(page, id);
+      const pickerLevel = menu.locator(".effort-level-name");
+      for (const failure of ["强度重置失败", undefined]) {
+        await programRow(page, "claude").click();
+        await expect(level).toHaveValue("max");
+        const held = await holdResponse(page, "local-programs/settings", failure);
+        try {
+          await chooseOption(page, level, "自动");
+          expect((await held.entered).postDataJSON().settings.modelEfforts).toBeUndefined();
+          expect.soft(await level.inputValue()).toBe("");
+          expect.soft(await level.locator("option:checked").innerText()).toBe("自动");
+          await panel.locator("[data-model-defaults]").click();
+          await roleButton(page, "executor").click();
+          await expect(pickerLevel).toBeVisible();
+          expect.soft(await pickerLevel.innerText()).toBe("自动");
+        } finally {
+          await held.release();
+        }
+        if (failure) await expect(page.locator("#toast")).toContainText(failure);
+        await expect(pickerLevel).toHaveText(failure ? "最大" : "自动");
+        await page.keyboard.press("Escape");
+      }
+      await reloadModels(page);
+      await programRow(page, "claude").click();
+      await expect(level).toHaveValue("");
+    },
+    {
+      setup: (fake) => {
+        fake.settings.claude.modelEfforts = { "sonnet[1m]": "max" };
+      }
+    }
+  );
+});
 
 test("a refused program change rolls back just its field and is not re-sent with the next choice", async ({
   page
@@ -743,6 +873,47 @@ test("a late settings read cannot undo a utility selection and a rejected reset 
   });
 });
 
+for (const [language, label] of [
+  ["en", "Settings"],
+  ["zh-CN", "参数"]
+]) {
+  test(`wide provider rows keep the ${language} settings label and remove action separate`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((value) => localStorage.setItem("formicand.language", value), language);
+    await withPrograms(page, async ({ panel }) => {
+      await openSettings(page, "models");
+      await panel.locator('[data-provider-id="relay"]').click();
+      const row = panel.locator('[data-model-id="alpha"]');
+      const settings = row.locator("[data-model-settings]");
+      const remove = row.locator("[data-model-remove]");
+      const text = settings.locator("span");
+      await expect(remove).toHaveCSS("opacity", "0");
+      const hitWhileHidden = await remove.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+      expect.soft(hitWhileHidden).toBe(false);
+      await row.hover();
+      await expect(remove).toHaveCSS("opacity", "1");
+      await expect(text).toBeVisible();
+      expect.soft(await text.innerText()).toBe(label);
+      const boxes = [await settings.boundingBox(), await remove.boundingBox()].sort((a, b) => a.x - b.x);
+      expect.soft(boxes[0].x + boxes[0].width).toBeLessThanOrEqual(boxes[1].x);
+      // Hit the first letter with the pointer, including any overlapping pseudo-element.
+      const { x, y, height } = await text.boundingBox();
+      await page.mouse.click(x + 2, y + height / 2);
+      expect(await remove.getAttribute("data-confirm")).toBeNull();
+      await expect(page.locator(".provider-dialog.is-model")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await row.hover();
+      await remove.click();
+      await expect(remove).toHaveAttribute("data-confirm", "1");
+    });
+  });
+}
+
 test("provider search, filtering, the switch, key editing, adding and removing models and deleting the provider", async ({
   page
 }) => {
@@ -806,11 +977,13 @@ test("provider search, filtering, the switch, key editing, adding and removing m
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAttribute("data-model-id", "new-model");
     const remove = rows.locator("[data-model-remove]");
+    await rows.hover();
     await remove.click();
     await expect(remove).toHaveAttribute("data-confirm", "1");
     await query.fill("secondary");
     await query.fill("descriptive");
     await expect(remove).not.toHaveAttribute("data-confirm", "1");
+    await rows.hover();
     await remove.click();
     await expect(remove).toHaveAttribute("data-confirm", "1");
     await savedClick(page, remove, "model-settings/models");
@@ -1185,6 +1358,7 @@ test("a connection check for a removed model cannot mark its replacement as work
     await first.promise;
     try {
       const remove = panel.locator('[data-model-remove="alpha"]');
+      await panel.locator('[data-model-id="alpha"]').hover();
       await remove.click();
       await savedClick(page, remove, "model-settings/models");
       await expect(panel.locator("[data-model-id]")).toHaveAttribute("data-model-id", "beta");

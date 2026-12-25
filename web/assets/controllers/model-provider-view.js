@@ -1,4 +1,4 @@
-import { ui } from "../ui/language.js";
+import { language, ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { PROVIDER_PRESETS } from "../model-provider-presets.js";
@@ -140,12 +140,15 @@ export function providerDetailMarkup(provider, draft, locked, editing) {
     </div></div>`;
 }
 
+// The shared “参数” entry describes tool arguments.
+const modelSettingsLabel = language === "en" ? "Settings" : "参数";
+
 export function configuredModelRow(model) {
   return `<div class="provider-model-row" data-model-id="${esc(model.id)}">
     <span class="provider-model-text" title="${esc(model.id)}"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name && model.name !== model.id ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>
     ${capabilityTags(model, true)}
-    <button type="button" class="settings-icon-button" data-model-settings="${esc(model.id)}" aria-label="${esc(ui`${model.id} 的参数`)}" title="${esc(ui("模型参数"))}"><span>${ui("参数")}</span>${icon("sliders")}</button>
     <button type="button" class="settings-icon-button" data-model-remove="${esc(model.id)}" aria-label="${esc(ui`移除 ${model.id}`)}" title="${esc(ui("移除模型"))}">${icon("minus")}</button>
+    <button type="button" class="settings-icon-button" data-model-settings="${esc(model.id)}" aria-label="${esc(ui`${model.id} 的参数`)}" title="${esc(ui("模型参数"))}"><span>${modelSettingsLabel}</span>${icon("sliders")}</button>
   </div>`;
 }
 

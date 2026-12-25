@@ -78,9 +78,12 @@ export function setupPrograms(rows) {
         ? installLink(program)
         : enabled && status === "not_logged_in"
           ? loginButton
-          : `<span class="setup-program-state">${ready && enabled ? '<span class="provider-dot is-ok"></span>' : status === "unknown" ? spinner : ""}${ready && enabled ? ui("可用") : icon("chevron-right")}</span>`;
+          : "";
+      const state = action
+        ? ""
+        : `<span class="setup-program-state">${ready && enabled ? '<span class="provider-dot is-ok"></span>' : status === "unknown" ? spinner : ""}${ready && enabled ? ui("可用") : icon("chevron-right")}</span>`;
       return `<div class="setup-program" data-view-key="${program}" data-setup-program="${program}">
-      <button type="button" data-open-program="${program}">${sourceLogo(item, 22)}<span class="model-setting-label"><span>${name}</span><small>${esc(text)}</small></span></button>
+      <button type="button" data-open-program="${program}">${sourceLogo(item, 22)}<span class="model-setting-label"><span>${name}</span><small>${esc(text)}</small></span>${state}</button>
       ${action}
     </div>`;
     })
