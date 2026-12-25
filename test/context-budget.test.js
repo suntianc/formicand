@@ -83,6 +83,7 @@ function candidate(savings, suffixTokens, flags = {}) {
     duplicate: false,
     refetchable: false,
     fresh: false,
+    unseen: false,
     ...flags
   };
 }
@@ -142,6 +143,24 @@ test("fresh results go only under pressure, and only when older ones cannot free
   assert.deepEqual(planCleanup([enough, ...fresh], urgent, null, null).selected, [enough]);
   const short = candidate(urgent.minimumSavings - 1, 160000);
   assert.deepEqual(planCleanup([short, ...fresh], urgent, null, null).selected, [short, ...fresh]);
+});
+
+test("results no request has carried yet go only when the next request cannot fit", () => {
+  const unseen = [
+    candidate(40000, 90000, { fresh: true, unseen: true }),
+    candidate(40000, 50000, { fresh: true, unseen: true })
+  ];
+  const seen = candidate(15000, 120000, { fresh: true });
+  const old = candidate(12000, 150000);
+  const plan = (candidates, used) =>
+    planCleanup(candidates, contextBudget(200000, used, defaults), null, null)?.selected;
+  // 200,000 - 16,384 leaves 183,616 before a handoff, with pressure from 164,000.
+  assert.equal(plan(unseen, 183616), undefined);
+  assert.deepEqual(plan([seen, ...unseen], 183616), [seen]);
+  assert.deepEqual(plan([old, seen, ...unseen], 183616), [old]);
+  // Freeing the minimum is not enough if the next request would still not fit.
+  assert.deepEqual(plan([old, seen, ...unseen], 183616 + 20000), [old, seen]);
+  assert.deepEqual(plan([old, seen, ...unseen], 183616 + 30000), [old, seen, ...unseen]);
 });
 
 test("offline batch observations omit content and do not cross models or windows", () => {

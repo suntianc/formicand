@@ -307,6 +307,44 @@ test(
   }
 );
 
+for (const [used, count, chars] of [
+  [265000, 13, 19700],
+  [307000, 15, 9200]
+]) {
+  test(
+    `${count} parallel reads from ${used} tokens reach the model once even past the pressure line`,
+    { timeout: 60000 },
+    async (t) => {
+      const present = [];
+      const fixture = await sessionContextFixture(
+        t,
+        (body, step) => {
+          const visible = providerText(body);
+          present.push(
+            Array.from({ length: count }, (_, i) => "KEY_" + i + "_").filter((key) => visible.includes(key))
+              .length
+          );
+          if (step === 1)
+            return { parallelCalls: Array.from({ length: count }, (_, i) => read("part-" + i)), usage: used };
+          if (step === 2) return read("small", 345000);
+          return { text: "Done." };
+        },
+        { contextWindow: 400000, compaction: { enabled: true, reserveTokens: 16384 } }
+      );
+      // The key sits in the middle, where an archive preview would not show it.
+      const half = "x".repeat(chars / 2);
+      for (let i = 0; i < count; i++)
+        await writeFile(join(fixture.project, "part-" + i), half + "KEY_" + i + "_" + half);
+      await writeFile(join(fixture.project, "small"), "OK");
+      await fixture.launch("Compare every part.");
+      assert.equal(present[1], count);
+      // Once seen, they are what pressure may take.
+      assert.ok(present[2] < count);
+      assert.equal(fixture.summaries.length, 0);
+    }
+  );
+}
+
 test(
   "with too little to edit, a small window warns before Pi alone requests the summary",
   { timeout: 60000 },

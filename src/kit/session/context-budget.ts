@@ -81,8 +81,10 @@ interface CleanupCandidate {
   marked: boolean;
   duplicate: boolean;
   refetchable: boolean;
-  /** From one of the latest steps: the model may not have used it yet. */
+  /** From one of the latest steps: the model may still be working from it. */
   fresh: boolean;
+  /** From the step that just ended: no request has carried it to the model yet. */
+  unseen: boolean;
 }
 
 export const cleanupPriority = (item: CleanupCandidate) =>
@@ -119,10 +121,19 @@ export function planCleanup<T extends CleanupCandidate>(
   const settled = candidates.filter((item) => !item.fresh);
   const ordered = [...settled].sort(byPriority);
   let plan = batch(ordered, budget, cacheRead);
-  // Give up fresh results only when the window needs the space and nothing else can free it.
-  if (budget.pressure && plan.estimatedSavings < budget.minimumSavings) {
-    const fresh = candidates.filter((item) => item.fresh).sort(byPriority);
-    plan = batch([...ordered, ...fresh], budget, cacheRead);
+  if (budget.pressure) {
+    // Being past the pressure line does not mean the next request cannot fit.
+    // Fresh results go when older ones free too little, and those the model
+    // has never seen only when the request that would show them has no room.
+    const overflow = budget.usedTokens - budget.effectiveTokens;
+    const needed = Math.max(budget.minimumSavings, overflow);
+    const seen = candidates.filter((item) => item.fresh && !item.unseen);
+    const unseen = overflow > 0 ? candidates.filter((item) => item.unseen) : [];
+    for (const held of [seen, unseen]) {
+      if (plan.estimatedSavings >= needed) break;
+      ordered.push(...held.sort(byPriority));
+      plan = batch(ordered, budget, cacheRead);
+    }
   }
   if (plan.estimatedSavings < budget.minimumSavings) return;
   if (!budget.pressure && plan.estimatedRewrite !== null && plan.estimatedRewrite > 0) {

@@ -423,7 +423,8 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
 const RECENT_RESULTS = 5;
 /**
  * A step can read dozens of files, so a count alone would clear what the model
- * has just read and not used yet. Results of these steps wait as well.
+ * has just read and not used yet. Results of these steps wait as well, and
+ * those of the step that just ended wait longest: see planCleanup.
  */
 const RECENT_STEPS = 3;
 /**
@@ -530,6 +531,7 @@ function eligibleResults(
       newer?.latest.isError === message.isError &&
       JSON.stringify(newer.latest.content) === JSON.stringify(message.content);
     if (!duplicate && !marked.has(id) && readRecently.has(id)) continue;
+    const spent = duplicate || marked.has(id);
     const content = [{ type: "text" as const, text: clearedResult(id) }];
     const savings = estimateTokens(message) - estimateTokens({ ...message, content });
     if (savings <= 0) continue;
@@ -545,7 +547,8 @@ function eligibleResults(
       marked: marked.has(id),
       duplicate,
       refetchable: refetchable.has(message.toolName),
-      fresh: !duplicate && !marked.has(id) && turn - resultTurn < RECENT_STEPS,
+      fresh: !spent && turn - resultTurn < RECENT_STEPS,
+      unseen: !spent && turn === resultTurn,
       laterCalls,
       changed: newer !== undefined && !newer.latest.isError && !duplicate
     });
