@@ -47,7 +47,7 @@ In **Settings → General → Appearance**, follow the system or choose Light, D
 - Long messages you send to Maestro or Queen show the first five lines. Code blocks longer than 15 lines in replies also fold. Select **Expand** to see the rest. Copying includes the full text.
 - Select the source count at the bottom right of a reply to see page titles and open the originals. Each page the agent successfully read counts once per reply.
 - You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an agent have separate approval and rejection buttons.
-- During long tasks, Maestro can note open questions. When Formicand clears an old tool output, the call and a reference to the original stay in the current context. Try asking “Check the original `npm test` log. Did the integration tests run?”
+- During long tasks, Maestro can note open questions. When Formicand clears an old tool output, the call and a reference to the original stay in the current context. During a normal window change, the model summarizes progress. You can still find the original by tool and command. Try asking “Check the original log from running `npm test` in Bash. Did the integration tests run?”
 - You can ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
 </details>

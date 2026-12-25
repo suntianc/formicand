@@ -26,7 +26,7 @@ export function registerHistoryTools(pi: ExtensionAPI, options: HistoryToolOptio
     name: "search_history",
     label: "Search session history",
     description:
-      "Find literal text in this session, including earlier windows, newest first. For output use role=toolResult. For a command or path use role=assistant. Check the call and time. Read the match by id, a matched call's output by resultId when present." +
+      "Find literal text in this session, including earlier windows, newest first. For output use role=toolResult. For a command or path use role=assistant and optionally tool. Check the call and time. Read the match by id, its output by resultId. For multiple matches in one entry choose from calls[] by tool and snippet, then use that call's resultId if present." +
       (projectHistory
         ? " Scope project searches other sessions here, newest session first. Pass session to read_history."
         : ""),
@@ -44,7 +44,9 @@ export function registerHistoryTools(pi: ExtensionAPI, options: HistoryToolOptio
         ])
       ),
       tool: Type.Optional(
-        Type.String({ description: "Exact tool name; restricts the search to its results." })
+        Type.String({
+          description: "Exact tool name. With role=assistant search its calls, otherwise its results."
+        })
       ),
       before: Type.Optional(
         Type.String({ description: "Only search entries before this entry ID of this session." })
@@ -72,8 +74,8 @@ export function registerHistoryTools(pi: ExtensionAPI, options: HistoryToolOptio
       if (before < 0) throw new Error("The history cursor is not an entry in this session.");
       const matches = await history.search(
         sessionDataDirectory(ctx.sessionManager),
-        entries.slice(0, before),
-        search,
+        entries,
+        { ...search, before },
         signal
       );
       return { content: [text(JSON.stringify(matches))], details: { count: matches.length } };

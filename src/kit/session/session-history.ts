@@ -28,24 +28,26 @@ type HistoryContent =
       | { type: "toolCall"; name: string; id: string; arguments: unknown }
     )[];
 
+type HistoryBlock = Exclude<HistoryContent, string>[number];
+
+function blockText(block: HistoryBlock, images: ImageContent[]) {
+  switch (block.type) {
+    case "text":
+      return block.text;
+    case "thinking":
+      return block.thinking;
+    case "toolCall":
+      return `[${block.name} call ${block.id}]\n${JSON.stringify(block.arguments)}`;
+    case "image":
+      images.push(block);
+      return `[Image ${images.length}: ${block.mimeType}]`;
+  }
+}
+
 export function historyContent(content: HistoryContent) {
   const images: ImageContent[] = [];
-  if (typeof content === "string") return { text: content, images };
-  const text = content
-    .map((block) => {
-      switch (block.type) {
-        case "text":
-          return block.text;
-        case "thinking":
-          return block.thinking;
-        case "toolCall":
-          return `[${block.name} call ${block.id}]\n${JSON.stringify(block.arguments)}`;
-        case "image":
-          images.push(block);
-          return `[Image ${images.length}: ${block.mimeType}]`;
-      }
-    })
-    .join("\n");
+  const text =
+    typeof content === "string" ? content : content.map((block) => blockText(block, images)).join("\n");
   return { text, images };
 }
 
@@ -90,15 +92,26 @@ export function historyPage(text: string, start = 0, end = text.length) {
 export interface HistorySearch {
   query: string;
   role?: HistoryRole;
-  /** Exact tool name; restricts the search to its results. */
+  /** Match calls with role=assistant, otherwise restrict to tool results. */
   tool?: string;
   limit: number;
+  /** Exclusive search boundary. Result lookup still uses the complete history. */
+  before?: number;
+}
+
+interface CallMatch {
+  tool: string;
+  offset: number;
+  snippet: string;
+  resultId?: string;
 }
 
 export interface HistoryMatch {
   id: string;
   /** When the matched phrase is inside a tool call, its unique result on that branch. */
   resultId?: string;
+  /** Multiple matching calls share one entry and therefore one pagination cursor. */
+  calls?: CallMatch[];
   timestamp: string;
   role: HistoryRole;
   tool?: string;
@@ -107,37 +120,86 @@ export interface HistoryMatch {
   snippet: string;
 }
 
-/** A provider may reuse call IDs. Follow parent links only within this assistant turn. */
-function matchedResultId(entries: readonly SessionEntry[], index: number, offset: number, length: number) {
-  const entry = entries[index];
-  if (entry.type !== "message" || entry.message.role !== "assistant") return;
-  let start = 0;
-  for (const block of entry.message.content) {
-    const end = start + historyContent([block]).text.length;
-    if (offset >= end) {
-      start = end + 1;
-      continue;
+/** Index only the suffix needed by the hits, once per search. Never cross a new turn. */
+function resultLookup(entries: readonly SessionEntry[]) {
+  const children = new Map<string, SessionEntry[]>();
+  let cursor = entries.length;
+  return (index: number) => {
+    while (cursor > index + 1) {
+      const child = entries[--cursor];
+      if (
+        !child.parentId ||
+        (child.type === "message" && (child.message.role === "assistant" || child.message.role === "user"))
+      )
+        continue;
+      const siblings = children.get(child.parentId);
+      if (siblings) siblings.push(child);
+      else children.set(child.parentId, [child]);
     }
-    if (block.type !== "toolCall" || offset < start || offset + length > end) return;
-    const calls = entry.message.content.filter((part) => part.type === "toolCall" && part.id === block.id);
-    if (calls.length !== 1) return;
-    const parents = new Set([entry.id]);
-    let resultId: string | undefined;
-    for (let i = index + 1; i < entries.length; i++) {
-      const next = entries[i];
-      if (!next.parentId || !parents.has(next.parentId)) continue;
-      if (next.type === "message") {
-        const message = next.message;
-        if (message.role === "assistant" || message.role === "user") continue;
-        if (message.role === "toolResult" && message.toolCallId === block.id) {
-          if (resultId || message.toolName !== block.name) return;
-          resultId = next.id;
-        }
+    const results = new Map<string, { name: string; id: string } | null>();
+    const pending = [entries[index].id];
+    for (const parent of pending) {
+      for (const child of children.get(parent) ?? []) {
+        pending.push(child.id);
+        if (child.type !== "message" || child.message.role !== "toolResult") continue;
+        const { toolCallId, toolName } = child.message;
+        results.set(toolCallId, results.has(toolCallId) ? null : { name: toolName, id: child.id });
       }
-      parents.add(next.id);
     }
-    return resultId;
+    return results;
+  };
+}
+
+function snippet(text: string, offset: number, length: number) {
+  return text.slice(Math.max(0, offset - 80), offset + length + 160);
+}
+
+/** Prefer literal hits in calls over mentions in accompanying text or thinking. */
+function assistantMatch(
+  content: readonly HistoryBlock[],
+  query: RegExp,
+  tool: string | undefined,
+  lookup: ReturnType<typeof resultLookup>,
+  index: number
+) {
+  const parts: string[] = [];
+  const calls: CallMatch[] = [];
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  const images: ImageContent[] = [];
+  let start = 0;
+  let results: ReturnType<typeof lookup> | undefined;
+  for (const block of content) {
+    const text = blockText(block, images);
+    parts.push(text);
+    if (block.type === "toolCall") {
+      if (seen.has(block.id)) duplicates.add(block.id);
+      seen.add(block.id);
+    }
   }
+  for (const [i, block] of content.entries()) {
+    const text = parts[i];
+    if (block.type === "toolCall" && (!tool || tool === block.name)) {
+      const hit = query.exec(text);
+      if (hit) {
+        results ??= lookup(index);
+        const result = results.get(block.id);
+        calls.push({
+          tool: block.name,
+          offset: start + hit.index,
+          snippet: snippet(text, hit.index, hit[0].length),
+          ...(result?.name === block.name && !duplicates.has(block.id) && { resultId: result.id })
+        });
+      }
+    }
+    start += text.length + 1;
+  }
+  if (calls.length === 1) return calls[0];
+  if (calls.length > 1) return { offset: calls[0].offset, snippet: calls[0].snippet, calls };
+  if (tool) return;
+  const text = parts.join("\n");
+  const hit = query.exec(text);
+  if (hit) return { offset: hit.index, snippet: snippet(text, hit.index, hit[0].length) };
 }
 
 /** Literal, case-insensitive matches in `entries`, newest first, at most `limit`. */
@@ -151,11 +213,19 @@ async function searchEntries(
   const matches: HistoryMatch[] = [];
   if (search.limit <= 0) return matches;
   const query = new RegExp(search.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  for (let index = entries.length - 1; index >= 0; index--) {
+  const lookup = resultLookup(entries);
+  for (let index = (search.before ?? entries.length) - 1; index >= 0; index--) {
     signal?.throwIfAborted();
     const entry = entries[index];
     const role = roleOf(entry, userText);
     if (!role || (search.role && search.role !== role)) continue;
+    if (entry.type === "message" && entry.message.role === "assistant") {
+      if (search.tool && search.role !== "assistant") continue;
+      const hit = assistantMatch(entry.message.content, query, search.tool, lookup, index);
+      if (hit) matches.push({ id: entry.id, timestamp: entry.timestamp, role, ...hit });
+      if (matches.length >= search.limit) break;
+      continue;
+    }
     const tool =
       entry.type === "message" && entry.message.role === "toolResult" ? entry.message.toolName : undefined;
     if (search.tool && search.tool !== tool) continue;
@@ -166,16 +236,14 @@ async function searchEntries(
     const match = textMatch ?? query.exec(structured);
     if (!match) continue;
     const offset = match.index;
-    const resultId = matchedResultId(entries, index, offset, match[0].length);
     matches.push({
       id: entry.id,
-      ...(resultId && { resultId }),
       timestamp: entry.timestamp,
       role,
       ...(tool === undefined ? {} : { tool }),
       ...(!textMatch && { field: "structured" as const }),
       offset,
-      snippet: value.slice(Math.max(0, offset - 80), offset + match[0].length + 160)
+      snippet: snippet(value, offset, match[0].length)
     });
     if (matches.length >= search.limit) break;
   }

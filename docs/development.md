@@ -132,7 +132,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - 任务的 `model` 记录模型名，`mainSelection` 记录供应商配置和推理强度。重试先核对[请求快照](../src/storage/main-request-store.ts)和 [Pi 兼容性](../src/runtime/main-request-retry.ts)。同版本按原字节重放，遇到上述 OpenAI 工具兼容问题时，按需修正旧工具定义，或从快照中的原对话和工具重新序列化为同一服务器的 Responses 请求。[请求记录](../src/runtime/model-request-recording.ts)保存实际发送的协议和正文。Pi 版本变化时重新装配上下文。回归见[模型请求测试](../test/main-request-retry-pi.test.js)。
 - [系统提示词](../.pi/runtime/main-prompt-sources.ts)按会话装配，[工作目录](../.pi/runtime/main-context-prompt.ts)随请求更新。`/reload` 让下一轮重读配置和项目说明。`/compact`、自动换窗和请求超限的进度记在 Run 的 `main.window_*` 事件中。
 - [换窗交接](adr/0002-window-handoff-keeps-summary-and-records.md)保留总结、用户原话、当前工作、待办和笔记。超限时可直接从持久记录重建。[工作归属](../src/runtime/session-work.ts)跟随当前 Pi 分支。
-- [自动清理](../src/kit/session/context-windows.ts)只替换选中结果的正文，保留原调用和 `read_history` 所需的条目 ID，不依赖笔记。缺少编号时用 [search_history](../src/kit/session/session-history.ts) 查原文。`id` 指向命中条目。若命中调用且在同一分支的该轮能唯一配对，将 `resultId` 作为 `read_history` 的 `id` 读取输出。搜索偏移量只属于命中条目。见 [Pi 回读回归](../test/session-history-pi.test.js)。
+- [自动清理](../src/kit/session/context-windows.ts)只替换选中结果的正文，保留原调用和 `read_history` 所需的条目 ID，不依赖笔记。缺少编号时用 [search_history](../src/kit/session/session-history.ts) 查原文。用 `role: "assistant"` 和 `tool` 查指定工具的调用，单独传 `tool` 查其输出。`before` 只限制返回的条目，配对使用完整历史。`id` 指向命中条目。同条消息优先定位匹配调用，多个调用放在 `calls` 中，按工具名和片段选择。仅在本轮结果唯一时提供 `resultId`，作为 `read_history` 的 `id` 读取输出。搜索偏移量只属于命中条目。见 [Pi 回读回归](../test/session-history-pi.test.js)。
 - `clear_context` 的 `inspect` 查看[候选结果](../src/kit/session/context-review.ts)，`mark` 标记清理顺序，`window` 请求换窗。重要结论写进[会话笔记](../src/runtime/session-notes.ts)。筛选规则与[保护规则](../.pi/runtime/session-context.ts)要一起验证。
 
 ### Queen 与执行节点
