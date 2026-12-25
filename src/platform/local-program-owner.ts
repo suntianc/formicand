@@ -8,7 +8,7 @@ import { localRunEnvironment } from "../local-agents/environment.js";
 /** A CLI can start a shell in a fresh session, outside the runner's process group.
  * At shutdown only, follow live parent links from our pinned group. Never match a
  * command name or inspect arguments, environment, or a process from an earlier run. */
-function detachedCommands(group: number) {
+function commandDescendants(group: number, root?: number) {
   const rows = execFileSync("/bin/ps", ["-axo", "pid=,ppid=,pgid=,lstart="], {
     encoding: "utf8",
     timeout: 500,
@@ -23,7 +23,10 @@ function detachedCommands(group: number) {
     if (!match) continue;
     const pid = Number(match[1]),
       parent = Number(match[2]);
-    if (Number(match[3]) === group) owned.add(pid);
+    // For a single CLI, follow all of its children, including those still in
+    // the runner's group. At runner shutdown only detached descendants need this.
+    if (Number(match[3]) === group && (root === undefined || (pid === root && parent === group)))
+      owned.add(pid);
     else if (parent > 1) {
       identity.set(pid, line.trim());
       const siblings = children.get(parent) ?? [];
@@ -31,22 +34,22 @@ function detachedCommands(group: number) {
       children.set(parent, siblings);
     }
   }
-  const detached = new Map<number, string>();
+  const descendants = new Map<number, string>();
   for (const pid of owned)
     for (const child of children.get(pid) ?? []) {
       owned.add(child);
-      detached.set(child, identity.get(child)!);
+      descendants.set(child, identity.get(child)!);
     }
-  return detached;
+  return descendants;
 }
 
-function stopDetached(group: number) {
+function stopDescendants(group: number, root?: number) {
   try {
-    const first = detachedCommands(group);
+    const first = commandDescendants(group, root);
     if (!first.size) return;
     // Verify identity and ancestry immediately before signalling. Children first, so
     // terminating a parent cannot strand grandchildren in a different process group.
-    const current = detachedCommands(group);
+    const current = commandDescendants(group, root);
     for (const [pid, identity] of [...first].reverse()) {
       if (current.get(pid) !== identity) continue;
       try {
@@ -56,13 +59,13 @@ function stopDetached(group: number) {
       }
     }
   } catch (error) {
-    console.error("[formicand] 无法检查独立进程组", error instanceof Error ? error.name : "Error");
+    console.error("[formicand] 无法检查子进程", error instanceof Error ? error.name : "Error");
   }
 }
 
-/** Run before closing the CLI's input, while it is still the parent of detached jobs. */
-export function stopLocalCommands() {
-  if (usesProcessGroups) stopDetached(process.pid);
+/** Run before closing the CLI's input, while the parent links are still intact. */
+export function stopLocalCommands(root?: number) {
+  if (usesProcessGroups) stopDescendants(process.pid, root);
 }
 
 /**
@@ -101,7 +104,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url &
     /* Wait for the owner. */
   });
   process.once("disconnect", () => {
-    stopDetached(group);
+    stopDescendants(group);
     signalProcessGroup(group, "SIGKILL");
   });
   process.send("ready");

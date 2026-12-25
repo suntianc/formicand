@@ -136,9 +136,25 @@ test("a stalled Codex trust lookup is stopped before an isolated assignment fini
     "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrusted"\n'
   );
   await f.release("stall-trust");
-  await success(f, await f.dispatch("work"));
+  const call = await f.dispatch("hold");
   const stuck = await f.wait("stuck");
-  await eventually(() => ![stuck.pid, stuck.child, stuck.detached].some((pid) => processIsAlive(pid)), 2500);
+  const processes = ["pid", "child", "detached"];
+  for (const key of processes) assert.ok(processIsAlive(stuck[key]), key);
+  // Keep the runner alive so its exit guard cannot mask a leaked lookup process.
+  await f.wait("waiting");
+  const run = await f.wait("run");
+  assert.equal(run.trust, "trusted");
+  assert.match(
+    await readFile(join(f.directory(call), "agent-stderr.log"), "utf8"),
+    /project trust unavailable/
+  );
+  assert.ok(processIsAlive(run.pid));
+  assert.deepEqual(
+    processes.filter((key) => processIsAlive(stuck[key])),
+    []
+  );
+  await f.release("finish");
+  await success(f, call);
 });
 
 for (const [name, invalid] of [
