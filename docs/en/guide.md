@@ -349,6 +349,17 @@ The main app stores model and search keys in plaintext in `credentials.json` on 
 For multi-computer setups, update Queen and Formicand on each computer. If you installed an early test build with the same version number, install the newer build manually. See the [beta.2 upgrade notes](../releases/0.1.0-beta.2.md#升级前) for older reviews (Chinese).
 
 <details>
+<summary>Free up space</summary>
+
+**Settings → Storage** shows how much space your data takes and lists each conversation's work files by size. Work files are what Agents downloaded, installed or generated while working. **Clear** checks them first and asks you to confirm. Deleted files cannot be restored.
+
+- Messages, run records, attachments and delivered files stay. Links in messages that point straight to work files stop working, and continuing the work may download some files again.
+- You are warned if a code checkout among them has unsaved changes. Your project folder and its branches are not touched.
+- Conversations that are running, queued or have background work cannot be cleared. Formicand never deletes these files on its own.
+
+</details>
+
+<details>
 <summary>Archive or delete a project</summary>
 
 Archiving hides the project and its conversations. Add the original folder again to restore them. Restore individually archived conversations in **Settings → Archived conversations**.

@@ -69,6 +69,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **试改、审查和合入**　[台账工具](../.pi/runtime/tools/project-ledger.ts)和[开发工具](../.pi/runtime/tools/project-development.ts) → [开发路由](../src/dashboard/project-development-routes.ts) → [Direct 工作树](../src/dashboard/direct-workspace-service.ts)或[正式开发](../src/dashboard/project-development-service.ts) → [交付回归](../test/project-development-streamline.test.js)。
 - **上传、引用与看图**　[附件卡片](../web/assets/ui/attachment-cards.js) → [输入存储](../src/workspace/input-store.ts) → [附件读取器](../src/kit/attachments/reader.ts)或[看图工具](../src/tools/read-image.ts) → [附件回归](../test/builtin-attachments.test.js)。
 - **项目文件和交付物预览**　[文件中心](../web/assets/controllers/artifact-catalog.js) → [只读面板](../web/assets/controllers/artifact-controller.js) → [文件路由](../src/dashboard/task-file-routes.ts) → [预览服务](../src/workspace/file-preview.ts) → [阅读器用例](../e2e/file-reader.spec.js)。
+- **存储空间**　[设置页](../web/assets/controllers/storage-settings.js) → [路由](../src/dashboard/storage-space-routes.ts) → [统计与清理服务](../src/dashboard/storage-space.ts) → [清理范围和代码副本检查](../src/workspace/task-scratch.ts) → [清理测试](../test/storage-space.test.js)。扫描和删除在[独立进程](../src/workspace/disk-usage-process.ts)中运行。
 
 ### Queen 与多台电脑
 
@@ -206,14 +207,14 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 `workspace/index.sqlite` 索引本机项目、目录绑定和会话。下表路径相对 `workspace/<taskId>/`。
 
-| 查找内容                                          | 位置                                                                                                                                                                                                |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 任务与 Run                                        | `task_events.jsonl` 是任务事件。`runs/<runId>/` 保存运行事件、派单、收件箱和结果                                                                                                                    |
-| 输入和下载                                        | `inputs/<uploadId>/` 保存附件副本和元数据，引用原件时只存元数据。`visual/images/` 保存截图和读取的图片，[浏览器下载](../src/kit/browser/task-download.ts)放在 `visual/downloads/`                   |
-| 工作与交付                                        | Maestro 用 `agents/main/work/`，子代理用 `agents/subagents/<id>/`。子代理把候选文件放在 `deliverables/`，Maestro 验收后用 [publish_artifact](../.pi/runtime/tools/workspace.ts) 发布到 `artifacts/` |
-| Pi 会话                                           | Maestro 用 `sessions/main/pi/`，子代理按调用保存在 `sessions/<agentId>/pi/<callId>/`                                                                                                                |
-| [工具选择](../src/runtime/task-tool-selection.ts) | `sessions/main/tool-groups/<哈希>.json` 按工作保存。无工作编号时用 `sessions/main/tool-capabilities.json`                                                                                           |
-| [请求重试](../src/storage/main-request-store.ts)  | `sessions/main/request-retry.json` 含未脱敏的请求快照，不随日志发送                                                                                                                                 |
+| 查找内容                                          | 位置                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 任务与 Run                                        | `task_events.jsonl` 是任务事件。`runs/<runId>/` 保存运行事件、派单、收件箱和结果                                                                                                                                                                                                               |
+| 输入和下载                                        | `inputs/<uploadId>/` 保存附件副本和元数据，引用原件时只存元数据。`visual/images/` 保存截图和读取的图片，[浏览器下载](../src/kit/browser/task-download.ts)放在 `visual/downloads/`                                                                                                              |
+| 工作与交付                                        | Maestro 用 `agents/main/work/`，子代理用 `agents/subagents/<id>/`。子代理把候选文件放在 `deliverables/`，Maestro 验收后用 [publish_artifact](../.pi/runtime/tools/workspace.ts) 发布到 `artifacts/`。用户清理会话的工作文件时，各 `work/` 和审查副本 `review-site/` 先移入 `.cleaning/` 再删除 |
+| Pi 会话                                           | Maestro 用 `sessions/main/pi/`，子代理按调用保存在 `sessions/<agentId>/pi/<callId>/`                                                                                                                                                                                                           |
+| [工具选择](../src/runtime/task-tool-selection.ts) | `sessions/main/tool-groups/<哈希>.json` 按工作保存。无工作编号时用 `sessions/main/tool-capabilities.json`                                                                                                                                                                                      |
+| [请求重试](../src/storage/main-request-store.ts)  | `sessions/main/request-retry.json` 含未脱敏的请求快照，不随日志发送                                                                                                                                                                                                                            |
 
 ### 后端与桌面
 
@@ -254,6 +255,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 | `/api/model-settings`、`/api/models`、`/api/web-search-settings` | [供应商、模型、推理档位和搜索配置](../src/dashboard/model-settings-routes.ts)                                                                                                                                                    |
 | `/api/agents`、`/api/skills`、`/api/mcp`                         | [自定义 Agent](../src/dashboard/agent-routes.ts)、[技能](../src/dashboard/skill-routes.ts)、[MCP](../src/dashboard/mcp-routes.ts)                                                                                                |
 | `/api/memory`、`/api/tasks/:id/history`                          | [记忆](adr/0003-memory-is-user-and-project-scoped.md)、[同项目会话历史](../src/dashboard/history-routes.ts)                                                                                                                      |
+| `/api/storage-space`                                             | [占用统计和工作文件清理](../src/dashboard/storage-space-routes.ts)，Run 凭据不能调用                                                                                                                                             |
 | `/api/computer`、`/api/host`                                     | [执行端窗口能力](../src/dashboard/computer-routes.ts)、宿主操作和本机原件授权                                                                                                                                                    |
 | `/api/node`、`/api/main-capacity`                                | [项目、资源与派活](../src/dashboard/node-routes.ts)、[运行名额](../src/dashboard/main-capacity-routes.ts)                                                                                                                        |
 | `/api/queen-link`、`/api/self-update`                            | 服务器版的[配对管理](../src/dashboard/queen-link-routes.ts)和[升级](../src/dashboard/self-update-routes.ts)，仅供本机宿主                                                                                                        |
@@ -267,7 +269,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 ## 信任边界
 
-- **本机访问。** [HTTP 入口](../src/dashboard/http.ts)检查 Host 和请求携带的 Origin，[访问控制](../src/dashboard/local-access.ts)区分宿主与会话，Run 和 Queen 链路也有各自的凭据。新接口必须按调用方检查权限。Run 凭据不能调用 `/api/node` 或浏览器侧栏，客户端会话不能代替宿主管理服务器配对和更新。回归见 [HTTP 边界](../test/http-boundary.test.js)和[服务器版](../test/server-edition.test.js)。
+- **本机访问。** [HTTP 入口](../src/dashboard/http.ts)检查 Host 和请求携带的 Origin，[访问控制](../src/dashboard/local-access.ts)区分宿主与会话，Run 和 Queen 链路也有各自的凭据。新接口必须按调用方检查权限。Run 凭据不能调用 `/api/node`、`/api/storage-space` 或浏览器侧栏，客户端会话不能代替宿主管理服务器配对和更新。回归见 [HTTP 边界](../test/http-boundary.test.js)和[服务器版](../test/server-edition.test.js)。
 - **跨机访问。** [监听器](../src/kit/link/listener.ts)只绑定 `127.0.0.1` 和本机 Tailscale 地址。Queen 默认用 `47821`（`FORMICAND_AGENT_LINK_PORT`）。电脑需要接受直连时才监听，默认用 `47822`（`FORMICAND_COMPUTER_PORT`），端口占用时另选空闲端口。配对同一 Queen 即建立信任，移除设备后各端在收到新通讯录时断开它。
 - **节点接口。** [执行节点](../src/kit/link/node-server.ts)把 Queen 的 `/node/…` 请求送到 `/api/node/…`。来自主人其他电脑的直连只能访问页面的 `/api/…`，排除 `host`、`node` 和 `session`。详见[电脑直连](#直接操作另一台电脑)。
 - **桌面权限。** 渲染器没有 Node 权限，特权操作由可信 IPC 处理。桌面宿主在执行节点上处理窗口授权，Agent 不能自行授予。窗口访问设置只约束窗口操作，shell 命令仍拥有执行账户的系统权限。

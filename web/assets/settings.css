@@ -430,6 +430,127 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   color: var(--color-text);
   font: 500 14px/1.4 var(--ui-font);
 }
+/* Settings → Storage: what the data takes, then the conversations whose files can go. */
+.settings-rows > .space-total {
+  display: grid;
+  gap: 12px;
+  padding: 4px 2px 18px;
+}
+.space-total > div:first-child,
+.space-total > div:has(> .space-failure) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.space-total strong {
+  color: var(--color-text);
+  font: 600 22px/1.2 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.settings-rows .space-total strong small {
+  display: inline;
+  margin: 0 8px 0 0;
+  color: var(--color-text-2);
+  font: 400 14px/1.4 var(--ui-font);
+}
+.space-total > div > span {
+  color: var(--color-text-3);
+  font: 400 12px/1.5 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.space-bar,
+.space-key {
+  --part-work: var(--color-text);
+  --part-conversations: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --part-cache: color-mix(in srgb, var(--color-text) 32%, transparent);
+  --part-other: color-mix(in srgb, var(--color-text) 15%, transparent);
+}
+.space-total [data-part="work"] {
+  --part: var(--part-work);
+}
+.space-total [data-part="conversations"] {
+  --part: var(--part-conversations);
+}
+.space-total [data-part="cache"] {
+  --part: var(--part-cache);
+}
+.space-total [data-part="other"] {
+  --part: var(--part-other);
+}
+.space-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.space-bar i {
+  flex: 0 1 0;
+  background: var(--part);
+}
+.space-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.space-key span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-2);
+}
+.space-key span::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--part);
+  content: "";
+}
+.space-key b {
+  color: var(--color-text-3);
+  font-weight: 400;
+}
+.space-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.space-size {
+  margin-left: auto;
+  color: var(--color-text-2);
+  font: 400 13px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-space-task] .settings-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-row > .space-size ~ :is(.settings-outline-button, .space-busy) {
+  flex: 0 0 auto;
+  min-width: 72px;
+  margin-left: 4px;
+  text-align: center;
+}
+[data-space-clear]:disabled {
+  color: var(--color-text-3);
+  cursor: default;
+}
+.space-busy {
+  color: var(--color-text-3);
+  font: 400 12px/1.4 var(--ui-font);
+}
+.space-more {
+  color: var(--color-text-3);
+  font: 400 13px/1.4 var(--ui-font);
+}
+.space-total > div > .space-failure,
+.space-failure {
+  color: var(--ui-warning);
+  font: 400 12px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
 .settings-row-meta.is-mono {
   font-family: var(--ui-mono);
   font-size: 12px;

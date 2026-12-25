@@ -297,6 +297,21 @@ html[data-theme="dark"] {
 .confirm-copy {
   overflow-wrap: anywhere;
 }
+.app-dialog p.confirm-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.confirm-warning > * {
+  color: var(--ui-warning);
+}
+.confirm-warning .ui-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
+}
 .confirm-dialog.has-subject {
   --dialog-width: 460px;
 }

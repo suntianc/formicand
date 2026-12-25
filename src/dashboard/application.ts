@@ -12,6 +12,8 @@ import { leaveLine } from "./task-lifecycle.js";
 import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
+import { createStorageSpace } from "./storage-space.js";
+import { ProjectCatalogError } from "../workspace/project-catalog.js";
 import { createNodeJobs } from "./node-jobs.js";
 import { restsAfterStop } from "./awaited-work.js";
 import { agentLocations, resolveAgent } from "../runtime/agent-definitions.js";
@@ -637,8 +639,35 @@ export function createDashboardApplication(options: DashboardOptions) {
     modelSettings
   });
   const projectFiles = createProjectFileIndex();
+  const storageSpace = createStorageSpace({
+    home: data.home,
+    conversations: workspaces.storedConversations,
+    workspaceRoot,
+    async working({ taskId, status }) {
+      try {
+        return status === "running" || (await runs.taskTurnActive(taskId));
+      } catch (error) {
+        // Deleted meanwhile, or its project's record is gone.
+        if (isMissingTask(error)) return false;
+        throw error;
+      }
+    },
+    whileIdle: (taskId, action) =>
+      runs.withIdleProjectTasks(
+        [taskId],
+        async () => {
+          const waiting = await mainCapacity.waiting(taskId);
+          // A start that failed for good keeps its row and begins nothing by itself.
+          if (waiting && waiting.state !== "failed")
+            throw new ProjectCatalogError("这个会话正在排队，轮到它做完后再清理", 409);
+          return action();
+        },
+        "清理工作文件"
+      )
+  });
   const routes: DashboardRoutePorts = {
     projectData,
+    storageSpace,
     mainSessions,
     developments,
     projectClones,
@@ -843,6 +872,7 @@ export function createDashboardApplication(options: DashboardOptions) {
       // Queen sees this computer go before what it could still be asked for is gone.
       queenLink?.close();
       selfUpdate?.close({ asked });
+      await step("storageSpace", () => storageSpace.stop());
       await step("subagents", () => subagents.stop());
       await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
       await step("developmentSites", () => developments.developmentSitesIdle());

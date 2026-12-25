@@ -19,11 +19,12 @@ export const SETTINGS_SECTIONS = [
   "personal-agent",
   "memory",
   "archived",
+  "storage",
   "about"
 ];
 
 /** What these hold belongs to the computer the page works in; the others belong to this window, but for the groups marked there. */
-const COMPUTER_SECTIONS = new Set(["models", "tools", "agents", "skills", "mcp", "memory", "archived"]);
+const COMPUTER_SECTIONS = new Set(["models", "tools", "agents", "skills", "mcp", "memory", "archived", "storage"]);
 
 export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose } = {}) {
   let section = "general";

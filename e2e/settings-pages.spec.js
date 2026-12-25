@@ -29,7 +29,7 @@ test("the sections switch from one navigation, return to the entry and no settin
 
     await expect(page.locator("#app-layout")).toBeHidden();
     // The personal Agent section shows only in the desktop app.
-    await expect(page.locator("#settings-entry .settings-nav-item:visible")).toHaveCount(8);
+    await expect(page.locator("#settings-entry .settings-nav-item:visible")).toHaveCount(9);
     await expect(navItem(page, "personal-agent")).toBeHidden();
     await expect(navItem(page, "general")).toHaveAttribute("aria-current", "page");
     await expect(section(page, "general")).toBeVisible();
@@ -42,6 +42,7 @@ test("the sections switch from one navigation, return to the entry and no settin
       ["mcp", "MCP"],
       ["memory", "记忆"],
       ["archived", "已归档会话"],
+      ["storage", "存储空间"],
       ["tools", "工具"]
     ]) {
       await navItem(page, name).click();

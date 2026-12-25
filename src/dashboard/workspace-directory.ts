@@ -487,6 +487,17 @@ export function createWorkspaceDirectory(
           (await listGlobalProjects()).projects.find((record) => record.projectId === projectId)?.tasks ?? []
       };
     },
+    /** Every stored conversation, those of removed projects included. */
+    async storedConversations() {
+      const [locations, records] = await Promise.all([
+        storedTasks(undefined, { skipUnreadable: true }),
+        projectCatalog.list()
+      ]);
+      return locations.map(({ task }) => ({
+        task,
+        projectName: task.temporaryWorkspaceRoot ? undefined : resolveProject(task, records)?.projectName
+      }));
+    },
     async withTaskProjectLock<T>(taskId: string, action: () => Promise<T>): Promise<T> {
       const location = await locateTask(taskId);
       return location.task.temporaryWorkspaceRoot

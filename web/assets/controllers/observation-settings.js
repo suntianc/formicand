@@ -4,6 +4,7 @@ import { createSettingsPages } from "./settings-pages.js";
 import { createSkillSettings } from "./skill-settings.js";
 import { createMemorySettings } from "./memory-settings.js";
 import { createArchivedConversations } from "./archived-conversations.js";
+import { createStorageSettings } from "./storage-settings.js";
 import { createAgentSettings } from "./agent-settings.js";
 import { createMcpSettings } from "./mcp-settings.js";
 import { LOCAL } from "./computers.js";
@@ -131,6 +132,13 @@ export function createObservationSettings({
     },
     act: conversationAction
   });
+  const storageSettings = createStorageSettings({
+    panel: $('[data-settings-panel="storage"]'),
+    identity,
+    api,
+    onSection: settingsPages.onSection,
+    showToast
+  });
   const observeSidebar = createObserveSidebar({
     root: $(".observe-nav"),
     pane: $("#observe-entry"),
@@ -197,6 +205,7 @@ export function createObservationSettings({
     dispose() {
       observePane.removeEventListener("click", visitTask);
       refreshButton.removeEventListener("click", refreshView);
+      storageSettings.dispose();
       observeRuns.dispose();
       observeSidebar.dispose();
       observeOverview.dispose();

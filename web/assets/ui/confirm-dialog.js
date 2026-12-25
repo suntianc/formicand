@@ -12,13 +12,13 @@ export function createConfirm() {
   let current;
   return {
     /**
-     * @param {{ title: string, copy: string, okLabel: string, cautious?: boolean,
+     * @param {{ title: string, copy: string, okLabel: string, warning?: string, cautious?: boolean,
      *   subject?: { mark: string, icon: string, name: string, note: string } }} question
-     *   `cautious` starts on Cancel, so Enter does not lose work. `subject` shows
-     *   what the question is about in a row of its own.
+     *   `warning` stands out below the copy. `cautious` starts on Cancel, so Enter
+     *   does not lose work. `subject` shows what the question is about in a row of its own.
      * @returns {Promise<boolean>} true only for the confirming button.
      */
-    ask({ title, copy, okLabel, cautious = false, subject }) {
+    ask({ title, copy, okLabel, warning, cautious = false, subject }) {
       current?.close();
       return new Promise((resolve) => {
         const panel = document.createElement("div");
@@ -31,7 +31,12 @@ export function createConfirm() {
           : heading;
         panel.innerHTML = `<section class="modal-card app-dialog confirm-dialog${subject ? " has-subject" : ""}" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
             ${head}
-            <p class="confirm-copy">${esc(copy)}</p>
+            <p class="confirm-copy">${esc(copy)}</p>${
+              warning
+                ? `
+            <p class="confirm-warning">${icon("triangle-alert")}<span>${esc(warning)}</span></p>`
+                : ""
+            }
             <div class="dialog-actions">
               <button class="app-button is-secondary" type="button" data-confirm-cancel${cautious ? " autofocus" : ""}>${esc(ui("取消"))}</button>
               <button class="app-button is-danger" type="button" data-confirm-ok>${esc(okLabel)}</button>

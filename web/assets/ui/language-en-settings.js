@@ -420,6 +420,37 @@ export default {
   没有已归档的会话: "No archived conversations",
   "取消归档：": "Unarchive: ",
   "删除：": "Delete: ",
+  // Settings → Storage
+  存储空间: "Storage",
+  工作文件: "Work files",
+  "Agent 干活时下载、安装和生成的文件。清理后聊天和交付的文件都在，接着做时可能要重新下载。":
+    "Files Agents downloaded, installed or generated while working. Clearing keeps your conversations and delivered files; continuing the work may download some again.",
+  没有可清理的文件: "Nothing to clear",
+  聊天和运行记录: "Conversations and run records",
+  "已清理 ": "Cleared ",
+  "磁盘剩余 ": "Free on disk: ",
+  "正在统计…": "Calculating…",
+  没能统计大小: "Could not calculate the size",
+  已用: "Used",
+  缓存: "Cache",
+  已归档: "Archived",
+  "清理中…": "Clearing…",
+  清理: "Clear",
+  "其余 {count} 个会话": "{count} more conversations",
+  "里面有 {count} 份代码副本带着没保存的改动，删掉后找不回来。":
+    "Code checkouts with changes saved nowhere else, which cannot be recovered: {count}.",
+  "没法确认 {count} 份代码副本的改动是否都保存过。":
+    "Code checkouts that could not be checked for such changes: {count}.",
+  "有 {count} 个文件夹正被别的程序占用，没有清理":
+    "Folders in use by another program and not cleared: {count}",
+  "没有清理完：": "Not cleared completely: ",
+  "清理「": "Clear “",
+  "」？": "”?",
+  "会永久删除 Agent 在这个会话里下载和生成的 ": "This permanently deletes ",
+  " 文件。聊天和交付的文件都会留下，但聊天里直接指向这些文件的链接会打不开。":
+    " of files that Agents downloaded or generated in this conversation. Messages and delivered files stay, but links in messages that point straight to these files will stop working.",
+  "清理 ": "Clear ",
+  清理失败: "Could not clear",
   // Settings → Memory
   记忆: "Memory",
   用户: "User",

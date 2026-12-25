@@ -233,7 +233,8 @@ export class LocalWorkspaceStore implements WorkspaceStore {
     await this.readTask(taskId);
     // The directory goes first, so a removal that fails part way leaves the
     // Task listed and the user can delete it again.
-    await rm(this.taskPath(taskId), { recursive: true, force: true });
+    // Its work files may be on their way out already, see dashboard/storage-space.ts.
+    await rm(this.taskPath(taskId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await withLocalIndex(
       this.root,
       (index) => index.execute("DELETE FROM tasks WHERE task_id = ?", [taskId]),
