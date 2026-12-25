@@ -14,7 +14,7 @@ import {
   ProjectDataError,
   ProjectDirectoryConflictError
 } from "../domain/project-ledger.js";
-import { handleProjectDataRequest } from "./project-data-routes.js";
+import { handleProjectDataRequest, type LedgerProject } from "./project-data-routes.js";
 import type { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import type { MainRunLauncher } from "./main-run-launch.js";
 import type { MainCapacityService } from "./main-capacity-service.js";
@@ -175,6 +175,154 @@ export interface DashboardRoutePorts {
   appendRunEvent: RunServicePorts["appendRunEvent"];
 }
 
+/** Requests the desktop host makes with its own credential, never from a page. */
+const HOST_PATHS = ["/api/host/attachment-reference", "/api/host/computer", "/api/host/computer/connect"];
+
+async function handleHostRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  ports: DashboardRoutePorts,
+  desktopConnections: Set<ServerResponse>
+): Promise<void> {
+  if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+  if (
+    request.headers.origin !== undefined ||
+    request.headers["sec-fetch-site"] !== undefined ||
+    request.headers.cookie !== undefined ||
+    typeof request.headers["x-formicand-token"] !== "string" ||
+    !request.headers["x-formicand-token"]
+  )
+    throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
+  const principal = ports.access.principalOf(request);
+  const body = await readJsonBody(request, 16 * 1024);
+  const identity = ports.backendInfo();
+  if (
+    body.backendId !== identity.backendId ||
+    body.pid !== identity.pid ||
+    body.startedAt !== identity.startedAt
+  )
+    throw new HttpError(409, "后端身份已改变，请重新连接", "backend_identity_changed");
+  if (request.url === "/api/host/attachment-reference") {
+    if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
+    if (!ports.uploads) throw new HttpError(404, "附件服务不可用");
+    sendJson(response, 201, await ports.uploads.reference(body.path));
+    return;
+  }
+  if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
+  if (request.url === "/api/host/computer/connect") {
+    if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
+    if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))
+      throw new HttpError(400, "无效的桌面连接");
+    if (response.destroyed) return;
+    desktopConnections.add(response);
+    const heartbeat = setInterval(() => response.write("\n"), 30_000);
+    response.once("close", () => {
+      clearInterval(heartbeat);
+      desktopConnections.delete(response);
+      if (!desktopConnections.size) ports.computer.connect(false);
+    });
+    ports.computer.connect(true);
+    response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    response.write("connected\n");
+    return;
+  }
+  const input = body.input as { operation?: unknown } | undefined;
+  const safe =
+    input?.operation === "status" || input?.operation === "access" || input?.operation === "release-sessions";
+  if (principal.kind !== "host" && !safe)
+    throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
+  const result = await ports.computerHostRequest(body.input, responseSignal(response));
+  if (!response.destroyed) sendJson(response, 200, { ...identity, result });
+}
+
+/**
+ * The snapshot names the cursor it was taken at; the subscription replays from
+ * that cursor, so a change made between the two is never lost.
+ */
+async function handleEventRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  events: CatalogEvents,
+  backendId: string
+): Promise<boolean> {
+  if (request.method === "GET" && url.pathname === "/api/events/snapshot") {
+    sendJson(response, 200, await events.snapshot());
+    return true;
+  }
+  if (request.method === "GET" && url.pathname === "/api/events/stream") {
+    const raw = url.searchParams.get("cursor");
+    const after = raw === null || raw === "" ? Number.NaN : Number(raw);
+    if (!Number.isInteger(after) || after < 0)
+      throw new HttpError(
+        400,
+        "事件订阅需要快照给出的 cursor（非负整数）；先取 GET /api/events/snapshot",
+        "cursor_required"
+      );
+    // Another set of data at the same address may well have come as far as this cursor.
+    const from = url.searchParams.get("backend");
+    if (from !== null && from !== backendId)
+      throw new HttpError(409, "这个 cursor 属于另一个后端；请重新获取快照", "cursor_unknown");
+    const admitted = await events.cursorState(after);
+    if (!admitted.ok)
+      throw new HttpError(
+        409,
+        admitted.code === "cursor_unknown"
+          ? `cursor ${after} 不属于本次后端事件序列（当前 ${admitted.cursor}）；请重新获取快照`
+          : `cursor ${after} 早于保留窗口（${admitted.earliest}–${admitted.cursor}）；请重新获取快照`,
+        admitted.code
+      );
+    await events.subscribe(request, response, after);
+    return true;
+  }
+  return false;
+}
+
+/** Say what went wrong as far as the caller may know, and log what it may not. */
+function sendFailure(request: IncomingMessage, response: ServerResponse, error: unknown): void {
+  if (response.destroyed) return;
+  const known =
+    error instanceof RequestInputError ||
+    error instanceof MainMessageEditConflict ||
+    error instanceof HttpError ||
+    error instanceof ProjectCatalogError ||
+    error instanceof ProjectCloneError ||
+    error instanceof ProjectDataError ||
+    error instanceof MainRequestConflictError ||
+    error instanceof MainRequestSnapshotError;
+  if ((!known || error.status >= 500) && !(error instanceof URIError)) {
+    const kind = error instanceof Error ? error.name : typeof error;
+    const code =
+      error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
+    console.error("[formicand] Dashboard request failed", { method: request.method, kind, code });
+  }
+  if (response.headersSent) response.destroy();
+  else
+    sendJson(response, known ? error.status : error instanceof URIError ? 400 : 500, {
+      error:
+        known && error.status < 500
+          ? error.message
+          : error instanceof URIError
+            ? "请求地址编码无效"
+            : error instanceof ProjectDataError && error.code === "storage_unavailable"
+              ? "项目数据存储不可用，请检查共享服务或本地数据库"
+              : "服务内部错误",
+      ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
+      ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
+      ...(error instanceof ProjectDirectoryConflictError && error.restoreProject
+        ? { details: { restoreProject: error.restoreProject } }
+        : {}),
+      ...(error instanceof ProjectDataConflictError && error.currentRevision !== undefined
+        ? { currentRevision: error.currentRevision }
+        : {}),
+      ...(error instanceof MainMessageEditConflict ||
+      error instanceof MainRequestConflictError ||
+      error instanceof MainRequestSnapshotError
+        ? { code: error.code }
+        : {})
+    });
+}
+
 /** HTTP validation and response mapping; all durable work is delegated to services. */
 export function createDashboardHandler(
   ports: DashboardRoutePorts
@@ -186,66 +334,26 @@ export function createDashboardHandler(
       if (isMissingTask(error)) return undefined;
       throw error;
     });
+  const project = async (projectId: string): Promise<LedgerProject | undefined> => {
+    const found = await ports.projectForId(projectId);
+    return found
+      ? {
+          projectId: found.projectId,
+          projectName: found.projectName,
+          projectDirectory: found.projectDirectory
+        }
+      : undefined;
+  };
+  const taskProject = async (taskId: string) => {
+    const location = await locateExistingTask(taskId);
+    return location?.projectId ? project(location.projectId) : undefined;
+  };
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
       const url = localRequestUrl(request, dashboardUrl);
-      if (
-        request.url === "/api/host/attachment-reference" ||
-        request.url === "/api/host/computer" ||
-        request.url === "/api/host/computer/connect"
-      ) {
-        if (request.method !== "POST") throw new HttpError(405, "method not allowed");
-        if (
-          request.headers.origin !== undefined ||
-          request.headers["sec-fetch-site"] !== undefined ||
-          request.headers.cookie !== undefined ||
-          typeof request.headers["x-formicand-token"] !== "string" ||
-          !request.headers["x-formicand-token"]
-        )
-          throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
-        const principal = ports.access.principalOf(request);
-        const body = await readJsonBody(request, 16 * 1024);
-        const identity = ports.backendInfo();
-        if (
-          body.backendId !== identity.backendId ||
-          body.pid !== identity.pid ||
-          body.startedAt !== identity.startedAt
-        )
-          throw new HttpError(409, "后端身份已改变，请重新连接", "backend_identity_changed");
-        if (request.url === "/api/host/attachment-reference") {
-          if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
-          if (!ports.uploads) throw new HttpError(404, "附件服务不可用");
-          sendJson(response, 201, await ports.uploads.reference(body.path));
-          return;
-        }
-        if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
-        if (request.url === "/api/host/computer/connect") {
-          if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
-          if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))
-            throw new HttpError(400, "无效的桌面连接");
-          if (response.destroyed) return;
-          desktopConnections.add(response);
-          const heartbeat = setInterval(() => response.write("\n"), 30_000);
-          response.once("close", () => {
-            clearInterval(heartbeat);
-            desktopConnections.delete(response);
-            if (!desktopConnections.size) ports.computer.connect(false);
-          });
-          ports.computer.connect(true);
-          response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
-          response.write("connected\n");
-          return;
-        }
-        const input = body.input as { operation?: unknown } | undefined;
-        const safe =
-          input?.operation === "status" ||
-          input?.operation === "access" ||
-          input?.operation === "release-sessions";
-        if (principal.kind !== "host" && !safe)
-          throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
-        const result = await ports.computerHostRequest(body.input, responseSignal(response));
-        if (!response.destroyed) sendJson(response, 200, { ...identity, result });
+      if (HOST_PATHS.includes(request.url ?? "")) {
+        await handleHostRequest(request, response, ports, desktopConnections);
         return;
       }
       if (!url.pathname.startsWith("/api/")) {
@@ -279,68 +387,22 @@ export function createDashboardHandler(
         sendJson(response, 200, receipt);
         return;
       }
-      // The snapshot names the cursor it was taken at; the subscription replays
-      // from that cursor, so a change made between the two is never lost.
-      if (ports.events && request.method === "GET" && url.pathname === "/api/events/snapshot") {
-        sendJson(response, 200, await ports.events.snapshot());
-        return;
-      }
-      if (ports.events && request.method === "GET" && url.pathname === "/api/events/stream") {
-        const raw = url.searchParams.get("cursor");
-        const after = raw === null || raw === "" ? Number.NaN : Number(raw);
-        if (!Number.isInteger(after) || after < 0)
-          throw new HttpError(
-            400,
-            "事件订阅需要快照给出的 cursor（非负整数）；先取 GET /api/events/snapshot",
-            "cursor_required"
-          );
-        // Another set of data at the same address may well have come as far as this cursor.
-        const from = url.searchParams.get("backend");
-        if (from !== null && from !== ports.backendInfo().backendId)
-          throw new HttpError(409, "这个 cursor 属于另一个后端；请重新获取快照", "cursor_unknown");
-        const admitted = await ports.events.cursorState(after);
-        if (!admitted.ok)
-          throw new HttpError(
-            409,
-            admitted.code === "cursor_unknown"
-              ? `cursor ${after} 不属于本次后端事件序列（当前 ${admitted.cursor}）；请重新获取快照`
-              : `cursor ${after} 早于保留窗口（${admitted.earliest}–${admitted.cursor}）；请重新获取快照`,
-            admitted.code
-          );
-        await ports.events.subscribe(request, response, after);
-        return;
-      }
       // Bind desktop request epochs before any awaited router can cross a
       // stop/revoke/resume boundary while this request is still being admitted.
       if (await handleComputerRequest(request, response, url, ports.computer, locateTask)) return;
+      if (
+        ports.events &&
+        (await handleEventRequest(request, response, url, ports.events, ports.backendInfo().backendId))
+      )
+        return;
       if (
         ports.projectData &&
         (await handleProjectDataRequest(request, response, url, {
           runtime: ports.projectData,
           backendId: ports.backendInfo().backendId,
           principal,
-          project: async (projectId) => {
-            const project = await ports.projectForId(projectId);
-            return project
-              ? {
-                  projectId: project.projectId,
-                  projectName: project.projectName,
-                  projectDirectory: project.projectDirectory
-                }
-              : undefined;
-          },
-          taskProject: async (taskId) => {
-            const location = await locateExistingTask(taskId);
-            if (!location?.projectId) return undefined;
-            const project = await ports.projectForId(location.projectId);
-            return project
-              ? {
-                  projectId: project.projectId,
-                  projectName: project.projectName,
-                  projectDirectory: project.projectDirectory
-                }
-              : undefined;
-          }
+          project,
+          taskProject
         }))
       )
         return;
@@ -354,18 +416,7 @@ export function createDashboardHandler(
         (await handleDevelopmentRequest(request, response, url, {
           service: ports.developments,
           backendId: ports.backendInfo().backendId,
-          taskProject: async (taskId) => {
-            const location = await locateExistingTask(taskId);
-            if (!location?.projectId) return undefined;
-            const project = await ports.projectForId(location.projectId);
-            return project
-              ? {
-                  projectId: project.projectId,
-                  projectName: project.projectName,
-                  projectDirectory: project.projectDirectory
-                }
-              : undefined;
-          }
+          taskProject
         }))
       )
         return;
@@ -402,49 +453,7 @@ export function createDashboardHandler(
       if (await handleTaskFileRequest(request, response, url, ports)) return;
       await handleTaskLifecycleRequest(request, response, url, ports);
     } catch (error) {
-      if (response.destroyed) return;
-      const known =
-        error instanceof RequestInputError ||
-        error instanceof MainMessageEditConflict ||
-        error instanceof HttpError ||
-        error instanceof ProjectCatalogError ||
-        error instanceof ProjectCloneError ||
-        error instanceof ProjectDataError ||
-        error instanceof MainRequestConflictError ||
-        error instanceof MainRequestSnapshotError;
-      if ((!known || error.status >= 500) && !(error instanceof URIError)) {
-        const kind = error instanceof Error ? error.name : typeof error;
-        const code =
-          error instanceof Error && "code" in error && typeof error.code === "string"
-            ? error.code
-            : undefined;
-        console.error("[formicand] Dashboard request failed", { method: request.method, kind, code });
-      }
-      if (response.headersSent) response.destroy();
-      else
-        sendJson(response, known ? error.status : error instanceof URIError ? 400 : 500, {
-          error:
-            known && error.status < 500
-              ? error.message
-              : error instanceof URIError
-                ? "请求地址编码无效"
-                : error instanceof ProjectDataError && error.code === "storage_unavailable"
-                  ? "项目数据存储不可用，请检查共享服务或本地数据库"
-                  : "服务内部错误",
-          ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
-          ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
-          ...(error instanceof ProjectDirectoryConflictError && error.restoreProject
-            ? { details: { restoreProject: error.restoreProject } }
-            : {}),
-          ...(error instanceof ProjectDataConflictError && error.currentRevision !== undefined
-            ? { currentRevision: error.currentRevision }
-            : {}),
-          ...(error instanceof MainMessageEditConflict ||
-          error instanceof MainRequestConflictError ||
-          error instanceof MainRequestSnapshotError
-            ? { code: error.code }
-            : {})
-        });
+      sendFailure(request, response, error);
     }
   };
 }

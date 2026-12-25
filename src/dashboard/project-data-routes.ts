@@ -96,17 +96,8 @@ function boardHandlerFor(
   return handler;
 }
 
-/**
- * The ledger and board HTTP surface.
- *
- * Two shapes reach the same service: the UI names a project, while the Main
- * tool names only its own Task and therefore cannot address another project.
- * A scoped Task header on the project shape is checked too, so a tool that
- * crafts another project's URL is refused instead of trusted. A remote backend
- * authenticates once and declares its stable backend id; it binds its own local
- * directory, which the authority stores apart from every execution path.
- */
-export async function handleProjectDataRequest(
+/** What the shared store is, which projects it holds and which directory each backend bound. */
+async function handleSharedDataRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
@@ -162,7 +153,26 @@ export async function handleProjectDataRequest(
     sendJson(response, 200, { project });
     return true;
   }
+  return false;
+}
 
+/**
+ * The ledger and board HTTP surface.
+ *
+ * Two shapes reach the same service: the UI names a project, while the Main
+ * tool names only its own Task and therefore cannot address another project.
+ * A scoped Task header on the project shape is checked too, so a tool that
+ * crafts another project's URL is refused instead of trusted. A remote backend
+ * authenticates once and declares its stable backend id; it binds its own local
+ * directory, which the authority stores apart from every execution path.
+ */
+export async function handleProjectDataRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  ports: ProjectDataRoutePorts
+): Promise<boolean> {
+  if (await handleSharedDataRequest(request, response, url, ports)) return true;
   const projectMatch = url.pathname.match(
     /^\/api\/projects\/([^/]+)\/(ledger|board|main-sessions)(?:\/([^/]+))?$/
   );
@@ -191,144 +201,172 @@ export async function handleProjectDataRequest(
   const kind = (projectMatch?.[2] ?? taskMatch?.[2]) as "ledger" | "board" | "main-sessions";
   const itemId = projectMatch?.[3] === undefined ? undefined : decodeURIComponent(projectMatch[3]);
 
-  if (kind === "main-sessions") {
-    // Shared session metadata for a secondary backend. The Task it names and
-    // the Pi history stay on the backend that owns it, so this surface only
-    // records identity; it never starts or cancels a process.
-    if (request.method === "GET") {
-      if (itemId !== undefined)
-        return reply(response, 200, {
-          record: await service.getMainSession(project.projectId, itemId)
-        });
-      return reply(response, 200, {
-        projectId: project.projectId,
-        records: await service.listMainSessions(project.projectId)
-      });
-    }
-    if (request.method !== "POST") throw new HttpError(405, "method not allowed");
-    const body = await readJsonBody(request);
-    switch (body.action) {
-      case "create":
-        return reply(response, 201, {
-          record: await service.createMainSession(project.projectId, {
-            title: body.title,
-            entryKind: body.entryKind,
-            kind: body.kind,
-            // The admitted backend owns the Task container; never a body field.
-            backendId,
-            taskId: body.taskId,
-            requirementId: body.requirementId
-          })
-        });
-      case "discard":
-        return reply(response, 200, {
-          discarded: await service.discardMainSession(project.projectId, backendId, body.taskId)
-        });
-      case "adopt":
-        return reply(response, 200, {
-          adopted: await service.adoptMainSessionTasks(
-            project.projectId,
-            backendId,
-            Array.isArray(body.tasks) ? (body.tasks as Array<{ taskId: string }>) : []
-          )
-        });
-      case "find_by_task": {
-        const record = await service.findMainSessionByTask(project.projectId, backendId, body.taskId);
-        if (!record) throw new HttpError(404, "找不到该 Maestro 会话", "not_found");
-        return reply(response, 200, { record });
-      }
-      case "set_requirement": {
-        const record = await service.getMainSession(project.projectId, body.sessionId);
-        assertSessionOwner(record, backendId);
-        return reply(response, 200, {
-          record: await service.setMainSessionRequirement(
-            project.projectId,
-            body.sessionId,
-            body.requirementId
-          )
-        });
-      }
-      case "record_run": {
-        const record = await service.getMainSession(project.projectId, body.sessionId);
-        assertSessionOwner(record, backendId);
-        if (record.session.taskId !== body.taskId)
-          throw new HttpError(409, "运行不属于该会话的历史容器", "session_task_mismatch");
-        return reply(response, 200, {
-          run: await service.recordMainSessionRun(project.projectId, body.sessionId, {
-            runId: body.runId,
-            taskId: body.taskId,
-            requirementId: body.requirementId,
-            state: body.state
-          })
-        });
-      }
-      case "settle_run": {
-        // Settling is optional by contract: a Run from before sessions existed,
-        // or one that already settled, simply has nothing to update.
-        const record = await service.findMainSessionByTask(project.projectId, backendId, body.taskId);
-        return reply(response, 200, {
-          settled: record
-            ? await service.settleMainSessionRun(project.projectId, body.taskId, body.runId, body.state)
-            : 0
-        });
-      }
-      default:
-        throw new HttpError(400, "未知的 Maestro 会话操作");
-    }
-  }
+  const ask = { request, response, url, ports, service, project, backendId, itemId };
+  if (kind === "main-sessions") return answerMainSessions(ask);
+  if (kind === "board") return answerBoard(ask, declared, scopedTaskId);
+  return answerLedger(ask);
+}
 
-  if (kind === "board") {
-    if (request.method === "GET") {
-      if (itemId !== undefined) {
-        const entry = await service.boardEntry(project.projectId, itemId);
-        return reply(response, 200, {
-          entry,
-          events: await service.boardEvents(project.projectId, itemId)
-        });
-      }
+interface ProjectAsk {
+  request: IncomingMessage;
+  response: ServerResponse;
+  url: URL;
+  ports: ProjectDataRoutePorts;
+  service: ProjectDataGateway;
+  project: LedgerProject;
+  backendId: string;
+  /** The session, board entry or requirement the path names. */
+  itemId: string | undefined;
+}
+
+/**
+ * Shared session metadata for a secondary backend. The Task it names and the Pi
+ * history stay on the backend that owns it, so this surface only records
+ * identity; it never starts or cancels a process.
+ */
+async function answerMainSessions({
+  request,
+  response,
+  service,
+  project,
+  backendId,
+  itemId
+}: ProjectAsk): Promise<true> {
+  if (request.method === "GET") {
+    if (itemId !== undefined)
       return reply(response, 200, {
-        projectId: project.projectId,
-        entries: await service.boardEntries(project.projectId)
+        record: await service.getMainSession(project.projectId, itemId)
       });
-    }
-    if (request.method !== "POST") throw new HttpError(405, "method not allowed");
-    const body = await readJsonBody(request);
-    const context = boardContext(request, ports, backendId);
-    if (body.action === "publish")
+    return reply(response, 200, {
+      projectId: project.projectId,
+      records: await service.listMainSessions(project.projectId)
+    });
+  }
+  if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+  const body = await readJsonBody(request);
+  switch (body.action) {
+    case "create":
       return reply(response, 201, {
-        entry: await service.publishBoardEntry(project.projectId, body, context)
+        record: await service.createMainSession(project.projectId, {
+          title: body.title,
+          entryKind: body.entryKind,
+          kind: body.kind,
+          // The admitted backend owns the Task container; never a body field.
+          backendId,
+          taskId: body.taskId,
+          requirementId: body.requirementId
+        })
       });
-    if (body.action === "claim") {
-      if (scopedTaskId === undefined && !declared && body.handler !== undefined) {
-        const handler = body.handler as Record<string, unknown>;
-        const bound = await ports.taskProject(String(handler.taskId ?? ""));
-        if (!bound || bound.projectId !== project.projectId)
-          throw new HttpError(403, "认领者会话不属于当前项目", "board_handler_mismatch");
-      }
-      const handler = boardHandlerFor(body, project, backendId, scopedTaskId);
+    case "discard":
       return reply(response, 200, {
-        entry: await service.boardAction(
+        discarded: await service.discardMainSession(project.projectId, backendId, body.taskId)
+      });
+    case "adopt":
+      return reply(response, 200, {
+        adopted: await service.adoptMainSessionTasks(
           project.projectId,
-          body.boardId,
-          "claim",
-          { ...body, handler },
-          context
+          backendId,
+          Array.isArray(body.tasks) ? (body.tasks as Array<{ taskId: string }>) : []
         )
+      });
+    case "find_by_task": {
+      const record = await service.findMainSessionByTask(project.projectId, backendId, body.taskId);
+      if (!record) throw new HttpError(404, "找不到该 Maestro 会话", "not_found");
+      return reply(response, 200, { record });
+    }
+    case "set_requirement": {
+      const record = await service.getMainSession(project.projectId, body.sessionId);
+      assertSessionOwner(record, backendId);
+      return reply(response, 200, {
+        record: await service.setMainSessionRequirement(project.projectId, body.sessionId, body.requirementId)
       });
     }
-    if (typeof body.action === "string" && BOARD_ACTIONS.includes(body.action as BoardTransitionAction))
+    case "record_run": {
+      const record = await service.getMainSession(project.projectId, body.sessionId);
+      assertSessionOwner(record, backendId);
+      if (record.session.taskId !== body.taskId)
+        throw new HttpError(409, "运行不属于该会话的历史容器", "session_task_mismatch");
       return reply(response, 200, {
-        entry: await service.boardAction(
-          project.projectId,
-          body.boardId,
-          body.action as BoardTransitionAction,
-          body,
-          context
-        )
+        run: await service.recordMainSessionRun(project.projectId, body.sessionId, {
+          runId: body.runId,
+          taskId: body.taskId,
+          requirementId: body.requirementId,
+          state: body.state
+        })
       });
-    throw new HttpError(400, "未知的看板操作");
+    }
+    case "settle_run": {
+      // Settling is optional by contract: a Run from before sessions existed,
+      // or one that already settled, simply has nothing to update.
+      const record = await service.findMainSessionByTask(project.projectId, backendId, body.taskId);
+      return reply(response, 200, {
+        settled: record
+          ? await service.settleMainSessionRun(project.projectId, body.taskId, body.runId, body.state)
+          : 0
+      });
+    }
+    default:
+      throw new HttpError(400, "未知的 Maestro 会话操作");
   }
+}
 
+async function answerBoard(
+  { request, response, ports, service, project, backendId, itemId }: ProjectAsk,
+  declared: string | undefined,
+  scopedTaskId: string | undefined
+): Promise<true> {
+  if (request.method === "GET") {
+    if (itemId !== undefined) {
+      const entry = await service.boardEntry(project.projectId, itemId);
+      return reply(response, 200, {
+        entry,
+        events: await service.boardEvents(project.projectId, itemId)
+      });
+    }
+    return reply(response, 200, {
+      projectId: project.projectId,
+      entries: await service.boardEntries(project.projectId)
+    });
+  }
+  if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+  const body = await readJsonBody(request);
+  const context = boardContext(request, ports, backendId);
+  if (body.action === "publish")
+    return reply(response, 201, {
+      entry: await service.publishBoardEntry(project.projectId, body, context)
+    });
+  if (body.action === "claim") {
+    if (scopedTaskId === undefined && !declared && body.handler !== undefined) {
+      const handler = body.handler as Record<string, unknown>;
+      const bound = await ports.taskProject(String(handler.taskId ?? ""));
+      if (!bound || bound.projectId !== project.projectId)
+        throw new HttpError(403, "认领者会话不属于当前项目", "board_handler_mismatch");
+    }
+    const handler = boardHandlerFor(body, project, backendId, scopedTaskId);
+    return reply(response, 200, {
+      entry: await service.boardAction(
+        project.projectId,
+        body.boardId,
+        "claim",
+        { ...body, handler },
+        context
+      )
+    });
+  }
+  if (typeof body.action === "string" && BOARD_ACTIONS.includes(body.action as BoardTransitionAction))
+    return reply(response, 200, {
+      entry: await service.boardAction(
+        project.projectId,
+        body.boardId,
+        body.action as BoardTransitionAction,
+        body,
+        context
+      )
+    });
+  throw new HttpError(400, "未知的看板操作");
+}
+
+async function answerLedger({ request, response, url, service, project, itemId }: ProjectAsk): Promise<true> {
   if (request.method === "GET") {
     if (itemId !== undefined)
       return reply(response, 200, {
