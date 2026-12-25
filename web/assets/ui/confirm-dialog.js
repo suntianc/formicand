@@ -12,13 +12,14 @@ export function createConfirm() {
   let current;
   return {
     /**
-     * @param {{ title: string, copy: string, okLabel: string, warning?: string, cautious?: boolean,
+     * @param {{ title: string, copy: string, okLabel: string, warning?: string, cautious?: boolean, harmless?: boolean,
      *   subject?: { mark: string, icon: string, name: string, note: string } }} question
+     *   `harmless` is for a question about something that takes nothing away.
      *   `warning` stands out below the copy. `cautious` starts on Cancel, so Enter
      *   does not lose work. `subject` shows what the question is about in a row of its own.
      * @returns {Promise<boolean>} true only for the confirming button.
      */
-    ask({ title, copy, okLabel, warning, cautious = false, subject }) {
+    ask({ title, copy, okLabel, warning, cautious = false, harmless = false, subject }) {
       current?.close();
       return new Promise((resolve) => {
         const panel = document.createElement("div");
@@ -39,7 +40,7 @@ export function createConfirm() {
             }
             <div class="dialog-actions">
               <button class="app-button is-secondary" type="button" data-confirm-cancel${cautious ? " autofocus" : ""}>${esc(ui("取消"))}</button>
-              <button class="app-button is-danger" type="button" data-confirm-ok>${esc(okLabel)}</button>
+              <button class="app-button is-${harmless ? "primary" : "danger"}" type="button" data-confirm-ok>${esc(okLabel)}</button>
             </div>
           </section>`;
         document.body.append(panel);

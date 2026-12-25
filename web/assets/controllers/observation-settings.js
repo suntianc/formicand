@@ -135,6 +135,7 @@ export function createObservationSettings({
   const storageSettings = createStorageSettings({
     panel: $('[data-settings-panel="storage"]'),
     identity,
+    computer: () => computers.shown().id,
     api,
     onSection: settingsPages.onSection,
     showToast

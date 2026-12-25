@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { containsFilePath } from "../kit/file-path.js";
+import { realPlaceNow } from "../kit/real-place.js";
 import { resolveFileTarget, resolveProtectedTarget } from "./file-path.js";
 
 /**
@@ -72,8 +73,10 @@ export class ProtectedPaths {
     const absolute = resolve(candidate);
     // An absolute protected root applies wherever the path lives, including
     // outside the project — the harness install usually is.
+    // Links count for what they lead to: a moved data folder has more than one path.
+    const real = this.roots.length ? realPlaceNow(absolute) : absolute;
     for (const root of this.roots) {
-      if (containsFilePath(root, absolute)) return root;
+      if (containsFilePath(root, absolute) || containsFilePath(realPlaceNow(root), real)) return root;
     }
     const rel = relative(this.root, absolute).replaceAll(sep, "/");
     // Outside the guarded root entirely; a different check owns that path.

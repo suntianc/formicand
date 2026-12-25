@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   decideProjectTrust,
@@ -25,6 +25,8 @@ import {
   type SkillLocations,
   type SkillSource
 } from "../runtime/skill-registry.js";
+import { containsFilePath } from "../kit/file-path.js";
+import { realPlace } from "../kit/real-place.js";
 import { discoverSkills, type SkillSummary } from "../kit/skills/skill-catalog.js";
 import { displayPath } from "../runtime/display-path.js";
 import { HttpError } from "./http.js";
@@ -304,10 +306,10 @@ export function createSkillService(options: SkillServiceOptions) {
       if (invalid)
         throw new HttpError(400, `技能名称不能用作文件夹名：${invalid.name}`, "skill_name_invalid");
       const destination = await installRoot(target);
-      const inside = chosen.find((skill) => {
-        const from = relative(destination, skill.directory);
-        return !from || (!from.startsWith("..") && !isAbsolute(from));
-      });
+      // Through a link the same folder has another path, and installing it onto itself would delete it.
+      const installed = await realPlace(destination);
+      const places = await Promise.all(chosen.map((skill) => realPlace(skill.directory)));
+      const inside = chosen.find((_, index) => containsFilePath(installed, places[index]));
       if (inside)
         throw new HttpError(409, `${inside.name} 已经在安装位置里，无需再次添加`, "skill_already_installed");
       const clash = chosen.find((skill) => existsSync(join(destination, skill.name)));

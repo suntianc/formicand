@@ -58,7 +58,9 @@ function createWalker() {
     const stat = await lstat(path).catch(unlessUnreadable);
     if (!stat) return 0;
     if (stat.nlink > 1 && !stat.isDirectory()) {
-      const key = `${stat.dev}:${stat.ino}`;
+      // As a plain number, Windows' file numbers are rounded and two files get the same.
+      const exact = await lstat(path, { bigint: true }).catch(unlessUnreadable);
+      const key = `${stat.dev}:${exact?.ino ?? stat.ino}`;
       if (linked.has(key)) return 0;
       linked.add(key);
     }
@@ -152,6 +154,8 @@ async function unlock(folder: string): Promise<void> {
   const gone = (error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
   };
+  // A link may have taken its place, and what that leads to is not to be deleted.
+  if (!(await lstat(folder).catch(gone))?.isDirectory()) return;
   await chmod(folder, 0o700).catch(gone);
   for (const entry of (await readdir(folder, { withFileTypes: true }).catch(gone)) ?? [])
     if (entry.isDirectory()) await unlock(join(folder, entry.name));

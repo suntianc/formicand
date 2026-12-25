@@ -141,6 +141,13 @@ function failurePage(labels, detail) {
   return `<div class="drag"></div>${relay}<h1 role="alert">${labels.failed}</h1><p class="detail">${escape(detail)}</p><div class="actions"><a href="https://startup.invalid/retry">${labels.retry}</a><a href="https://startup.invalid/log">${labels.log}</a><a href="https://startup.invalid/quit">${labels.quit}</a></div>`;
 }
 
+/** A whole page without scripts, in the look of the startup view. */
+function startupPage({ body, failed = false, english, preference, css = "" }) {
+  const surface = paletteBackground(preference) ? ' class="colored"' : "";
+  const html = `<!doctype html><html lang="${english ? "en" : "zh-CN"}"${surface}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><style>${style}${css}</style><body${failed ? ' class="failed"' : ""}>${body}</body></html>`;
+  return "data:text/html;charset=utf-8," + encodeURIComponent(html);
+}
+
 /**
  * A separate sandboxed view leaves dashboard navigation and its trusted preload untouched.
  * Its links are intercepted here, so the page needs no script.
@@ -171,9 +178,8 @@ function showStartupView({ window, WebContentsView, labels, openLog, preference 
     answer?.(undefined);
   };
   const render = (body, failed = false) => {
-    const surface = paletteBackground(preference) ? ' class="colored"' : "";
-    const html = `<!doctype html><html lang="${labels === copy.en ? "en" : "zh-CN"}"${surface}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><style>${style}</style><body${failed ? ' class="failed"' : ""}>${body}</body></html>`;
-    void contents.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch((error) => {
+    const page = startupPage({ body, failed, english: labels === copy.en, preference });
+    void contents.loadURL(page).catch((error) => {
       if (!contents.isDestroyed() && error.code !== "ERR_ABORTED")
         console.warn("Could not show startup status", error.code);
     });
@@ -317,4 +323,4 @@ async function launchWithFeedback({
   }
 }
 
-module.exports = { createStartupTrace, launchWithFeedback, showStartupView };
+module.exports = { createStartupTrace, escape, launchWithFeedback, showStartupView, startupPage };

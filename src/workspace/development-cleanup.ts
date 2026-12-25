@@ -1,9 +1,9 @@
 import { removeTree } from "../kit/remove-tree.js";
-import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { branchTip, git, GitCommandError, gitWorktrees } from "./development-workspace.js";
 import { removeMergeSite } from "./project-merge.js";
 import { pathExists } from "../kit/path-exists.js";
+import { realPlace } from "../kit/real-place.js";
 
 /** The prefix of every branch the app creates for its own checkouts. */
 const APP_BRANCH = "formicand/";
@@ -62,7 +62,7 @@ export async function removeDevelopmentSites(
   for (const directory of sites.directories) {
     const present = await pathExists(directory);
     // Git lists a checkout by its real path; the caller may name it through a link.
-    const path = present ? await realpath(directory) : resolve(directory);
+    const path = await realPlace(resolve(directory));
     const worktree = registered.find((entry) => resolve(entry.directory) === path);
     if (worktree?.branch?.startsWith("refs/heads/"))
       branches.add(worktree.branch.slice("refs/heads/".length));

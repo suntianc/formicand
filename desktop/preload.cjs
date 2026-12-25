@@ -324,6 +324,12 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     ipcRenderer.on("formicand:update-status", listener);
     return () => ipcRenderer.removeListener("formicand:update-status", listener);
   },
+  // Where this computer keeps the data folder; only the host picks and checks a new place.
+  dataPlace: {
+    current: () => ipcRenderer.invoke("formicand:data-place"),
+    choose: (bytes) => ipcRenderer.invoke("formicand:choose-data-place", bytes),
+    move: (target) => ipcRenderer.invoke("formicand:move-data", target)
+  },
   version: capabilities?.version,
   pathForFile: (file) => rememberOriginal(webUtils.getPathForFile(file)),
   chooseAttachmentReferences: async (kind) =>

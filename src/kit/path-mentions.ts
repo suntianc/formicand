@@ -49,7 +49,10 @@ export function* namedPaths(
   for (const text of callStrings(input))
     for (const { prefix, expand } of forms) {
       const windows = sep === "\\";
-      const base = windows ? prefix.split(/[\\/]/).map(escape).join("[\\\\/]") : escape(prefix);
+      // A shell command can write a space as `\ `.
+      const base = windows
+        ? prefix.split(/[\\/]/).map(escape).join("[\\\\/]")
+        : escape(prefix).replaceAll(" ", "\\\\? ");
       const boundary = windows ? String.raw`[\\/\s'"\`;|&<>()]` : String.raw`[/\s'"\`;|&<>()]`;
       const start = windows && /^[\\/]/.test(prefix) ? "(?<![\\w:/\\\\.-])" : "";
       const pattern = new RegExp(`${start}${base}(?=$|${boundary})(${PATH_TAIL})`, windows ? "gi" : "g");

@@ -170,3 +170,97 @@ test("storage says what is under way, what failed and when there is nothing to c
     await dashboard.stop();
   }
 });
+
+test("the data location is shown for this computer only, and a move is asked for before it starts", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.addInitScript(() => {
+      window.dataPlaceCalls = [];
+      window.formicandDesktop = {
+        ...window.formicandDesktop,
+        dataPlace: {
+          current: async () => "/data/.formicand",
+          choose: async () => window.dataPlaceChoice,
+          move: async (target) => {
+            window.dataPlaceCalls.push(target);
+            return window.dataPlaceCalls.length === 1 ? { refused: "working" } : {};
+          }
+        }
+      };
+    });
+    // The first answer about the size is held back.
+    let answer;
+    const held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/storage-space**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "storage");
+    const row = settings.locator("[data-space-place]");
+    const change = row.getByRole("button", { name: "更改数据位置" });
+    await expect(row).toContainText("/data/.formicand");
+    await expect(change).toBeDisabled();
+    answer();
+    await expect(change).toBeEnabled();
+    const pick = async (choice) => {
+      await page.evaluate((value) => {
+        window.dataPlaceChoice = value;
+      }, choice);
+      await change.click();
+    };
+    await expect(row).toContainText("/data/.formicand");
+    await expect(settings.locator("[data-space-total]")).toContainText("磁盘剩余");
+
+    for (const [choice, reason] of [
+      [{ refused: "network" }, "不能放到网络磁盘"],
+      [{ refused: "removable" }, "不能放到 U 盘"],
+      [{ refused: "synchronized" }, "会自动同步的文件夹"],
+      [{ refused: "space", detail: 3 * MB }, "这个磁盘只剩 3 MB，放不下"],
+      [{ refused: "format", detail: "exfat" }, "这个磁盘的格式（exfat）存不了"]
+    ]) {
+      await pick(choice);
+      await expect(page.locator("#toast")).toContainText(reason);
+      await expect(change).toBeEnabled();
+    }
+    // Nothing picked, nothing asked.
+    await pick({});
+    await expect(change).toBeEnabled();
+    await expect(page.getByRole("dialog", { name: /把数据移到/ })).toHaveCount(0);
+
+    await pick({ target: "/Volumes/Work/Formicand" });
+    const question = page.getByRole("dialog", { name: "把数据移到「/Volumes/Work/Formicand」？" });
+    await expect(question).toContainText("数据仍在原来的位置");
+    await expect(question.locator("[data-confirm-ok]")).toHaveClass(/is-primary/);
+    await question.getByRole("button", { name: "取消" }).click();
+    expect(await page.evaluate(() => window.dataPlaceCalls)).toEqual([]);
+    await pick({ target: "/Volumes/Work/Formicand" });
+    await question.getByRole("button", { name: "移动并重新打开" }).click();
+    await expect(page.locator("#toast")).toContainText("还有任务在进行");
+    expect(await page.evaluate(() => window.dataPlaceCalls)).toEqual(["/Volumes/Work/Formicand"]);
+
+    // Agreed to: the app is about to close, and nothing more can be asked of it.
+    await pick({ target: "/Volumes/Work/Formicand" });
+    await question.getByRole("button", { name: "移动并重新打开" }).click();
+    await expect.poll(() => page.evaluate(() => window.dataPlaceCalls.length)).toBe(2);
+    await expect(change).toBeDisabled();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a browser, which cannot move the data, does not offer to", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "storage");
+    await expect(settings.locator("[data-space-total]")).toContainText("磁盘剩余");
+    await expect(settings.locator("[data-space-place]")).toBeHidden();
+  } finally {
+    await dashboard.stop();
+  }
+});

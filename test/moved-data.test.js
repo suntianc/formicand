@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,9 @@ import {
   mainRequestExecutionScope,
   relocatedMainRequest
 } from "../dist/src/runtime/main-request-execution-scope.js";
+import { createSkillService } from "../dist/src/dashboard/skill-service.js";
 import { privateDataRefusal } from "../dist/src/tools/private-data.js";
+import { ProtectedPaths } from "../dist/src/tools/protected-paths.js";
 import { removeDevelopmentSites } from "../dist/src/workspace/development-cleanup.js";
 import {
   developmentWorkspaceIsIntact,
@@ -100,6 +102,8 @@ test("checkouts registered before the data moved are still found, kept and remov
 
   await setScratchAside(task, [join(work, "copy")]);
   assert.equal((await gitWorktrees(project)).length, 3, "the cleared copy left the project's list");
+  // Deleted by hand, so only the project's list still names it.
+  await rm(site("one").directory, { recursive: true });
   await removeDevelopmentSites(project, {
     directories: ["one", "two"].map((name) => site(name).directory),
     branches: []
@@ -141,4 +145,59 @@ test("an Agent may not read Formicand's own data by its new place either", async
       undefined
     );
   }
+});
+
+test("a place the data was in earlier, and one with a space in its name, keep it closed too", async (t) => {
+  const data = await dataFolder(t);
+  await writeFile(join(data.home, "model-config.json"), "{}");
+  await data.move();
+  // Moved on: the usual path and the first new place both lead to the second.
+  const second = join(data.root, "My Disk", "Formicand Data");
+  await mkdir(join(data.root, "My Disk"));
+  await rename(data.place, second);
+  await rm(data.home);
+  for (const link of [data.place, data.home]) await symlink(second, link, "junction");
+
+  for (const place of [data.home, data.place, second]) {
+    const file = join(place, "model-config.json");
+    for (const input of [{ path: file }, { file_path: file }])
+      assert.ok(privateDataRefusal(input, data.home), file);
+    const work = join(place, "workspace", "task", "agents", "main", "work", "a");
+    assert.equal(privateDataRefusal({ path: work }, data.home), undefined, work);
+  }
+  const spelled = [`"${join(second, "model-config.json")}"`];
+  if (process.platform !== "win32") spelled.push(join(second, "model-config.json").replaceAll(" ", "\\ "));
+  for (const path of spelled) assert.ok(privateDataRefusal({ command: `cat ${path}` }, data.home), path);
+  assert.equal(
+    privateDataRefusal({ path: join(data.root, "other", "model-config.json") }, data.home),
+    undefined
+  );
+
+  const guard = new ProtectedPaths({
+    root: join(data.root, "project"),
+    protectedRoots: [join(data.home, "skills")]
+  });
+  for (const place of [data.home, data.place, second])
+    assert.ok(guard.match(join(place, "skills", "mine", "SKILL.md")), place);
+  assert.equal(guard.match(join(second, "workspace", "SKILL.md")), undefined);
+});
+
+test("an installed skill chosen by its new place is not installed over itself", async (t) => {
+  const data = await dataFolder(t);
+  const skill = join(data.home, "skills", "mine", "SKILL.md");
+  await mkdir(join(data.home, "skills", "mine"), { recursive: true });
+  await writeFile(skill, "---\nname: mine\ndescription: Use mine\n---\nBody\n");
+  await data.move();
+  const service = createSkillService({
+    harnessRoot: join(data.root, "install"),
+    home: data.home,
+    userHome: data.root,
+    projectForId: async () => null
+  });
+  const scope = { scope: "global" };
+  const { stagingId } = await service.previewFolder(join(data.place, "skills", "mine"), scope);
+  await assert.rejects(service.install(stagingId, ["mine"], scope, true), {
+    code: "skill_already_installed"
+  });
+  assert.match(await readFile(skill, "utf8"), /Body/);
 });

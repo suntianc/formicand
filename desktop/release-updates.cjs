@@ -741,6 +741,7 @@ function createReleaseUpdateHost(options) {
 }
 
 module.exports = {
+  appImageEnvironment,
   compareVersions,
   createReleaseUpdateHost,
   githubRepository,

@@ -335,7 +335,7 @@ Go to **Settings → General → About** to check for updates or adjust automati
 
 When installing for the first time, click **Change** in the lower left of the setup window and pick a folder. If it is already installed, run the installer again, click **Change**, pick the new folder, then click **Move**. Settings, conversations and projects are not affected. Shortcuts point to the new place, and later updates install there. The combined installer moves Formicand and Queen together if both are installed.
 
-Pick a folder on a local hard drive that does not need an administrator. Network locations, USB drives, `Program Files` and folders synced by OneDrive cannot be used, and the window says why. If a move does not finish, the app stays where it was. This moves only the program: your [data](#data-and-backup) stays in place.
+Pick a folder on a local hard drive that does not need an administrator. Network locations, USB drives, `Program Files` and folders synced by OneDrive cannot be used, and the window says why. If a move does not finish, the app stays where it was. This moves only the program: your [data](#data-and-backup) stays in place. To move that, see [Change where your data is stored](#change-where-your-data-is-stored).
 
 ### Data and backup
 
@@ -361,6 +361,18 @@ For multi-computer setups, update Queen and Formicand on each computer. If you i
 - Conversations that are running, queued or have background work cannot be cleared. Formicand never deletes these files on its own.
 
 </details>
+
+### Change where your data is stored
+
+Wait for tasks to finish, go to **Settings → Storage**, click **Change** next to **Data location** and pick a folder. Confirm with **Move and reopen**. Formicand closes, shows the progress of the move and opens again by itself. The data goes in a `Formicand` folder in the place you picked, or straight into the folder you picked if it is empty. If you pick a whole disk, a `Formicand` folder is always created.
+
+- Use an internal disk or an external hard drive. Network drives, USB sticks, folders synced by iCloud, OneDrive and the like, and disks without enough room cannot be used, and the page says why.
+- An external drive has to be formatted as APFS or Mac OS Extended on a Mac, NTFS on Windows, or a format such as ext4 on Linux. Many drives are sold as exFAT, which does not work.
+- If the power fails, something goes wrong or you stop the move, your data stays in its current location. The old copy is deleted only after Formicand has opened the new one. If it says the move has not finished, connect both disks and click **Retry**.
+- A link to the new location stays in the old one. Do not delete it: Formicand finds your data through it.
+- If your data is on an external drive that is not connected, Formicand says it cannot find the disk. Connect it and click **Retry**. The backend may still be running after you close the window, so wait for tasks to finish and eject the drive before unplugging it. Do not pull it out while the system says it is in use.
+
+This moves only `~/.formicand/`, not your project folders or Queen's data. You can only do it on the computer that holds the data.
 
 <details>
 <summary>Archive or delete a project</summary>

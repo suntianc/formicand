@@ -94,3 +94,8 @@ test("Formicand's own program is refused, except its skills and guides", async (
   assert.equal(refusedInstall({ path: `${install}/src/a.ts` }, `${install}/packages`), undefined);
   assert.equal(refusedInstall({ path: `${install}/src/a.ts` }, "/Users/example/project"), undefined);
 });
+
+test("a path that can be no file's name is left to the tool to refuse", () => {
+  for (const path of ["/data/\0/x", `/data/${"x".repeat(5000)}`, "/data/a?b*c:d"])
+    assert.equal(refused({ path }), undefined);
+});

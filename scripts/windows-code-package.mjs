@@ -73,6 +73,8 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
     "scripts/build-desktop-motion.mjs",
     "scripts/browser-handoff/extension/gravity.js",
     "desktop/backend.cjs",
+    "desktop/data-move.cjs",
+    "desktop/data-place.cjs",
     "desktop/profile.cjs",
     "desktop/product-name.cjs",
     "desktop/update-lifecycle.cjs",

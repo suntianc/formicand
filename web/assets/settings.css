@@ -523,10 +523,14 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.space-place .settings-row-meta {
+  overflow-wrap: anywhere;
+}
 [data-space-task] .settings-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.space-place > .settings-outline-button,
 .settings-row > .space-size ~ :is(.settings-outline-button, .space-busy) {
   flex: 0 0 auto;
   min-width: 72px;

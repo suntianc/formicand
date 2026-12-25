@@ -444,6 +444,37 @@ export default {
   "有 {count} 个文件夹正被别的程序占用，没有清理":
     "Folders in use by another program and not cleared: {count}",
   "没有清理完：": "Not cleared completely: ",
+  数据位置: "Data location",
+  更改数据位置: "Change data location",
+  更改: "Change",
+  "把数据移到「": "Move your data to “",
+  "Formicand 会先关闭再移动，移完自动打开。中途断电或出错，数据仍在原来的位置。":
+    "Formicand closes first, moves the data and opens again by itself. If the power fails or something goes wrong, your data stays in its current location.",
+  "。Formicand 会先关闭再移动，移完自动打开。中途断电或出错，数据仍在原来的位置。":
+    ". Formicand closes first, moves the data and opens again by itself. If the power fails or something goes wrong, your data stays in its current location.",
+  移动并重新打开: "Move and reopen",
+  没能移动数据: "Your data was not moved",
+  数据已经在这个位置了: "Your data is already there",
+  "不能放进数据文件夹自己里面，请选别的位置":
+    "The data folder cannot go inside itself. Choose another location",
+  "不能放进 Formicand 的安装文件夹，更新时会被清掉":
+    "It cannot go in the folder Formicand is installed in, which updates empty",
+  "不能放进会自动同步的文件夹（如 iCloud、OneDrive），数据会损坏":
+    "It cannot go in a synced folder such as iCloud or OneDrive, which would damage the data",
+  "这里已经有叫 Formicand 的文件夹了，请选别的位置":
+    "There is already a folder named Formicand. Choose another location",
+  "没有权限在这里新建文件夹，请选别的位置": "You cannot create folders there. Choose another location",
+  "不能放到网络磁盘，断网时 Formicand 会打不开":
+    "It cannot go on a network drive: Formicand would not open without the network",
+  "不能放到 U 盘，请选本机磁盘或移动硬盘":
+    "It cannot go on a USB stick. Choose an internal disk or an external hard drive",
+  "还有任务在进行，结束后再移动": "A task is still running. Move the data when it is done",
+  "上次移动后，旧位置的数据还没删完，请稍后再试":
+    "Your previous data folder is still being deleted. Try again shortly",
+  "这个磁盘只剩 ": "This disk has only ",
+  "，放不下": " left, which is not enough",
+  "这个磁盘的格式（": "This disk’s format (",
+  "）存不了 Formicand 的数据": ") cannot hold Formicand’s data",
   "清理「": "Clear “",
   "」？": "”?",
   "会永久删除 Agent 在这个会话里下载和生成的 ": "This permanently deletes ",
