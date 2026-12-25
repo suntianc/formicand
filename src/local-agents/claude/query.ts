@@ -39,6 +39,8 @@ export async function openClaude(
             ...clean,
             CLAUDE_AGENT_SDK_VERSION: env.CLAUDE_AGENT_SDK_VERSION,
             CLAUDE_CODE_ENTRYPOINT: environment.CLAUDE_CODE_ENTRYPOINT ?? env.CLAUDE_CODE_ENTRYPOINT,
+            // Opt in after dropping the parent session's CLAUDE_CODE_* variables (as in Paseo).
+            CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
             CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
             CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1"
           }

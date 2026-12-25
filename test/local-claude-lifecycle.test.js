@@ -197,6 +197,21 @@ test("a runtime quota report updates the cached reset time before the next dispa
 });
 
 for (const [mode, message] of [
+  ["overage-network", /网络连接中断/],
+  ["overage-server", /服务暂时不可用/],
+  ["overage-output", /本轮输出上限/]
+])
+  test(mode + " keeps the actual error and leaves Claude available for the next dispatch", async (t) => {
+    const f = await localAgent(t);
+    const reply = await f.callback(await f.dispatch(mode));
+    assert.equal(reply.status, "failed");
+    assert.match(reply.error, message);
+    const cache = f.programs.snapshot().programs.find((item) => item.program === "claude");
+    assert.equal(cache.limits.find((limit) => limit.id === "five_hour").usedPercent, 5);
+    assert.equal((await f.callback(await f.dispatch("again"))).status, "succeeded");
+  });
+
+for (const [mode, message] of [
   ["quota-assistant", /Claude.*额度.*2033.*恢复/],
   ["quota-retry", /Claude.*额度.*2033.*恢复/],
   ["error-authentication_failed", /登录/],

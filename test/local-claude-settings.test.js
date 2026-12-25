@@ -22,6 +22,17 @@ for (const [name, flag, settings, fields, reason] of [
     assert.ok(!(await f.calls()).some((e) => e.kind === "run"));
   });
 
+for (const flag of ["omit-mcp", "reject-mcp"])
+  test(flag + " stops Claude before it receives a prompt without confirmed MCP servers", async (t) => {
+    const f = await localAgent(t);
+    await f.release(flag);
+    const reply = await f.callback(await f.dispatch("work"));
+    assert.equal(reply.status, "failed");
+    assert.match(reply.error, /工具.*更新 Claude/);
+    assert.ok((await f.wait("run")).servers.includes("formicand"));
+    assert.ok(!(await f.calls()).some((item) => item.kind === "prompt"));
+  });
+
 test("admission shares one bounded probe, then launches both requests while that probe is still pending", async (t) => {
   const f = await localAgent(t, { timeoutMs: 20000 });
   await f.release("no-probe");

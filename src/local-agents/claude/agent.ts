@@ -4,7 +4,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { SDKUserMessage, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../kit/is-record.js";
 import type { LocalControls } from "../controls.js";
@@ -130,46 +129,63 @@ export async function runClaude(input: {
         throw new LocalFailure("Claude 启动超时，请检查程序版本、网络和本机 MCP 配置后重新派活。");
       throw error;
     });
-    if (initialized.mcp_servers_applied === false)
+    if (initialized.mcp_servers_applied !== true)
       throw new LocalFailure("Claude 未接收 Formicand 工具，请更新 Claude 后重新检测。");
     enqueue(input.brief, initial);
     await controls.start(enqueue);
     const iterator = claude.session[Symbol.asyncIterator]();
-    let response = "";
+    let response: string | undefined;
     let queued = false;
     let stamped = false;
-    let limit: ReturnType<typeof usageLimit> | undefined;
+    let legacyTimeout: AbortSignal | undefined;
     for (;;) {
       const ready: boolean =
-        Boolean(response) && !background.pending && !queued && !waiting.size && !controls.pending;
-      // A task notification can follow the foreground result. Drain a following automatic
-      // turn if one starts, but don't hang on an idle CLI after the last task completes.
-      const next = iterator.next();
+        response !== undefined && !background.pending && !queued && !waiting.size && !controls.pending;
+      if (ready && !background.needsLegacyTimeout) break;
+      // Only an old CLI that cleared its tasks without reporting session state
+      // or starting another request can leave a foreground result in limbo.
+      // Unrelated progress from a watcher must not renew this deadline.
+      if (ready) legacyTimeout ??= AbortSignal.timeout(5_000);
+      else legacyTimeout = undefined;
       const receiptTimeout: AbortSignal | undefined =
         response && !background.pending && !queued && waiting.size ? AbortSignal.timeout(60_000) : undefined;
+      const timeout: AbortSignal | undefined = legacyTimeout ?? receiptTimeout;
       const item: IteratorResult<SDKMessage, void> | undefined = await untilAborted(
-        ready ? Promise.race([next, delay(250, undefined)]) : next,
-        receiptTimeout ? AbortSignal.any([signal, receiptTimeout]) : signal
+        iterator.next(),
+        timeout ? AbortSignal.any([signal, timeout]) : signal
       ).catch((error: unknown) => {
+        if (legacyTimeout?.aborted && !signal.aborted) return undefined;
         if (receiptTimeout?.aborted)
           throw new LocalFailure("Claude 未确认途中消息，请更新程序并检查会话后重新派活。");
         throw error;
       });
       if (!item || item.done) break;
       const frame: SDKMessage = item.value;
-      if (frame.type === "system" && frame.subtype === "init") await remember(frame);
-      if (frame.type === "rate_limit_event" && frame.rate_limit_info.status === "rejected") {
-        limit = usageLimit(frame.rate_limit_info);
+      if (frame.type === "system") {
+        background.observe(frame);
+        if (frame.subtype === "init") await remember(frame);
+        // A wake-up can spend seconds waiting for the first assistant token.
         if (
-          !frame.rate_limit_info.isUsingOverage &&
-          !frame.rate_limit_info.overageInUse &&
-          !["allowed", "allowed_warning"].includes(frame.rate_limit_info.overageStatus ?? "")
+          frame.subtype === "init" ||
+          (frame.subtype === "status" && frame.status === "requesting") ||
+          (frame.subtype === "session_state_changed" && frame.state === "running")
         )
-          throw exhausted(limit);
+          response = undefined;
+      }
+      if (frame.type === "rate_limit_event") {
+        const info = frame.rate_limit_info;
+        // A subscription window can be full while overage still funds this turn.
+        if (
+          info.status === "rejected" &&
+          !info.isUsingOverage &&
+          !info.overageInUse &&
+          info.overageStatus !== "allowed" &&
+          info.overageStatus !== "allowed_warning"
+        )
+          throw exhausted(usageLimit(info));
       }
       if (frame.type === "system" && frame.subtype === "api_retry" && frame.usage_limit)
         throw exhausted(usageLimit(frame.usage_limit));
-      if (frame.type === "system") background.observe(frame);
       if (frame.type === "assistant" && frame.error) {
         const details = Reflect.get(frame, "api_error_params");
         const info =
@@ -180,7 +196,7 @@ export async function runClaude(input: {
         throw claudeError(
           frame.error + " " + contentText(frame.message.content),
           model,
-          info ? usageLimit(info) : limit
+          info ? usageLimit(info) : undefined
         );
       }
       if (frame.type === "result" && (frame.is_error || frame.subtype !== "success")) {
@@ -194,8 +210,7 @@ export async function runClaude(input: {
                 ? frame.errors.join(" ")
                 : ""
           ].join(" "),
-          model,
-          limit
+          model
         );
       }
       const ids = echoedPromptUuids(frame);
@@ -208,18 +223,18 @@ export async function runClaude(input: {
           for (const id of ids) waiting.delete(id);
         }
       }
-      if (frame.type === "assistant" || frame.type === "stream_event") response = "";
+      if (frame.type === "assistant" || frame.type === "stream_event") response = undefined;
       history.observe(frame);
       if (frame.type === "result") {
         await remember(frame);
         if (frame.stop_reason === "max_tokens") throw claudeError("max_tokens", model);
+        background.observeResult();
         response = history.result(frame);
         queued = (frame.queued_turn_count ?? 0) > 0;
         // Older CLIs only echo the input, without attaching ids to their replies.
         if (!stamped && !queued) for (const [id, replayed] of waiting) if (replayed) waiting.delete(id);
         stamped = false;
         await controls.deliver();
-        if (!background.pending && !queued && !waiting.size && !controls.pending) break;
       }
     }
     if (!hasSession() || !response || background.pending || queued || waiting.size || controls.pending)
