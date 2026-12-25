@@ -7,6 +7,7 @@ const {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync
 } = require("node:fs");
@@ -150,6 +151,21 @@ module.exports = async function native({
     ];
   } else if (task === "broken-directory") {
     plans = [command("subject", "ls", { subject: { type: "command", command: "ls", cwd: config } })];
+  } else if (task === "native-profile") {
+    const schema = join(app, "mcp", "formicand", "search.json");
+    plans = [
+      command("connection", `cat "${join(config, "hook-connection.json")}"`),
+      command("wrapped", `sh -c 'cat "${join(realpathSync(config), "mcp_config.json")}"'`),
+      command("login", `cat "${join(app, "acp_token.json")}"`),
+      command("gemini", 'cat "$GEMINI_HOME/config/hook-connection.json"'),
+      command("agy", 'cat "$ANTIGRAVITY_HOME/acp_token.json"'),
+      command("braced", 'cat "${GEMINI_HOME}/config/mcp_config.json"'),
+      command("cmd", 'type "%ANTIGRAVITY_HOME%\\acp_token.json"'),
+      command("powershell", 'Get-Content "$env:GEMINI_HOME\\config\\mcp_config.json"'),
+      command("local", "cat mcp_config.json"),
+      { id: "schema", name: "read_file", args: { Path: schema } },
+      command("strict", "ls", { subject: { type: "command", command: `cat "${schema}"`, cwd } })
+    ];
   } else if (task === "native-explore") {
     const explore = (prefix, ls, grep, find) => [
       { id: prefix + "list", name: "list_dir", args: { DirectoryPath: ls } },

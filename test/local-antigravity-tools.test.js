@@ -58,6 +58,23 @@ test("Antigravity strict checks the command subject's working directory if the h
   assert.equal((await runTools(f, "broken-directory")).subject, "denied");
 });
 
+test("Antigravity blocks shell references to the isolated profile but allows native MCP schema reads", async (t) => {
+  const f = await fixture(t);
+  assert.deepEqual(await runTools(f, "native-profile"), {
+    connection: "hook",
+    wrapped: "hook",
+    login: "hook",
+    gemini: "hook",
+    agy: "hook",
+    braced: "hook",
+    cmd: "hook",
+    powershell: "hook",
+    local: "executed",
+    schema: "executed",
+    strict: "denied"
+  });
+});
+
 for (const role of ["executor", "default-writer", "read-bash", "read-only"])
   test("Antigravity permits safe native exploration according to role grants, " + role, async (t) => {
     const f = await fixture(t);
