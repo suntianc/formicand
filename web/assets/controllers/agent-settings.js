@@ -77,8 +77,12 @@ export function createAgentSettings({
     saving: false
   };
   let requestSeq = 0;
-  /** Whether the draft holds anything typed or picked since it was started or last saved. */
+  /** Whether the draft holds anything that is not saved yet, and so outlasts a reload of the list. */
   let touched = false;
+  function dropDraft() {
+    view.draft = undefined;
+    touched = false;
+  }
   let backend = identity();
 
   const confirm = createConfirm();
@@ -124,7 +128,8 @@ export function createAgentSettings({
     confirm.close();
     Object.assign(view, { scope: "global", projectId: "", query: "", page: 1, selected: "" });
     Object.assign(view, { data: { agents: [] }, options: undefined, models: [] });
-    Object.assign(view, { draft: undefined, pending: undefined });
+    view.pending = undefined;
+    dropDraft();
     $("[data-agent-search]").value = "";
   }
 
@@ -168,7 +173,8 @@ export function createAgentSettings({
           mcp: [...(definition.mcp ?? [])]
         };
         view.pending = undefined;
-      } else if (view.selected !== NEW && !touched) view.draft = undefined;
+        touched = true;
+      } else if (view.selected !== NEW && !touched) dropDraft();
     } catch (error) {
       if (seq !== requestSeq) return;
       view.data = { agents: [] };
@@ -176,7 +182,7 @@ export function createAgentSettings({
     } finally {
       if (seq === requestSeq) {
         view.loading = false;
-        repaint();
+        render();
       }
     }
   }
@@ -401,16 +407,11 @@ export function createAgentSettings({
     renderDetail();
   }
 
-  /** Paint what an answer brought, keeping what was typed while it was on its way. */
-  function repaint() {
-    if (touched) readForm();
-    render();
-  }
-
   /* ---------------------------------------------------------------- editing */
 
-  /** Read the form back into the draft, so a re-render keeps what was typed. */
-  function readForm() {
+  /** Read the form back into the draft on every edit, so a re-render at any time keeps it. */
+  function editDraft() {
+    touched = true;
     const form = $("[data-agent-form]");
     if (!form || !view.draft) return;
     // Disabled identity fields show localized labels, not the role keys in the draft.
@@ -423,12 +424,6 @@ export function createAgentSettings({
     const effort = form.querySelector("[data-agent-effort]")?.value;
     if (effort) view.draft.thinking = effort;
     else delete view.draft.thinking;
-  }
-
-  /** Read the form before a choice that changes the draft itself. */
-  function editDraft() {
-    readForm();
-    touched = true;
   }
 
   /** What a built-in's draft saves: on the project page, only the fields that differ from the global value. */
@@ -453,27 +448,36 @@ export function createAgentSettings({
     return settings;
   }
 
-  async function saveBuiltin(agent, settings, done) {
+  /**
+   * Send the draft. What is edited or opened before the answer stays as it is; the
+   * rest is read again from what was saved, or kept as unsaved when that failed.
+   */
+  async function send(path, json, saved) {
+    const { draft } = view;
+    const unsaved = touched;
     view.saving = true;
     touched = false;
     render();
     try {
-      await post("/api/agents/builtin", { target: target(), name: agent.name, settings });
-      showToast(done);
-      onBuiltinSaved();
-      if (!touched) view.draft = undefined;
+      await post(path, json);
+      saved(draft);
       await load();
     } catch (error) {
-      touched = true;
+      if (view.draft === draft) touched ||= unsaved;
       showToast(error?.message || ui("保存未完成"));
     } finally {
       view.saving = false;
-      repaint();
+      render();
     }
   }
 
+  const saveBuiltin = (agent, settings, done) =>
+    send("/api/agents/builtin", { target: target(), name: agent.name, settings }, () => {
+      showToast(done);
+      onBuiltinSaved();
+    });
+
   async function save() {
-    readForm();
     const agent = view.selected === NEW ? undefined : selectedAgent();
     const draft = view.draft;
     if (agent?.builtin) return saveBuiltin(agent, builtinSettings(agent, draft), ui("已保存"));
@@ -492,26 +496,16 @@ export function createAgentSettings({
       prompt: draft.prompt
     };
     const { selected } = view;
-    view.saving = true;
-    touched = false;
-    render();
-    try {
-      await post("/api/agents/save", {
-        target: target(),
-        definition,
-        ...(agent ? { previousName: agent.name } : {})
-      });
-      showToast(ui("已保存"));
-      if (view.selected === selected) view.selected = `${view.scope}:${definition.name}`;
-      if (!touched) view.draft = undefined;
-      await load();
-    } catch (error) {
-      touched = true;
-      showToast(error?.message || ui("保存未完成"));
-    } finally {
-      view.saving = false;
-      repaint();
-    }
+    await send(
+      "/api/agents/save",
+      { target: target(), definition, ...(agent ? { previousName: agent.name } : {}) },
+      (sent) => {
+        showToast(ui("已保存"));
+        // Another new Agent may have been started since; that one is not saved.
+        if (view.selected === selected && (agent || view.draft === sent))
+          view.selected = `${view.scope}:${definition.name}`;
+      }
+    );
   }
 
   async function remove(agent) {
@@ -525,7 +519,7 @@ export function createAgentSettings({
       await post("/api/agents/delete", { target: target(), name: agent.name });
       showToast(ui("已删除"));
       view.selected = "";
-      view.draft = undefined;
+      dropDraft();
       await load();
     } catch (error) {
       showToast(error?.message || ui("操作未完成"));
@@ -566,7 +560,7 @@ export function createAgentSettings({
     projects,
     render,
     onTurn() {
-      view.draft = undefined;
+      dropDraft();
       view.data = { agents: [] };
       void load();
     },
@@ -583,7 +577,7 @@ export function createAgentSettings({
     const row = event.target.closest("[data-agent-select]");
     if (!row) return;
     view.selected = row.dataset.agentSelect;
-    view.draft = undefined;
+    dropDraft();
     selectListRow(event.currentTarget, row);
     renderDetail();
   });
@@ -629,7 +623,7 @@ export function createAgentSettings({
           name: agent.name,
           enabled: agent.definition.enabled === false
         });
-        view.draft = undefined;
+        dropDraft();
         await load();
       } catch (error) {
         showToast(error?.message || ui("操作未完成"));
@@ -638,7 +632,7 @@ export function createAgentSettings({
     }
     if (event.target.closest("[data-agent-cancel]")) {
       if (view.selected === NEW) view.selected = "";
-      view.draft = undefined;
+      dropDraft();
       render();
       return;
     }
@@ -679,9 +673,7 @@ export function createAgentSettings({
       }
     }
   });
-  detail.addEventListener("input", () => {
-    touched = true;
-  });
+  detail.addEventListener("input", editDraft);
   detail.addEventListener("change", (event) => {
     if (!view.draft) return;
     const add = event.target.closest("[data-agent-add-skill], [data-agent-add-mcp]");
@@ -714,7 +706,7 @@ export function createAgentSettings({
 
   onSection("agents", () => {
     // Coming back starts from what is saved; only a new Agent's draft waits.
-    if (view.selected !== NEW) view.draft = undefined;
+    if (view.selected !== NEW) dropDraft();
     void load();
   });
 

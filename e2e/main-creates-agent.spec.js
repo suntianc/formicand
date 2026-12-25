@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { waitForMarkedDelegations } from "../test/fixtures/delegation-wait.mjs";
+import { closeSettings, openSettings } from "./settings-helper.js";
 
 const definition = {
   name: "db-migrator",
@@ -99,6 +100,12 @@ test("'Edit in settings' writes nothing and opens the definition on the Agent pa
   const dashboard = await startDashboard({ modelEndpoint: model.baseUrl });
   try {
     await page.goto(dashboard.base);
+    // A new Agent left unfinished on that page gives way to the proposal.
+    await openSettings(page, "agents");
+    await page.locator("[data-agent-directory]").click();
+    await page.locator("[data-agent-new]").click();
+    await page.locator("#agent-name").fill("unfinished");
+    await closeSettings(page);
     await page.locator("#composer-input").fill("帮我建一个 Agent");
     await page.locator("#send-button").click();
     const card = page.locator("#human-questions .agent-proposal");

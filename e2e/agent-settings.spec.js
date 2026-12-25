@@ -292,3 +292,85 @@ test("edits made while the list reloads after a save are kept", async ({ page })
     await dashboard.stop();
   }
 });
+
+test("edits and a new Agent started while a save is on its way are kept", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await seedReferences(dashboard.env.FORMICAND_HOME);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
+    const list = settings.locator("[data-agent-list]");
+    const detail = settings.locator("[data-agent-detail]");
+    const save = detail.getByRole("button", { name: "保存" });
+    const prompt = detail.getByLabel("附加提示词");
+
+    /** Save, do something before the server answers, and wait for the list that follows. */
+    async function saveWhile(act) {
+      let release;
+      const held = new Promise((resolve) => (release = resolve));
+      await page.route("**/api/agents/builtin", async (route) => {
+        await held;
+        await route.continue();
+      });
+      const posted = page.waitForRequest("**/api/agents/builtin");
+      await save.click();
+      await posted;
+      await act();
+      const reloaded = page.waitForResponse((response) => response.url().includes("/api/agents?"));
+      release();
+      await reloaded;
+      await page.unroute("**/api/agents/builtin");
+    }
+
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await prompt.fill("先跑测试。");
+    await saveWhile(() => prompt.fill("先跑测试，再改代码。"));
+    await expect(save).toBeEnabled();
+    await expect(prompt).toHaveValue("先跑测试，再改代码。");
+
+    await saveWhile(() => settings.locator("[data-agent-new]").click());
+    await expect(save).toBeEnabled();
+    await expect(detail.locator("h2")).toHaveText("新建 Agent");
+    await detail.getByLabel("名称").fill("db-migrator");
+    await expect(detail.getByLabel("名称")).toHaveValue("db-migrator");
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await expect(prompt).toHaveValue("先跑测试，再改代码。");
+    expect(errors).toEqual([]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a save that fails keeps the edits, and saving again stores them", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
+    const list = settings.locator("[data-agent-list]");
+    const detail = settings.locator("[data-agent-detail]");
+    const save = detail.getByRole("button", { name: "保存" });
+    const prompt = detail.getByLabel("附加提示词");
+    await page.route("**/api/agents/builtin", (route) =>
+      route.fulfill({ status: 500, json: { error: "磁盘已满" } })
+    );
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await prompt.fill("先跑测试。");
+    await save.click();
+    await expect(page.getByText("磁盘已满")).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(prompt).toHaveValue("先跑测试。");
+    await page.unroute("**/api/agents/builtin");
+    await save.click();
+    await expect(save).toBeEnabled();
+    await list.locator('[data-agent-select="builtin:reviewer"]').click();
+    await expect(prompt).toHaveValue("");
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await expect(prompt).toHaveValue("先跑测试。");
+  } finally {
+    await dashboard.stop();
+  }
+});

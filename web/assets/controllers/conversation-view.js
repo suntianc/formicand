@@ -421,11 +421,11 @@ export function createConversationView({
   function focusedDisclosure(scroll, taskId) {
     const focused = scroll.ownerDocument.activeElement;
     const detail = focused?.tagName === "SUMMARY" ? focused.parentElement : undefined;
-    const recovering = focused?.closest?.("[data-recovery-task]")?.dataset.recoveryTask === taskId;
+    const recovery = focused?.closest?.("[data-recovery-task]");
     return {
       activityKey: detail?.dataset.activityKey,
       historyKey: detail?.dataset.historyKey,
-      retry: Boolean(recovering && focused.hasAttribute("data-retry-request"))
+      retry: recovery?.dataset.recoveryTask === taskId && Boolean(focused?.hasAttribute("data-retry-request"))
     };
   }
 
