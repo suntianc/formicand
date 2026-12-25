@@ -26,6 +26,11 @@ const MINUTE = 60_000;
  * and a brain that takes its messages up when the test says so.
  */
 async function jobsSide(t) {
+  // Hooks run in registration order. Drain job writes before queenSide removes its home.
+  const opened = [];
+  t.after(async () => {
+    for (const jobs of opened) await jobs.close();
+  });
   const queen = await queenSide(t);
   const nodes = new Nodes(queen.devices, queen.links, 300);
   /** What the computer has, by id, and every request it was sent. */
@@ -80,17 +85,13 @@ async function jobsSide(t) {
     }
   };
   let clock = Date.parse("2026-12-22T00:00:00Z");
-  const opened = [];
   const open = async () => {
     const jobs = new NodeJobs(queen.home, nodes, brain, () => clock);
     await jobs.open();
     opened.push(jobs);
     return jobs;
   };
-  t.after(async () => {
-    for (const jobs of opened) await jobs.close();
-    http.closeAllConnections();
-  });
+  t.after(() => http.closeAllConnections());
   const jobs = await open();
   return {
     jobs,

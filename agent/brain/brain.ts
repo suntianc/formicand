@@ -161,7 +161,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );
     await writeFile(join(launch.paths.piDirectory, "settings.json"), PI_SETTINGS, { mode: 0o600 });
-    this.setState("starting");
+    if (this.state !== "starting") this.setState("starting");
     const child = spawn(process.execPath, launch.args, {
       cwd: launch.cwd,
       env: launch.env,
@@ -229,6 +229,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     if (this.reloadAfterTurn) {
       this.reloadAfterTurn = false;
       this.retryMs = FIRST_RETRY_MS;
+      // The previous process is gone while launch reads the new settings.
+      this.setState("starting");
       void this.start();
       return;
     }

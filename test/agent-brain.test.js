@@ -272,6 +272,33 @@ test("a full window hands over to a new one with a summary and the messages", as
   }
 });
 
+test("Queen leaves ready as soon as the old process exits for a settings reload", async (t) => {
+  const { Brain } = await import("../dist/agent/brain/brain.js");
+  const home = await shortRoot();
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const brain = new Brain(home, undefined);
+  await brain.open();
+  const states = [];
+  brain.on("event", (event) => {
+    if (event.type === "state") states.push(event.state);
+  });
+  // Observe the gap before the next launch has read its settings.
+  let atLaunch;
+  Object.assign(brain, {
+    state: "ready",
+    child: { pid: 42 },
+    reloadAfterTurn: true,
+    start: async () => {
+      atLaunch = brain.status();
+    }
+  });
+  brain.exited("settings changed", 0);
+  assert.equal(atLaunch.state, "starting");
+  assert.equal(atLaunch.pid, undefined);
+  assert.deepEqual(states, ["starting"]);
+  await brain.close();
+});
+
 test("the sender of a message hears whether it got into the session", async (t) => {
   const { Brain } = await import("../dist/agent/brain/brain.js");
   const home = await shortRoot();
@@ -1140,8 +1167,9 @@ test("a failed turn is retried in place, and the owner's reasoning level reaches
     // Declared without reasoning, the brain starts again to think.
     const { pid: thinking } = await brainWhen(
       home,
-      (status) => status.state === "ready" && status.pid !== undefined && status.pid !== pid
+      (status) => status.state === "ready" && status.pid !== pid
     );
+    assert.ok(thinking, "a ready replacement has a process ID");
     await chat(env, ["想一想"]);
     assert.equal(requests.at(-1).reasoning_effort, "high");
     // From one level to another it does not.
