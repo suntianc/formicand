@@ -307,8 +307,11 @@
   "new_task": {
     "message": "Open a new chat on desktop"
   },
-  "see_quote": {
-    "message": "View source $1"
+  "locate_quote": {
+    "message": "Locate citation $1 on the page"
+  },
+  "citation_sources": {
+    "message": "Sources ($1)"
   },
   "request_error": {
     "message": "Request failed. Try again."

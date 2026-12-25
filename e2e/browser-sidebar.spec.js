@@ -104,6 +104,96 @@ async function openPanel(page, locale) {
 
 for (const locale of ["zh_CN", "en"]) {
   test(
+    "the " + locale + " sidebar previews, locates and lists citations in place",
+    async ({ page }, info) => {
+      await page.setViewportSize({ width: 320, height: 680 });
+      await page.emulateMedia({ colorScheme: locale === "zh_CN" ? "dark" : "light" });
+      await openPanel(page, locale);
+      const quotes = ["一处引用可以反复使用。", "第二处原文包含 <b>纯文本</b>。" + "长段落".repeat(120)];
+      await page.evaluate(async (quotes) => {
+        const { renderTranscript } = await import("./sidebar-messages.js");
+        const sources = quotes.map((quote) => ({
+          title: "同一网页的两个段落",
+          url: "https://example.org/",
+          quote
+        }));
+        const answer = {
+          role: "assistant",
+          text: "核对结论〔1〕〔2〕。\n" + "正文内容。\n".repeat(24) + "重复引用〔1〕，缺失引用〔9〕。",
+          timestamp: 1000,
+          sources
+        };
+        window.locations = [];
+        window.renderCitations = () =>
+          renderTranscript(
+            document.getElementById("messages"),
+            [answer],
+            async (source) => {
+              window.locations.push(source.quote);
+              return { status: window.locations.length === 1 ? "changed" : "located" };
+            },
+            new Map()
+          );
+        document.getElementById("progress").replaceChildren();
+        window.renderCitations();
+      }, quotes);
+      const marks = page.locator(".reply-body button");
+      const preview = page.getByRole("tooltip");
+      const summary = page.locator(".answer summary");
+      const excerpts = page.locator(".source-quote .quote-text");
+      const scrollTop = () => page.locator("main").evaluate((el) => el.scrollTop);
+      await expect(marks).toHaveText(["1", "2", "1"]);
+      await expect(summary).toHaveText(locale === "zh_CN" ? "引用来源（2）" : "Sources (2)");
+      await expect(excerpts.first()).toBeHidden();
+      await marks.first().hover();
+      await expect(preview).toContainText(quotes[0]);
+      await marks.nth(1).hover();
+      await expect(preview).toContainText(quotes[1]);
+      await expect(preview.locator("b")).toHaveCount(0);
+      await expect(preview).toBeInViewport({ ratio: 1 });
+      await info.attach("preview", { body: await page.screenshot(), contentType: "image/png" });
+      const passage = preview.locator(".preview-text");
+      await passage.hover();
+      await page.mouse.wheel(0, 200);
+      await expect.poll(() => passage.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.locations)).toEqual([]);
+      await marks.nth(1).click();
+      await expect(preview).toBeHidden();
+      await expect(page.locator("#notice")).toContainText(/未找到唯一匹配|No unique match/);
+      expect(await page.evaluate(() => window.locations)).toEqual([quotes[1]]);
+      expect(await scrollTop()).toBe(0);
+      await page.keyboard.press("Shift+Tab");
+      await expect(marks.first()).toBeFocused();
+      await expect(preview).toContainText(quotes[0]);
+      await page.keyboard.press("Escape");
+      await expect(preview).toBeHidden();
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.locations)).toEqual([quotes[1], quotes[0]]);
+      expect(await scrollTop()).toBe(0);
+      await page.keyboard.press("Tab");
+      await expect(marks.nth(1)).toBeFocused();
+      await expect(preview).toContainText(quotes[1]);
+      await page.keyboard.press("Tab");
+      await expect(marks.last()).toBeFocused();
+      await expect(preview).toContainText(quotes[0]);
+      const popup = await preview.boundingBox();
+      expect(popup.y + popup.height).toBeLessThanOrEqual((await marks.last().boundingBox()).y + 1);
+      await summary.click();
+      await expect(excerpts).toHaveText(quotes);
+      const second = page.locator(".source-quote").nth(1);
+      const fallback = second.getByRole("link", { name: /打开原网页|Open original page/ });
+      await expect(fallback).toBeVisible();
+      await second.getByRole("button").click();
+      await expect(fallback).toBeHidden();
+      expect(await page.evaluate(() => window.locations)).toEqual([quotes[1], quotes[0], quotes[1]]);
+      await page.evaluate(() => window.renderCitations());
+      await expect(excerpts.last()).toBeVisible();
+      await summary.click();
+      await expect(excerpts.first()).toBeHidden();
+    }
+  );
+
+  test(
     "the " + locale + " progress row folds actions, retains focus and respects reduced motion",
     async ({ page }, info) => {
       const errors = [];

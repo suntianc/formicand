@@ -195,7 +195,9 @@ To research offline maps for Atlas, open the API docs for two providers in Chrom
 
 Formicand saves the readable text already loaded in each page’s main document. For long pages, Maestro can search the saved text or read it in sections through the last passage. Use **Select** to share just the highlighted passage.
 
-Each tab remembers its own chat. Switching tabs or choosing another chat on the desktop leaves the task running. Return to see the reply stream in. Expand the progress line to see individual actions and any failed calls. Scroll up to read earlier messages and return to the bottom to follow new text. Continue the same conversation on the desktop and follow citations back to the original pages. The [side panel guide](README.md#browser-side-panel) covers installation, choosing a model, attaching files and what to do if the extension still opens a popup.
+Each tab remembers its own chat. Switching tabs or choosing another chat on the desktop leaves the task running. Return to see the reply stream in. Expand the progress line to see individual actions and any failed calls. Scroll up to read earlier messages and return to the bottom to follow new text.
+
+In the side panel, hover over a citation number to preview the excerpt. Click the number to locate the passage on the page. Expand **Sources** below the reply to see all the excerpts. The [side panel guide](README.md#browser-side-panel) covers keyboard controls, continuing on the desktop, installation, models and attachments.
 
 ## Command-line installation
 
