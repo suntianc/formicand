@@ -291,7 +291,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 Claude 和 Codex 运行进程继承开发环境，使用登录 shell 的 PATH，移除父会话、宿主变量和 API 密钥。选定的 MCP 服务通过 SDK 初始化消息交给 Claude，密钥保留在各服务的请求头或环境字段中。`call.model_selected` 记录 `program`、`model` 和 `thinkingLevel`。会话目录中的 `local-session.json` 保存程序、会话编号、模型和版本。返工复用原程序的会话编号，跨程序续接会在入队前被拒绝。
 
-Codex 通过标准输入输出运行 `codex app-server`。每个运行进程持有一个会话，启动或续接后检查模型、明确指定的推理强度、目录、沙箱和审批策略，再用 `mcpServerStatus/list` 核对 Formicand 工具。HTTP 服务的令牌通过 `bearer_token_env_var` 引用，并从命令环境排除。途中消息由 `turn/steer` 确认。暂停使用 `turn/interrupt`，恢复时在原线程里开下一轮。同一线程内只要执行过命令，收到正常的 `turn/completed` 后就要确认后台终端列表为空，包括暂停恢复后的新轮次。失败时，`agent-stderr.log` 只记录本地发出的协议方法、错误类别、已知短语和退出状态。
+Codex 通过标准输入输出运行 `codex app-server`。每个运行进程持有一个会话，启动或续接后检查模型、明确指定的推理强度、目录、沙箱和审批策略，再用 `mcpServerStatus/list` 核对 Formicand 工具。HTTP 服务的令牌通过 `bearer_token_env_var` 引用，并从命令环境排除。途中消息由 `turn/steer` 确认。收到 `error.willRetry` 时按已知错误类别显示固定提示，直到下一次工作进展前，同类提示只显示一次。暂停使用 `turn/interrupt`，恢复时在原线程里开下一轮。同一线程内只要执行过命令，收到正常的 `turn/completed` 后就要确认后台终端列表为空，包括暂停恢复后的新轮次。失败时，`agent-stderr.log` 只记录本地发出的协议方法、错误类别、已知短语和退出状态。
 
 `thread/start` 和 `thread/resume` 用 `config/read` 核对工作目录及主仓库的信任记录，缺少记录时仅在可写会话的 `config.projects` 中授予信任。命名权限同时设置 `permissions` 和会话内的 `default_permissions`，以便 Codex 重载配置。可写角色在工作区、产出目录和对应的 Git 元数据目录有写权限，受保护路径另设为只读。内置 Reviewer 仅能在临时检出和产出目录写入测试结果。只有具备编辑权限的完全访问模式跳过审批。
 

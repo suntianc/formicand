@@ -202,11 +202,28 @@ test("Codex retries only explicitly rejected busy requests and waits for a retry
   const f = await fixture(t);
   await f.release("starting");
   await f.release("retry-start");
-  const reply = await f.callback(await f.dispatch("retry"));
+  const call = await f.dispatch("retry");
+  const reply = await f.callback(call);
   assert.equal(reply.status, "succeeded", reply.error);
   const calls = await f.calls();
   assert.equal(calls.filter((c) => c.kind === "start").length, 3);
   assert.equal(calls.filter((c) => c.kind === "prompt").length, 1);
+  const trace = await f.trace(call);
+  const progress = trace
+    .filter((row) => row.assistantMessageEvent?.type === "thinking_delta")
+    .map((row) => row.assistantMessageEvent.delta)
+    .join("");
+  assert.equal(progress.match(/正在重试/g)?.length, 5);
+  assert.equal(progress.match(/模型繁忙/g)?.length, 2);
+  assert.match(progress, /网络连接中断/);
+  assert.match(progress, /请求过于频繁/);
+  assert.match(progress, /^Codex 正在重试请求。$/m);
+  const log = await readFile(join(f.directory(call), "agent-stderr.log"), "utf8");
+  assert.doesNotMatch(
+    JSON.stringify([trace, reply, log, await f.events()]),
+    /fixture-error-secret|fixture-raw-response|at capacity/
+  );
+  assert.equal(limit(f).usedPercent, 4);
 });
 
 test("overload retries are bounded and do not create a second work item", async (t) => {

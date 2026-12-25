@@ -9,7 +9,7 @@ import { untilAborted } from "../probe.js";
 import type { LocalRun } from "../runner.js";
 import { approvals } from "./approvals.js";
 import type { CodexConfig } from "./config.js";
-import { protocolError, RpcError, unavailable } from "./errors.js";
+import { codexRetry, protocolError, RpcError, unavailable } from "./errors.js";
 import { CodexMessages } from "./messages.js";
 import type { CodexClient } from "./transport.js";
 
@@ -52,6 +52,7 @@ export class CodexTurn {
   private sending = Promise.resolve();
   private accepted = false;
   private failure?: unknown;
+  private readonly retries = new Set<string>();
   private complete!: (turn: Frame) => void;
   private readonly finished = new Promise<Frame>((resolve) => {
     this.complete = resolve;
@@ -148,8 +149,14 @@ export class CodexTurn {
     if (method === "model/rerouted" && p.toModel !== this.input.launch.model)
       throw unavailable(this.input.launch.model);
     if (method === "error") {
-      if (p.willRetry === true) this.input.events.delta("thinking_delta", "Codex 正在重试请求。\n");
-      else this.failure = p.error ?? protocolError();
+      if (p.willRetry === true) {
+        const message = codexRetry(p.error);
+        if (!this.retries.has(message)) this.input.events.delta("thinking_delta", message + "\n");
+        this.retries.add(message);
+      } else this.failure = p.error ?? protocolError();
+    } else if (method.startsWith("item/")) {
+      // Usage and status notifications can arrive between attempts.
+      this.retries.clear();
     }
     // Sandboxed commands can fail before Codex ever asks for approval. Run
     // the same path check for its explicit denial, once per tool call.

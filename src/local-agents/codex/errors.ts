@@ -73,6 +73,30 @@ function details(error: unknown) {
   return { raw, record, data, kind, detail, text };
 }
 
+function disconnected(kind: string, text: string) {
+  return (
+    /ConnectionFailed|Disconnected/.test(kind) ||
+    /network|stream (?:closed|disconnected)|connection (?:reset|lost|failed|closed|refused)|fetch failed|ECONN|EPIPE|ETIMEDOUT/i.test(
+      text
+    )
+  );
+}
+
+/** Only fixed labels go into progress. In particular additionalDetails is an
+ * untrusted response body, and a retry does not exhaust the account. */
+export function codexRetry(error: unknown) {
+  const { kind, record, text } = details(error);
+  if (kind === "serverOverloaded" || record.code === -32001 || /at capacity|overloaded/i.test(text))
+    return "Codex 模型繁忙，正在重试请求。";
+  if (kind === "rateLimitExceeded" || /rate[_ ]limit|too many requests|\b429\b/i.test(text))
+    return "Codex 请求过于频繁，正在重试请求。";
+  if (kind === "internalServerError" || /service unavailable|\b50[0234]\b/i.test(text))
+    return "Codex 服务暂时不可用，正在重试请求。";
+  if (/timeout|timed out|ETIMEDOUT/i.test(text)) return "Codex 请求超时，正在重试请求。";
+  if (disconnected(kind, text)) return "Codex 网络连接中断，正在重试请求。";
+  return "Codex 正在重试请求。";
+}
+
 const workspaceFailures = [
   "failed to load workspace requirements",
   "failed to reload workspace requirements",
@@ -193,13 +217,7 @@ export function codexError(error: unknown, model: string, limits: UsageWindow[] 
     return new LocalFailure("Codex 的会话或账号支出已达上限，请检查预算和账号设置后重新派活。");
   if (kind === "rateLimitExceeded" || /rate[_ ]limit|\b429\b/i.test(text))
     return new LocalFailure("Codex 请求过于频繁，请稍后重新派活。");
-  if (
-    /ConnectionFailed|Disconnected/.test(kind) ||
-    /network|stream (?:closed|disconnected)|connection (?:reset|lost|failed|closed|refused)|fetch failed|ECONN|EPIPE|ETIMEDOUT/i.test(
-      text
-    )
-  )
-    return new LocalFailure("Codex 网络连接中断，请检查网络和代理后重新派活。");
+  if (disconnected(kind, text)) return new LocalFailure("Codex 网络连接中断，请检查网络和代理后重新派活。");
   if (/thread.*(?:not found|missing|unknown)|no rollout found|cannot resume/i.test(text))
     return new LocalFailure("Codex 找不到原会话。" + NEW_WORK);
   if (

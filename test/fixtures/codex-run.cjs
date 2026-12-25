@@ -352,11 +352,27 @@ async function run(p, ok) {
   if (mode === "commit") commit();
   if (mode === "reroute") notify("model/rerouted", { fromModel: "mini", toModel: "other" });
   if (mode === "retry") {
+    for (const [i, error] of [
+      {
+        codexErrorInfo: "serverOverloaded",
+        additionalDetails: "Selected model is at capacity. fixture-raw-response"
+      },
+      { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } } },
+      { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } },
+      { codexErrorInfo: "fixture-error-secret" }
+    ].entries()) {
+      const retry = () =>
+        notify("error", { willRetry: true, error: { ...error, message: "fixture-error-secret" } });
+      retry();
+      await delay(125);
+      notify("thread/tokenUsage/updated");
+      retry();
+      notify("item/completed", { item: { id: "progress-" + i, type: "reasoning", summary: ["continued"] } });
+    }
     notify("error", {
       willRetry: true,
-      error: { codexErrorInfo: "serverOverloaded", message: "fixture-error-secret" }
+      error: { additionalDetails: "Selected model is at capacity. fixture-raw-response" }
     });
-    await delay(210);
   }
   if (mode === "hold" || mode === "steer" || mode === "pause" || mode === "late-steer") {
     log("waiting");
