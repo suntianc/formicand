@@ -3,6 +3,8 @@
 export const LARGE_RESULT_CHARS = 20_000;
 export const textTokens = (text: string) => Math.ceil(Buffer.byteLength(text) / 4);
 
+const REPLY_TOKENS = 8192;
+
 /** Pi resolves these fields for the selected provider/model before we size the window. */
 interface Compaction {
   enabled: boolean;
@@ -19,7 +21,13 @@ export function contextBudget(windowTokens: number, usedTokens: number, compacti
   const effectiveTokens = Math.max(0, windowTokens - reservedTokens);
   const remainingTokens = Math.max(0, effectiveTokens - usedTokens);
   // Recent growth may only increase the fixed working reserve, never borrow it.
-  const bufferTokens = Math.min(Math.max(8192, growth), Math.ceil(effectiveTokens * 0.2));
+  const bufferTokens = Math.min(Math.max(REPLY_TOKENS, growth), Math.ceil(effectiveTokens * 0.2));
+  // The most the next request may carry: Pi hands off above W - R, and with
+  // little or no reserve the reply still needs room.
+  const inputLimit = Math.min(
+    effectiveTokens,
+    windowTokens - Math.min(REPLY_TOKENS, Math.ceil(windowTokens * 0.2))
+  );
   const pressureAt = Math.min(Math.floor(windowTokens * 0.82), effectiveTokens - bufferTokens);
   const noticeAt = Math.min(Math.floor(windowTokens * 0.75), Math.floor(pressureAt * 0.9));
   // Keep the established 100K / half-window start and half-batch minimum
@@ -52,6 +60,7 @@ export function contextBudget(windowTokens: number, usedTokens: number, compacti
     usedTokens,
     remainingTokens,
     bufferTokens,
+    inputLimit,
     noticeAt,
     pressureAt,
     editAt,
@@ -90,7 +99,12 @@ interface CleanupCandidate {
 export const cleanupPriority = (item: CleanupCandidate) =>
   item.marked ? 0 : item.duplicate ? 1 : item.refetchable ? 2 : 3;
 
-function batch<T extends CleanupCandidate>(ordered: T[], budget: ContextBudget, cacheRead: number | null) {
+function batch<T extends CleanupCandidate>(
+  ordered: T[],
+  budget: ContextBudget,
+  cacheRead: number | null,
+  goal = budget.targetSavings
+) {
   const selected: T[] = [];
   let estimatedSavings = 0;
   let earliest = budget.usedTokens;
@@ -98,7 +112,7 @@ function batch<T extends CleanupCandidate>(ordered: T[], budget: ContextBudget, 
     selected.push(item);
     estimatedSavings += item.savings;
     earliest = Math.min(earliest, Math.max(0, budget.usedTokens - item.suffixTokens));
-    if (estimatedSavings >= budget.targetSavings) break;
+    if (estimatedSavings >= goal) break;
   }
   // A prefix hit on the last request is evidence for only that part of
   // the suffix. No receipt means unknown, not zero-cost cache rebuilding.
@@ -121,21 +135,24 @@ export function planCleanup<T extends CleanupCandidate>(
   const settled = candidates.filter((item) => !item.fresh);
   const ordered = [...settled].sort(byPriority);
   let plan = batch(ordered, budget, cacheRead);
-  if (budget.pressure) {
-    // Being past the pressure line does not mean the next request cannot fit.
-    // Fresh results go when older ones free too little, and those the model
-    // has never seen only when the request that would show them has no room.
-    const overflow = budget.usedTokens - budget.effectiveTokens;
-    const needed = Math.max(budget.minimumSavings, overflow);
-    const seen = candidates.filter((item) => item.fresh && !item.unseen);
-    const unseen = overflow > 0 ? candidates.filter((item) => item.unseen) : [];
-    for (const held of [seen, unseen]) {
-      if (plan.estimatedSavings >= needed) break;
-      ordered.push(...held.sort(byPriority));
-      plan = batch(ordered, budget, cacheRead);
-    }
+  // Past the pressure line the next request may still fit. Above zero, it does not.
+  const overflow = budget.usedTokens - budget.inputLimit;
+  if (budget.pressure && plan.estimatedSavings < Math.max(budget.minimumSavings, overflow)) {
+    ordered.push(...candidates.filter((item) => item.fresh && !item.unseen).sort(byPriority));
+    plan = batch(ordered, budget, cacheRead);
   }
-  if (plan.estimatedSavings < budget.minimumSavings) return;
+  if (plan.estimatedSavings < overflow) {
+    // Results the model has never seen go last, and only as many as the gap takes.
+    const unseen = candidates.filter((item) => item.unseen).sort(byPriority);
+    const rescue = batch([...ordered, ...unseen], budget, cacheRead, overflow);
+    // If even that cannot avoid a handoff, leave them whole for its summary.
+    const handoff =
+      budget.reservedTokens > 0 && budget.usedTokens - rescue.estimatedSavings > budget.effectiveTokens;
+    if (!handoff) plan = rescue;
+  }
+  // A small batch is not worth rebuilding the cache, unless it makes the next request fit.
+  const fits = overflow > 0 && plan.estimatedSavings >= overflow;
+  if (plan.estimatedSavings < budget.minimumSavings && !fits) return;
   if (!budget.pressure && plan.estimatedRewrite !== null && plan.estimatedRewrite > 0) {
     const later = batch([...settled].reverse().sort(byPriority), budget, cacheRead);
     if (

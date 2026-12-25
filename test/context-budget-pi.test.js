@@ -345,6 +345,40 @@ for (const [used, count, chars] of [
   );
 }
 
+// Images are not charged to a step's text budget, so they can push one request past the window.
+for (const [name, chars, images] of [
+  ["an old result that closes the gap spares every new image", 10000, 15],
+  ["with no old result to clear, one new image closes the gap", 100, 14]
+]) {
+  test(name, { timeout: 60000 }, async (t) => {
+    const fixture = await sessionContextFixture(
+      t,
+      (body, step) => {
+        if (step === 1) return read("old");
+        if (step === 2)
+          return {
+            parallelCalls: Array.from({ length: 15 }, (_, i) => read(`image-${i}.png`)),
+            usage: 30000
+          };
+        return { text: "Done." };
+      },
+      { compaction: { enabled: true, reserveTokens: 16384 } }
+    );
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    );
+    await writeFile(join(fixture.project, "old"), "a".repeat(chars));
+    for (let i = 0; i < 15; i++) await writeFile(join(fixture.project, `image-${i}.png`), pixel);
+    await fixture.launch("Compare every image.", { launchEnv: { FORMICAND_SUPPORTS_IMAGES: "1" } });
+    const parts = fixture.requests[2].messages.flatMap((message) =>
+      Array.isArray(message.content) ? message.content : []
+    );
+    assert.equal(parts.filter((part) => part.type === "image_url").length, images);
+    assert.equal(fixture.summaries.length, 0);
+  });
+}
+
 test(
   "with too little to edit, a small window warns before Pi alone requests the summary",
   { timeout: 60000 },

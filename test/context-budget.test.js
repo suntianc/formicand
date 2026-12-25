@@ -160,7 +160,27 @@ test("results no request has carried yet go only when the next request cannot fi
   assert.deepEqual(plan([old, seen, ...unseen], 183616), [old]);
   // Freeing the minimum is not enough if the next request would still not fit.
   assert.deepEqual(plan([old, seen, ...unseen], 183616 + 20000), [old, seen]);
-  assert.deepEqual(plan([old, seen, ...unseen], 183616 + 30000), [old, seen, ...unseen]);
+  // Then only as many unseen ones as the gap takes, not a full batch.
+  assert.deepEqual(plan([old, seen, ...unseen], 183616 + 30000), [old, seen, unseen[0]]);
+  // Older results that close the gap are enough, even below the usual minimum.
+  const small = candidate(2500, 150000);
+  assert.deepEqual(plan([small, ...unseen], 183616 + 672), [small]);
+  assert.equal(plan([small], 183616), undefined);
+  // When nothing can make it fit, the handoff gets the unseen results whole.
+  assert.deepEqual(plan([old, seen, ...unseen], 183616 + 110000), [old, seen]);
+});
+
+test("without a reserve the next request still needs room for its reply", () => {
+  const unseen = [90000, 60000, 30000].map((suffix) =>
+    candidate(5000, suffix, { fresh: true, unseen: true })
+  );
+  for (const compaction of [off, { ...defaults, reserveTokens: 0 }]) {
+    const plan = (used) => planCleanup(unseen, contextBudget(64000, used, compaction), null, null)?.selected;
+    // 64,000 - 8,192 leaves 55,808 for input.
+    assert.equal(plan(55808), undefined);
+    assert.deepEqual(plan(55809), unseen.slice(0, 1));
+    assert.deepEqual(plan(62000), unseen.slice(0, 2));
+  }
 });
 
 test("offline batch observations omit content and do not cross models or windows", () => {
