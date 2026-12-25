@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
+import {
+  FIXTURE_SUMMARY,
+  providerText,
+  sessionContextFixture,
+  withoutMainState
+} from "./fixtures/session-context-pi.mjs";
+import { historyContent } from "../dist/src/kit/session/session-history.js";
 import { searchHistoryEntries } from "../dist/src/runtime/session-history.js";
+import { registerHistoryTools } from "../dist/src/kit/session/history-tools.js";
 
 test("history links only the matched call to a unique result in the same turn and branch", async () => {
   const call = (id, path) => ({ type: "toolCall", name: "read", id, arguments: { path } });
@@ -35,8 +42,87 @@ test("history links only the matched call to a unique result in the same turn an
   assert.equal(await lookup("first.log"), "A");
   assert.equal(await lookup("second.log"), "B");
   assert.equal(await lookup("look here"), undefined);
+  assert.equal(
+    await lookup("first.log", [
+      turn("one", null, call("a", "first.log"), call("a", "second.log")),
+      result("A", "one", "a")
+    ]),
+    undefined
+  );
+  const wrong = result("wrong", "one", "a");
+  wrong.message.toolName = "write";
+  assert.equal(await lookup("first.log", [entries[0], wrong]), undefined);
+  assert.equal(await lookup("here\n[read"), undefined);
   assert.equal(await lookup("later.log", entries.slice(0, 4)), undefined);
   assert.equal(await lookup("first.log", [...entries, result("ambiguous", "one", "a")]), undefined);
+});
+
+test("call matches survive earlier prose, parallel calls, tool filters and cursor boundaries", async () => {
+  const call = (name, id, command) => ({ type: "toolCall", name, id, arguments: { command } });
+  const content = [
+    { type: "thinking", thinking: "npm test pending" },
+    { type: "text", text: "运行 npm test" },
+    call("session_notes", "n", "npm test"),
+    call("bash", "a", "npm test -- unit"),
+    call("bash", "b", "npm test -- integration")
+  ];
+  const entry = { type: "message", id: "turn", parentId: null, message: { role: "assistant", content } };
+  const output = (id, parentId, toolCallId) => ({
+    type: "message",
+    id,
+    parentId,
+    message: {
+      role: "toolResult",
+      toolCallId,
+      toolName: "bash",
+      content: [{ type: "text", text: "npm test done" }]
+    }
+  });
+  const entries = [entry, output("B", "turn", "b"), output("A", "B", "a")];
+  const tools = {};
+  registerHistoryTools({
+    registerTool(tool) {
+      tools[tool.name] = tool;
+    }
+  });
+  const ctx = {
+    sessionManager: { getEntries: () => entries, getSessionFile: () => undefined, getSessionDir: () => "" }
+  };
+  const search = async (params) =>
+    JSON.parse(
+      (await tools.search_history.execute("id", { query: "npm test", ...params }, undefined, undefined, ctx))
+        .content[0].text
+    );
+  const args = { role: "assistant", tool: "bash" };
+  const [single] = await search({ role: "assistant", query: "npm test pending" });
+  assert.equal(single.resultId, undefined);
+  assert.deepEqual(await search({ ...args, query: "npm test pending" }), []);
+  assert.deepEqual(
+    (await search({ tool: "bash" })).map((hit) => hit.id),
+    ["A", "B"]
+  );
+  const [parallel] = await search({ ...args, limit: 1 });
+  assert.equal(parallel.resultId, undefined);
+  const { text } = historyContent(content);
+  assert.deepEqual(
+    parallel.calls.map(({ tool, offset, resultId }) => [tool, text.slice(offset, offset + 12), resultId]),
+    [
+      ["bash", "npm test -- ", "A"],
+      ["bash", "npm test -- ", "B"]
+    ]
+  );
+  assert.equal(parallel.offset, text.indexOf("npm test -- unit"));
+  const [before] = await search({ ...args, query: "integration", before: "B" });
+  assert.equal(before.resultId, "B");
+  entries.push(output("other", "turn", "b"));
+  const [ambiguous] = await search({ ...args, query: "integration", before: "other" });
+  assert.equal(ambiguous.resultId, undefined);
+  for (const prefix of content.slice(0, 2)) {
+    entry.message.content = [prefix, content[3]];
+    const [hit] = await search({ role: "assistant" });
+    assert.equal(hit.resultId, "A");
+    assert.equal(hit.offset, historyContent(entry.message.content).text.lastIndexOf("npm test"));
+  }
 });
 
 test(
@@ -131,6 +217,45 @@ test(
     await fixture.launch("Check the test run.");
     assert.equal(fixture.requests.length, 10);
     assert.equal(fixture.summaries.length, 0);
+  }
+);
+
+test(
+  "after a model handoff Pi can find an archived result from the path in its notes",
+  { timeout: 60_000 },
+  async (t) => {
+    const path = "archive-suite.txt";
+    const marker = "MISSED_IN_PREVIEW";
+    const log = "x".repeat(11000) + marker + "y".repeat(11000);
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step === 1) return { name: "read", arguments: { path } };
+      if (step === 2) {
+        assert.match(lastToolText(body), /Full output saved to: tool-results\//);
+        assert.ok(!lastToolText(body).includes(marker));
+        return { name: "session_notes", arguments: { action: "append", text: `Check ${path}` } };
+      }
+      if (step === 3)
+        return { name: "clear_context", arguments: { action: "window", reason: "Check the archive" } };
+      if (step === 4) {
+        const visible = providerText(body);
+        assert.ok(visible.includes(FIXTURE_SUMMARY));
+        assert.ok(!visible.includes(marker));
+        const query = /Check (archive-suite\.txt)/.exec(visible)[1];
+        return { name: "search_history", arguments: { role: "assistant", tool: "read", query } };
+      }
+      if (step === 5) {
+        const matches = JSON.parse(lastToolText(body));
+        assert.equal(matches.length, 1);
+        assert.ok(matches[0].resultId);
+        return { name: "read_history", arguments: { id: matches[0].resultId } };
+      }
+      assert.ok(lastToolText(body).includes(marker));
+      return { text: "Found the missing evidence." };
+    });
+    await writeFile(join(fixture.project, path), log);
+    await fixture.launch("Verify test coverage.");
+    assert.equal(fixture.summaries.length, 1);
+    assert.equal(fixture.requests.length, 6);
   }
 );
 

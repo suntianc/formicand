@@ -86,6 +86,35 @@ test("Main searches and reads the other sessions of its own project only", async
   const read = await history({ action: "read", session: "task-earlier", id: earlier.reply, start: 6 });
   assert.equal(read.content[1].text, "rotate-weekly，每周一换");
 
+  const id = earlier.manager.appendMessage({
+    ...assistant(""),
+    content: [
+      { type: "text", text: "Checking report.log" },
+      { type: "toolCall", name: "read", id: "c", arguments: { path: "report.log" } }
+    ],
+    stopReason: "toolUse"
+  });
+  const resultId = earlier.manager.appendMessage({
+    role: "toolResult",
+    toolName: "read",
+    toolCallId: "c",
+    isError: false,
+    content: [{ type: "text", text: "23 skipped" }],
+    timestamp: Date.now()
+  });
+  const { matches } = await history({
+    action: "search",
+    query: "report.log",
+    role: "assistant",
+    tool: "read"
+  });
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].session, "task-earlier");
+  assert.equal(matches[0].id, id);
+  assert.equal(matches[0].resultId, resultId);
+  const output = await history({ action: "read", session: matches[0].session, id: matches[0].resultId });
+  assert.equal(output.content[1].text, "23 skipped");
+
   // Another project's session cannot be read even by its exact id.
   await assert.rejects(
     history({ action: "read", session: "task-other", id: earlier.reply }),
