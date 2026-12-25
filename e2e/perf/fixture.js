@@ -132,10 +132,11 @@ export async function cloneRounds(workspaceRoot, taskId, rounds) {
   for (let copy = 1; copy < rounds; copy += 1) {
     const offset = -copy * 120_000;
     const target = join(runs, `${source.name}-r${String(copy).padStart(4, "0")}`);
-    // Synthetic history has no live process. Only the original Run owns cleanup.
+    // Synthetic history has no live process. Only the original Run owns cleanup, and
+    // its short-lived locks can vanish while they are being copied.
     await cp(join(runs, source.name), target, {
       recursive: true,
-      filter: (path) => basename(path) !== "process.json"
+      filter: (path) => basename(path) !== "process.json" && !path.endsWith(".lock")
     });
     for (const name of files) {
       if (!original[name]) continue;
