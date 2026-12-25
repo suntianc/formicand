@@ -6,8 +6,35 @@ import { quotaSummary, statusTitle } from "./model-popover-view.js";
 import { PROGRAMS, sourceLogo } from "./model-sources.js";
 
 const spinner = '<formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>';
-const plan = (item) => item.plan?.replace(/^[a-z]/, (first) => first.toUpperCase());
-const subscription = (item) => (plan(item) ? ui`${plan(item)} 订阅` : "");
+// Short labels adapted from T3 Code's codexPlanLabel (CodexProvider.ts, MIT).
+const codexPlans = new Map([
+  ["free", "Free"],
+  ["go", "Go"],
+  ["plus", "Plus"],
+  ["pro", "Pro 200"],
+  ["prolite", "Pro 100"],
+  ["promax", "Pro 500"],
+  ["self_serve_business_prolite", "Business Premium"],
+  ["team", "Business"],
+  ["self_serve_business_usage_based", "Business"],
+  ["business", "Business"],
+  ["ent26", "Enterprise"],
+  ["enterprise_cbp_automation", "Enterprise"],
+  ["enterprise_cbp_usage_based", "Enterprise"],
+  ["enterprise", "Enterprise"],
+  ["edu", "Edu"],
+  ["edu_plus", "Edu"],
+  ["edu_pro", "Edu"]
+]);
+function plan(item) {
+  if (item.program === "codex") return codexPlans.get(item.plan?.toLowerCase());
+  return item.plan?.replace(/^[a-z]/, (first) => first.toUpperCase());
+}
+function subscription(item) {
+  const label = plan(item);
+  if (!label) return "";
+  return ui`${item.program === "codex" ? "ChatGPT " + label : label} 订阅`;
+}
 const loginButton = `<button type="button" class="app-button is-primary" data-program-login>${ui("打开终端登录")}</button>`;
 const installLink = (program) =>
   `<a class="app-button is-secondary" target="_blank" rel="noopener noreferrer" href="${PROGRAMS[program].install}">${ui("查看安装方法")}</a>`;
@@ -155,7 +182,7 @@ function modelRows({ models = [], settings = {} }) {
           ? select(`data-program-effort="${esc(id)}"`, name + " · " + ui("默认强度"), options, level || "")
           : `<small>${esc(LEVEL_LABELS[levels[0]])}</small>`;
       return `<div class="program-model${hidden ? " is-muted" : ""}" data-view-key="${esc(id)}" data-program-model="${esc(id)}">
-      <span title="${esc(id)}">${esc(name)}</span>${id === "default" ? `<small>${ui("默认")}</small>` : ""}
+      <span title="${esc(id)}">${esc(name)}</span>${id === "default" && name !== ui("默认（推荐）") ? `<small>${ui("默认")}</small>` : ""}
       <div class="program-effort">${effort}</div>${toggle("visible", ui`显示 ${name}`, !hidden)}
     </div>`;
     })

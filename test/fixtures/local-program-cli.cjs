@@ -70,6 +70,33 @@ if (command === "agy" && args[0] !== "acp") {
     unexpected();
   if (mode === "hang-usage") return hang();
   if (mode === "no-usage") return console.log("unsupported");
+  if (mode === "account") {
+    // The two groups from agy usage --json, with reset times relative to the test.
+    const group = (name, prefix, weekly, hours) => ({
+      name,
+      buckets: [
+        {
+          id: prefix + "-weekly",
+          name: "Weekly Limit Remaining",
+          window: "weekly",
+          remaining_fraction: weekly,
+          reset_time: new Date(Date.now() + 3 * 86400000).toISOString()
+        },
+        {
+          id: prefix + "-5h",
+          name: "Five Hour Limit Remaining",
+          window: "5h",
+          remaining_fraction: hours,
+          reset_time: new Date(Date.now() + 4 * 3600000).toISOString()
+        }
+      ]
+    });
+    const groups = [
+      group("Gemini Models", "gemini", 0.32970088720321655, 0.942211389541626),
+      group("Claude and GPT models", "3p", 0.5, 0)
+    ];
+    return send({ status: "SUCCESS", command: { name: "usage", data: { groups } } });
+  }
   send({
     status: "SUCCESS",
     command: {
@@ -117,16 +144,30 @@ if (
   unexpected();
 if (command === "agy" && (args[0] !== "acp" || !args.includes("--gemini-dir"))) unexpected();
 
+const accountModels = {
+  "gemini-neon": "Gemini Neon",
+  "gemini-carbon": "Gemini Carbon",
+  "gemini-helium": "Gemini Helium",
+  "gemini-hydrogen": "Gemini Hydrogen",
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5"
+};
+const models =
+  mode === "account"
+    ? Object.keys(accountModels)
+    : mode === "family-pools"
+      ? ["gemini-4-neon", "claude-4", "gpt-5"]
+      : ["flash", "pro"];
 const option = (id, currentValue, values) => ({
   id,
   name: id,
   type: "select",
   currentValue,
-  options: values.map((value) => ({ value, name: value.toUpperCase() }))
+  options: values.map((value) => ({ value, name: accountModels[value] ?? value.toUpperCase() }))
 });
 const options = (model) => [
   option("mode", "default", ["default", "auto"]),
-  option("model", model, mode === "family-pools" ? ["gemini-4-neon", "claude-4", "gpt-5"] : ["flash", "pro"]),
+  option("model", model, models),
   model === "flash"
     ? option("thought_level", "low", ["low", "high"])
     : option("thought_level", "high", ["medium", "high"])
@@ -163,7 +204,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           return setTimeout(() => success({ account: { type: "chatgpt", planType: "plus" } }), 1500);
         }
         return success({
-          account: loggedIn ? { type: "chatgpt", planType: "plus", email: "secret@example.invalid" } : null
+          account: loggedIn
+            ? {
+                type: "chatgpt",
+                planType: mode === "account" ? "prolite" : "plus",
+                email: "secret@example.invalid"
+              }
+            : null
         });
       case "model/list":
         if (mode === "bad-page") return success({ bad: true });
@@ -231,9 +278,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         if (!loggedIn) return fail(-32000, "Authentication required");
         success({
           sessionId: "probe",
-          configOptions: options(mode === "family-pools" ? "gemini-4-neon" : "flash").filter(
-            (o) => mode !== "missing-mode" || o.id !== "mode"
-          )
+          configOptions: options(models[0]).filter((o) => mode !== "missing-mode" || o.id !== "mode")
         });
         if (mode === "missing-commands") return hang();
         return send({
@@ -269,6 +314,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           commands: [],
           agents: [],
           models: [
+            ...(mode === "account" ? [{ value: "default", displayName: "Default (recommended)" }] : []),
             {
               value: "sonnet[1m]",
               displayName: "Sonnet",

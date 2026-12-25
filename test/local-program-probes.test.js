@@ -31,9 +31,17 @@ test("Codex reads all model pages, account and rate limits without starting a th
       name: "Model",
       levels: ["low", "high"],
       defaultEffort: "low",
+      exhaustedLimit: status.limits[0],
       hidden: false
     },
-    { id: "mini", profileId: "local:codex#mini", levels: ["off"], defaultEffort: "off", hidden: false }
+    {
+      id: "mini",
+      profileId: "local:codex#mini",
+      levels: ["off"],
+      defaultEffort: "off",
+      exhaustedLimit: status.limits[0],
+      hidden: false
+    }
   ]);
   assert.deepEqual(status.limits, [
     { id: "codex:primary", usedPercent: 100, windowMinutes: 300, resetsAt: "2031-01-01T00:00:00.000Z" },
@@ -60,6 +68,7 @@ test("Claude uses the SDK control channel without a message, transcript scan, us
     id: "sonnet[1m]",
     name: "Sonnet",
     profileId: "local:claude#sonnet[1m]",
+    exhaustedLimit: status.limits[0],
     hidden: false,
     levels: ["low", "medium", "high", "max"]
   });
@@ -646,4 +655,26 @@ test("Antigravity applies Gemini and third-party pools to the corresponding mode
   const { client } = f.service(["antigravity"]);
   await assert.rejects(client.forDispatch({ program: "antigravity", model: "gemini-4-neon" }), /额度/);
   for (const model of ["claude-4", "gpt-5"]) await client.forDispatch({ program: "antigravity", model });
+});
+
+test("Antigravity reports the same exhausted pool as dispatch and drops it at reset even on a cached reading", async (t) => {
+  const f = await fakePrograms(t);
+  const program = "antigravity";
+  await f.set(program, "account");
+  const { client, get } = f.service([program]);
+  await client.forDispatch({ program, model: "gemini-hydrogen" });
+  await assert.rejects(client.forDispatch({ program, model: "claude-opus-5-5" }), /额度/);
+  const { models, limits } = get(program);
+  const full = limits.find((limit) => limit.id === "3p-5h");
+  assert.equal(full.usedPercent, 100);
+  for (const model of models) {
+    if (model.id.startsWith("gemini-")) assert.equal("exhaustedLimit" in model, false);
+    else assert.deepEqual(model.exhaustedLimit, full);
+  }
+  assert.deepEqual(
+    (await client.availableModels())[0].models.map((model) => model.id),
+    models.filter((model) => model.id.startsWith("gemini-")).map((model) => model.id)
+  );
+  t.mock.method(Date, "now", () => Date.parse(full.resetsAt));
+  assert.ok(get(program).models.every((model) => !("exhaustedLimit" in model)));
 });

@@ -13,25 +13,7 @@ export const DEFAULT_TOOLS = {
 export const runLabel = (permission) =>
   permission === "full" ? ui("完全访问") : permission === "auto" ? ui("自动处理") : ui("跟随程序设置");
 
-// A separate pool for one model family does not block the other models on that account.
-function exhausted(item, model) {
-  return item.limits?.find(({ id, usedPercent, resetsAt }) => {
-    if (
-      !Number.isFinite(usedPercent) ||
-      usedPercent < 100 ||
-      (resetsAt && Date.parse(resetsAt) <= Date.now())
-    )
-      return false;
-    if (item.program === "claude") {
-      if (id === "seven_day_opus" || id === "seven_day_sonnet")
-        return model.toLowerCase().includes(id.slice(10));
-      return ["five_hour", "seven_day", "usage"].includes(id);
-    }
-    return item.program !== "codex" || id?.startsWith("codex:");
-  });
-}
-
-function warning(item, model, offered) {
+function warning(item, offered) {
   if (!item || item.status === "unknown") return;
   if (item.status === "disabled" || item.settings?.enabled === false)
     return { state: ui("已停用"), message: ui("启用程序后才能派活"), action: ui("换一个") };
@@ -48,7 +30,7 @@ function warning(item, model, offered) {
   }
   if (!offered && item.models.length)
     return { state: ui("已下架"), message: ui("改选后才能派活"), action: ui("重新选") };
-  const limit = exhausted(item, model);
+  const limit = offered?.exhaustedLimit;
   if (!limit) return;
   const [summary] = quotaSummary([limit]);
   const reset = Date.parse(limit.resetsAt);
@@ -80,7 +62,7 @@ export function agentModelInfo(sources, selection, programs) {
     permission: item?.settings?.runPermission,
     warning: mismatch
       ? { state: ui("模型不匹配"), message: ui("与角色的本机模型不一致，请重新选择"), action: ui("重新选") }
-      : warning(item, model, offered)
+      : warning(item, offered)
   };
 }
 

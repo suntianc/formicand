@@ -18,7 +18,8 @@ import {
   readCommand,
   untilAborted,
   type DeferredExit,
-  type ProbeResult
+  type ProbeResult,
+  type UsageWindow
 } from "./probe.js";
 import {
   LOCAL_PROGRAMS,
@@ -60,7 +61,8 @@ const CACHE_MS = 60_000;
 const REPEAT_MS = 750;
 const DISPATCH_WAIT_MS = 4000;
 
-function exhausted(selection: LocalSelection, id: string, resetsAt?: string) {
+function exhausted(selection: LocalSelection, { id, usedPercent, resetsAt }: UsageWindow) {
+  if (usedPercent < 100) return false;
   if (resetsAt && Date.parse(resetsAt) <= Date.now()) return false;
   // A model-specific pool being empty does not exhaust the account's other models.
   if (selection.program === "claude") {
@@ -242,17 +244,25 @@ export function createLocalPrograms(options: Options) {
         else limits.set(id, { ...limits.get(id), ...limit, usedPercent: 100 });
       }
     }
+    const windows = [...limits.values()];
     return {
       program,
       settings: config,
       ...reading,
-      ...(limits.size ? { limits: [...limits.values()] } : {}),
+      ...(windows.length ? { limits: windows } : {}),
       models: reading.models.map((model) => {
+        const exhaustedLimit = windows.find((row) => exhausted({ program, model: model.id }, row));
+        const quotaGroup =
+          program === "antigravity"
+            ? windows.find((row) => row.group && antigravityPool(row.id, model.id))?.group
+            : undefined;
         const preferred = Object.hasOwn(config.modelEfforts, model.id)
           ? config.modelEfforts[model.id]
           : undefined;
         return {
           ...model,
+          ...(exhaustedLimit ? { exhaustedLimit } : {}),
+          ...(quotaGroup ? { quotaGroup } : {}),
           ...(preferred && model.levels.includes(preferred) ? { defaultEffort: preferred } : {}),
           hidden: config.hiddenModels.includes(model.id)
         };
@@ -324,12 +334,9 @@ export function createLocalPrograms(options: Options) {
       const offered = ready ? current.models.find((row) => row.id === model) : undefined;
       if (ready && current.models.length && !offered)
         throw new LocalSelectionError(label + " 已不再提供模型 " + model + "，请在设置中重新选择模型");
-      const limit = current.limits?.find(
-        (row) =>
-          (ready || entry?.rejected?.has(row.id)) &&
-          row.usedPercent >= 100 &&
-          exhausted(selection, row.id, row.resetsAt)
-      );
+      const limit = offered
+        ? offered.exhaustedLimit
+        : current.limits?.find((row) => (ready || entry?.rejected?.has(row.id)) && exhausted(selection, row));
       if (limit) throw new LocalSelectionError(quotaMessage(program, limit));
       return {
         settings: current.settings,
@@ -348,16 +355,10 @@ export function createLocalPrograms(options: Options) {
         if (job) pending.push(job.done);
       }
       await Promise.all(pending);
-      return LOCAL_PROGRAMS.map(view).flatMap(({ program, status, loggedIn, models, limits, settings }) => {
+      return LOCAL_PROGRAMS.map(view).flatMap(({ program, status, loggedIn, models, settings }) => {
         if (status !== "ready" || loggedIn !== true || !settings.enabled) return [];
         const available = models
-          .filter(
-            ({ id, hidden }) =>
-              !hidden &&
-              !limits?.some(
-                (row) => row.usedPercent >= 100 && exhausted({ program, model: id }, row.id, row.resetsAt)
-              )
-          )
+          .filter(({ hidden, exhaustedLimit }) => !hidden && !exhaustedLimit)
           .map(({ profileId, id, name, levels, defaultEffort }) => ({
             profile: profileId,
             id,

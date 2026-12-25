@@ -114,7 +114,9 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
       rows = recent.list(page.sources, { allowOff: page.allowOff });
       if (page.effort === false) rows = rows.map(({ entry }) => ({ entry }));
     } else if (source) rows = source.models.map((entry) => ({ entry }));
-    const usage = !searching && !unavailable && source?.program ? quotaRows(source.limits) : "";
+    const model = active?.source.key === key ? active : source?.models[0];
+    const usage =
+      !searching && !unavailable && source?.program ? quotaRows(source.limits, model?.quotaGroup) : "";
     quotas.hidden = !usage;
     reconcileMarkup(quotas, usage);
     list.setAttribute("aria-busy", String(!!source?.refreshing && !searching));

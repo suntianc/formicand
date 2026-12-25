@@ -372,6 +372,66 @@ test("each built-in and global Agent edits its actual binding without rewriting 
   });
 });
 
+for (const english of [false, true]) {
+  test(`account labels and all Antigravity quota windows in ${english ? "English" : "Chinese"}`, async ({
+    page
+  }) => {
+    if (english) await page.addInitScript(() => localStorage.setItem("formicand.language", "en"));
+    await withPrograms(
+      page,
+      async ({ panel, menu }) => {
+        await openSettings(page, "models");
+        await roleButton(page, "executor").click();
+        await menu.locator('[data-source="local:antigravity"]').click();
+        await menu.getByText("Claude Opus 5.5").click();
+        const quotaLabels = menu.locator(".model-quota > span:first-child");
+        await expect(quotaLabels).toHaveText(
+          english
+            ? ["Claude & GPT · Weekly", "Claude & GPT · 5 hours"]
+            : ["Claude 和 GPT · 每周额度", "Claude 和 GPT · 5 小时额度"]
+        );
+        await page.evaluate(() => document.fonts.ready);
+        expect(
+          await quotaLabels.evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth))
+        ).toBe(true);
+        await page.keyboard.press("Escape");
+        await programRow(page, "antigravity").click();
+        const labels = panel.locator(".program-limit > div > span");
+        await expect(labels).toHaveText(
+          english
+            ? [
+                "Gemini · Weekly limit",
+                "Gemini · 5-hour limit",
+                "Claude & GPT · Weekly limit",
+                "Claude & GPT · 5-hour limit"
+              ]
+            : [
+                "Gemini · 每周额度",
+                "Gemini · 5 小时额度",
+                "Claude 和 GPT · 每周额度",
+                "Claude 和 GPT · 5 小时额度"
+              ]
+        );
+        const codex = programRow(page, "codex");
+        await expect(codex.locator(".provider-item-meta")).toHaveText("Pro 100");
+        await codex.click();
+        await expect(panel.locator(".provider-head-state")).toContainText(
+          english ? "ChatGPT Pro 100 plan" : "ChatGPT Pro 100 订阅"
+        );
+        await programRow(page, "claude").click();
+        const first = programModel(page, "default");
+        await expect(first.locator("span[title]")).toHaveText(
+          english ? "Default (recommended)" : "默认（推荐）"
+        );
+        await expect(first.locator(":scope > small")).toHaveCount(0);
+      },
+      {
+        setup: (fake) => Promise.all(["antigravity", "codex", "claude"].map((id) => fake.set(id, "account")))
+      }
+    );
+  });
+}
+
 test("program effort, visibility, permissions, local config and Claude identity persist across disabling and reload", async ({
   page
 }) => {

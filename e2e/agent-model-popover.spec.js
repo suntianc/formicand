@@ -218,6 +218,45 @@ test("an Agent can retry a failed API catalog with local programs available and 
   );
 });
 
+test("Antigravity keeps Gemini available and follows the selected model's quota group without moving the list", async ({
+  page
+}) => {
+  await withPrograms(
+    page,
+    async (fake) => {
+      await fake.set("antigravity", "account");
+      return {
+        roleModels: { version: 1, host: { executor: { profileId: "local:antigravity#gemini-hydrogen" } } }
+      };
+    },
+    async ({ panel, trigger, menu, models, sources }) => {
+      await panel.locator('[data-agent-select="builtin:executor"]').click();
+      const warning = panel.locator(".agent-model-warning");
+      await expect(trigger).toContainText("Gemini Hydrogen");
+      await expect(warning).toBeHidden();
+      await trigger.click();
+      const labels = menu.locator(".model-quota > span:first-child");
+      const gemini = ["Gemini · 每周额度", "Gemini · 5 小时额度"];
+      await expect(labels).toHaveText(gemini);
+      const position = () => models.evaluate((list) => [list.getBoundingClientRect().top, list.scrollTop]);
+      const before = await position();
+      await models.press("ArrowDown");
+      await models.press("Enter");
+      await expect(labels).toHaveText(["Claude 和 GPT · 每周额度", "Claude 和 GPT · 5 小时额度"]);
+      await expect(warning).toContainText("Claude 和 GPT · 5 小时额度已用完");
+      expect(await position()).toEqual(before);
+      await models.getByText("Gemini Hydrogen").click();
+      await expect(labels).toHaveText(gemini);
+      await expect(warning).toBeHidden();
+      expect(await position()).toEqual(before);
+      await sources.getByText("Codex").click();
+      await models.getByText("Model", { exact: true }).click();
+      await sources.getByText("Antigravity").click();
+      await expect(labels).toHaveText(gemini);
+    }
+  );
+});
+
 test("Reviewer opens on the local model, keyboard selection saves its exact profile and keeps inheritance live", async ({
   page
 }) => {

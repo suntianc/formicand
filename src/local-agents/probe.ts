@@ -16,6 +16,7 @@ export interface ProgramModel {
 
 export interface UsageWindow {
   id: string;
+  group?: string;
   name?: string;
   usedPercent: number;
   windowMinutes?: number;

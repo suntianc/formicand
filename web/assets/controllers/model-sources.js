@@ -39,6 +39,7 @@ function sourceWithModels(source, models) {
     id: model.id,
     name: counts.get(model.name) > 1 ? model.id : model.name || model.id,
     profileId: model.profileId,
+    quotaGroup: model.quotaGroup,
     levels:
       model.supportsReasoningEffort === false
         ? ["off"]

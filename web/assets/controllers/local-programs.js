@@ -33,12 +33,14 @@ export function createProgramCatalog({ api, identity, showToast }) {
   let sources;
   let writes;
   let reread = false;
+  let resetTimer;
   const listeners = new Set();
   const notify = () => {
     for (const listener of listeners) listener();
   };
   function followBackend() {
     if (!reports || backend !== identity()) {
+      clearTimeout(resetTimer);
       backend = identity();
       revision++;
       writes = [];
@@ -49,12 +51,37 @@ export function createProgramCatalog({ api, identity, showToast }) {
     }
   }
 
+  // No program event is emitted just because time passed. Ask the backend
+  // for the next applicable limit when the first one expires.
+  function scheduleReset() {
+    clearTimeout(resetTimer);
+    if (!listeners.size) return;
+    const now = Date.now();
+    let next = Infinity;
+    for (const { models } of reports) {
+      for (const { exhaustedLimit } of models) {
+        if (!exhaustedLimit?.resetsAt) continue;
+        const reset = Date.parse(exhaustedLimit.resetsAt);
+        if (reset > now) next = Math.min(next, reset);
+      }
+    }
+    if (Number.isFinite(next)) resetTimer = setTimeout(changed, Math.min(next - now, 2_147_483_647));
+  }
+
   function accept(next) {
     const retained = new Set();
     reports = next.map((item) => {
       // A real status response must confirm the account before its models,
       // subscription and limits can be offered, even if an old list is present.
       if (item.status === "ready" && item.loggedIn === true && Array.isArray(item.models)) {
+        if (item.program === "claude") {
+          const models = item.models.map((model) =>
+            model.id === "default" && model.name === "Default (recommended)"
+              ? { ...model, name: ui("默认（推荐）") }
+              : model
+          );
+          item = { ...item, models };
+        }
         for (const { profileId, name } of item.models) {
           if (!profileId || !name) continue;
           labels.delete(profileId);
@@ -90,6 +117,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
       const cached = previous.find((item) => item.key === source.key);
       return cached ? { ...cached, refreshing: true } : source;
     });
+    scheduleReset();
   }
 
   async function read(program) {
@@ -119,6 +147,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
               ...item,
               refreshing: false,
               limits: undefined,
+              models: item.models.map((model) => ({ ...model, exhaustedLimit: undefined })),
               status: item.status === "unknown" ? "error" : item.status
             };
       reports = reports.map(failed);
@@ -223,7 +252,10 @@ export function createProgramCatalog({ api, identity, showToast }) {
     watch(listener) {
       listeners.add(listener);
       changed();
-      return () => listeners.delete(listener);
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) clearTimeout(resetTimer);
+      };
     },
     changed
   };

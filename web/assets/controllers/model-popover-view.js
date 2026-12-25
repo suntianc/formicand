@@ -1,6 +1,6 @@
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
-import { ui } from "../ui/language.js";
+import { language, ui } from "../ui/language.js";
 import { effortRailMarkup, LEVEL_LABELS } from "./model-picker.js";
 import { modelLabel, PROGRAMS, sourceLogo } from "./model-sources.js";
 
@@ -92,23 +92,40 @@ export function programState(source) {
     ${status === "unknown" ? "" : `<div class="model-program-actions">${primary}<button type="button" data-program-refresh aria-disabled="${refreshing}">${refreshing ? spinner + ui("检测中") : ui("重新检测")}</button></div>`}`;
 }
 
+function quotaGroup(name) {
+  if (name === "Gemini Models") return "Gemini";
+  if (name === "Claude and GPT models") return ui("Claude 和 GPT");
+  return name;
+}
+
 export function quotaSummary(limits = []) {
   return limits
     .filter(({ usedPercent }) => Number.isFinite(usedPercent))
-    .map(({ name, usedPercent, windowMinutes, resetsAt }) => {
+    .map(({ group, name, usedPercent, windowMinutes, resetsAt }) => {
       const period = windowMinutes === 10080 ? ui("每周额度") : windowMinutes === 300 ? ui("5 小时额度") : "";
-      const label = [name, period].filter(Boolean).join(" · ") || ui("额度");
+      const prefix = quotaGroup(group);
+      const label = [prefix, name, period].filter(Boolean).join(" · ") || ui("额度");
+      const caption =
+        prefix && period && language === "en"
+          ? prefix + (windowMinutes === 300 ? " · 5 hours" : " · Weekly")
+          : label;
       const percent = Math.min(100, Math.max(0, Math.round(usedPercent * 10) / 10));
-      return { label, percent, resetsAt, windowMinutes, warning: usedPercent > 80 };
+      return { label, caption, percent, resetsAt, windowMinutes, warning: usedPercent > 80 };
     });
 }
 
-export function quotaRows(limits) {
-  return quotaSummary(limits)
-    .map(({ label, percent, warning }) => {
-      return `<div class="model-quota"><span title="${esc(label)}">${esc(label)}</span>
+export function quotaRows(limits = [], group) {
+  const groups = Map.groupBy(limits, (row) => row.group);
+  groups.delete(undefined);
+  const visible = groups.size > 1 ? (groups.get(group) ?? []).slice(0, 2) : limits;
+  const rows = quotaSummary(visible)
+    .map(({ label, caption, percent, warning }) => {
+      return `<div class="model-quota"><span title="${esc(label)}">${esc(caption)}</span>
       <span role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" class="model-quota-track${warning ? " is-warning" : ""}"><span style="width:${percent}%"></span></span>
       <span>${ui`已用 ${percent}%`}</span></div>`;
     })
     .join("");
+  // Keep the first model in place when one group only reports a single window.
+  const pad = visible.length === 1 && [...groups.values()].some((windows) => windows.length > 1);
+  return pad ? rows + '<div class="model-quota" aria-hidden="true"></div>' : rows;
 }

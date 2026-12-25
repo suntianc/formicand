@@ -104,6 +104,8 @@ export default {
   查看安装方法: "Installation guide",
   重新检测: "Check again",
   检测中: "Checking",
+  "默认（推荐）": "Default (recommended)",
+  "Claude 和 GPT": "Claude & GPT",
   每周额度: "Weekly limit",
   "5 小时额度": "5-hour limit",
   额度: "Usage limit",

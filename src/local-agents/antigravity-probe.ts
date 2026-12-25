@@ -93,14 +93,16 @@ async function readUsage(context: ProbeContext, version: string) {
   const { groups, plan } = usageSchema.parse(JSON.parse(text)).command.data;
   const limits: UsageWindow[] = [];
   for (const group of groups) {
+    const groupName = displayText(group.name);
     for (const bucket of group.buckets) {
       const id = displayText(bucket.id);
       if (bucket.disabled || bucket.remaining_fraction == null || !id) continue;
       const minutes = bucket.window === "5h" ? 300 : bucket.window === "weekly" ? 10080 : undefined;
       const resetsAt = resetTime(bucket.reset_time);
-      const name = [displayText(group.name), displayText(bucket.name)].filter(Boolean).join(" · ");
+      const name = minutes ? undefined : (displayText(bucket.name) ?? displayText(bucket.window));
       limits.push({
         id,
+        ...(groupName ? { group: groupName } : {}),
         ...(name ? { name } : {}),
         usedPercent: Math.max(0, 100 - bucket.remaining_fraction * 100),
         ...(minutes ? { windowMinutes: minutes } : {}),

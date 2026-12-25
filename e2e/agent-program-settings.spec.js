@@ -650,6 +650,28 @@ async function captureModelSheet(page, controls) {
   }
 }
 
+test("the open Agent page clears an exhausted model at reset without a program event", async ({ page }) => {
+  await page.clock.install();
+  await withAgents(page, async ({ programs, panel, select, trigger, detail }) => {
+    const codex = programs.find((program) => program.program === "codex");
+    const resetsAt = await page.evaluate(() => new Date(Date.now() + 60_000).toISOString());
+    codex.limits = [{ id: "codex:primary", windowMinutes: 300, usedPercent: 100, resetsAt }];
+    codex.models[0].exhaustedLimit = codex.limits[0];
+    await panel.locator("[data-agent-directory]").click();
+    await select("builtin:executor");
+    await trigger.click();
+    const warning = detail.locator(".agent-model-warning");
+    await expect(warning).toContainText("5 小时额度已用完");
+    await page.keyboard.press("Escape");
+    delete codex.models[0].exhaustedLimit;
+    const updated = page.waitForResponse("**/api/local-programs");
+    await page.clock.fastForward(60_000);
+    await updated;
+    await expect(warning).toBeHidden();
+    await expect(trigger).toContainText("Codex");
+  });
+});
+
 test("the model row distinguishes login, quota, removal and incomplete reports and offers the matching action", async ({
   page
 }) => {
@@ -719,6 +741,7 @@ test("the model row distinguishes login, quota, removal and incomplete reports a
         return reset.toISOString();
       });
       claude.limits = [{ id: "five_hour", windowMinutes: 300, usedPercent: 100, resetsAt }];
+      claude.models.find((model) => model.id === "opus").exhaustedLimit = claude.limits[0];
       await pick(page, controls, "local:claude", "opus", "high");
       await expect(trigger).toContainText("18:40 恢复");
       await expect(warning).toContainText("5 小时额度已用完");
