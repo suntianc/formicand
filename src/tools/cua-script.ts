@@ -5,7 +5,7 @@ import {
   type QuickJSRuntime,
   type QuickJSDeferredPromise,
   type QuickJSHandle
-} from "quickjs-emscripten";
+} from "quickjs-emscripten-core";
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 import { randomUUID } from "node:crypto";
 import { ObservationChange } from "../kit/browser/observation-change.js";

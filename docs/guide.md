@@ -123,7 +123,7 @@ Queen 是常驻在一台电脑上的个人助手。换一台电脑打开 Queen�
 选一台常开的电脑运行 Queen，其他电脑用 Formicand 接入。
 
 - **macOS**　把 Formicand DMG 里的 `Formicand Queen.app` 也拖入「应用程序」。
-- **Windows**　运行 Formicand 安装程序时勾选 **Formicand Agent**。
+- **Windows**　运行 Formicand 安装程序时勾选 **Formicand Agent**，默认不勾选。
 - **Linux 或没有桌面的机器**　用[安装命令](#用命令安装-queen)。
 
 ### 在本机接入

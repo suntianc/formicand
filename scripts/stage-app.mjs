@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, cp, glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve } from "node:path";
+import { minimatch } from "minimatch";
 import { stageBrowser } from "./stage-browser.mjs";
 import { macDependencySource } from "./mac-package-dependencies.mjs";
+import { UNUSED_DEPENDENCY_FILES } from "./unused-files.cjs";
 
 /**
  * A program that runs without Electron, for one installed copy: a pinned Node
@@ -121,6 +123,14 @@ async function stageNode(target, output) {
   return join(output, program);
 }
 
+/** Whether a path under node_modules is one no install reads; a folder left empty by the list goes too. */
+export const unusedDependencyFile = (path) =>
+  UNUSED_DEPENDENCY_FILES.some(
+    (pattern) =>
+      minimatch(path, pattern, { dot: true }) ||
+      (pattern.endsWith("/**") && minimatch(path, pattern.slice(0, -3), { dot: true }))
+  );
+
 /** Copies the npm packages `roots` reach from this checkout's node_modules, and names them. */
 async function stagePackages(root, app, lock, roots, platform) {
   const onDisk = new Set();
@@ -137,11 +147,8 @@ async function stagePackages(root, app, lock, roots, platform) {
         return (
           !relative.includes("/node_modules/") &&
           !relative.endsWith("/node_modules") &&
-          // The Node entry reads pdfium.wasm, not the duplicate inline build.
-          !(path === "node_modules/@hyzyla/pdfium" && relative.includes(".base64")) &&
-          !(path === "node_modules/@imagemagick/magick-wasm" && relative.startsWith("/dist/x64")) &&
-          !(path === "node_modules/office-oxide-wasm" && /^\/(node|bundler)($|\/)/.test(relative)) &&
           !SKIPPED.test(relative) &&
+          !unusedDependencyFile(path + relative) &&
           !(platform === "darwin" && macDependencySource(path + relative))
         );
       }

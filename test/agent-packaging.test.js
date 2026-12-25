@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { FileMatcher } from "app-builder-lib/out/fileMatcher.js";
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit";
 import { AGENT_APP_NAME, AGENT_BUNDLE_ID, agentInfoPlist } from "../scripts/package-agent-mac.mjs";
 import { AGENT_PACKAGES } from "../scripts/stage-agent.mjs";
-import { dependencyClosure } from "../scripts/stage-app.mjs";
+import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
 
 const lock = {
@@ -40,6 +42,41 @@ test("the staged service gets exactly the packages its imports reach, resolved a
     () => dependencyClosure({ packages: { ...lock.packages, "node_modules/d": undefined } }, ["c"]),
     /找不到 d（被 node_modules\/c 依赖）/
   );
+});
+
+test("the desktop, Queen and the server edition leave out the same dependency files and keep what runs", () => {
+  const { files } = createRequire(import.meta.url)("../electron-builder.base.cjs");
+  // electron-builder collects dependencies itself and applies only the exclusions to them.
+  const patterns = ["**/*", ...files.filter((pattern) => pattern.startsWith("!"))];
+  const desktop = new FileMatcher(resolve("."), resolve("."), (pattern) => pattern, patterns).createFilter();
+  const pi = "node_modules/@earendil-works/pi-coding-agent";
+  const cases = {
+    "node_modules/zod/src/v4/core/index.ts": false,
+    "node_modules/ajv/lib/compile/index.ts": false,
+    "node_modules/undici/docs/docs/api/Client.md": false,
+    [`${pi}/node_modules/undici/docs/docs/api/Client.md`]: false,
+    [`${pi}/examples/sdk/01-minimal.ts`]: false,
+    [`${pi}/docs/images/exy.png`]: false,
+    "node_modules/qs/test/parse.js": false,
+    "node_modules/qs/CHANGELOG.md": false,
+    "node_modules/highlight.js/styles/github.css": false,
+    "node_modules/playwright-core/lib/vite/traceViewer/index.html": false,
+    "node_modules/@imagemagick/magick-wasm/dist/x64/magick.wasm": false,
+    "node_modules/@yuuang/ffi-rs-win32-ia32-msvc/ffi-rs.win32-ia32-msvc.node": false,
+    "node_modules/saxes/saxes.js": true,
+    // Pi tells its Agents to read these.
+    [`${pi}/docs/extensions.md`]: true,
+    [`${pi}/README.md`]: true,
+    "node_modules/pngjs/LICENSE": true,
+    "node_modules/highlight.js/lib/core.js": true,
+    "node_modules/playwright-core/lib/coreBundle.js": true,
+    "node_modules/@hyzyla/pdfium/dist/pdfium.wasm": true,
+    "node_modules/@yuuang/ffi-rs-win32-x64-msvc/ffi-rs.win32-x64-msvc.node": true
+  };
+  for (const [path, kept] of Object.entries(cases)) {
+    assert.equal(!unusedDependencyFile(path), kept, path);
+    assert.equal(desktop(resolve(path), { isDirectory: () => false }), kept, path);
+  }
 });
 
 test("the packages the service imports are real dependencies and resolve in this checkout's lockfile", async () => {
@@ -298,6 +335,15 @@ test("the Windows setup program receives every value its script reads", async ()
   for (const name of new Set([...script.matchAll(/\$\{([A-Z_]+)\}/g)].map((match) => match[1])))
     if (!/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|LANG_[A-Z]+)$/.test(name))
       assert.ok(defines.includes(name), name);
+  // Queen is the owner's choice beside Formicand, already made where it is installed.
+  assert.match(
+    script,
+    /!ifdef FORMICAND_SETUP\s+Section \/o "Formicand Agent" SecAgent\s+!else\s+Section "Formicand Agent" SecAgent/
+  );
+  assert.match(
+    script.slice(script.indexOf("Function .onInit")),
+    /ReadRegStr \$0 HKCU "\$\{AGENT_KEY\}" "DisplayVersion"\s+\$\{If\} \$0 != ""\s+!insertmacro SelectSection \$\{SecAgent\}/
+  );
   // The tray program's login entry and the installer's are the same value.
   const tray = await readFile("agent/native/windows-menu.cs", "utf8");
   assert.match(tray, /const string RunName = "Formicand Agent";/);

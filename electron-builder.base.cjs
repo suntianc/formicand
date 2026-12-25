@@ -1,3 +1,5 @@
+const { UNUSED_DEPENDENCY_FILES } = require("./scripts/unused-files.cjs");
+
 module.exports = {
   appId: require("./desktop/product-name.cjs").APPLICATION_ID,
   productName: "Formicand",
@@ -58,12 +60,7 @@ module.exports = {
     "!docs/site/**",
     "!**/*.map",
     "!**/*.tsbuildinfo",
-    "!node_modules/**/test{,s}/**",
-    "!node_modules/**/example{,s}/**",
-    // PDFium's Node entry reads pdfium.wasm directly. Omit the duplicate inline build.
-    "!node_modules/@hyzyla/pdfium/dist/*.base64*.js",
-    "!node_modules/@imagemagick/magick-wasm/dist/x64/**/*",
-    "!node_modules/office-oxide-wasm/{node,bundler}/**/*",
+    ...UNUSED_DEPENDENCY_FILES.map((pattern) => "!" + pattern),
     "!**/.DS_Store"
   ],
   extraResources: [

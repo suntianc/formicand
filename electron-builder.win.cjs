@@ -1,7 +1,11 @@
 const base = require("./electron-builder.base.cjs");
+
 module.exports = {
   ...base,
   afterPack: "./scripts/windows-package-dependencies.mjs",
+  // Electron's own strings; the interface keeps its language itself. The headless browser in
+  // app/chromium keeps all of its languages, because sites see the system's through them.
+  electronLanguages: ["en-US", "zh-CN", "zh-TW"],
   extraMetadata: {
     ...base.extraMetadata,
     main: "desktop/windows-entry.cjs",
