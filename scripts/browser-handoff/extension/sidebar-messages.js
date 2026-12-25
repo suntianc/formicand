@@ -14,40 +14,129 @@ function copy(text) {
   navigator.clipboard.writeText(text).then(() => notify(t("copied")), report);
 }
 
-function sourceView(source, index, locate) {
-  const box = node("aside", "source-quote");
-  const title = node("div", "source-title");
-  if (index) title.append(node("span", "number", String(index)));
-  const page = link(source.url, source.title || source.url);
-  page.className = "truncate";
-  page.title = t("open_page");
-  title.append(page);
-  const locateButton = button(
-    t("locate"),
-    async () => {
-      locateButton.disabled = true;
-      try {
-        const { status } = await locate(source);
-        if (status !== "located") {
-          notify(t(status === "changed" ? "source_failed" : "page_unavailable"));
-          fallback.hidden = false;
-        } else fallback.hidden = true;
-      } catch (error) {
-        fallback.hidden = false;
-        report(error);
-      } finally {
-        locateButton.disabled = false;
-      }
-    },
-    "locate"
-  );
-  locateButton.append(t("locate"));
-  title.append(locateButton);
-  const fallback = link(source.url, t("open_page"));
-  fallback.hidden = true;
-  box.append(title, node("div", "quote-text", source.quote), fallback);
-  return box;
+// Repeated numbers and the optional list row share one lookup and its result.
+function citation(source, index, locate) {
+  let pending = false;
+  let failed = false;
+  let fallback;
+  async function jump({ currentTarget }) {
+    dismissPreview();
+    if (pending) return;
+    pending = true;
+    currentTarget.setAttribute("aria-busy", "true");
+    try {
+      const { status } = await locate(source);
+      failed = status !== "located";
+      if (failed && currentTarget.isConnected)
+        notify(t(status === "changed" ? "source_failed" : "page_unavailable"));
+    } catch (error) {
+      failed = true;
+      if (currentTarget.isConnected) report(error);
+    } finally {
+      if (fallback) fallback.hidden = !failed;
+      currentTarget.removeAttribute("aria-busy");
+      pending = false;
+    }
+  }
+  function excerpt() {
+    const box = node("aside", "source-quote");
+    const title = node("div", "source-title");
+    if (index) title.append(node("span", "number", String(index)));
+    const page = link(source.url, source.title || source.url);
+    page.className = "truncate";
+    page.title = t("open_page");
+    const locateButton = button(index ? t("locate_quote", index) : t("locate"), jump, "locate");
+    locateButton.append(t("locate"));
+    title.append(page, locateButton);
+    fallback = link(source.url, t("open_page"));
+    fallback.hidden = !failed;
+    box.append(title, node("div", "quote-text", source.quote), fallback);
+    return box;
+  }
+  return { excerpt, mark: () => citationMark(index, source, jump) };
 }
+
+let previewAnchor;
+function dismissPreview() {
+  const preview = document.getElementById("citation-preview");
+  if (!preview) return;
+  preview.previousElementSibling.removeAttribute("aria-describedby");
+  preview.remove();
+  previewAnchor = undefined;
+}
+
+function showPreview(mark, source) {
+  if (mark.nextElementSibling) return;
+  dismissPreview();
+  const rect = mark.getBoundingClientRect();
+  previewAnchor = rect;
+  const bounds = mark.closest("main").getBoundingClientRect();
+  const above = rect.top - bounds.top;
+  const below = bounds.bottom - rect.bottom;
+  const preview = node("span", "citation-preview");
+  preview.id = "citation-preview";
+  preview.setAttribute("role", "tooltip");
+  preview.style.maxHeight = Math.max(above, below) + "px";
+  const card = node("span", "preview-card");
+  const title = node("span", "source-title");
+  title.append(
+    node("span", "number", mark.textContent),
+    node("span", "truncate", source.title || source.url)
+  );
+  const text = node("span", "preview-text", source.quote);
+  // A scrollable excerpt would otherwise take the next Tab stop in Chromium.
+  text.tabIndex = -1;
+  card.append(title, text);
+  preview.append(card);
+  mark.after(preview);
+  mark.setAttribute("aria-describedby", preview.id);
+  // Keep the next line and source list clear whenever the preview fits above.
+  const { width, height } = preview.getBoundingClientRect();
+  preview.style.left =
+    Math.max(12, Math.min(innerWidth - width - 12, rect.left + (rect.width - width) / 2)) + "px";
+  if (above >= height || above > below) preview.style.bottom = innerHeight - rect.top + "px";
+  else preview.style.top = rect.bottom + "px";
+}
+
+function citationMark(index, source, jump) {
+  const wrap = node("span", "citation");
+  const mark = node("button", "number", String(index));
+  mark.type = "button";
+  mark.setAttribute("aria-label", t("locate_quote", index));
+  function close() {
+    if (mark.hasAttribute("aria-describedby")) dismissPreview();
+  }
+  wrap.onpointerenter = (event) => {
+    if (event.pointerType !== "touch") showPreview(mark, source);
+  };
+  wrap.onpointerleave = () => {
+    if (!mark.matches(":focus-visible")) close();
+  };
+  mark.onfocus = () => {
+    if (mark.matches(":focus-visible")) showPreview(mark, source);
+  };
+  mark.onblur = close;
+  mark.onclick = jump;
+  wrap.append(mark);
+  return wrap;
+}
+
+window.addEventListener("resize", dismissPreview);
+window.addEventListener("blur", dismissPreview);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") dismissPreview();
+});
+document.addEventListener(
+  "scroll",
+  (event) => {
+    const preview = document.getElementById("citation-preview");
+    if (!preview || !event.target.contains(preview)) return;
+    // Scrolling a focused number into view can deliver a scroll event after focus.
+    const rect = preview.previousElementSibling.getBoundingClientRect();
+    if (rect.top !== previewAnchor.top || rect.left !== previewAnchor.left) dismissPreview();
+  },
+  { capture: true, passive: true }
+);
 
 // Build only text nodes and known elements. Page content and assistant output
 // never become extension HTML, remote images or scriptable links.
@@ -182,7 +271,25 @@ function markdown(parent, value, cite, key, checks) {
   }
 }
 
-function answer(message, locate, checks, key, showAuthor, pages) {
+function citationList(entries, key, open) {
+  const list = node("details", "citation-list");
+  list.dataset.turn = "sources-" + key;
+  const summary = node("summary");
+  summary.append(icon("book"), t("citation_sources", entries.length), icon("down"));
+  list.append(summary);
+  function populate() {
+    if (!list.open) return;
+    list.ontoggle = null;
+    list.append(...entries.map((entry) => entry.excerpt()));
+  }
+  if (open.has(list.dataset.turn)) {
+    list.open = true;
+    populate();
+  } else list.ontoggle = populate;
+  return list;
+}
+
+function answer(message, locate, checks, key, showAuthor, pages, open) {
   const article = node("article", "answer");
   if (message.live) article.setAttribute("aria-busy", "true");
   if (showAuthor) {
@@ -213,32 +320,15 @@ function answer(message, locate, checks, key, showAuthor, pages) {
       article.append(read);
     }
   }
-  const sources = message.sources ?? [];
-  const excerpt = node("div");
-  const buttons = [];
-  function show(n) {
-    for (const [i, btn] of buttons) btn.setAttribute("aria-pressed", String(i === n));
-    excerpt.replaceChildren(sourceView(sources[n - 1], n, locate));
-  }
-  function cite(n) {
-    if (!sources[n - 1]?.quote) return;
-    const mark = button(String(n), () => {
-      show(n);
-      excerpt.scrollIntoView({ block: "nearest" });
-    });
-    mark.className = "number";
-    label(mark, t("see_quote", n));
-    buttons.push([n, mark]);
-    return mark;
-  }
+  const citations = (message.sources ?? []).map((source, i) =>
+    source.quote ? citation(source, i + 1, locate) : undefined
+  );
   const body = node("div", "reply-body");
-  markdown(body, message.text, cite, key, checks);
+  markdown(body, message.text, (n) => citations[n - 1]?.mark(), key, checks);
   article.append(body);
   if (message.live) return article;
-  if (buttons.length) {
-    show(buttons[0][0]);
-    article.append(excerpt);
-  }
+  const entries = citations.filter(Boolean);
+  if (entries.length) article.append(citationList(entries, key, open));
   const actions = node("div", "reply-actions");
   actions.append(button(t("copy"), () => copy(message.text), "copy"));
   article.append(actions);
@@ -305,14 +395,14 @@ export function renderTranscript(parent, messages, locate, checks) {
       }
       output.append(bubble);
       pages = message.sources || [];
-      for (const page of pages) if (page.quote) output.append(sourceView(page, 0, locate));
+      for (const page of pages) if (page.quote) output.append(citation(page, 0, locate).excerpt());
       if (message.activity?.total) {
         const key = String(message.timestamp ?? i);
         output.append(pastActivity(message.activity, key, open.has(key)));
       }
       author = true;
     } else {
-      output.append(answer(message, locate, checks, message.timestamp ?? i, author, pages));
+      output.append(answer(message, locate, checks, message.timestamp ?? i, author, pages, open));
       author = false;
     }
   }

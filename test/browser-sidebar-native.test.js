@@ -228,7 +228,8 @@ test(
     });
     await live.locator("blockquote").waitFor();
     assert.equal(await scroll.evaluate((el) => el.scrollTop), 20);
-    await panel.locator(".source-quote").waitFor({ timeout: 30000 });
+    const sources = panel.locator(".answer summary");
+    await sources.waitFor({ timeout: 30000 });
     assert.ok(
       await panel.evaluate(() => {
         window.replyWatcher.disconnect();
@@ -239,6 +240,20 @@ test(
     assert.equal(await scroll.evaluate((el) => el.scrollTop), 20);
     assert.equal(await live.count(), 0);
     assert.equal(await panel.locator(".answer").count(), 1);
+    const marks = panel.locator(".reply-body button.number");
+    assert.equal(await marks.count(), 2);
+    assert.ok(await panel.locator(".source-quote").isHidden());
+    await marks.first().hover();
+    assert.equal(await panel.getByRole("tooltip").locator(".preview-text").innerText(), quote);
+    await marks.first().click();
+    await original.waitForFunction(() => CSS.highlights.has("formicand-source"));
+    assert.equal(
+      await original.evaluate(() => [...CSS.highlights.get("formicand-source")][0].toString()),
+      quote
+    );
+    await panel.bringToFront();
+    assert.equal(await scroll.evaluate((el) => el.scrollTop), 20);
+    await sources.click();
     assert.equal(await panel.locator(".quote-text").innerText(), quote);
     assert.ok((await panel.locator(".user").innerText()).startsWith(question));
     assert.equal(await panel.locator(".message-file").innerText(), "review.txt");
@@ -358,7 +373,23 @@ test(
         [selector, text],
         { polling: 100, timeout: 15000 }
       );
-    await waitPanel(".quote-text", quote);
+    const showSources = async (prompt, text) => {
+      // Tab switches briefly leave the preceding conversation in the panel.
+      await options.waitForFunction(
+        (prompt) => {
+          const doc = window.panelDocument();
+          if (!doc?.querySelector(".user")?.textContent.startsWith(prompt)) return false;
+          const list = doc.querySelector(".answer .citation-list");
+          if (!list) return false;
+          if (!list.open) list.querySelector("summary").click();
+          return true;
+        },
+        prompt,
+        { polling: 100, timeout: 15000 }
+      );
+      await waitPanel(".answer .quote-text", text);
+    };
+    await showSources(question, quote);
     await waitPanel("#page-title", "单点登录接入指南");
     const draft = async (value) =>
       options.evaluate((text) => {
@@ -383,7 +414,7 @@ test(
     await waitPanel("#page-title", "申请应用");
     await draft("只解释我选中的这几个字");
     await replacement.bringToFront();
-    await waitPanel(".quote-text", quote);
+    await showSources(question, quote);
     assert.equal(await readDraft(), "登录页的草稿");
     await other.bringToFront();
     await waitPanel("#page-title", "申请应用");
@@ -408,7 +439,7 @@ test(
     const current = await (await fixtureFetch(dashboard.base + "/api/tasks")).json();
     assert.equal(current.tasks.filter((item) => item.browserSession).length, 2);
     await replacement.bringToFront();
-    await waitPanel(".quote-text", quote);
+    await showSources(question, quote);
     assert.equal(await readDraft(), "登录页的草稿");
     // Follow a turn sent through the desktop API without reopening the panel.
     const followup = await fixtureFetch(dashboard.base + "/api/tasks/" + task.taskId + "/run", {
@@ -489,7 +520,7 @@ test(
     } finally {
       longReply.resolve();
     }
-    await waitPanel(".quote-text", "隐藏线索是琥珀");
+    await showSources("查找长页线索", "隐藏线索是琥珀");
     await options.waitForFunction(() =>
       window.panelDocument().querySelector("#messages details.process-segment")
     );

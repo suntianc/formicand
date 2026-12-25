@@ -8,6 +8,14 @@
 - **Avoid：** 核对 Maestro 从 Formicand 配置加载的 MCP 服务，以及子代理在未配置服务时收到的 `--no-mcp`。Maestro 和子代理都通过 `cache_warming_decision` 返回 `stop` 关闭缓存预热。
 - **Sources：** 2026-11-13《P4.6 Pi 升级与回滚》。
 
+## 升级后会话目录和系统提示随 Pi 改变
+
+- **Trigger：** 用 `SessionManager.create()` 取得会话路径后自己写文件，或让 Pi 默认的系统提示段落直接发给模型。
+- **What happens：** 1.11.0 的 `SessionManager` 到首次写入才创建目录，提前写文件会报 `ENOENT`（1.6.1 在 `create()` 时就建好）。1.9.1 起系统提示多出 `model` 段，内容带有连接的内部编号。
+- **Confirm：** 运行 `node scripts/test.mjs --skip-build --file test/main-continuation.test.js --file test/agent-brain.test.js`。
+- **Avoid：** 自己写会话文件前先创建目录，做法见 `scripts/main-session.mjs`。Maestro 和子代理用 `pickSections` 或 `mainPromptSections` 只取需要的段落，Queen 在 `agent/brain/extension.ts` 去掉 `model`。Pi 新增段落时一并核对这三处。
+- **Sources：** 2026-12-25 Pi 1.6.1 升级到 1.11.0。
+
 ## 升级后 shell 策略哈希与深路径导入失效
 
 - **Trigger：** 升级 Pi 包后构建 Agent 运行时或检查 shell 命令执行适配。

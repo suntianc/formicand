@@ -16,7 +16,7 @@ const baseline = JSON.parse(
 );
 const harness = resolve(".");
 
-// Captured from the real Main request on Pi 1.6.1 after adding indexed search.
+// Captured from the real Main request on Pi 1.6.1 after adding indexed search and checked unchanged on 1.11.0.
 test(
   "a standard Main run keeps the recorded tool table, prompt structure and request envelope",
   { timeout: 90_000 },

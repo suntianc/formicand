@@ -1,6 +1,6 @@
 import { queuedUserTurn } from "../dist/src/runtime/queued-user-turn.js";
 import { resolve } from "node:path";
-import { open, realpath, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, realpath, readFile, writeFile } from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mainInputDelivered, readMainInput } from "../dist/src/runtime/main-continuation.js";
 
@@ -22,6 +22,8 @@ export async function restoreUnflushedTaskSession(sessionDirectory, projectDirec
     return;
   const target = await realpath(resolve(projectDirectory));
   const session = SessionManager.create(target, resolve(sessionDirectory));
+  // Pi creates the directory only with its own first write.
+  await mkdir(resolve(sessionDirectory), { recursive: true, mode: 0o700 });
   await writeFile(
     session.getSessionFile(),
     [session.getHeader(), ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
@@ -46,6 +48,7 @@ export async function restorePendingTaskInput(
   if (!path) {
     const fresh = SessionManager.create(await realpath(resolve(projectDirectory)), directory);
     path = fresh.getSessionFile();
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeFile(path, `${JSON.stringify(fresh.getHeader())}\n`, { mode: 0o600, flag: "wx" });
   }
   // A selected branch must still exist. Pi otherwise opens a missing path as a new session.

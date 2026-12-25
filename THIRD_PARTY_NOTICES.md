@@ -104,9 +104,9 @@ Linux 版 Queen 使用 [Sparticuz Chromium v153.0.0](https://github.com/Sparticu
 
 Linux Queen uses the [Sparticuz Chromium v153.0.0 server build](https://github.com/Sparticuz/chromium/tree/v153.0.0) for x64 or arm64. The app includes the upstream MIT notice as `LICENSE.sparticuz`, the Chromium 153 notices for shared components as `LICENSE.headless_shell`, SwiftShader, and the unmodified Amazon Linux 2023 libraries from the pack. These include [NSS and NSPR](https://firefox-source-docs.mozilla.org/security/nss/) (nss 3.112.0-8.amzn2023.0.2, MPL-2.0) and [Expat](https://github.com/libexpat/libexpat/tree/R_2_6_3) (expat 2.6.3-1.amzn2023.0.6, MIT). Source packages are available from the [Amazon Linux source repositories](https://docs.aws.amazon.com/linux/al2023/ug/managing-repos-os-updates.html).
 
-Pi 的 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-coding-agent`、`pi-tui`、`pi-telemetry`、`pi-schema`、`pi-codemode` 与 `pi-mcp` 随当前 App 以 `1.6.1` 分发（`chord` 自上游 1.2.0 起不再依赖）。安装包携带[该版本上游完整 MIT 许可证及 Mario Zechner 版权声明](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE)，来源为 [Pi v1.6.1 的 LICENSE](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE)。
+Pi 的 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-coding-agent`、`pi-tui`、`pi-telemetry`、`pi-schema`、`pi-codemode` 与 `pi-mcp` 随当前 App 以 `1.11.0` 分发（`chord` 自上游 1.2.0 起不再依赖）。安装包携带[该版本上游完整 MIT 许可证及 Earendil Inc. 版权声明](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE)，来源为 [Pi v1.11.0 的 LICENSE](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE)。
 
-The App distributes Pi's `@earendil-works/pi-agent-core`, `pi-ai`, `pi-coding-agent`, `pi-tui`, `pi-telemetry`, `pi-schema`, `pi-codemode`, and `pi-mcp` at `1.6.1` (`chord` is no longer a dependency since upstream 1.2.0). The App carries the [complete upstream MIT license and Mario Zechner copyright notice](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE), from [Pi v1.6.1's LICENSE](https://github.com/earendil-works/pi/blob/v1.6.1/LICENSE).
+The App distributes Pi's `@earendil-works/pi-agent-core`, `pi-ai`, `pi-coding-agent`, `pi-tui`, `pi-telemetry`, `pi-schema`, `pi-codemode`, and `pi-mcp` at `1.11.0` (`chord` is no longer a dependency since upstream 1.2.0). The App carries the [complete upstream MIT license and Earendil Inc. copyright notice](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE), from [Pi v1.11.0's LICENSE](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE).
 
 App 同时保留 `data-uri-to-buffer` `4.0.1` 的 [MIT 许可及 Nathan Rajlich 版权全文](https://registry.npmjs.org/data-uri-to-buffer/-/data-uri-to-buffer-4.0.1.tgz)，以及 `isarray` `1.0.0` 的 [MIT 许可及 Julian Gruber 版权全文](https://registry.npmjs.org/isarray/-/isarray-1.0.0.tgz)。两份原文从锁定 npm 发行的 README 许可章节提取，避免 App 打包排除 README 时丢失许可和版权。
 
@@ -122,9 +122,9 @@ Node dependencies are pinned by the root `package-lock.json`. Before public dist
 
 ## Formicand shell identity and output-path adapter
 
-Formicand 在 Pi 1.6.1 子进程加载时适配三处 shell 身份和输出路径，见 [Pi 命令执行适配](docs/development.md#pi-命令执行适配)。
+Formicand 在 Pi 1.11.0 子进程加载时适配三处 shell 身份和输出路径，见 [Pi 命令执行适配](docs/development.md#pi-命令执行适配)。
 
-Formicand applies three shell identity and output-path adaptations when loading Pi 1.6.1 in the agent process. See the [shell adapter guide](docs/development.md#pi-命令执行适配) (Chinese).
+Formicand applies three shell identity and output-path adaptations when loading Pi 1.11.0 in the agent process. See the [shell adapter guide](docs/development.md#pi-命令执行适配) (Chinese).
 
 ## 工程方法技能 / Engineering method skills
 

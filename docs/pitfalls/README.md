@@ -27,6 +27,7 @@
 | 同一既有偶发反复卡住 finish                      | [尽早修掉](testing.md#既有偶发反复卡住收尾门)                                                                                  |
 | 让 Pi 进程靠文件监听收消息或唤醒                 | [文件事件不可靠](pi-runtime.md#依赖文件事件送达消息或唤醒)                                                                     |
 | 升级 Pi 包或调整启动器参数                       | [新版默认开启的能力](pi-runtime.md#升级-pi-后新版默认开启的能力改变行为)                                                       |
+| 升级 Pi 后恢复会话报 ENOENT 或提示词多出一段     | [会话目录和系统提示](pi-runtime.md#升级后会话目录和系统提示随-pi-改变)                                                         |
 | 升级 Pi 后 shell 兼容检查失败                    | [策略哈希与深路径导入](pi-runtime.md#升级后-shell-策略哈希与深路径导入失效)                                                    |
 | 回滚 Pi 升级                                     | [只降级包无法回滚](pi-runtime.md#只降级-pi-包无法回滚)                                                                         |
 | 新增或改动 Unix socket / IPC 端点路径            | [sun_path 上限](pi-runtime.md#unix-socket-路径超过-sun_path-上限)                                                              |

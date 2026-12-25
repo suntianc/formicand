@@ -305,8 +305,11 @@
   "new_task": {
     "message": "在桌面端新建对话"
   },
-  "see_quote": {
-    "message": "查看引用 $1"
+  "locate_quote": {
+    "message": "定位引用 $1 的原文"
+  },
+  "citation_sources": {
+    "message": "引用来源（$1）"
   },
   "request_error": {
     "message": "请求失败，请重试"

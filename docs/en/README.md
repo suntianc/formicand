@@ -34,9 +34,11 @@ Click the model name at the bottom of the composer to adjust reasoning effort wi
 
 The panel remembers the selected chat for each tab during the browser session. Reopening the panel in that tab brings the chat back. The desktop app keeps its own selection. Replies appear as they arrive. The progress line shows the current action, the number of calls and any failures. Expand it during or after the reply to see the steps. Consecutive identical actions with the same status show a count. Scroll up to pause automatic scrolling and return to the bottom to resume it.
 
+To check a citation in the side panel, hover over its number or press Tab to focus it. The excerpt appears beside the number. Click the number or press Enter to switch to the original tab or reopen the saved URL. The browser highlights the passage if it finds a unique match. Expand **Sources** below the reply to read every saved excerpt, even if the page has changed. Each number appears once in the list.
+
 Choose **Open in desktop app** to open the same chat. In the desktop sidebar, click **Browser** to expand or collapse the group. The arrow appears when you hover over the heading or focus it with the keyboard. You can move an idle chat into a project from its menu.
 
-Desktop follow-ups refer to the saved page. Click a citation to see its excerpt. **Locate in browser** switches to the original tab or reopens its URL and highlights a unique match. The excerpt stays available even if the page has changed. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.
+Desktop follow-ups refer to the saved page. On the desktop, click a citation to see its excerpt, then choose **Locate in browser** to find the original passage. **Continue in browser** returns to this chat. If the panel is closed, click the toolbar icon to reopen it.
 
 #### Browser tasks
 
