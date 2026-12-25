@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { delimiter, join, resolve } from "node:path";
+import { test } from "node:test";
+import { localProgramEnvironment } from "../dist/src/local-agents/environment.js";
+import { commonCliDirectories, createProgramLocator } from "../dist/src/platform/local-program-executable.js";
+import { localProgramCommand } from "../dist/src/platform/local-program-command.js";
+import { loginTerminal } from "../dist/src/platform/local-program-login.js";
+import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
+import { fakePrograms } from "./fixtures/local-programs.mjs";
+
+const require = createRequire(import.meta.url);
+
+test("probe and login environments preserve HOME but drop launcher, session and credential variables", async (t) => {
+  const f = await fakePrograms(t);
+  const clean = localProgramEnvironment({
+    ...f.env,
+    ANTHROPIC_AUTH_TOKEN: "private",
+    FORMICAND_API_KEY: "private",
+    PI_OTHER: "private",
+    OTHER_KEY: "private",
+    LANG: "ja_JP.UTF-8",
+    CODEX_HOME: join(f.home, "own")
+  });
+  assert.equal(clean.HOME, f.home);
+  assert.equal(clean.USERPROFILE, f.home);
+  assert.equal(clean.PATH, f.env.PATH);
+  assert.equal(clean.CODEX_HOME, join(f.home, "own"));
+  assert.equal(clean.LANG, "ja_JP.UTF-8");
+  assert.doesNotMatch(
+    JSON.stringify(clean),
+    /private|parent|ENTRYPOINT|ELECTRON_RUN|FORMICAND_|PI_|API_KEY|CLAUDECODE|NODE_OPTIONS/
+  );
+});
+
+test("an explicitly selected executable overrides PATH and missing overrides never silently switch installations", async (t) => {
+  const f = await fakePrograms(t);
+  const signal = AbortSignal.timeout(3000);
+  const { locate } = createProgramLocator(f.env, signal);
+  const other = await f.install("codex", join(f.home, "own bin"));
+  assert.equal((await locate("codex", undefined, signal)).executablePath, f.settings.codex.executablePath);
+  const picked = await locate("codex", other, signal);
+  assert.equal(picked.executablePath, other);
+  assert.equal(picked.env.PATH.split(delimiter)[0], join(f.home, "own bin"));
+  assert.equal(await locate("codex", join(f.home, "missing", "codex"), signal), undefined);
+  assert.equal(await locate("codex", f.bin, signal), undefined);
+  assert.deepEqual(await f.calls(), []);
+});
+
+if (process.platform !== "win32") {
+  test("PATH lookup ignores directories with the same name as a CLI", async (t) => {
+    const f = await fakePrograms(t);
+    const first = join(f.home, "first");
+    await mkdir(join(first, "codex"), { recursive: true });
+    const signal = AbortSignal.timeout(4000);
+    const { locate } = createProgramLocator({ ...f.env, PATH: first + delimiter + f.env.PATH }, signal);
+    assert.equal((await locate("codex", undefined, signal))?.executablePath, f.settings.codex.executablePath);
+  });
+
+  test("a program selected by absolute path can use the interpreter from a login shell", async (t) => {
+    const f = await fakePrograms(t);
+    const bin = join(f.home, "login bin");
+    await mkdir(bin);
+    await symlink(process.execPath, join(bin, "fixture-node"));
+    const file = f.settings.codex.executablePath;
+    await writeFile(
+      file,
+      (await readFile(file, "utf8")).replace("/usr/bin/env node", "/usr/bin/env fixture-node")
+    );
+    f.env.PATH = "/usr/bin:/bin";
+    f.env.SHELL = join(f.home, "shell");
+    await writeFile(f.env.SHELL, '#!/bin/sh\nexport PATH="$HOME/login bin:/usr/bin"\neval "$4"\n', {
+      mode: 0o755
+    });
+    const { client, ready } = f.service(["codex"]);
+    client.status();
+    assert.equal((await ready("codex")).status, "ready");
+  });
+
+  test("a minimal Dock PATH is augmented by a single login shell, without importing its banner or variables", async (t) => {
+    const f = await fakePrograms(t);
+    const shell = join(f.home, "shell");
+    const shellCalls = join(f.home, "shell.log");
+    await writeFile(
+      shell,
+      '#!/bin/sh\necho shell >> "$HOME/shell.log"\necho "startup banner"\nexport PATH="$HOME/fake bin:/usr/bin"\nexport FORMICAND_API_KEY=private\neval "$4"\n',
+      { mode: 0o755 }
+    );
+    const signal = AbortSignal.timeout(5000);
+    const { locate } = createProgramLocator({ ...f.env, SHELL: shell, PATH: "/usr/bin:/bin:." }, signal);
+    const found = await Promise.all(
+      ["claude", "codex", "antigravity"].map((program) => locate(program, undefined, signal))
+    );
+    assert.equal(await readFile(shellCalls, "utf8"), "shell\n");
+    for (const item of found) {
+      assert.ok(item.executablePath.startsWith(f.bin + "/"));
+      assert.equal(item.env.HOME, f.home);
+      assert.equal(item.env.FORMICAND_API_KEY, undefined);
+      assert.doesNotMatch(item.env.PATH, /banner|:\./);
+    }
+  });
+
+  test("noninteractive login and user installation directories cover shells that reject interactive startup", async (t) => {
+    const f = await fakePrograms(t);
+    const shell = join(f.home, "shell");
+    await writeFile(
+      shell,
+      '#!/bin/sh\n[ "$1" = "-i" ] && exit 1\nexport PATH="$HOME/fake bin:/usr/bin"\neval "$3"\n',
+      { mode: 0o755 }
+    );
+    const signal = AbortSignal.timeout(5000);
+    const env = { ...f.env, PATH: "", SHELL: shell };
+    assert.equal(
+      (await createProgramLocator(env, signal).locate("antigravity", undefined, signal)).executablePath,
+      f.settings.antigravity.executablePath
+    );
+    const common = await f.install("claude", join(f.home, ".local", "bin"));
+    const { locate } = createProgramLocator({ ...env, SHELL: "/bin/false" }, signal);
+    assert.equal((await locate("claude", undefined, signal)).executablePath, common);
+  });
+}
+
+test("typical standalone, npm, Homebrew, WinGet and Linux user installation directories are considered", () => {
+  const win = commonCliDirectories(
+    { LOCALAPPDATA: "C:\\Local", APPDATA: "C:\\Roaming", USERPROFILE: "C:\\User" },
+    "win32"
+  );
+  assert.ok(win.includes("C:\\Roaming\\npm"));
+  assert.ok(win.includes("C:\\Local\\Microsoft\\WinGet\\Links"));
+  assert.ok(win.includes("C:\\User\\.local\\bin"));
+  assert.ok(commonCliDirectories({ HOME: "/home/user" }, "darwin").includes("/opt/homebrew/bin"));
+  assert.ok(commonCliDirectories({ HOME: "/home/user" }, "linux").includes(join("/home/user", ".local/bin")));
+});
+
+test("Windows npm wrappers accept fixed switches with a space in the executable path and reject shell input", () => {
+  const path = "C:\\Program Files\\npm\\codex.cmd";
+  const launch = localProgramCommand(path, ["app-server"], {}, "win32");
+  assert.equal(launch.batch, true);
+  assert.equal(launch.file, "C:\\Windows\\System32\\cmd.exe");
+  assert.equal(launch.args.at(-1), '""' + path + '" app-server"');
+  assert.equal(localProgramCommand("C:\\apps\\codex.exe", ["login"], {}, "win32").batch, false);
+  assert.throws(() => localProgramCommand(path, ["login & echo evil"], {}, "win32"));
+  assert.throws(() => localProgramCommand("C:\\%PATH%\\agy.cmd", ["acp"], {}, "win32"));
+});
+
+test("macOS, Windows and Linux launch only the fixed sign-in commands, keeping the executable path out of script text", async (t) => {
+  const f = await fakePrograms(t);
+  const terminal = join(f.bin, process.platform === "win32" ? "gnome-terminal.exe" : "gnome-terminal");
+  await writeFile(terminal, "", { mode: 0o755 });
+  for (const [program, args] of [
+    ["claude", ["auth", "login"]],
+    ["codex", ["login"]],
+    ["antigravity", ["acp", "--login"]]
+  ]) {
+    const path = join(f.home, "bin ' $test; echo injected", program === "antigravity" ? "agy" : program);
+    const mac = await loginTerminal(program, path, f.env, "darwin");
+    assert.equal(mac.file, "/usr/bin/osascript");
+    assert.equal(mac.args.at(-1), path);
+    assert.match(mac.args[1], /quoted form/);
+    assert.doesNotMatch(mac.args[1], /injected/);
+    assert.ok(mac.args[1].includes('"' + " " + args.join(" ") + '"'));
+    const win = await loginTerminal(program, path, f.env, "win32");
+    assert.equal(win.env.LOCAL_PROGRAM_PATH, path);
+    assert.match(win.args.at(-1), /Start-Process.*\$env:LOCAL_PROGRAM_PATH/);
+    assert.doesNotMatch(win.args.at(-1), /injected/);
+    assert.ok(win.args.at(-1).endsWith("'" + args.join(" ") + "'"));
+    const linux = await loginTerminal(program, path, { PATH: f.bin }, "linux");
+    assert.equal(linux.file, terminal);
+    assert.deepEqual(linux.args, ["--", path, ...args]);
+  }
+  await assert.rejects(loginTerminal("codex", "codex", { PATH: "" }, "linux"), /未找到可用终端/);
+});
+
+test("the lock and installed dependency tree include both JS SDKs but no platform-specific Claude binary", async () => {
+  const pkg = require("../package.json");
+  const lock = JSON.parse(await readFile(new URL("../package-lock.json", import.meta.url), "utf8"));
+  const sdk = "@anthropic-ai/claude-agent-sdk";
+  const roots = [sdk, "@agentclientprotocol/sdk"];
+  const packages = dependencyClosure(lock, roots);
+  for (const name of roots) {
+    const entry = lock.packages["node_modules/" + name];
+    assert.match(pkg.dependencies[name], /^\d+\.\d+\.\d+$/);
+    assert.equal(entry.version, pkg.dependencies[name]);
+    assert.ok(packages.includes("node_modules/" + name));
+    assert.ok(existsSync(resolve("node_modules", name, "package.json")));
+  }
+  const platformPackages = Object.keys(lock.packages["node_modules/" + sdk].optionalDependencies).filter(
+    (name) => name.startsWith(sdk + "-")
+  );
+  assert.ok(platformPackages.length > 0);
+  assert.deepEqual(
+    Object.keys(lock.packages).filter((path) => path.includes("node_modules/" + sdk + "-")),
+    []
+  );
+  for (const name of platformPackages) {
+    assert.equal(pkg.overrides[sdk][name], "<0.0.0-0");
+    assert.equal(existsSync(resolve("node_modules", name)), false);
+  }
+});
+
+test("electron-builder's actual dependency filter and server staging both exclude stale top-level and nested Claude binaries", () => {
+  const { getNodeModuleFileMatcher } = require("app-builder-lib/out/fileMatcher.js");
+  const sdk = "@anthropic-ai/claude-agent-sdk";
+  const optional = Object.keys(
+    require("../package-lock.json").packages["node_modules/" + sdk].optionalDependencies
+  );
+  for (const platform of ["mac", "win", "linux"]) {
+    const config = require("../electron-builder." + platform + ".cjs");
+    const dir = resolve(".");
+    const matcher = getNodeModuleFileMatcher(dir, dir, (value) => value, config[platform], {
+      config,
+      debugLogger: { isEnabled: false }
+    });
+    const filter = matcher.createFilter();
+    for (const prefix of ["node_modules/", "node_modules/" + sdk + "/node_modules/"]) {
+      for (const name of optional) {
+        const path = prefix + name + "/bin/claude";
+        assert.equal(unusedDependencyFile(path), true, path);
+        assert.equal(filter(join(dir, path), { isDirectory: () => false }), false, platform + " " + path);
+      }
+    }
+    for (const path of [
+      "node_modules/" + sdk + "/sdk.mjs",
+      "node_modules/" + sdk + "/README.md",
+      "node_modules/@agentclientprotocol/sdk/dist/acp.js",
+      "node_modules/@ff-labs/fff-node/index.js"
+    ]) {
+      assert.equal(unusedDependencyFile(path), false, path);
+      assert.equal(filter(join(dir, path), { isDirectory: () => false }), true, path);
+    }
+  }
+});

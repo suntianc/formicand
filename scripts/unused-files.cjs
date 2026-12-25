@@ -5,6 +5,8 @@
  * READMEs and license files stay: some packages state their license only there.
  */
 const UNUSED_DEPENDENCY_FILES = [
+  // Claude is supplied by the user. Exclude even stale or nested platform packages.
+  "node_modules/**/@anthropic-ai/claude-agent-sdk-*/**",
   // Sources and declarations; the packages' entry points are compiled JavaScript.
   "node_modules/**/*.{ts,tsx,mts,cts}",
   "node_modules/**/test{,s}/**",

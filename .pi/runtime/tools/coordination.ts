@@ -207,7 +207,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         profileId: Type.Optional(
           Type.String({
             description:
-              "One-off model connection for this work item only; not saved as a role binding. A missing id is an error, never a fallback."
+              "One-off provider profile or local:<claude|codex|antigravity>#<model> for this work item. A missing id is an error. Omit model when the profile already selects a local model."
           })
         ),
         model: Type.Optional(

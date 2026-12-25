@@ -178,3 +178,31 @@ test(
     assert.match(JSON.parse(results[3]).error, /只读 Agent 不能使用 edit/);
   }
 );
+
+test(
+  "manage_agent validates local references and preserves the selected program and permission through confirmation and list",
+  { timeout: 90_000 },
+  async (t) => {
+    const selected = { ...definition, profile: "local:claude#sonnet[1m]", runPermission: "full" };
+    const { home, results, questions } = await mainTurn(t, {
+      calls: [
+        { action: "create", definition: { ...selected, profile: "local:missing#model" } },
+        { action: "create", definition: { ...selected, profile: "missing#model" } },
+        { action: "create", scope: "global", definition: selected },
+        { action: "list" }
+      ],
+      answer: (request) => request.options[0]
+    });
+    assert.equal(questions.length, 1);
+    assert.deepEqual(questions[0].proposal.definition, selected);
+    assert.match(results[0], /本机程序/);
+    assert.match(results[1], /模型连接不存在/);
+    assert.equal(JSON.parse(results[2]).saved, true);
+    const entry = JSON.parse(results[3]).agents.find((item) => item.name === selected.name);
+    assert.equal(entry.profile, selected.profile);
+    assert.equal(entry.runPermission, "full");
+    const saved = await readFile(join(home, "agents", "db-migrator.md"), "utf8");
+    assert.match(saved, /profile: .*local:claude#sonnet\[1m\]/);
+    assert.match(saved, /runPermission: full/);
+  }
+);

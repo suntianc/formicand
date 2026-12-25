@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
+import { LocalSelectionError } from "../local-agents/selection.js";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { JsonlEventStore } from "../storage/event-store.js";
 import { git } from "../workspace/development-workspace.js";
@@ -151,7 +152,10 @@ export class SubagentProcessService {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const failedItem = await scheduler
-          .fail(claimed.stepId, claimed.lease.token, message, 0, { callbackPending: true })
+          .fail(claimed.stepId, claimed.lease.token, message, 0, {
+            callbackPending: true,
+            retry: !(error instanceof LocalSelectionError)
+          })
           // eslint-disable-next-line no-restricted-syntax -- 队列写入失败时租约仍在，reclaimExpired 到期后由下一次维护重新结算这次启动失败
           .catch(() => undefined);
         const retryScheduled = failedItem?.status !== "failed";

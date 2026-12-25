@@ -13,6 +13,7 @@ import type {
 import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import {
   builtinAgentSettings,
+  apiDelegation,
   modelRoleSnapshot,
   resolveDelegatedModelRole,
   roleConnectionEnv,
@@ -433,7 +434,7 @@ export function delegatedEnv(input: {
   piAgentDir?: string;
 }): { env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot } {
   // The custom Agent's level, then the role's, then the bound connection's own.
-  const bound = resolveDelegatedModelRole(input.config, input.delegation, {});
+  const bound = apiDelegation(resolveDelegatedModelRole(input.config, input.delegation, {}));
   // Unbound, the item runs on Main's connection: an Agent or role level still
   // wins over the level Main is running at.
   const roleLevel = roleSettings(input.config, input.role, input.delegation.projectDirectory).thinkingLevel;

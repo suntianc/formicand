@@ -11,6 +11,9 @@ import {
   writeAgentDefinition,
   type AgentDefinition
 } from "../../../dist/src/runtime/agent-definitions.js";
+import { parseLocalSelection } from "../../../dist/src/local-agents/selection.js";
+import { hostConfigRoot, readFormicandConfig } from "../../../dist/src/runtime/config.js";
+import { modelConnections } from "../../../dist/src/runtime/model-providers.js";
 import { readMcpServers } from "../../../dist/src/runtime/mcp-config.js";
 import { displayPath } from "../../../dist/src/runtime/display-path.js";
 import type { AgentProposal } from "../../../dist/src/runtime/human.js";
@@ -82,6 +85,11 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
         return {
           error: `${scope === "project" ? "项目" : "全局"}没有 Agent ${definition.name}；新建请用 action=create。`
         };
+      if (definition.profile && !parseLocalSelection(definition.profile)) {
+        const { profiles } = modelConnections(readFormicandConfig(hostConfigRoot()));
+        if (!profiles.some((profile) => profile.id === definition.profile))
+          return { error: "模型连接不存在或已停用，请重新选择模型" };
+      }
       const configured = new Set((await readMcpServers(home())).map((server) => server.name));
       const missing = (definition.mcp ?? []).filter((name) => !configured.has(name));
       if (missing.length)
@@ -149,7 +157,21 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
               name: Type.String({ description: "Letters, digits and hyphens." }),
               description: Type.String({ description: "When Maestro should delegate to this Agent." }),
               permission: Type.Union([Type.Literal("write"), Type.Literal("read")]),
-              model: Type.Optional(Type.String({ description: "Omit to use the role's model." })),
+              profile: Type.Optional(
+                Type.String({
+                  description:
+                    "A provider profile ID or local:<claude|codex|antigravity>#<model>. Omit to inherit the role's choice."
+                })
+              ),
+              model: Type.Optional(
+                Type.String({ description: "API model override. Omit for local programs." })
+              ),
+              runPermission: Type.Optional(
+                Type.Union([Type.Literal("auto"), Type.Literal("full")], {
+                  description:
+                    "Local program permission. Omit for its default. Only choose full access if the user asked for it."
+                })
+              ),
               thinking: Type.Optional(
                 Type.Union(
                   ["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((level) =>
@@ -189,6 +211,12 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
               ? {
                   description: entry.definition.description,
                   permission: entry.definition.permission,
+                  ...(entry.definition.profile ? { profile: entry.definition.profile } : {}),
+                  ...(entry.definition.model ? { model: entry.definition.model } : {}),
+                  ...(entry.definition.thinking ? { thinking: entry.definition.thinking } : {}),
+                  ...(entry.definition.runPermission
+                    ? { runPermission: entry.definition.runPermission }
+                    : {}),
                   enabled: entry.definition.enabled !== false,
                   ...(entry.definition.skills ? { skills: entry.definition.skills } : {}),
                   ...(entry.definition.mcp ? { mcp: entry.definition.mcp } : {})

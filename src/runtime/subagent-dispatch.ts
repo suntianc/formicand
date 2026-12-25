@@ -1,3 +1,4 @@
+import { delegatedLocalSelection, parseLocalSelection } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { ReviewConclusion, ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
@@ -265,6 +266,13 @@ export class SubagentDispatchService {
       : undefined;
     // A rework is the same Agent: the definition the first round ran with, not a newer one.
     const agentDefinition = continued?.agentDefinition ?? named.entry?.definition;
+    // A local profile owns its model. Never carry the previous model across an API/local switch.
+    const profileId = request.profileId?.trim() || agentDefinition?.profile;
+    const explicitModel = request.model?.trim() || undefined;
+    const local = delegatedLocalSelection(profileId, explicitModel);
+    const model =
+      explicitModel ??
+      (local || parseLocalSelection(agentDefinition?.profile) ? undefined : agentDefinition?.model);
     const builtinAgent = agentDefinition
       ? undefined
       : (continued?.builtinAgent ??
@@ -329,14 +337,13 @@ export class SubagentDispatchService {
     };
     const capabilityGrants =
       request.attachments === undefined ? [] : await this.grants(taskId, request.attachments);
-    // Main's one-off choice wins over the Agent's own; neither falls back silently.
-    const profileId = request.profileId?.trim() || agentDefinition?.profile;
-    const model = request.model?.trim() || agentDefinition?.model;
     const delegation: DelegatedModelRequest = {
       role,
       ...(profileId ? { profileId } : {}),
       ...(model ? { model } : {}),
       ...(agentDefinition?.thinking ? { thinkingLevel: agentDefinition.thinking } : {}),
+      ...(agentDefinition ? { customAgent: true } : {}),
+      ...(agentDefinition?.runPermission ? { runPermission: agentDefinition.runPermission } : {}),
       // The user's project, not the item's checkout: its role settings are keyed by it.
       ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {})
     };

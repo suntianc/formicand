@@ -58,6 +58,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **调整清理或归档时机**　[Maestro 和子角色](../.pi/runtime/session-context.ts)、[Queen](../agent/brain/extension.ts) → [共享预算与批次选择](../src/kit/session/context-budget.ts) · [近期用量与回读](../src/kit/session/context-feedback.ts) → [预算单测](../test/context-budget.test.js) · [Pi 预算回归](../test/context-budget-pi.test.js)。
 - **配置或密钥未生效**　[核对启动入口](#数据布局) → [配置解析](../src/runtime/config.ts)和[凭据文件](../src/security/host-credentials.ts) → [数据目录测试](../test/data-home.test.js)。
 - **模型设置、连接和重试**　[模型选择](../web/assets/controllers/composer-model.js) → [启动选择](../src/dashboard/main-launch-choice.ts) → [连接测试](../src/kit/model/connection-test.ts) 或 [请求重试](../src/runtime/main-request-retry.ts) → [跨服务器密钥测试](../test/model-base-url.test.js)。
+- **子助手的本机程序**　[选择编码](../src/local-agents/selection.ts)和[程序设置](../src/local-agents/settings.ts) → [角色解析](../src/runtime/role-models.ts)和[Agent 定义](../src/runtime/agent-definitions.ts) → [选择与继承测试](../test/local-agent-selection.test.js)。检测从[程序状态](../src/local-agents/programs.ts)进入，核对[可执行文件查找](../src/platform/local-program-executable.ts)、[终端登录](../src/platform/local-program-login.ts)、[协议测试](../test/local-program-probes.test.js)和[平台与打包测试](../test/local-program-platform.test.js)。
 - **模型请求报错**　[错误分类](../web/assets/request-error.js)根据服务商错误码和流式错误消息区分消费上限与请求限流 → [工作区错误卡](../web/assets/controllers/conversation-failure.js)和 [Queen 错误卡](../web/assets/controllers/personal-agent-view.js) → [原请求重试回归](../e2e/request-recovery.spec.js)。
 - **OpenAI 工具调用**　[模型服务](../src/kit/model/model-provider.ts)按[接口兼容规则](../src/kit/model/openai-tools.ts)将 OpenAI 官方标准地址上 GPT-5.4 起带工具的 Chat 请求交给 Responses，保留推理档位。两种接口均去掉 `browser_handoff` 参数最外层的 `anyOf`，[本地校验](../src/kit/browser/handoff-schema.ts)保留每种操作的必填参数。回归见[工具协议](../test/browser-handoff-wire-schema.test.js)和[跨协议重试](../test/main-request-retry.test.js)。
 - **联网搜索**　[设置页](../web/assets/controllers/web-search-settings.js) → [设置服务](../src/dashboard/web-search-settings.ts) → [执行配置](../src/runtime/web-search-config.ts) → [搜索服务测试](../test/web-search-services.test.js)。
@@ -267,12 +268,22 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 | `/api/tasks/:id/project-files`、`…/project-file`                 | [目录分页、路径搜索与单文件读取](../src/dashboard/task-file-routes.ts)                                                                                                                                                           |
 | `/api/browser-sidebar`、`/api/tasks/:id/browser-project`         | [浏览器会话](../src/dashboard/browser-sidebar-routes.ts)的网页分块、提问、进度与空闲会话的项目归属                                                                                                                               |
 | `/api/model-settings`、`/api/models`、`/api/web-search-settings` | [供应商、模型、推理档位和搜索配置](../src/dashboard/model-settings-routes.ts)                                                                                                                                                    |
+| `/api/local-programs`                                            | [程序状态、重新检测、保存设置、终端登录](../src/dashboard/local-program-routes.ts) · [接口测试](../test/local-program-api.test.js)                                                                                               |
 | `/api/agents`、`/api/skills`、`/api/mcp`                         | [自定义 Agent](../src/dashboard/agent-routes.ts)、[技能](../src/dashboard/skill-routes.ts)、[MCP](../src/dashboard/mcp-routes.ts)                                                                                                |
 | `/api/memory`、`/api/tasks/:id/history`                          | [记忆](adr/0003-memory-is-user-and-project-scoped.md)、[同项目会话历史](../src/dashboard/history-routes.ts)                                                                                                                      |
 | `/api/storage-space`                                             | [占用统计和工作文件清理](../src/dashboard/storage-space-routes.ts)，Run 凭据不能调用                                                                                                                                             |
 | `/api/computer`、`/api/host`                                     | [执行端窗口能力](../src/dashboard/computer-routes.ts)、宿主操作和本机原件授权                                                                                                                                                    |
 | `/api/node`、`/api/main-capacity`                                | [项目、资源与派活](../src/dashboard/node-routes.ts)、[运行名额](../src/dashboard/main-capacity-routes.ts)                                                                                                                        |
 | `/api/queen-link`、`/api/self-update`                            | 服务器版的[配对管理](../src/dashboard/queen-link-routes.ts)和[升级](../src/dashboard/self-update-routes.ts)，仅供本机宿主                                                                                                        |
+
+### 本机程序接口
+
+- `GET /api/local-programs` 立即返回 `{ programs, refreshing }`。每项含 `program`、生效的 `settings`、`status`、`models` 和 `refreshing`。已知时附带检测时间、路径、版本、登录状态、套餐和额度窗口。`limits[].usedPercent` 是已用百分比，`resetsAt` 是 ISO 时间。每个模型都有 `id`、`profileId`、`levels` 和 `hidden`，有可用默认档位时返回 `defaultEffort`。
+- `POST /api/local-programs/refresh` 传 `{}` 检测所有启用项，或传 `{ "program": "codex" }` 指定一个。读取复用一分钟内的缓存，刷新保留旧结果，同一程序共用在途请求，完成后 750 毫秒内的手动刷新也复用结果。单次检测限时 20 秒。`unknown` 表示尚无结果，其余状态为 `ready`、`disabled`、`not_installed`、`outdated`、`not_logged_in`、`timeout` 和 `error`。
+- `POST /api/local-programs/settings` 用 `{ "program": "codex", "settings": { "runPermission": "auto" } }` 替换该程序的所有覆盖项，`settings` 传 `{}` 恢复默认值。配置字段见[使用手册](guide.md#配置文件)。`POST /api/local-programs/login` 仅接受 `program`，在执行端终端运行固定的 `claude auth login`、`codex login` 或 `agy acp --login`。返回的 `opened` 表示启动了终端，登录完成后需重新检测。Run 凭据不能修改程序设置、启动登录或直接写入 `/api/agents`。Maestro 可以用 `manage_agent` 提交自定义 Agent 提案，由用户确认后保存。
+- 客户端在[已有 SSE 订阅](#断线重试与冲突)收到 `localProgram.changed` 后重新读取状态，载荷只含 `program` 和 `refreshing`。`GET /api/models?role=executor` 或 `role=reviewer` 另返 `localPrograms`，排除停用程序和隐藏模型。主对话的模型与供应商列表保持独立。`GET /api/agents` 按需在后台检测已引用的程序。隐藏模型仍可引用，只有已知停用、缺失、未登录、版本过低或下架时才提示。
+
+[Claude](../src/local-agents/claude-probe.ts) 通过 SDK 初始化和用量控制请求读取状态，[Codex](../src/local-agents/codex-probe.ts) 向 `app-server` 请求 `account/read`、`model/list` 和 `account/rateLimits/read`，[Antigravity](../src/local-agents/antigravity-probe.ts) 通过 ACP 空会话读取模型和强度，使用版本支持的用量命令。探测使用独立临时目录和[筛选后的环境](../src/local-agents/environment.ts)，保留 `HOME`，不发送模型提示，不读取或复制登录凭据。
 
 ### 断线、重试与冲突
 
@@ -425,6 +436,8 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 [常规 CI](../.github/workflows/test.yml) 在 PR 和推送到 `main` 时执行桌面策略测试与 `npm run check:ci`。[桌面冒烟](../.github/workflows/desktop-smoke.yml)按路径、计划或手动触发，在三种目标系统检查目录包。Windows 另验安装路径和代码更新回退。
 
 ## 打包和发布
+
+Claude SDK 使用本机的 `claude`。[npm 覆盖项](../package.json)以无可用版本的范围排除 SDK 声明的每个可选平台包。升级时对照 `package-lock.json`，SDK 元数据保留 `optionalDependencies`，对应的 `node_modules/@anthropic-ai/claude-agent-sdk-*` 安装记录应为空。桌面和服务器版共用[排除规则](../scripts/unused-files.cjs)防止打包残留副本，保留其他包的可选依赖。
 
 先确定要验证的是本地目录包、安装与升级，还是公开发版。各平台在目标系统和架构上执行 `npm ci`。支持范围以[安装说明](../README.zh-CN.md#安装)和对应版本的验收记录为准。
 

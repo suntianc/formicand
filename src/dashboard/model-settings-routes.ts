@@ -1,5 +1,6 @@
 import { type IncomingMessage, type ServerResponse } from "node:http";
-import { projectRoleSettings, resolveModelRole } from "../runtime/role-models.js";
+import { isDelegatedModelRole, projectRoleSettings, resolveModelRole } from "../runtime/role-models.js";
+import { assertApiSelection, assertApiModel } from "../local-agents/selection.js";
 import { readJsonBody, sendJson } from "./http.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
@@ -8,7 +9,10 @@ export async function handleModelSettingsRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  ports: Pick<DashboardRoutePorts, "availableModels" | "runtimeValue" | "webSearchSettings" | "modelSettings">
+  ports: Pick<
+    DashboardRoutePorts,
+    "availableModels" | "runtimeValue" | "webSearchSettings" | "modelSettings" | "localPrograms"
+  >
 ): Promise<boolean> {
   const { availableModels, runtimeValue } = ports;
   if (url.pathname === "/api/web-search-settings") {
@@ -47,6 +51,9 @@ export async function handleModelSettingsRequest(
     return true;
   }
   if (request.method === "GET" && url.pathname === "/api/models") {
+    assertApiSelection(url.searchParams.get("profile"));
+    assertApiSelection(url.searchParams.get("profileId"));
+    assertApiModel(url.searchParams.get("model"));
     const status = ports.modelSettings.status();
     // The effort of the connection the next Main run resolves to, so the
     // composer can show it instead of an assumed default. Read from the same
@@ -56,7 +63,8 @@ export async function handleModelSettingsRequest(
     let current = runtimeValue("FORMICAND_MODEL");
     let connectionProfileId = status.activeProfileId;
     // Whose models these are, so the composer can show the provider's mark.
-    let mainProviderId = (mainRole?.connectionId || status.activeProfileId).split("#")[0];
+    const connectionId = mainRole && "connectionId" in mainRole ? mainRole.connectionId : undefined;
+    let mainProviderId = (connectionId || status.activeProfileId).split("#")[0];
     // A project may give Main its own model or level; the composer of a
     // conversation in that project shows and sends those.
     const projectDirectory = url.searchParams.get("projectDirectory")?.trim();
@@ -82,6 +90,20 @@ export async function handleModelSettingsRequest(
       // Every usable provider's models, so the composer can switch a run to
       // another provider by its profile id.
       mainProviderId,
+      // A delegated picker may reuse the cached local catalog. Never put it in Main's providers.
+      ...(ports.localPrograms && isDelegatedModelRole(url.searchParams.get("role"))
+        ? {
+            localPrograms: ports.localPrograms
+              .status()
+              .programs.filter((entry) => entry.settings.enabled)
+              .map(({ program, status, refreshing, models }) => ({
+                program,
+                status,
+                refreshing,
+                models: models.filter((model) => !model.hidden)
+              }))
+          }
+        : {}),
       providers: status.providers
         .filter((provider) => provider.enabled && provider.configured && provider.models.length)
         .map((provider) => ({

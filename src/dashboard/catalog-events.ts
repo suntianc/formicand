@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EventLedger, ManagementEventRecord } from "./event-ledger.js";
+import type { LocalProgram } from "../local-agents/selection.js";
 import type { ProjectRecord } from "../workspace/project-catalog.js";
 
 /**
@@ -31,6 +32,7 @@ export interface CatalogEvents {
   previousProjectDirectories(project: ProjectRecord, since: string): Promise<string[]>;
   cursorState(after: number): Promise<CursorRefusal>;
   subscribe(request: IncomingMessage, response: ServerResponse, after: number): Promise<void>;
+  localProgram(program: LocalProgram, refreshing: boolean): Promise<void>;
   task(item: object): Promise<void>;
   taskDeleted(taskId: string): Promise<void>;
   project(item: object): Promise<void>;
@@ -87,7 +89,7 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
    * log line says which object was affected.
    */
   async function publish(
-    scope: "project" | "task",
+    scope: ManagementEventRecord["scope"],
     objectId: string,
     type: ManagementEventRecord["type"],
     payload: object
@@ -252,6 +254,9 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
       await emit();
     },
 
+    // Paths, account details and quota readings stay out of the durable event ledger.
+    localProgram: (program, refreshing) =>
+      publish("localProgram", program, "localProgram.changed", { program, refreshing }),
     task: (item) => publish("task", objectId("task", item), "task.changed", item),
     project: (item) => publish("project", objectId("project", item), "project.changed", item),
     // The deletion names the object in `scope`/`objectId`; a full payload here

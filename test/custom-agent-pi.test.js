@@ -8,7 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { SubagentDispatchService } from "../dist/src/runtime/subagent-dispatch.js";
 import { agentLocations, resolveAgent } from "../dist/src/runtime/agent-definitions.js";
-import { DurableScheduler } from "../dist/src/runtime/scheduler.js";
+import { delegatedEnv } from "../dist/src/dashboard/subagent-backend.js";
+import { DurableScheduler, InboxStore } from "../dist/src/runtime/scheduler.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { isolatedPiEnvironment, startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
 
@@ -413,4 +414,100 @@ test("Main is told which Agents exist and can name one in call_subagent", { time
   assert.doesNotMatch(system, /retired|planted/);
   const call = request.tools.find((tool) => tool.function.name === "call_subagent");
   assert.ok(call.function.parameters.properties.agent, "call_subagent takes an agent name");
+});
+
+const workerRequest = { taskId: "task", role: "executor", task: "核对资料" };
+const workerRun = { taskId: "task", runId: "run" };
+
+async function localWorker(home) {
+  await writeFile(
+    join(home, "agents", "worker.md"),
+    '---\nname: worker\ndescription: Worker\npermission: write\nprofile: "local:claude#sonnet"\nmodel: sonnet\nrunPermission: full\n---\n'
+  );
+}
+
+test("a local role refusal settles once and a later API setting cannot restart the same item", async (t) => {
+  let config = { roleModels: { version: 1, host: { executor: { profileId: "local:codex#model" } } } };
+  let resolutions = 0;
+  const { service, provider, runRoot, home } = await setup(t, undefined, {
+    env: (input) => {
+      resolutions++;
+      return delegatedEnv({
+        ...input,
+        config,
+        projectRoot: harness,
+        resolveMainModel: () => assert.fail("no API fallback")
+      });
+    }
+  });
+  await localWorker(home);
+  await service.dispatch(workerRequest);
+  config = {};
+  await service.maintain(workerRun);
+  await service.dispatch({ ...workerRequest, agent: "worker" });
+  await service.maintain(workerRun);
+  await service.maintain(workerRun);
+  const queue = await new DurableScheduler(join(runRoot, "queue.json")).list();
+  assert.equal(queue.length, 2);
+  for (const item of queue) {
+    assert.equal(item.status, "failed");
+    assert.equal(item.maxAttempts, 3);
+    assert.equal(item.attempts, 1);
+    assert.equal(item.callbackPending, undefined);
+    assert.match(item.error, item.payload.agentDefinition ? /Claude/ : /Codex/);
+  }
+  const custom = queue.find((item) => item.payload.agentDefinition).payload.delegation;
+  assert.equal(custom.profileId, "local:claude#sonnet");
+  assert.equal(custom.customAgent, true);
+  assert.equal(custom.runPermission, "full");
+  const callbacks = await new InboxStore(join(runRoot, "agents", "main", "inbox-store.json")).list("main");
+  assert.deepEqual(
+    callbacks.map((m) => m.payload.status),
+    ["failed", "failed"]
+  );
+  assert.equal(resolutions, 2);
+  assert.deepEqual(provider.requests, []);
+});
+
+test("one-off API and local profiles cannot inherit the previous program's model, ordinary failures still retry", async (t) => {
+  const { service, home, runRoot } = await setup(t, undefined, {
+    env: () => {
+      throw new Error("transient launch error");
+    }
+  });
+  await localWorker(home);
+  await writeFile(
+    join(home, "agents", "remote.md"),
+    '---\nname: remote\ndescription: Remote\npermission: write\nprofile: "p#glm"\nmodel: glm\n---\n'
+  );
+  const scheduler = new DurableScheduler(join(runRoot, "queue.json"));
+  await service.dispatch({ ...workerRequest, agent: "worker", profileId: "p#glm" });
+  const [first] = await scheduler.list();
+  assert.equal(first.status, "queued");
+  assert.equal(first.attempts, 1);
+  assert.equal(first.payload.delegation.profileId, "p#glm");
+  assert.equal(first.payload.delegation.model, undefined);
+  await service.dispatch({ ...workerRequest, agent: "remote", profileId: "local:codex#mini" });
+  const items = await scheduler.list();
+  const second = items.find((item) => item.stepId !== first.stepId);
+  assert.equal(second.payload.delegation.profileId, "local:codex#mini");
+  assert.equal(second.payload.delegation.model, undefined);
+  assert.equal(items.find((item) => item.stepId === first.stepId).attempts, 2);
+});
+
+test("invalid local overrides do not reserve an identity or leave a queued item", async (t) => {
+  const { service, runRoot } = await setup(t, undefined, {
+    env: () => {
+      throw new Error("must not launch");
+    }
+  });
+  for (const override of [
+    { profileId: "local:other#x" },
+    { model: "local:codex#x" },
+    { profileId: "local:codex#x", model: "other" }
+  ])
+    await assert.rejects(service.dispatch({ ...workerRequest, ...override }), /本机/);
+  assert.deepEqual(await new DurableScheduler(join(runRoot, "queue.json")).list(), []);
+  const next = await service.dispatch(workerRequest);
+  assert.equal(next.agentId, "subagent_1");
 });

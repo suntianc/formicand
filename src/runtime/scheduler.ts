@@ -148,7 +148,7 @@ export class DurableScheduler {
     token: string,
     error: string,
     retryAfterMs = 0,
-    options: { callbackPending?: boolean } = {}
+    options: { callbackPending?: boolean; retry?: boolean } = {}
   ): Promise<WorkItem> {
     return this.withLock(async () => {
       const items = await this.readItems();
@@ -157,7 +157,7 @@ export class DurableScheduler {
       if (item.status === "failed" || item.status === "completed" || item.status === "cancelled") return item;
       if (item.status !== "leased" || item.lease?.token !== token)
         throw new Error(`lease mismatch for step: ${stepId}`);
-      const retry = item.attempts < (item.maxAttempts ?? 1);
+      const retry = options.retry !== false && item.attempts < (item.maxAttempts ?? 1);
       item.error = error;
       item.lease = undefined;
       item.status = retry ? "queued" : "failed";
