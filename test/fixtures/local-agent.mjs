@@ -41,14 +41,23 @@ export async function localAgent(t, options = {}) {
   const home = join(root, "data");
   const configPath = join(home, "config.json");
   const program = options.program ?? "claude";
-  const profileId = program === "codex" ? "local:codex#mini" : "local:claude#sonnet";
-  const executablePath = join(root, "fake bin", program + (process.platform === "win32" ? ".cmd" : ""));
+  const profileId = {
+    codex: "local:codex#mini",
+    claude: "local:claude#sonnet",
+    antigravity: "local:antigravity#pro"
+  }[program];
+  const command = program === "antigravity" ? "agy" : program;
+  const executablePath = join(root, "fake bin", command + (process.platform === "win32" ? ".cmd" : ""));
   const taskRoot = join(workspaceRoot, "task");
   const runRoot = join(taskRoot, "runs", "run");
   const log = join(root, "calls.jsonl");
   const scheduler = new DurableScheduler(join(runRoot, "queue.json"));
   const main = new InboxStore(join(runRoot, "agents", "main", "inbox-store.json"));
   const old = { ...process.env };
+  if (program === "antigravity") {
+    for (const name of Object.keys(process.env))
+      if (/^(AGY_|ANTIGRAVITY_|GEMINI_|SSH_(CLIENT|TTY|CONNECTION))/i.test(name)) delete process.env[name];
+  }
   Object.assign(process.env, {
     HOME: root,
     USERPROFILE: root,
@@ -76,7 +85,8 @@ export async function localAgent(t, options = {}) {
     ANDROID_HOME: "android",
     NVM_DIR: "nvm",
     SSH_AUTH_SOCK: "sock",
-    GIT_TRACE_SETUP: "0"
+    GIT_TRACE_SETUP: "0",
+    ...options.env
   });
   const config = {
     localPrograms: { [program]: { executablePath, ...options.settings } },
@@ -133,7 +143,7 @@ export async function localAgent(t, options = {}) {
     await writeFile(join(process.env.CODEX_HOME, "auth.json"), "fixture-only");
     await writeFile(join(process.env.CODEX_HOME, "config.toml"), 'model_reasoning_effort = "persistent"\n');
   }
-  if (process.platform === "win32" && program === "codex") {
+  if (process.platform === "win32" && program !== "claude") {
     await writeFile(executablePath + ".cjs", script);
     await writeFile(executablePath, '@"' + process.execPath + '" "%~f0.cjs" %*\r\n');
   } else if (process.platform === "win32") {

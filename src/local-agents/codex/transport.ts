@@ -7,36 +7,12 @@ import { isRecord } from "../../kit/is-record.js";
 import { localProgramCommand } from "../../platform/local-program-command.js";
 import { stopLocalCommands } from "../../platform/local-program-owner.js";
 import { LocalFailure } from "../launch.js";
+import { ProviderLineReader } from "../provider-line-reader.js";
 import { untilAborted } from "../probe.js";
 import { CodexExit, protocolError, RpcError } from "./errors.js";
 
 type Frame = Record<string, unknown>;
 type Pending = { method: string; resolve(value: Frame): void; reject(error: unknown): void };
-const lineLimit = 128 * 1024 * 1024;
-
-// Split on LF only. A multibyte code point may span buffers, and U+2028 and
-// U+2029 are legal in JSON strings. Bound even an unterminated line before decoding.
-class ProviderLineReader {
-  private parts: Buffer[] = [];
-  private bytes = 0;
-  private readonly decoder = new TextDecoder("utf-8", { fatal: true });
-  write(buffer: Buffer, receive: (value: unknown) => void) {
-    let start = 0;
-    while (start < buffer.byteLength) {
-      const newline = buffer.indexOf(10, start);
-      const end = newline === -1 ? buffer.byteLength : newline;
-      this.bytes += end - start;
-      if (this.bytes > lineLimit) throw protocolError();
-      if (end > start) this.parts.push(buffer.subarray(start, end));
-      if (newline === -1) return;
-      const line = this.decoder.decode(Buffer.concat(this.parts, this.bytes));
-      this.parts = [];
-      this.bytes = 0;
-      if (line.trim()) receive(JSON.parse(line));
-      start = newline + 1;
-    }
-  }
-}
 
 export class CodexClient {
   private readonly pending = new Map<number, Pending>();
@@ -68,7 +44,7 @@ export class CodexClient {
       windowsVerbatimArguments: command.batch,
       stdio: ["pipe", "pipe", "pipe"]
     }));
-    const reader = new ProviderLineReader();
+    const reader = new ProviderLineReader(protocolError);
     child.stdout.on("data", (chunk: Buffer) => {
       if (this.closing || this.failed.signal.aborted) return;
       try {

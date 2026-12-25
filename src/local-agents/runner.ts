@@ -94,12 +94,12 @@ async function run() {
       }
     }
     signal.throwIfAborted();
-    if (launch.program === "antigravity")
-      throw new LocalFailure(PROGRAM_LABELS[launch.program] + " 暂不支持本机派活。");
     const execute =
-      launch.program === "codex"
-        ? (await import("./codex/agent.js")).runCodex
-        : (await import("./claude/agent.js")).runClaude;
+      launch.program === "antigravity"
+        ? (await import("./antigravity/agent.js")).runAntigravity
+        : launch.program === "codex"
+          ? (await import("./codex/agent.js")).runCodex
+          : (await import("./claude/agent.js")).runClaude;
     const text = await execute({
       ...found,
       launch,

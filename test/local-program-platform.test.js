@@ -156,6 +156,35 @@ test("Windows npm wrappers accept fixed switches with a space in the executable 
   assert.throws(() => localProgramCommand("C:\\%PATH%\\agy.cmd", ["acp"], {}, "win32"));
 });
 
+test("Windows agy wrappers quote private profile paths without interpreting expansions", () => {
+  const file = "C:\\Program Files\\agy.cmd";
+  const dir = "D:\\Temp folder\\x & y!";
+  const args = [
+    "acp",
+    "--gemini-dir",
+    dir,
+    "--app-data-dir",
+    "antigravity-cli",
+    "--log-file",
+    dir + "\\agy.log",
+    "--include-default-customizations=false"
+  ];
+  const command = localProgramCommand(file, args, {}, "win32");
+  assert.equal(command.batch, true);
+  assert.ok(command.args.includes("/v:off"));
+  assert.ok(command.args.at(-1).includes('--gemini-dir "' + dir + '"'));
+  assert.ok(command.args.at(-1).includes('--log-file "' + dir + '\\agy.log"'));
+  const usage = localProgramCommand(
+    file,
+    ["--log-file", dir + "\\usage.log", "usage", "--json"],
+    {},
+    "win32"
+  );
+  assert.ok(usage.args.at(-1).includes('--log-file "' + dir + '\\usage.log" usage --json'));
+  for (const path of ["..\\bad", "C:\\%TEMP%", 'C:\\quote"', "C:\\line\nnext"])
+    assert.throws(() => localProgramCommand(file, ["acp", "--gemini-dir", path], {}, "win32"));
+});
+
 test("macOS, Windows and Linux launch only the fixed sign-in commands, keeping the executable path out of script text", async (t) => {
   const f = await fakePrograms(t);
   const terminal = join(f.bin, process.platform === "win32" ? "gnome-terminal.exe" : "gnome-terminal");

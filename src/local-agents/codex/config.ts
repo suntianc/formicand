@@ -11,7 +11,7 @@ import { LocalFailure, NEW_WORK } from "../launch.js";
 import type { LocalRun } from "../runner.js";
 import { visibleServers } from "../servers.js";
 import { protocolError, unavailable } from "./errors.js";
-import { commitEnvironment, gitWorkspace } from "./git.js";
+import { commitEnvironment, gitWorkspace } from "../git.js";
 import type { CodexHome } from "./launch.js";
 
 // Prepare bearer and header variables before spawning the app-server.
@@ -123,7 +123,7 @@ export async function codexConfig(
   const full = launch.runPermission === "full" && edit;
   const approvalPolicy = full ? "never" : "on-request";
   const cwd = await realpath(input.cwd);
-  const { project, metadata } = await gitWorkspace(cwd);
+  const { project, metadata } = await gitWorkspace(cwd, "Codex");
   const roots = writable ? [cwd, await realpath(input.deliverablesDirectory), ...(edit ? metadata : [])] : [];
   const trust = projectTrust(current.projects, cwd, project);
   const fallback = !inherit && !home.source;
@@ -131,7 +131,7 @@ export async function codexConfig(
     mcp.servers,
     fallback ? current.mcp_servers : undefined
   );
-  const gitEnv = home.scratch && edit ? await commitEnvironment(cwd, home.scratch, home.env) : {};
+  const gitEnv = home.scratch && edit ? await commitEnvironment(cwd, home.scratch, home.env, "Codex") : {};
   const profile = "delegated-" + randomUUID();
   const paths = new Map<string, string>([[":root", "read"]]);
   // A legacy workspace-write policy skips approvals for edits inside the

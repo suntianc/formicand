@@ -124,6 +124,12 @@ function textResult(text: string, isError = false) {
 /** Each request gets a stateless transport. A long ask_main must not block another tool. */
 async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, signal: AbortSignal) {
   const authorization = "Bearer " + randomBytes(32).toString("hex");
+  // agy has no server-status method. Its authenticated tools/list request
+  // confirms discovery before we send the assignment.
+  let discovered!: () => void;
+  const listed = new Promise<void>((resolve) => {
+    discovered = resolve;
+  });
   const list: Tool[] = [...tools].map(([name, tool]) =>
     ToolSchema.parse({ name, description: tool.description, inputSchema: tool.parameters })
   );
@@ -141,7 +147,10 @@ async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, s
       return;
     }
     const server = new Server({ name: "formicand", version: "1.0.0" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: list }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      discovered();
+      return { tools: list };
+    });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const tool = tools.get(request.params.name);
       if (!tool) return textResult("Tool unavailable", true);
@@ -185,6 +194,7 @@ async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, s
   return {
     url: "http://127.0.0.1:" + address.port + "/mcp",
     headers: { Authorization: authorization },
+    listed,
     async close() {
       const closed = once(http, "close");
       http.close();

@@ -1,12 +1,12 @@
 import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { containsFilePath } from "../../kit/file-path.js";
-import { git, GitCommandError } from "../../workspace/development-workspace.js";
-import { LocalFailure } from "../launch.js";
+import { containsFilePath } from "../kit/file-path.js";
+import { git, GitCommandError } from "../workspace/development-workspace.js";
+import { LocalFailure } from "./launch.js";
 
 /** A linked checkout owns its index and HEAD, but shares objects, branch refs and
  * reflogs with the repository. Do not make the other checkout itself writable. */
-export async function gitWorkspace(cwd: string) {
+export async function gitWorkspace(cwd: string, program: "Codex" | "Antigravity") {
   const plain = { project: cwd, metadata: [] };
   let paths: string;
   try {
@@ -29,15 +29,24 @@ export async function gitWorkspace(cwd: string) {
   if (dir === shared)
     return { project: root, metadata: root === cwd && containsFilePath(root, dir) ? [dir] : [] };
   if (!containsFilePath(join(shared, "worktrees"), dir) || containsFilePath(shared, root))
-    throw new LocalFailure("Codex 无法核对工作副本的 Git 目录，请检查工作副本。");
+    throw new LocalFailure(program + " 无法核对工作副本的 Git 目录，请检查工作副本。");
   // Codex looks up trust at the main repository after the linked checkout.
   return { project: dirname(shared), metadata: root === cwd ? [dir, shared] : [] };
 }
 
-// Codex 0.180's git-attribution extension gets commit_attribution_enabled from
-// the signed-in workspace. It has no CLI override. Filter only that exact machine
-// trailer before Git creates the commit. Never amend a commit or edit user hooks.
-export async function commitEnvironment(cwd: string, home: string, env: NodeJS.ProcessEnv) {
+// Neither Codex 0.180's account setting nor agy acp provides a per-session
+// attribution switch. Filter known machine trailers only, before Git creates
+// the commit. Never amend a commit or edit user hooks.
+export async function commitEnvironment(
+  cwd: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  program: "Codex" | "Antigravity"
+) {
+  const trailer =
+    program === "Codex"
+      ? "Co-authored-by: Codex <noreply@openai[.]com>"
+      : "Co-authored-by: (Google )?Antigravity <(noreply|no-reply)@(google[.]com|antigravity[.]google)>";
   const hooks = join(home, "git-hooks");
   // The assignment itself can initialize a new repository.
   const original = resolve(
@@ -72,10 +81,12 @@ export async function commitEnvironment(cwd: string, home: string, env: NodeJS.P
           ? [
               'if test -x "$original"; then "$original" "$@" || exit $?; fi',
               // Leave existing messages from earlier commits intact on amend.
-              'if test "$2" = message && git interpret-trailers --parse "$1" | grep -Fixq "Co-authored-by: Codex <noreply@openai.com>"; then',
+              'if test "$2" = message && git interpret-trailers --parse "$1" | grep -Eixq "' +
+                trailer +
+                '"; then',
               '  tmp=$(mktemp "$1.XXXXXXXX") || exit 1',
               "  trap 'rm -f \"$tmp\"' EXIT",
-              '  grep -Fivx "Co-authored-by: Codex <noreply@openai.com>" "$1" >"$tmp" || exit 1',
+              '  grep -Eivx "' + trailer + '" "$1" >"$tmp" || exit 1',
               '  cat "$tmp" >"$1"',
               "fi"
             ]
