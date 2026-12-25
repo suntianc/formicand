@@ -2,10 +2,12 @@
 // 450315e7 AntigravityProtocol.ts (MIT). No persistent grants or UI prompts.
 import type { RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import { realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { containsFilePath } from "../../kit/file-path.js";
 import { isRecord } from "../../kit/is-record.js";
 import { sameMcpServerName } from "../../kit/mcp/mcp-config.js";
+import { namedPaths } from "../../kit/path-mentions.js";
 import { realPlace } from "../../kit/real-place.js";
 import { antigravityShell } from "../../platform/local-program-command.js";
 import { gitWorkspace } from "../git.js";
@@ -81,12 +83,17 @@ export async function agyPermissions(input: LocalRun, profile: AgyProfile) {
   }
 
   const truncated = "\n\n[Command truncated]";
+  const homeVariable = /(?:\$\{?(?:env:)?|%)(?:GEMINI|ANTIGRAVITY)_HOME\b/i;
   async function checkCommand(name: string, command: string | undefined, base: unknown, id: string) {
     const directory = base === undefined ? cwd : filePath(base);
     if (!command || command.endsWith(truncated) || !directory || !isAbsolute(directory) || !commands)
       return false;
     if (!(await readable(directory, id))) return false;
-    return allowed(name, { command: shell(command) }, id, directory);
+    // Only native file tools need the MCP descriptions inside the profile.
+    const inner = shell(command);
+    if (homeVariable.test(command) || homeVariable.test(inner)) return false;
+    for (const home of homes) if (!namedPaths({ command, inner }, home, homedir()).next().done) return false;
+    return allowed(name, { command: inner }, id, directory);
   }
 
   // PreToolUse and ACP always run this same check. Recheck even after an
