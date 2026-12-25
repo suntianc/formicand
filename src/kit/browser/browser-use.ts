@@ -42,6 +42,39 @@ export interface BrowserUseOptions {
 }
 type ConditionSample = { met: boolean; count?: number; fieldValue?: string | boolean; texts?: string[] };
 type Dispatch = "not_sent" | "sent" | "unknown";
+type TargetAction = Extract<BrowserAction, { target: unknown }>;
+/** What an input is known to have done, beyond being sent. */
+interface Outcome {
+  checked?: boolean;
+  download?: Record<string, unknown>;
+}
+interface OperationInput {
+  pageId?: string;
+  url?: string;
+  action?: BrowserAction;
+  condition?: BrowserCondition;
+  timeoutMs?: number;
+  observation?: BrowserObservationMode;
+  observationId?: string;
+  frameId?: string;
+}
+/** One operation: its limits, and what is known of its input so far. */
+interface Run {
+  signal: AbortSignal;
+  mode: BrowserObservationMode;
+  timeoutMs: number;
+  startedAt: number;
+  end: number;
+  remaining(): number;
+  dispatched: Dispatch;
+  deadlineExceeded: boolean;
+  abort(): void;
+  requests?: ReturnType<typeof watchActionRequests>;
+  targetCheck?: TargetCheck;
+  /** The page of a click inside a frame, which outlives a cancelled click. */
+  framePage?: Page;
+  frameEpoch?: number;
+}
 const MAX_SNAPSHOT_CHARS = 64_000;
 
 async function checkedState(target: ElementHandle, afterClick = false): Promise<boolean> {
@@ -180,381 +213,55 @@ export class BrowserUse {
       this.sequence++;
       this.active = local;
       const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
-      const value = parsed.data as {
-        pageId?: string;
-        url?: string;
-        action?: BrowserAction;
-        condition?: BrowserCondition;
-        timeoutMs?: number;
-        observation?: BrowserObservationMode;
-        observationId?: string;
-        frameId?: string;
-      };
-      const mode = value.observation ?? "both";
+      const value = parsed.data as OperationInput;
       const timeoutMs = value.timeoutMs ?? (operation === "browser_wait" ? 5000 : 10_000);
-      const startedAt = performance.now();
       const end = Date.now() + timeoutMs;
-      const remaining = () => Math.max(1, end - Date.now());
-      let requests: ReturnType<typeof watchActionRequests> | undefined;
-      let targetCheck: TargetCheck | undefined;
-      let framePage: Page | undefined;
-      let frameEpoch: number | undefined;
       let closingFrame: NodeJS.Timeout | undefined;
-      let dispatched: Dispatch = "not_sent",
-        deadlineExceeded = false;
-      const abort = () => {
-        if (framePage) {
-          // Playwright receives the abort signal. Bound a stuck document's
-          // cleanup without discarding the user's other isolated pages.
-          const page = framePage;
-          if (closingFrame) return;
-          closingFrame = setTimeout(() => {
-            void page.close().catch((error: unknown) =>
-              this.event({
-                type: "page",
-                status:
-                  error instanceof Error && error.name === "TimeoutError" ? "close_timeout" : "close_failed"
-              })
-            );
-          }, 1000);
-          return;
+      const run: Run = {
+        signal: combined,
+        mode: value.observation ?? "both",
+        timeoutMs,
+        startedAt: performance.now(),
+        end,
+        remaining: () => Math.max(1, end - Date.now()),
+        dispatched: "not_sent",
+        deadlineExceeded: false,
+        abort: () => {
+          if (run.framePage) {
+            // Playwright receives the abort signal. Bound a stuck document's
+            // cleanup without discarding the user's other isolated pages.
+            const page = run.framePage;
+            if (closingFrame) return;
+            closingFrame = setTimeout(() => {
+              void page.close().catch((error: unknown) =>
+                this.event({
+                  type: "page",
+                  status:
+                    error instanceof Error && error.name === "TimeoutError" ? "close_timeout" : "close_failed"
+                })
+              );
+            }, 1000);
+            return;
+          }
+          // eslint-disable-next-line no-restricted-syntax -- 中止触发的关闭是尽力清理；clear() 已先重置浏览器与页面状态，操作本身会以 cancelled 抛出
+          void this.clear().catch(() => {});
         }
-        // eslint-disable-next-line no-restricted-syntax -- 中止触发的关闭是尽力清理；clear() 已先重置浏览器与页面状态，操作本身会以 cancelled 抛出
-        void this.clear().catch(() => {});
       };
-      combined.addEventListener("abort", abort, { once: true });
+      combined.addEventListener("abort", run.abort, { once: true });
       // Locator/navigation waits use the shared deadline; this bounds launch/download IO too.
       const timer = setTimeout(() => {
-        deadlineExceeded = true;
+        run.deadlineExceeded = true;
         local.abort();
       }, timeoutMs + 2000);
       try {
-        if (operation === "browser_close") {
-          if (!value.pageId) {
-            await this.clear();
-            return { closed: "all", pages: [] };
-          }
-          const page = this.page(value.pageId);
-          await page.close();
-          if (!this.pages.size) await this.clear();
-          return { closed: value.pageId, pages: this.pageList() };
-        }
-        if (operation === "browser_open") {
-          const url = browserUrl(value.url!);
-          await this.ensure(remaining(), combined);
-          if (this.pages.size >= 8)
-            throw new BrowserUseError(
-              "page_limit",
-              "Browser Use supports at most 8 pages per Task controller"
-            );
-          const page = await this.context!.newPage();
-          const pageId = this.registerPage(page);
-          if (!pageId || page.isClosed())
-            throw new BrowserUseError("page_limit", "Browser page limit reached");
-          try {
-            await page.goto(url, { waitUntil: "domcontentloaded", timeout: remaining(), signal: combined });
-          } catch (error) {
-            this.pages.delete(pageId);
-            // eslint-disable-next-line no-restricted-syntax -- 导航失败的页面已被移出 pages，关闭失败由下面重新抛出的导航错误承接
-            await page.close().catch(() => {});
-            throw error;
-          }
-          try {
-            return await this.observe(pageId, remaining(), combined, mode, value.frameId);
-          } catch (error) {
-            if (!(error instanceof BrowserUseError) || error.errorCode !== "observation_changed") throw error;
-            // DOMContentLoaded can precede initial iframe navigation. Recapture once,
-            // without replaying navigation or input, so open can return a stable pageId.
-            return await this.observe(pageId, remaining(), combined, mode, value.frameId);
-          }
-        }
-        const page = this.page(value.pageId!);
-        if (operation === "browser_observe")
-          return await this.observe(
-            value.pageId!,
-            remaining(),
-            combined,
-            mode,
-            value.frameId,
-            observedThrough
-          );
-        if (operation === "browser_wait") {
-          const condition = value.condition!;
-          if (condition.type === "url") browserUrl(condition.url);
-          else if (value.frameId) condition.target.frameId ??= value.frameId;
-          const started = Date.now();
-          let sample: ConditionSample;
-          for (;;) {
-            combined.throwIfAborted();
-            sample = await this.checkCondition(page, condition);
-            if (sample.met || Date.now() >= end) break;
-            await delay(Math.min(50, remaining()), undefined, { signal: combined });
-          }
-          return await this.after(
-            value.pageId!,
-            {
-              status: sample.met ? "condition_met" : "timeout",
-              elapsedMs: Date.now() - started,
-              condition,
-              ...(sample.count !== undefined ? { count: sample.count } : {}),
-              ...(sample.texts ? { texts: sample.texts } : {}),
-              ...(sample.fieldValue !== undefined ? { fieldValue: sample.fieldValue } : {})
-            },
-            remaining(),
-            combined,
-            mode,
-            value.frameId
-          );
-        }
-        if (this.needsObservation.has(value.pageId!))
-          throw new BrowserUseError(
-            "observation_required",
-            "Previous input or feedback is uncertain; observe this page before another action",
-            "not_sent",
-            true
-          );
-        const action = value.action!;
-        const coordinate = action.type === "click_at" || action.type === "drag" || action.type === "scroll";
-        if (coordinate) this.validateCoordinates(value.pageId!, value.observationId, action);
-        this.observations.delete(value.pageId!);
-        let download: Record<string, unknown> | undefined;
-        let checked: boolean | undefined;
-        if (
-          mode !== "none" &&
-          action.type !== "navigate" &&
-          action.type !== "scroll" &&
-          !(action.type === "click" && action.expectDownload)
-        )
-          requests = watchActionRequests(page, () => dispatched !== "not_sent");
-        if (action.type === "navigate") {
-          const url = browserUrl(action.url);
-          dispatched = "unknown";
-          await page.goto(url, { waitUntil: "domcontentloaded", timeout: remaining(), signal: combined });
-          dispatched = "sent";
-        } else if (coordinate) {
-          dispatched = "unknown";
-          if (action.type === "click_at")
-            await page.mouse.click(action.x, action.y, { button: action.button ?? "left" });
-          else if (action.type === "scroll") {
-            await page.mouse.move(action.x, action.y);
-            if (this.options.framePrevention !== false) await this.wheels.begin(page, this.sequence, action);
-            combined.throwIfAborted();
-            await page.mouse.wheel(action.deltaX, action.deltaY);
-          } else {
-            await page.mouse.move(action.from.x, action.from.y);
-            await page.mouse.down();
-            try {
-              await page.mouse.move(action.to.x, action.to.y, { steps: 12 });
-            } finally {
-              await page.mouse.up();
-            }
-          }
-          dispatched = "sent";
-          combined.throwIfAborted();
-        } else if (
-          action.type === "click" &&
-          !action.double &&
-          action.button !== "right" &&
-          action.desiredChecked === undefined &&
-          !action.expectDownload &&
-          this.frame(page, action.target.frameId ?? value.frameId).parentFrame()
-        ) {
-          framePage = page;
-          frameEpoch = this.observationEpochs.get(page);
-          if (value.frameId) action.target.frameId ??= value.frameId;
-          const outcome = await clickFrame({
-            page,
-            startedAt,
-            timeoutMs,
-            signal: combined,
-            wheels: this.options.framePrevention !== false ? this.wheels : undefined,
-            bind: (until, signal) => this.actionTarget(page, action.target, until, signal),
-            onTimeout: abort,
-            dispatch: () => {
-              dispatched = "unknown";
-            }
-          });
-          dispatched = "sent";
-          targetCheck = outcome.targetCheck;
-          if (outcome.requiresObservation) this.requireObservation(value.pageId!);
-        } else {
-          // A frame-bound action must never default to the main page. An explicit
-          // target can still differ from the frame requested for feedback.
-          if (value.frameId) action.target.frameId ??= value.frameId;
-          const binding = await this.actionTarget(page, action.target, end, combined);
-          const target = binding.target;
-          // A trial click can still reach an early window capture listener.
-          // Prepare without input, then verify the binding after any scroll.
-          const prepareClick = async () => {
-            await target.waitForElementState("enabled", { timeout: remaining(), signal: combined });
-            await target.scrollIntoViewIfNeeded({ timeout: remaining(), signal: combined });
-            await binding.validate();
-          };
-          try {
-            if (action.type === "click" && action.desiredChecked !== undefined) {
-              checked = await checkedState(target);
-              if (checked !== action.desiredChecked) {
-                await prepareClick();
-                checked = await checkedState(target);
-              }
-              if (checked !== action.desiredChecked) {
-                dispatched = "unknown";
-                await target.setChecked(action.desiredChecked, { timeout: remaining(), signal: combined });
-                dispatched = "sent";
-                checked = await checkedState(target, true);
-                if (checked !== action.desiredChecked)
-                  throw new BrowserUseError(
-                    "check_failed",
-                    "Checkbox reverted. Observe the page.",
-                    "sent",
-                    true
-                  );
-              }
-            } else if (action.type === "click") {
-              await prepareClick();
-              const listening = new AbortController();
-              let received: Download | undefined;
-              if (action.expectDownload) this.expectedDownloads.add(page);
-              // Register before input so an immediate download cannot be missed.
-              const pending = action.expectDownload
-                ? page
-                    .waitForEvent("download", {
-                      timeout: remaining(),
-                      signal: AbortSignal.any([combined, listening.signal])
-                    })
-                    .then(
-                      (item) => {
-                        received = item;
-                        return { item };
-                      },
-                      (error) => ({ error })
-                    )
-                : undefined;
-              try {
-                dispatched = "unknown";
-                await target.click({
-                  timeout: remaining(),
-                  signal: combined,
-                  button: action.button ?? "left",
-                  clickCount: action.double ? 2 : 1
-                });
-                dispatched = "sent";
-                if (pending) {
-                  const event = await pending;
-                  if ("error" in event)
-                    throw new BrowserUseError(
-                      "download_timeout",
-                      "Expected download did not arrive; input was sent. Reobserve before any further action.",
-                      "sent",
-                      true
-                    );
-                  download = await this.saveDownload(event.item, combined);
-                }
-              } finally {
-                listening.abort();
-                this.expectedDownloads.delete(page);
-                // eslint-disable-next-line no-restricted-syntax -- 下载已落盘或操作已失败；取消未保存的下载属清理，失败不影响已经确定的返回或抛出结果
-                if (received && !download) await received.cancel().catch(() => {});
-              }
-            } else {
-              await target.waitForElementState("visible", { timeout: remaining(), signal: combined });
-              await target.waitForElementState(action.type === "fill" ? "editable" : "enabled", {
-                timeout: remaining(),
-                signal: combined
-              });
-              await binding.validate();
-              dispatched = "unknown";
-              if (action.type === "fill")
-                await target.fill(action.value, { timeout: remaining(), signal: combined });
-              else if (action.type === "press")
-                await target.press(action.key, { timeout: remaining(), signal: combined });
-              else await target.selectOption(action.value, { timeout: remaining(), signal: combined });
-              dispatched = "sent";
-            }
-          } finally {
-            await binding.dispose();
-          }
-        }
-        // Raw mouse input can resolve before Chromium reports the handler's
-        // requests. Use a read-only browser round trip, like the handle disposal
-        // above, before freezing the pending set. No fixed delay on local clicks.
-        if (coordinate && requests) await page.title();
-        if (dispatched === "sent") await requests?.wait(remaining(), combined);
-        combined.throwIfAborted();
-        if (targetCheck && frameEpoch !== this.observationEpochs.get(page))
-          this.requireObservation(value.pageId!);
-        return await this.after(
-          value.pageId!,
-          {
-            dispatchStatus: dispatched,
-            dispatched: dispatched === "sent",
-            ...(targetCheck && { targetCheck }),
-            currentTarget: { kind: "page", pageId: value.pageId },
-            check:
-              checked !== undefined
-                ? { kind: "checked", status: "condition_met" }
-                : download
-                  ? { kind: "download", status: "condition_met" }
-                  : { kind: "none", status: "not_requested" },
-            ...(checked !== undefined && { checked }),
-            ...(download ? { download } : {})
-          },
-          remaining(),
-          combined,
-          mode,
-          value.frameId
-        );
+        return await this.perform(operation, value, run, observedThrough);
       } catch (error) {
-        const certainty =
-          error instanceof BrowserUseError && error.dispatchStatus !== "not_sent"
-            ? error.dispatchStatus
-            : dispatched;
-        if (error instanceof BrowserUseError) targetCheck ??= error.targetCheck;
-        if (value.pageId && certainty !== "not_sent") {
-          this.requireObservation(value.pageId);
-        }
-        const requiresObservation =
-          certainty !== "not_sent" || Boolean(value.pageId && this.needsObservation.has(value.pageId));
-        if (combined.aborted) {
-          if (!framePage) await this.clear();
-          throw new BrowserUseError(
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- deadlineExceeded 由下面的 setTimeout 回调写入，TS 在读取处只看到初值 false
-            deadlineExceeded ? "timeout" : "cancelled",
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 同一超时标记：中止来自定时器时为 timeout，来自调用方 signal 时为 cancelled
-            deadlineExceeded ? "Browser operation timed out" : "Browser operation cancelled",
-            certainty,
-            requiresObservation,
-            targetCheck
-          );
-        }
-        if (error instanceof BrowserUseError) {
-          if (certainty !== error.dispatchStatus || (requiresObservation && !error.requiresObservation))
-            throw new BrowserUseError(error.errorCode, error.message, certainty, true, targetCheck);
-          throw error;
-        }
-        if (
-          value.action?.type === "click" &&
-          value.action.desiredChecked !== undefined &&
-          dispatched !== "not_sent"
-        )
-          throw new BrowserUseError(
-            "check_failed",
-            "Could not confirm the requested state. Observe the page.",
-            dispatched,
-            true
-          );
-        throw new BrowserUseError(
-          "browser_failed",
-          "Browser operation failed; inspect the target and explicit wait conditions",
-          certainty,
-          requiresObservation,
-          targetCheck
-        );
+        throw await this.failure(error, value, run);
       } finally {
         clearTimeout(closingFrame);
-        requests?.dispose();
+        run.requests?.dispose();
         clearTimeout(timer);
-        combined.removeEventListener("abort", abort);
+        combined.removeEventListener("abort", run.abort);
         if (this.active === local) this.active = undefined;
       }
     });
@@ -590,6 +297,378 @@ export class BrowserUse {
     // eslint-disable-next-line no-restricted-syntax -- 队列尾只负责串行化，失败由返回的 completed 传给调用方
     this.tail = completed.catch(() => {});
     return completed;
+  }
+
+  /** Open, close and look need no input; the rest act on a page. */
+  private async perform(
+    operation: BrowserOperation,
+    value: OperationInput,
+    run: Run,
+    observedThrough: number
+  ): Promise<Record<string, unknown>> {
+    if (operation === "browser_close") {
+      if (!value.pageId) {
+        await this.clear();
+        return { closed: "all", pages: [] };
+      }
+      const page = this.page(value.pageId);
+      await page.close();
+      if (!this.pages.size) await this.clear();
+      return { closed: value.pageId, pages: this.pageList() };
+    }
+    if (operation === "browser_open") return this.open(value, run);
+    const page = this.page(value.pageId!);
+    if (operation === "browser_observe")
+      return this.observe(
+        value.pageId!,
+        run.remaining(),
+        run.signal,
+        run.mode,
+        value.frameId,
+        observedThrough
+      );
+    if (operation === "browser_wait") return this.waitFor(page, value, run);
+    return this.act(page, value, run);
+  }
+
+  private async open(value: OperationInput, run: Run): Promise<Record<string, unknown>> {
+    const url = browserUrl(value.url!);
+    await this.ensure(run.remaining(), run.signal);
+    if (this.pages.size >= 8)
+      throw new BrowserUseError("page_limit", "Browser Use supports at most 8 pages per Task controller");
+    const page = await this.context!.newPage();
+    const pageId = this.registerPage(page);
+    if (!pageId || page.isClosed()) throw new BrowserUseError("page_limit", "Browser page limit reached");
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: run.remaining(), signal: run.signal });
+    } catch (error) {
+      this.pages.delete(pageId);
+      // eslint-disable-next-line no-restricted-syntax -- 导航失败的页面已被移出 pages，关闭失败由下面重新抛出的导航错误承接
+      await page.close().catch(() => {});
+      throw error;
+    }
+    try {
+      return await this.observe(pageId, run.remaining(), run.signal, run.mode, value.frameId);
+    } catch (error) {
+      if (!(error instanceof BrowserUseError) || error.errorCode !== "observation_changed") throw error;
+      // DOMContentLoaded can precede initial iframe navigation. Recapture once,
+      // without replaying navigation or input, so open can return a stable pageId.
+      return await this.observe(pageId, run.remaining(), run.signal, run.mode, value.frameId);
+    }
+  }
+
+  private async waitFor(page: Page, value: OperationInput, run: Run): Promise<Record<string, unknown>> {
+    const condition = value.condition!;
+    if (condition.type === "url") browserUrl(condition.url);
+    else if (value.frameId) condition.target.frameId ??= value.frameId;
+    const started = Date.now();
+    let sample: ConditionSample;
+    for (;;) {
+      run.signal.throwIfAborted();
+      sample = await this.checkCondition(page, condition);
+      if (sample.met || Date.now() >= run.end) break;
+      await delay(Math.min(50, run.remaining()), undefined, { signal: run.signal });
+    }
+    return await this.after(
+      value.pageId!,
+      {
+        status: sample.met ? "condition_met" : "timeout",
+        elapsedMs: Date.now() - started,
+        condition,
+        ...(sample.count !== undefined ? { count: sample.count } : {}),
+        ...(sample.texts ? { texts: sample.texts } : {}),
+        ...(sample.fieldValue !== undefined ? { fieldValue: sample.fieldValue } : {})
+      },
+      run.remaining(),
+      run.signal,
+      run.mode,
+      value.frameId
+    );
+  }
+
+  private async act(page: Page, value: OperationInput, run: Run): Promise<Record<string, unknown>> {
+    if (this.needsObservation.has(value.pageId!))
+      throw new BrowserUseError(
+        "observation_required",
+        "Previous input or feedback is uncertain; observe this page before another action",
+        "not_sent",
+        true
+      );
+    const action = value.action!;
+    const coordinate = action.type === "click_at" || action.type === "drag" || action.type === "scroll";
+    if (coordinate) this.validateCoordinates(value.pageId!, value.observationId, action);
+    this.observations.delete(value.pageId!);
+    let outcome: Outcome = {};
+    if (
+      run.mode !== "none" &&
+      action.type !== "navigate" &&
+      action.type !== "scroll" &&
+      !(action.type === "click" && action.expectDownload)
+    )
+      run.requests = watchActionRequests(page, () => run.dispatched !== "not_sent");
+    if (action.type === "navigate") {
+      const url = browserUrl(action.url);
+      run.dispatched = "unknown";
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: run.remaining(), signal: run.signal });
+      run.dispatched = "sent";
+    } else if (coordinate) {
+      run.dispatched = "unknown";
+      await this.moveMouse(page, action, run);
+      run.dispatched = "sent";
+      run.signal.throwIfAborted();
+    } else {
+      // A frame-bound action must never default to the main page. An explicit
+      // target can still differ from the frame requested for feedback.
+      if (value.frameId) action.target.frameId ??= value.frameId;
+      if (
+        action.type === "click" &&
+        !action.double &&
+        action.button !== "right" &&
+        action.desiredChecked === undefined &&
+        !action.expectDownload &&
+        this.frame(page, action.target.frameId).parentFrame()
+      )
+        await this.clickInFrame(page, value.pageId!, action, run);
+      else outcome = await this.actOnTarget(page, action, run);
+    }
+    // Raw mouse input can resolve before Chromium reports the handler's
+    // requests. Use a read-only browser round trip, like the handle disposal
+    // above, before freezing the pending set. No fixed delay on local clicks.
+    if (coordinate && run.requests) await page.title();
+    if (run.dispatched === "sent") await run.requests?.wait(run.remaining(), run.signal);
+    run.signal.throwIfAborted();
+    if (run.targetCheck && run.frameEpoch !== this.observationEpochs.get(page))
+      this.requireObservation(value.pageId!);
+    return await this.after(
+      value.pageId!,
+      {
+        dispatchStatus: run.dispatched,
+        dispatched: run.dispatched === "sent",
+        ...(run.targetCheck && { targetCheck: run.targetCheck }),
+        currentTarget: { kind: "page", pageId: value.pageId },
+        check:
+          outcome.checked !== undefined
+            ? { kind: "checked", status: "condition_met" }
+            : outcome.download
+              ? { kind: "download", status: "condition_met" }
+              : { kind: "none", status: "not_requested" },
+        ...(outcome.checked !== undefined && { checked: outcome.checked }),
+        ...(outcome.download ? { download: outcome.download } : {})
+      },
+      run.remaining(),
+      run.signal,
+      run.mode,
+      value.frameId
+    );
+  }
+
+  private async moveMouse(
+    page: Page,
+    action: Extract<BrowserAction, { type: "click_at" | "drag" | "scroll" }>,
+    run: Run
+  ) {
+    if (action.type === "click_at")
+      await page.mouse.click(action.x, action.y, { button: action.button ?? "left" });
+    else if (action.type === "scroll") {
+      await page.mouse.move(action.x, action.y);
+      if (this.options.framePrevention !== false) await this.wheels.begin(page, this.sequence, action);
+      run.signal.throwIfAborted();
+      await page.mouse.wheel(action.deltaX, action.deltaY);
+    } else {
+      await page.mouse.move(action.from.x, action.from.y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(action.to.x, action.to.y, { steps: 12 });
+      } finally {
+        await page.mouse.up();
+      }
+    }
+  }
+
+  private async clickInFrame(
+    page: Page,
+    pageId: string,
+    action: Extract<BrowserAction, { type: "click" }>,
+    run: Run
+  ) {
+    run.framePage = page;
+    run.frameEpoch = this.observationEpochs.get(page);
+    const outcome = await clickFrame({
+      page,
+      startedAt: run.startedAt,
+      timeoutMs: run.timeoutMs,
+      signal: run.signal,
+      wheels: this.options.framePrevention !== false ? this.wheels : undefined,
+      bind: (until, signal) => this.actionTarget(page, action.target, until, signal),
+      onTimeout: run.abort,
+      dispatch: () => {
+        run.dispatched = "unknown";
+      }
+    });
+    run.dispatched = "sent";
+    run.targetCheck = outcome.targetCheck;
+    if (outcome.requiresObservation) this.requireObservation(pageId);
+  }
+
+  /** Act on one control in the page or a frame, bound for as long as the input takes. */
+  private async actOnTarget(page: Page, action: TargetAction, run: Run): Promise<Outcome> {
+    const binding = await this.actionTarget(page, action.target, run.end, run.signal);
+    const { target } = binding;
+    // A trial click can still reach an early window capture listener.
+    // Prepare without input, then verify the binding after any scroll.
+    const prepareClick = async () => {
+      await target.waitForElementState("enabled", { timeout: run.remaining(), signal: run.signal });
+      await target.scrollIntoViewIfNeeded({ timeout: run.remaining(), signal: run.signal });
+      await binding.validate();
+    };
+    try {
+      if (action.type === "click" && action.desiredChecked !== undefined)
+        return { checked: await this.setChecked(target, action.desiredChecked, prepareClick, run) };
+      if (action.type === "click") {
+        await prepareClick();
+        return { download: await this.click(page, target, action, run) };
+      }
+      await target.waitForElementState("visible", { timeout: run.remaining(), signal: run.signal });
+      await target.waitForElementState(action.type === "fill" ? "editable" : "enabled", {
+        timeout: run.remaining(),
+        signal: run.signal
+      });
+      await binding.validate();
+      run.dispatched = "unknown";
+      if (action.type === "fill")
+        await target.fill(action.value, { timeout: run.remaining(), signal: run.signal });
+      else if (action.type === "press")
+        await target.press(action.key, { timeout: run.remaining(), signal: run.signal });
+      else await target.selectOption(action.value, { timeout: run.remaining(), signal: run.signal });
+      run.dispatched = "sent";
+      return {};
+    } finally {
+      await binding.dispose();
+    }
+  }
+
+  private async setChecked(
+    target: ElementHandle,
+    desired: boolean,
+    prepareClick: () => Promise<void>,
+    run: Run
+  ): Promise<boolean> {
+    let checked = await checkedState(target);
+    if (checked !== desired) {
+      await prepareClick();
+      checked = await checkedState(target);
+    }
+    if (checked !== desired) {
+      run.dispatched = "unknown";
+      await target.setChecked(desired, { timeout: run.remaining(), signal: run.signal });
+      run.dispatched = "sent";
+      checked = await checkedState(target, true);
+      if (checked !== desired)
+        throw new BrowserUseError("check_failed", "Checkbox reverted. Observe the page.", "sent", true);
+    }
+    return checked;
+  }
+
+  /** Click, and save the download when one is expected. */
+  private async click(
+    page: Page,
+    target: ElementHandle,
+    action: Extract<BrowserAction, { type: "click" }>,
+    run: Run
+  ): Promise<Record<string, unknown> | undefined> {
+    let download: Record<string, unknown> | undefined;
+    const listening = new AbortController();
+    let received: Download | undefined;
+    if (action.expectDownload) this.expectedDownloads.add(page);
+    // Register before input so an immediate download cannot be missed.
+    const pending = action.expectDownload
+      ? page
+          .waitForEvent("download", {
+            timeout: run.remaining(),
+            signal: AbortSignal.any([run.signal, listening.signal])
+          })
+          .then(
+            (item) => {
+              received = item;
+              return { item };
+            },
+            (error) => ({ error })
+          )
+      : undefined;
+    try {
+      run.dispatched = "unknown";
+      await target.click({
+        timeout: run.remaining(),
+        signal: run.signal,
+        button: action.button ?? "left",
+        clickCount: action.double ? 2 : 1
+      });
+      run.dispatched = "sent";
+      if (pending) {
+        const event = await pending;
+        if ("error" in event)
+          throw new BrowserUseError(
+            "download_timeout",
+            "Expected download did not arrive; input was sent. Reobserve before any further action.",
+            "sent",
+            true
+          );
+        download = await this.saveDownload(event.item, run.signal);
+      }
+    } finally {
+      listening.abort();
+      this.expectedDownloads.delete(page);
+      // eslint-disable-next-line no-restricted-syntax -- 下载已落盘或操作已失败；取消未保存的下载属清理，失败不影响已经确定的返回或抛出结果
+      if (received && !download) await received.cancel().catch(() => {});
+    }
+    return download;
+  }
+
+  /** What to report for a failed operation, including whether its input may have landed. */
+  private async failure(error: unknown, value: OperationInput, run: Run): Promise<unknown> {
+    const certainty =
+      error instanceof BrowserUseError && error.dispatchStatus !== "not_sent"
+        ? error.dispatchStatus
+        : run.dispatched;
+    if (error instanceof BrowserUseError) run.targetCheck ??= error.targetCheck;
+    if (value.pageId && certainty !== "not_sent") {
+      this.requireObservation(value.pageId);
+    }
+    const requiresObservation =
+      certainty !== "not_sent" || Boolean(value.pageId && this.needsObservation.has(value.pageId));
+    if (run.signal.aborted) {
+      if (!run.framePage) await this.clear();
+      return new BrowserUseError(
+        run.deadlineExceeded ? "timeout" : "cancelled",
+        run.deadlineExceeded ? "Browser operation timed out" : "Browser operation cancelled",
+        certainty,
+        requiresObservation,
+        run.targetCheck
+      );
+    }
+    if (error instanceof BrowserUseError) {
+      if (certainty !== error.dispatchStatus || (requiresObservation && !error.requiresObservation))
+        return new BrowserUseError(error.errorCode, error.message, certainty, true, run.targetCheck);
+      return error;
+    }
+    if (
+      value.action?.type === "click" &&
+      value.action.desiredChecked !== undefined &&
+      run.dispatched !== "not_sent"
+    )
+      return new BrowserUseError(
+        "check_failed",
+        "Could not confirm the requested state. Observe the page.",
+        run.dispatched,
+        true
+      );
+    return new BrowserUseError(
+      "browser_failed",
+      "Browser operation failed; inspect the target and explicit wait conditions",
+      certainty,
+      requiresObservation,
+      run.targetCheck
+    );
   }
 
   private event(item: { type: string; status: string; url?: string }) {

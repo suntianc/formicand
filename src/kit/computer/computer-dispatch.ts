@@ -55,74 +55,54 @@ class WindowChange extends Error {
   }
 }
 
-export async function dispatchComputerAction(
+type Action = ReturnType<typeof computerAction>;
+type Observed = NonNullable<ComputerSession["observation"]>;
+type Receipt = Awaited<ReturnType<ComputerDriver["act"]>>;
+
+interface Dispatch {
+  action: Action;
+  observationId: string | undefined;
+  observeAfter: boolean;
+  after?: AfterAction;
+  deadline?: number;
+  operationDeadline: number;
+  driver: ComputerDriver;
+  observations: ComputerObservations;
+  clock: () => number;
+  record: (operation: string, outcome: string) => void;
+}
+
+/** Bring the window back with the one-time credential its last observation gave. */
+async function restoreWindow(
   session: ComputerSession,
   combined: AbortSignal,
-  {
-    action,
-    observationId,
-    observeAfter,
-    after,
-    deadline,
-    operationDeadline,
-    driver,
-    observations,
-    clock,
-    record
-  }: {
-    action: ReturnType<typeof computerAction>;
-    observationId: string | undefined;
-    observeAfter: boolean;
-    after?: AfterAction;
-    deadline?: number;
-    operationDeadline: number;
-    driver: ComputerDriver;
-    observations: ComputerObservations;
-    clock: () => number;
-    record: (operation: string, outcome: string) => void;
-  }
+  { observationId, driver, record }: Dispatch,
+  restoreId: string
 ) {
-  if (session.mode !== "control") throw new ComputerUseError(403, "当前会话只允许观察");
-  if (driver.actionTypes && !driver.actionTypes.includes(action.type))
-    throw new ComputerUseError(409, "此驱动不支持该动作，请选择可用动作或交给用户", "unsupported_action");
-  if (action.type === "restore") {
-    if (!driver.restore) throw new ComputerUseError(409, "此驱动不支持显式还原", "unsupported_action");
-    if (observationId !== undefined || !session.restoreId || action.restoreId !== session.restoreId)
-      throw new ComputerUseError(
-        409,
-        "还原凭据已过期，请重新检查窗口状态",
-        "stale_restore",
-        "not_sent",
-        true
-      );
-    session.restoreId = undefined;
-    session.observation = undefined;
-    session.preview = undefined;
-    try {
-      await driver.restore(session.target, combined);
-    } catch (error) {
-      if (error instanceof ComputerUseError) throw error;
-      throw new ComputerUseError(502, "还原投递状态未知", "driver_failed", "unknown", true);
-    }
-    record("restore", "dispatched");
-    return {
-      completed: true,
-      dispatched: true,
-      dispatchStatus: "sent" as const,
-      effectVerified: false,
-      requiresObservation: true
-    };
+  if (!driver.restore) throw new ComputerUseError(409, "此驱动不支持显式还原", "unsupported_action");
+  if (observationId !== undefined || !session.restoreId || restoreId !== session.restoreId)
+    throw new ComputerUseError(409, "还原凭据已过期，请重新检查窗口状态", "stale_restore", "not_sent", true);
+  session.restoreId = undefined;
+  session.observation = undefined;
+  session.preview = undefined;
+  try {
+    await driver.restore(session.target, combined);
+  } catch (error) {
+    if (error instanceof ComputerUseError) throw error;
+    throw new ComputerUseError(502, "还原投递状态未知", "driver_failed", "unknown", true);
   }
-  const observed = session.observation;
-  if (!observed || observed.observationId !== observationId)
-    throw new ComputerUseError(
-      409,
-      "观察结果已被使用或替换，请使用最近一次窗口观察",
-      "stale_observation",
-      "not_sent",
-      true
-    );
-  const expired = clock() - observed.at > 30_000;
+  record("restore", "dispatched");
+  return {
+    completed: true,
+    dispatched: true,
+    dispatchStatus: "sent" as const,
+    effectVerified: false,
+    requiresObservation: true
+  };
+}
+
+/** Refuse what the observation cannot support, before anything reaches the window. */
+function checkAction(action: Action, observed: Observed, driver: ComputerDriver, expired: boolean) {
   if (expired && (driver.exclusiveDesktop || !("elementId" in action)))
     throw new ComputerUseError(
       409,
@@ -151,67 +131,73 @@ export async function dispatchComputerAction(
       (action.type === "drag" && (action.toX >= observed.width || action.toY >= observed.height)))
   )
     throw new ComputerUseError(400, "坐标超出观察图像");
-  let nativeAction = action;
-  let dispatchFrame: ComputerFrame = observed;
-  if ("elementId" in action) {
-    const element = observed.accessibility?.elements.find(
-      (value) => (value.ref ?? value.elementId) === action.elementId
+}
+
+/**
+ * The control an action names, as the driver knows it. One from an observation
+ * over 30 seconds old is looked up again and must be exactly as it was.
+ */
+async function resolveElement(
+  session: ComputerSession,
+  combined: AbortSignal,
+  action: Extract<Action, { elementId: string }>,
+  observed: Observed,
+  observations: ComputerObservations,
+  expired: boolean
+): Promise<{ nativeAction: Action; dispatchFrame: ComputerFrame }> {
+  const element = observed.accessibility?.elements.find(
+    (value) => (value.ref ?? value.elementId) === action.elementId
+  );
+  if (!element)
+    throw new ComputerUseError(
+      409,
+      "最近一次观察里没有这个控件，请重新观察",
+      "stale_element",
+      "not_sent",
+      true
     );
-    if (!element)
-      throw new ComputerUseError(
-        409,
-        "最近一次观察里没有这个控件，请重新观察",
-        "stale_element",
-        "not_sent",
-        true
-      );
-    if (!element.enabled || !element.actions.includes(action.type))
-      throw new ComputerUseError(
-        409,
-        "控件未启用或不支持此辅助功能动作",
-        "element_unavailable",
-        "not_sent",
-        true
-      );
-    nativeAction = { ...action, elementId: element.elementId };
-    if (expired) {
-      session.observation = undefined;
-      const fresh = await observations.captureFrame(session, combined, observed.limit, observed.start);
-      const match = fresh.accessibility?.elements.find(
-        (candidate) => candidate.elementId === element.elementId
-      );
-      if (
-        !match ||
-        match.identity !== element.identity ||
-        match.fingerprint !== element.fingerprint ||
-        !match.enabled ||
-        !match.actions.includes(action.type) ||
-        fresh.frame.x !== observed.frame.x ||
-        fresh.frame.y !== observed.frame.y ||
-        fresh.frame.width !== observed.frame.width ||
-        fresh.frame.height !== observed.frame.height
-      )
-        throw new ComputerUseError(
-          409,
-          "重新观察后窗口或控件已变化，请重新选择控件",
-          "stale_element",
-          "not_sent",
-          true
-        );
-      dispatchFrame = fresh;
-    }
-  }
-  // Every input consumes its observation, even when delivery fails: retrying
-  // an uncertain click or keystroke must never duplicate a physical effect.
+  if (!element.enabled || !element.actions.includes(action.type))
+    throw new ComputerUseError(
+      409,
+      "控件未启用或不支持此辅助功能动作",
+      "element_unavailable",
+      "not_sent",
+      true
+    );
+  const nativeAction = { ...action, elementId: element.elementId };
+  if (!expired) return { nativeAction, dispatchFrame: observed };
   session.observation = undefined;
-  let receipt;
-  // Check the same application throughout the wait so a late popup cannot
-  // turn a stale match in the old window into a success.
-  const watchWindows =
-    observeAfter && (action.type !== "type" || !!action.keys?.length || after?.kind === "condition");
-  const before = watchWindows ? await windowIds(driver, session, combined) : undefined;
-  combined.throwIfAborted();
-  checkBudget(deadline, after);
+  const fresh = await observations.captureFrame(session, combined, observed.limit, observed.start);
+  const match = fresh.accessibility?.elements.find((candidate) => candidate.elementId === element.elementId);
+  if (
+    !match ||
+    match.identity !== element.identity ||
+    match.fingerprint !== element.fingerprint ||
+    !match.enabled ||
+    !match.actions.includes(action.type) ||
+    fresh.frame.x !== observed.frame.x ||
+    fresh.frame.y !== observed.frame.y ||
+    fresh.frame.width !== observed.frame.width ||
+    fresh.frame.height !== observed.frame.height
+  )
+    throw new ComputerUseError(
+      409,
+      "重新观察后窗口或控件已变化，请重新选择控件",
+      "stale_element",
+      "not_sent",
+      true
+    );
+  return { nativeAction, dispatchFrame: fresh };
+}
+
+/** Deliver one input, and say how sure it is that the window received it. */
+async function sendInput(
+  session: ComputerSession,
+  combined: AbortSignal,
+  nativeAction: Action,
+  dispatchFrame: ComputerFrame,
+  { driver, record }: Dispatch
+): Promise<Receipt> {
   try {
     if (nativeAction.type === "type" && nativeAction.keys) {
       const { keys, ...typed } = nativeAction;
@@ -223,7 +209,7 @@ export async function dispatchComputerAction(
           key: "not_sent"
         });
       try {
-        receipt = await driver.act(session.target, { type: "key", keys }, dispatchFrame, combined);
+        return await driver.act(session.target, { type: "key", keys }, dispatchFrame, combined);
       } catch (error) {
         // The text is already in the target; only the trailing key is uncertain.
         throw new ComputerUseError(
@@ -235,7 +221,8 @@ export async function dispatchComputerAction(
           { type: "sent", key: error instanceof ComputerUseError ? error.dispatchStatus : "unknown" }
         );
       }
-    } else receipt = await driver.act(session.target, nativeAction, dispatchFrame, combined);
+    }
+    return await driver.act(session.target, nativeAction, dispatchFrame, combined);
   } catch (error) {
     if (error instanceof ComputerUseError) throw error;
     if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
@@ -254,6 +241,104 @@ export async function dispatchComputerAction(
       true
     );
   }
+}
+
+/** Wait for the page state the caller expects, and say whether the action can have caused it. */
+async function waitForCondition(
+  session: ComputerSession,
+  combined: AbortSignal,
+  after: Extract<AfterAction, { kind: "condition" }>,
+  timeoutMs: number,
+  {
+    observed,
+    dispatchFrame,
+    sameWindow
+  }: { observed: Observed; dispatchFrame: ComputerFrame; sameWindow: (signal: AbortSignal) => Promise<void> },
+  { observations, record }: Dispatch
+) {
+  const { condition } = after;
+  const tree = dispatchFrame.accessibility;
+  const complete = !observed.start && tree?.available && !tree.truncated && !tree.incomplete && !tree.next;
+  const wasPresent = waitConditionMet(
+    dispatchFrame,
+    condition.state === "absent" ? { ...condition, state: "present" } : condition
+  );
+  const preexisting = condition.state === "absent" ? !wasPresent && complete : wasPresent;
+  const waited = await waitForObservation(
+    session,
+    combined,
+    condition,
+    timeoutMs,
+    observations,
+    (outcome) => record("wait", outcome),
+    sameWindow
+  );
+  await sameWindow(combined);
+  const reason =
+    waited.status === "timeout"
+      ? waited.timeoutReason
+      : preexisting
+        ? "preexisting"
+        : !complete && !wasPresent
+          ? "incomplete_baseline"
+          : undefined;
+  const status = waited.status === "timeout" ? "timeout" : reason ? "unavailable" : "condition_met";
+  // Evidence from an unsuccessful postcondition is read-only.
+  if (status !== "condition_met") session.observation = undefined;
+  return {
+    check: { kind: after.kind, status, waitedMs: waited.waitedMs, ...(reason && { reason }) },
+    observation: waited.observation,
+    requiresObservation: status !== "condition_met"
+  };
+}
+
+export async function dispatchComputerAction(
+  session: ComputerSession,
+  combined: AbortSignal,
+  dispatch: Dispatch
+) {
+  const {
+    action,
+    observationId,
+    observeAfter,
+    after,
+    deadline,
+    operationDeadline,
+    driver,
+    observations,
+    clock,
+    record
+  } = dispatch;
+  if (session.mode !== "control") throw new ComputerUseError(403, "当前会话只允许观察");
+  if (driver.actionTypes && !driver.actionTypes.includes(action.type))
+    throw new ComputerUseError(409, "此驱动不支持该动作，请选择可用动作或交给用户", "unsupported_action");
+  if (action.type === "restore") return restoreWindow(session, combined, dispatch, action.restoreId);
+  const observed = session.observation;
+  if (!observed || observed.observationId !== observationId)
+    throw new ComputerUseError(
+      409,
+      "观察结果已被使用或替换，请使用最近一次窗口观察",
+      "stale_observation",
+      "not_sent",
+      true
+    );
+  const expired = clock() - observed.at > 30_000;
+  checkAction(action, observed, driver, expired);
+  const { nativeAction, dispatchFrame } =
+    "elementId" in action
+      ? await resolveElement(session, combined, action, observed, observations, expired)
+      : { nativeAction: action, dispatchFrame: observed };
+  // Every input consumes its observation, even when delivery fails: retrying
+  // an uncertain click or keystroke must never duplicate a physical effect.
+  session.observation = undefined;
+  // Check the same application throughout the wait so a late popup cannot
+  // turn a stale match in the old window into a success.
+  const watchWindows =
+    observeAfter && (action.type !== "type" || !!action.keys?.length || after?.kind === "condition");
+  const before = watchWindows ? await windowIds(driver, session, combined) : undefined;
+  combined.throwIfAborted();
+  checkBudget(deadline, after);
+  const receipt = await sendInput(session, combined, nativeAction, dispatchFrame, dispatch);
   record(nativeAction.type === "type" && nativeAction.keys ? "key" : action.type, "dispatched");
   if (combined.aborted) abortAfterDispatch(combined);
   // completed is retained for existing HTTP consumers; it only acknowledges dispatch.
@@ -290,42 +375,15 @@ export async function dispatchComputerAction(
     : {};
   try {
     if (after?.kind === "condition") {
-      const { condition } = after;
-      const tree = dispatchFrame.accessibility;
-      const complete =
-        !observed.start && tree?.available && !tree.truncated && !tree.incomplete && !tree.next;
-      const wasPresent = waitConditionMet(
-        dispatchFrame,
-        condition.state === "absent" ? { ...condition, state: "present" } : condition
-      );
-      const preexisting = condition.state === "absent" ? !wasPresent && complete : wasPresent;
-      const waited = await waitForObservation(
+      const waited = await waitForCondition(
         session,
         combined,
-        condition,
+        after,
         Math.min(remaining(), after.timeoutMs),
-        observations,
-        (outcome) => record("wait", outcome),
-        sameWindow
+        { observed, dispatchFrame, sameWindow },
+        dispatch
       );
-      await sameWindow(combined);
-      const reason =
-        waited.status === "timeout"
-          ? waited.timeoutReason
-          : preexisting
-            ? "preexisting"
-            : !complete && !wasPresent
-              ? "incomplete_baseline"
-              : undefined;
-      const status = waited.status === "timeout" ? "timeout" : reason ? "unavailable" : "condition_met";
-      // Evidence from an unsuccessful postcondition is read-only.
-      if (status !== "condition_met") session.observation = undefined;
-      return {
-        ...result,
-        check: { kind: after.kind, status, waitedMs: waited.waitedMs, ...(reason && { reason }) },
-        observation: waited.observation,
-        requiresObservation: status !== "condition_met"
-      };
+      return { ...result, ...waited };
     }
     if (!dispatchFrame.pixelDigest && !checked) await delay(100, undefined, { signal: combined });
     const observation = await observations.capture(
