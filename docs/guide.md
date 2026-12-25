@@ -340,7 +340,7 @@ Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默
 
 Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，自定义 Agent 使用 `profile`。`runPermission` 可选 `auto`（自动处理）或 `full`（完全访问）。内置角色的项目设置逐项继承全局设置，角色或自定义 Agent 未选权限时采用该程序的默认值，默认为 `auto`。Maestro、路由和辅助模型只接受 API 供应商的模型。
 
-例如，在后端所在电脑上登录 Claude Code，确认它提供 `sonnet` 后，可给 Executor 设置 `"profileId": "local:claude#sonnet"`。派活沿用本机登录，子助手无需另配 API 密钥。启动后，会话的派活行会显示程序和模型名。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。关闭 `inheritUserConfig` 后，仍可读取项目里的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。
+例如，在后端所在电脑上登录 Claude Code，确认它提供 `sonnet` 后，可给 Executor 设置 `"profileId": "local:claude#sonnet"`。派活沿用本机登录，子助手无需另配 API 密钥。启动后，会话的派活行会显示程序和模型名。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。关闭 `inheritUserConfig` 后，仍可读取项目里的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。关闭时 Claude 不自动给提交和拉取请求加署名或会话链接。开启时沿用 Claude 的署名设置。
 
 自动处理会拦截对受保护路径和其他工作副本的写入。完全访问会跳过 Claude 的权限询问和这些写入检查，请只用于可信任务。两档都支持途中指导和暂停，暂停在下次调用工具前生效。Reviewer 和只读 Agent 都没有文件编辑工具。
 

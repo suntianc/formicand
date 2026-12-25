@@ -134,7 +134,9 @@ export function claudePermissions(launch: LocalLaunch, tools: LocalTools, contro
     mcpServersDelivery: "initialize",
     strictMcpConfig: !launch.inheritUserConfig,
     settingSources: launch.inheritUserConfig ? ["user", "project", "local"] : [],
-    ...(launch.inheritUserConfig ? {} : { skills: [] }),
+    ...(launch.inheritUserConfig
+      ? {}
+      : { skills: [], settings: { attribution: { commit: "", pr: "", sessionUrl: false } } }),
     hooks: {
       PreToolUse: [
         {

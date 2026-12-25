@@ -6,6 +6,18 @@ import { test } from "node:test";
 import { InputStore } from "../dist/src/workspace/input-store.js";
 import { localAgent } from "./fixtures/local-agent.mjs";
 
+for (const inheritUserConfig of [false, true])
+  test("Claude commit and PR attribution follows inheritUserConfig=" + inheritUserConfig, async (t) => {
+    const f = await localAgent(t, { settings: { inheritUserConfig } });
+    const reply = await f.callback(await f.dispatch("work"));
+    assert.equal(reply.status, "succeeded", reply.error);
+    const launch = await f.wait("run");
+    assert.deepEqual(
+      launch.attribution,
+      inheritUserConfig ? undefined : { commit: "", pr: "", sessionUrl: false }
+    );
+  });
+
 for (const [name, flag, settings, fields, reason] of [
   ["disabled", undefined, { enabled: false }, {}, /Claude.*停用/],
   ["missing", "missing", {}, {}, /找不到 Claude/],

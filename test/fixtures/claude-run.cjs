@@ -128,8 +128,11 @@ async function handle(msg) {
     if (request.subtype === "initialize") {
       init = request;
       const servers = request.mcpServers ?? {};
+      const settings =
+        option("--settings") ?? (args.includes("--settings") && args[args.indexOf("--settings") + 1]);
       record(promptMode ? "run" : "probe", {
         args,
+        attribution: (request.settings ?? (settings && JSON.parse(settings)))?.attribution,
         session_id,
         cwd: process.cwd(),
         home,
