@@ -548,7 +548,8 @@ export async function renderUi(
       signal: (name) => view.signal(name),
       cleanup
     };
-    if (Object.hasOwn(PARTS, node.type)) PARTS[node.type](kit);
+    // A list with one name in it would be read as that name.
+    if (typeof node.type === "string" && Object.hasOwn(PARTS, node.type)) PARTS[node.type](kit);
     else if (node.type === "flow")
       buildFlow(el, node, path, { fail, exprSignal, template, watch, build, buildList, cleanup });
     else if (node.type === "drawing")

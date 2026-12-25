@@ -99,6 +99,20 @@ test("partial views retain input and reject actions until complete, failed sends
   expect(sent[1].choice.values).toEqual({ plan: "A" });
 });
 
+test("a part whose type is not a known name is replaced alone, whatever it reads as", async ({ page }) => {
+  await show(
+    page,
+    fence({
+      body: [{ type: ["text"], text: "hi" }, { type: "constructor" }, { type: "text", text: "照常显示" }]
+    })
+  );
+  const root = page.locator("#examples");
+  await expect(root.getByText("照常显示", { exact: true })).toBeVisible();
+  const errors = root.locator(".gu-fallback");
+  await expect(errors).toHaveCount(2);
+  await expect(errors.first()).toHaveAttribute("data-error", /未知组件 \["text"\]/);
+});
+
 test("a chart writes back only to opted-in parts of the same answer", async ({ page }) => {
   const spec = { state: { size: 2 }, share: ["size"] };
   const input = fence({
