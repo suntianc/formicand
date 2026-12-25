@@ -159,7 +159,7 @@ test(
 );
 
 test(
-  "parallel reads share one allowance, the next turn starts fresh and archive reads advance",
+  "a tight step archives the reads that no longer fit, the next step starts fresh and archive reads advance",
   { timeout: 60000 },
   async (t) => {
     const files = Array.from({ length: 4 }, (_, i) => "FILE_" + i + "x".repeat(16000));
@@ -168,7 +168,7 @@ test(
       recovered = "",
       pages = 0;
     const fixture = await sessionContextFixture(t, (body, step) => {
-      if (step === 1) return { parallelCalls: files.map((_, i) => read("file-" + i)) };
+      if (step === 1) return { parallelCalls: files.map((_, i) => read("file-" + i)), usage: 42000 };
       const tools = body.messages.filter((m) => m.role === "tool").map(toolText);
       if (step === 2) {
         assert.equal(tools.length, 4);
@@ -282,6 +282,27 @@ test(
     await writeFile(join(fixture.project, "small"), "OK");
     await fixture.launch("Review old evidence while checking newer receipts.");
     assert.equal(fixture.requests.length, 7);
+    assert.equal(fixture.summaries.length, 0);
+  }
+);
+
+test(
+  "files read together all stay until the model has had three steps with them",
+  { timeout: 60000 },
+  async (t) => {
+    const files = Array.from({ length: 14 }, (_, i) => "PART_" + i + "_" + "x".repeat(8000));
+    const present = [];
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      const visible = providerText(body);
+      present.push(files.filter((_, i) => visible.includes("PART_" + i + "_")).length);
+      if (step === 1) return { parallelCalls: files.map((_, i) => read("part-" + i)) };
+      if (step <= 4) return read("small-" + step, 40000);
+      return { text: "Done." };
+    });
+    for (const [i, file] of files.entries()) await writeFile(join(fixture.project, "part-" + i), file);
+    for (const i of [2, 3, 4]) await writeFile(join(fixture.project, "small-" + i), "OK " + i);
+    await fixture.launch("Compare every part.");
+    assert.deepEqual(present, [0, 14, 14, 14, 5]);
     assert.equal(fixture.summaries.length, 0);
   }
 );

@@ -32,7 +32,7 @@ export function sessionDataDirectory(
 /**
  * Decide and size the exact model-facing preview before any asynchronous I/O.
  * Pi sends text but can also supply a parallel structured version to archive.
- * A missing budget retains the original character-based safety limit.
+ * The character limit always applies. A budget can only lower it.
  */
 export function prepareToolResult(event: ToolResultEvent, allowance: number | undefined) {
   const { toolName, toolCallId, content, structuredContent, isError, details } = event;
@@ -40,11 +40,11 @@ export function prepareToolResult(event: ToolResultEvent, allowance: number | un
   const structured = structuredContent === undefined ? "" : JSON.stringify(structuredContent);
   const tokens = textTokens(text);
   const largest = Math.max(tokens, textTokens(structured));
-  const fits =
-    allowance === undefined
-      ? Math.max(text.length, structured.length) <= LARGE_RESULT_CHARS
-      : largest <= allowance;
-  if (fits) return { tokens };
+  if (
+    Math.max(text.length, structured.length) <= LARGE_RESULT_CHARS &&
+    (allowance === undefined || largest <= allowance)
+  )
+    return { tokens };
 
   const path = `${ARCHIVE_DIRECTORY}/${randomUUID()}.json`;
   const source = text || structured;

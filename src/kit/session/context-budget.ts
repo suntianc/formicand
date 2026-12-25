@@ -38,14 +38,12 @@ export function contextBudget(windowTokens: number, usedTokens: number, compacti
       compaction.enabled ? Math.floor(effectiveTokens * 0.7) : pressureAt
     )
   );
-  // Stay under the established absolute ceiling. At most three full results
-  // early in the window, two later, then halve the per-result cap in stages.
+  // A step may fill what is left before the working buffer, however many
+  // results it takes. Only a filling window tightens a single result further
+  // than LARGE_RESULT_CHARS.
   const occupancy = effectiveTokens ? usedTokens / effectiveTokens : 1;
-  const cap = LARGE_RESULT_CHARS / 4 / (occupancy < 0.7 ? 1 : occupancy < 0.85 ? 2 : 4);
-  const turnBudget = Math.min(
-    cap * (occupancy < 0.4 ? 3 : 2),
-    remainingTokens - Math.min(bufferTokens, Math.ceil(remainingTokens / 2))
-  );
+  const cap = occupancy < 0.7 ? Infinity : occupancy < 0.85 ? 2500 : 1250;
+  const turnBudget = remainingTokens - Math.min(bufferTokens, Math.ceil(remainingTokens / 2));
   const resultBudget = Math.min(cap, Math.floor(turnBudget / 2));
   return {
     windowTokens,
@@ -69,10 +67,11 @@ export function contextBudget(windowTokens: number, usedTokens: number, compacti
 
 export type ContextBudget = ReturnType<typeof contextBudget>;
 
-/** Parallel results share what remains. Never charge a tool's raw, archived body. */
-export function resultAllowance(budget: ContextBudget, spent: number, outstanding: number) {
-  const left = Math.max(0, budget.turnBudget - spent);
-  return Math.min(budget.resultBudget, Math.floor(left / Math.max(1, outstanding)));
+/** Parallel results draw on one step budget in the order they arrive. Dividing
+ * it by their number would cut every one of them, and the model answers that by
+ * reading in ever smaller pieces. Never charge a tool's raw, archived body. */
+export function resultAllowance(budget: ContextBudget, spent: number) {
+  return Math.max(0, Math.min(budget.resultBudget, budget.turnBudget - spent));
 }
 
 interface CleanupCandidate {
@@ -82,6 +81,8 @@ interface CleanupCandidate {
   marked: boolean;
   duplicate: boolean;
   refetchable: boolean;
+  /** From one of the latest steps: the model may not have used it yet. */
+  fresh: boolean;
 }
 
 export const cleanupPriority = (item: CleanupCandidate) =>
@@ -115,10 +116,17 @@ export function planCleanup<T extends CleanupCandidate>(
   if (budget.usedTokens <= budget.editAt) return;
   if (!budget.pressure && requestsSinceEdit !== null && requestsSinceEdit <= 2) return;
   const byPriority = (a: T, b: T) => cleanupPriority(a) - cleanupPriority(b);
-  let plan = batch([...candidates].sort(byPriority), budget, cacheRead);
+  const settled = candidates.filter((item) => !item.fresh);
+  const ordered = [...settled].sort(byPriority);
+  let plan = batch(ordered, budget, cacheRead);
+  // Give up fresh results only when the window needs the space and nothing else can free it.
+  if (budget.pressure && plan.estimatedSavings < budget.minimumSavings) {
+    const fresh = candidates.filter((item) => item.fresh).sort(byPriority);
+    plan = batch([...ordered, ...fresh], budget, cacheRead);
+  }
   if (plan.estimatedSavings < budget.minimumSavings) return;
   if (!budget.pressure && plan.estimatedRewrite !== null && plan.estimatedRewrite > 0) {
-    const later = batch([...candidates].reverse().sort(byPriority), budget, cacheRead);
+    const later = batch([...settled].reverse().sort(byPriority), budget, cacheRead);
     if (
       later.estimatedPrefix > plan.estimatedPrefix &&
       later.estimatedRewrite !== null &&

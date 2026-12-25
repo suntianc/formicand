@@ -422,6 +422,11 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
 
 const RECENT_RESULTS = 5;
 /**
+ * A step can read dozens of files, so a count alone would clear what the model
+ * has just read and not used yet. Results of these steps wait as well.
+ */
+const RECENT_STEPS = 3;
+/**
  * What stands in for an old result. The call that produced it stays visible,
  * so this only adds the way back: the entry read_history restores it from.
  */
@@ -540,6 +545,7 @@ function eligibleResults(
       marked: marked.has(id),
       duplicate,
       refetchable: refetchable.has(message.toolName),
+      fresh: !duplicate && !marked.has(id) && turn - resultTurn < RECENT_STEPS,
       laterCalls,
       changed: newer !== undefined && !newer.latest.isError && !duplicate
     });
@@ -636,20 +642,14 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
   // parallel results only after they all finish. Freeze one budget for both.
   let turn: ContextBudget | undefined;
   let spent = 0;
-  let outstanding = 0;
   const resetTurn = () => {
     turn = undefined;
     spent = 0;
-    outstanding = 0;
   };
   pi.on("turn_start", resetTurn);
   pi.on("session_start", resetTurn);
   pi.on("session_compact", resetTurn);
   pi.on("model_select", resetTurn);
-  pi.on("message_end", ({ message }) => {
-    if (message.role === "assistant")
-      outstanding = message.content.filter((part) => part.type === "toolCall").length;
-  });
   pi.on("tool_result", async (event, ctx) => {
     // Nested tool calls feed script execution. Their outer result is sized separately.
     if (event.parentToolCallId) return;
@@ -659,8 +659,7 @@ export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrim
     const imageTokens = images.length
       ? estimateTokens({ role: "toolResult", toolName, toolCallId, content: images, isError, timestamp: 0 })
       : 0;
-    const allowance = turn ? Math.max(0, resultAllowance(turn, spent, outstanding) - imageTokens) : undefined;
-    outstanding = Math.max(0, outstanding - 1);
+    const allowance = turn ? Math.max(0, resultAllowance(turn, spent) - imageTokens) : undefined;
     spent += imageTokens;
     // Never turn a recovered page into another archive. Control receipts
     // already bound their own previews and must stay valid JSON.
