@@ -1,42 +1,26 @@
 import { mkdir, readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Brain, type BrainEvent } from "./brain/brain.js";
-import { parseChoice, parseMessageText } from "./brain/incoming.js";
-import { brainPaths } from "./brain/launch.js";
-import { attachmentPreview } from "../src/kit/attachments/preview.js";
-import { attachedFiles, keepReference, queenPaths, queenAttachment } from "./brain/attachments.js";
-import { saveUpload } from "./brain/uploads.js";
-import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
+import { Brain } from "./brain/brain.js";
+import { BRAIN_TASK, openComputer } from "./computer.js";
 import { closeControl, listenControl } from "./control.js";
-import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
-import { isLoopback } from "../src/kit/link/listener.js";
-import { Devices, type Device } from "./devices.js";
-import { streamDirectory } from "./directory.js";
+import { controlAddress } from "../src/kit/link/local.js";
+import { Devices } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
-import {
-  detectInstallation,
-  githubRepository,
-  Updater,
-  type UpdateStatus
-} from "../src/kit/install/updater.js";
+import { detectInstallation, githubRepository, Updater } from "../src/kit/install/updater.js";
 import { QUEEN } from "./product.js";
 import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
-import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
-import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
-import { ModelFieldError } from "./model.js";
 import { LinkServer, linkPort } from "./link-server.js";
-import { NodeJobs, type JobCard } from "./node-jobs.js";
+import { NodeJobs } from "./node-jobs.js";
 import { Nodes } from "./nodes.js";
-import { Outputs, type Output } from "./outputs.js";
+import { Outputs } from "./outputs.js";
 import { PairingCodes } from "./pairing.js";
-import { Proposals, type Proposal } from "./proposals.js";
-import { svgQr } from "./qr.js";
-import { openSecretStore, writePrivate } from "./secrets.js";
-import { settingsAnswer, type SettingsHome } from "./settings.js";
+import { Proposals } from "./proposals.js";
+import { openSecretStore } from "./secrets.js";
+import { serviceHandler } from "./service-routes.js";
 import { tailscaleName } from "./tailscale.js";
 
 export interface AgentStatus {
@@ -54,192 +38,6 @@ export interface AgentService {
   status: AgentStatus;
   /** Ends the service because it was asked to. */
   close(): Promise<void>;
-}
-
-function json(response: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body);
-  // A fixed length keeps the reply plain for the native programs' small HTTP readers.
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(text)
-  });
-  response.end(text);
-}
-
-const BODY_LIMIT = 64 * 1024;
-
-/** The JSON object a request carries. */
-async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > BODY_LIMIT) throw new RequestInputError("请求内容太大");
-    chunks.push(chunk);
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new RequestInputError("请求内容不是 JSON");
-    throw error;
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body))
-    throw new RequestInputError("请求内容须为 JSON 对象");
-  return body as Record<string, unknown>;
-}
-
-/** What the event stream carries besides the brain's own events. */
-export type ServiceEvent =
-  | { type: "proposal"; proposal: Proposal }
-  | { type: "proposal-closed"; id: string; approved: boolean }
-  | ({ type: "update" } & UpdateStatus)
-  /** A paired device came online, went offline, was added or removed. */
-  | { type: "devices"; devices: DeviceView[] }
-  /** The jobs she sent to the owner's computers; then each as it changes, and one that never got there. */
-  | { type: "jobs"; jobs: JobCard[] }
-  | { type: "job"; job: JobCard }
-  | { type: "job-gone"; job: string }
-  /** The files she made for the owner. */
-  | { type: "outputs"; outputs: Output[] };
-
-/** A paired device as clients see it. */
-export type DeviceView = Omit<Device, "publicKey" | "reach"> & { online: boolean };
-
-/**
- * The brain's events as they happen, one JSON object per line, starting with
- * its state, where updates stand, the devices, the jobs and the files she
- * made, then each of these as it changes and proposals as they are made and
- * answered. The stream stays open until the caller leaves.
- */
-function streamEvents(
-  brain: Brain,
-  proposals: Proposals,
-  updater: Updater,
-  link: LinkServer,
-  deviceViews: () => DeviceView[],
-  jobs: NodeJobs,
-  outputs: Outputs,
-  response: ServerResponse
-) {
-  response.writeHead(200, {
-    "content-type": "application/x-ndjson; charset=utf-8",
-    "cache-control": "no-store"
-  });
-  const write = (event: BrainEvent | ServiceEvent) => response.write(`${JSON.stringify(event)}\n`);
-  const proposed = (proposal: Proposal) => write({ type: "proposal", proposal });
-  const closed = ({ id, approved }: { id: string; approved: boolean }) =>
-    write({ type: "proposal-closed", id, approved });
-  const updated = (update: UpdateStatus) => write({ type: "update", ...update });
-  const present = () => write({ type: "devices", devices: deviceViews() });
-  const moved = (job: JobCard) => write({ type: "job", job });
-  const gone = (job: string) => write({ type: "job-gone", job });
-  const made = (list: Output[]) => write({ type: "outputs", outputs: list });
-  write({ type: "state", ...brain.status() });
-  updated(updater.status());
-  present();
-  write({ type: "jobs", jobs: jobs.cards() });
-  made(outputs.list());
-  brain.on("event", write);
-  proposals.on("proposal", proposed);
-  proposals.on("closed", closed);
-  updater.on("change", updated);
-  link.on("presence", present);
-  jobs.on("job", moved);
-  jobs.on("gone", gone);
-  outputs.on("change", made);
-  response.once("close", () => {
-    brain.off("event", write);
-    proposals.off("proposal", proposed);
-    proposals.off("closed", closed);
-    updater.off("change", updated);
-    link.off("presence", present);
-    jobs.off("job", moved);
-    jobs.off("gone", gone);
-    outputs.off("change", made);
-  });
-}
-
-/** A device's name from a request, which says what is wrong with one that will not do. */
-function givenName(raw: unknown): string {
-  try {
-    return checkDeviceName(raw);
-  } catch (error) {
-    if (error instanceof LinkError) throw new RequestInputError(error.message);
-    throw error;
-  }
-}
-
-const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
-const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
-const DEVICE_NAME = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/name$/;
-const DEVICE_RESOURCES = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\/resources$/;
-const JOB = /^\/jobs\/([^/?]+)(?:\/(message|answer|stop|reply))?$/;
-const MEMORY = /^\/memory\/([^/?]+)$/;
-/** The owner's other computers, as the asking one links to them itself; and where that one is reached. */
-const DIRECTORY = /^\/computers$/;
-const REACH = /^\/computers\/self$/;
-
-/**
- * What a paired device may ask over its link. Issuing pairing codes,
- * answering a device that wants to pair and adding this machine's own
- * desktop stay with this machine, as do the
- * routes the brain's own tools call, other computers' projects among them.
- */
-const DEVICE_ROUTES: [string, RegExp][] = [
-  ["GET", /^\/status$/],
-  ["GET", /^\/model$/],
-  ["PUT", /^\/model$/],
-  ["POST", /^\/model\/test$/],
-  ["GET", /^\/model\/thinking$/],
-  ["PUT", /^\/model\/thinking$/],
-  ["POST", /^\/model\/list$/],
-  ["GET", /^\/search$/],
-  ["PUT", /^\/search$/],
-  ["GET", /^\/profile$/],
-  ["PUT", /^\/profile$/],
-  ["GET", /^\/memory$/],
-  ["GET", MEMORY],
-  ["PUT", MEMORY],
-  ["DELETE", MEMORY],
-  ["GET", /^\/update$/],
-  ["PUT", /^\/update$/],
-  ["POST", /^\/update\/(?:check|install)$/],
-  ["GET", /^\/brain$/],
-  ["GET", /^\/brain\/events$/],
-  ["GET", /^\/brain\/history$/],
-  ["POST", /^\/brain\/messages$/],
-  ["POST", /^\/brain\/files\?/],
-  ["GET", /^\/brain\/paths\?/],
-  ["GET", /^\/brain\/preview\?/],
-  ["POST", /^\/brain\/retry$/],
-  ["POST", /^\/brain\/stop$/],
-  ["GET", /^\/proposals$/],
-  ["POST", PROPOSAL_ANSWER],
-  ["GET", /^\/devices$/],
-  ["GET", DIRECTORY],
-  ["PUT", REACH],
-  ["GET", DEVICE_RESOURCES],
-  // Sending, answering and stopping are the brain's; the owner does these in the conversation itself.
-  ["GET", /^\/jobs\/[^/?]+\/reply$/],
-  // Every computer with a client is the owner's, so any of them may name or remove any other, as on this machine.
-  ["PUT", DEVICE_NAME],
-  ["DELETE", DEVICE]
-];
-
-/**
- * Whether a paired device may ask this. A server is worked in and given work;
- * all it may ask is whether the versions match, who may work in it, and to be
- * removed itself.
- */
-function deviceMay(device: Device, request: IncomingMessage): boolean {
-  if (device.kind === "server")
-    return (
-      (request.method === "GET" && (request.url === "/status" || DIRECTORY.test(request.url ?? ""))) ||
-      (request.method === "PUT" && REACH.test(request.url ?? "")) ||
-      (request.method === "DELETE" && request.url === `/devices/${device.id}`)
-    );
-  return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
 }
 
 /** How often the tailnet addresses are looked at again, as Tailscale may come up after the Agent. */
@@ -316,250 +114,8 @@ export async function startAgentService(options: {
         .settled(brain.history(), event.id, event.at)
         .catch((error: unknown) => console.error("[outputs] 没能记下这一轮的产出：", error));
   });
-  const settings: SettingsHome = { home: options.home, store, brain };
-
-  async function handle(request: IncomingMessage, response: ServerResponse) {
-    const sender = link.senderOf(request.socket);
-    const device = sender?.device;
-    if (device && !deviceMay(device, request)) {
-      json(response, 404, { error: "没有这个接口" });
-      return;
-    }
-    if (
-      !device &&
-      (await handleComputer(
-        computer,
-        request,
-        response,
-        () => readBody(request),
-        (code, body) => json(response, code, body)
-      ))
-    )
-      return;
-    // Nothing is awaited on the way to the other routes: a stream may have ended its request already.
-    const settled = settingsAnswer(settings, {
-      method: request.method ?? "",
-      path: request.url ?? "",
-      body: () => readBody(request),
-      fromDevice: device !== undefined
-    });
-    if (settled) {
-      const { status: code, body } = await settled;
-      json(response, code, body);
-    } else if (request.method === "GET" && request.url === "/status") json(response, 200, status);
-    else if (request.method === "POST" && request.url === "/pairing") {
-      const [self, host] = await Promise.all([loadSelf(), tailscaleName()]);
-      await link.setAddresses("name" in host ? host.addresses : []);
-      const offer = pairing.issue(self, host, link.port);
-      json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
-    } else if (request.method === "POST" && request.url === "/pairing/answer") {
-      const body = await readBody(request);
-      if (typeof body.id !== "string" || typeof body.allow !== "boolean")
-        throw new RequestInputError("须给出请求的 id 和 allow（true 或 false）");
-      json(response, 200, { answered: await link.answer(body.id, body.allow) });
-    } else if (request.method === "POST" && request.url === "/devices") {
-      // Only this machine reaches this route, and only its owner can open the local
-      // channel, so the device is added without a code or a question; it then
-      // connects over loopback like any paired device.
-      const body = await readBody(request);
-      const publicKey =
-        typeof body.publicKey === "string" ? Buffer.from(body.publicKey, "base64url") : undefined;
-      if (publicKey?.length !== 32 || publicKey.toString("base64url") !== body.publicKey)
-        throw new RequestInputError("publicKey 须为 32 字节 X25519 公钥的 base64url");
-      const name = givenName(body.name);
-      // A device this Queen cannot hold to what it is must not become one that may do anything.
-      if (body.kind !== undefined && body.kind !== "server")
-        throw new RequestInputError("不认识这种设备，请升级 Queen");
-      const port = link.port;
-      if (port === undefined) {
-        json(response, 503, { error: "Queen 没能在本机监听设备连接" });
-        return;
-      }
-      // The key first, so a keychain that refuses leaves no device behind.
-      const self = await loadSelf();
-      const device = await devices.add(publicKey, name, body.kind);
-      link.emit("presence");
-      await writePrivate(
-        localJoinFile(options.home),
-        Buffer.from(JSON.stringify({ publicKey: self.publicKey, port }))
-      );
-      console.error(`[link] 本机桌面端已接入：${device.name}（${device.id}）`);
-      json(response, 200, {
-        device: { id: device.id, name: device.name },
-        agent: { publicKey: self.publicKey, fingerprint: self.fingerprint },
-        port,
-        version: options.version
-      });
-    } else if (request.method === "GET" && request.url === "/link")
-      json(response, 200, { port: link.port ?? null, addresses: link.addresses });
-    else if (request.method === "GET" && request.url === "/devices")
-      json(response, 200, {
-        devices: deviceViews(),
-        request: link.request
-      });
-    else if (sender && request.method === "GET" && DIRECTORY.test(request.url ?? ""))
-      streamDirectory(sender.device, sender.host, devices, link, response);
-    else if (sender && request.method === "PUT" && REACH.test(request.url ?? "")) {
-      const { port } = await readBody(request);
-      if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535)
-        throw new RequestInputError("port 须为 1 到 65535 的整数");
-      // The address is the one its link comes from; a computer beside this one has none of its own.
-      const host = isLoopback(sender.host) ? null : sender.host;
-      if (await devices.reachedAt(sender.device.id, { host, port })) link.emit("presence");
-      json(response, 200, {});
-    } else if (request.method === "GET" && DEVICE_RESOURCES.test(request.url ?? "")) {
-      const id = DEVICE_RESOURCES.exec(request.url ?? "")?.[1] ?? "";
-      try {
-        json(response, 200, await nodes.resources(id));
-      } catch (error) {
-        if (!(error instanceof LinkError)) throw error;
-        json(response, 502, { error: error.message });
-      }
-    } else if (request.method === "GET" && request.url === "/nodes")
-      json(response, 200, { nodes: await nodes.list() });
-    else if (request.method === "GET" && request.url === "/jobs") json(response, 200, { jobs: jobs.list() });
-    else if (request.method === "POST" && request.url === "/jobs")
-      json(response, 200, await jobs.dispatch(await readBody(request)));
-    else if (JOB.test(request.url ?? "") && ["GET", "POST"].includes(request.method ?? "")) {
-      const [, id = "", what] = JOB.exec(request.url ?? "") ?? [];
-      if (request.method === "GET" && !what) json(response, 200, await jobs.read(id));
-      else if (request.method === "GET" && what === "reply")
-        try {
-          json(response, 200, { reply: await jobs.reply(id) });
-        } catch (error) {
-          if (!(error instanceof LinkError)) throw error;
-          json(response, 502, { error: error.message });
-        }
-      else if (request.method === "POST" && what === "message")
-        json(response, 200, await jobs.message(id, await readBody(request)));
-      else if (request.method === "POST" && what === "answer")
-        json(response, 200, await jobs.answer(id, await readBody(request)));
-      else if (request.method === "POST" && what === "stop") json(response, 200, await jobs.stop(id));
-      else json(response, 404, { error: "没有这个接口" });
-    } else if (request.method === "PUT" && DEVICE_NAME.test(request.url ?? "")) {
-      const id = DEVICE_NAME.exec(request.url ?? "")?.[1] ?? "";
-      const { name } = await readBody(request);
-      // An empty name gives it back its own.
-      const device = await devices.rename(id, name === "" ? undefined : givenName(name));
-      if (!device) {
-        json(response, 404, { error: "没有这台设备" });
-        return;
-      }
-      link.emit("presence");
-      await jobs.renamed(id, device.name);
-      json(response, 200, { device: { id, name: device.name } });
-    } else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
-      const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";
-      if (!(await devices.remove(id))) {
-        json(response, 404, { error: "没有这台设备" });
-        return;
-      }
-      link.emit("presence");
-      // A device removing itself hears the answer before its link closes.
-      json(response, 200, { removed: id });
-      // Its links close once the answer is on its way, even if the asker has already gone.
-      setImmediate(() => link.disconnect(id));
-    } else if (request.method === "GET" && request.url === "/update") json(response, 200, updater.status());
-    else if (request.method === "POST" && request.url === "/update/check")
-      json(response, 200, await updater.check());
-    else if (request.method === "POST" && request.url === "/update/install")
-      json(response, 200, await updater.install());
-    else if (request.method === "PUT" && request.url === "/update") {
-      const body = await readBody(request);
-      if (typeof body.auto !== "boolean") throw new RequestInputError("auto 须为 true 或 false");
-      json(response, 200, await updater.setAuto(body.auto));
-    } else if (request.method === "GET" && request.url === "/brain") json(response, 200, brain.status());
-    else if (request.method === "GET" && request.url === "/brain/history")
-      json(response, 200, { events: brain.history() });
-    else if (request.method === "GET" && request.url === "/brain/events")
-      streamEvents(brain, proposals, updater, link, deviceViews, jobs, outputs, response);
-    else if (!device && request.method === "POST" && request.url === "/brain/local-reference") {
-      const body = await readBody(request);
-      if (body.publicKey !== (await loadSelf()).publicKey)
-        throw new RequestInputError("Queen 已切换，请重新选择文件");
-      json(response, 200, await keepReference(options.home, body.path));
-    } else if (request.method === "GET" && request.url?.startsWith("/brain/paths?")) {
-      const query = new URL(request.url, "http://agent").searchParams;
-      json(response, 200, { files: await queenPaths(options.home, query.get("q") ?? "") });
-    } else if (request.method === "GET" && request.url?.startsWith("/brain/preview?")) {
-      const query = new URL(request.url, "http://agent").searchParams;
-      const input = await queenAttachment(options.home, query.get("path") ?? "");
-      const { file, bytes } = input;
-      if (query.get("raw") === "1" && ["audio", "video", "image", "archive"].includes(file.kind)) {
-        response.writeHead(200, {
-          "content-type": file.mimeType,
-          ...(file.kind === "archive" ? { "content-disposition": "attachment" } : {}),
-          "cache-control": "private, no-store",
-          "x-content-type-options": "nosniff",
-          "content-length": bytes.length
-        });
-        response.end(bytes);
-      } else {
-        const content = await attachmentPreview(input, query);
-        json(response, 200, { file, ...content });
-      }
-    } else if (request.method === "POST" && request.url?.startsWith("/brain/files?")) {
-      const query = new URL(request.url, "http://agent").searchParams;
-      json(response, 200, await saveUpload(brainPaths(options.home).work, query, request));
-    } else if (request.method === "POST" && request.url === "/brain/messages") {
-      const body = await readBody(request);
-      const files = await attachedFiles(options.home, body.files);
-      const text = parseMessageText(body.text, { withFiles: files.length > 0 });
-      if (body.choice !== undefined && (!device || files.length))
-        throw new RequestInputError("选择记录须由配对客户端随文字消息提交");
-      const choice = body.choice === undefined ? undefined : parseChoice(body.choice);
-      json(
-        response,
-        200,
-        brain.send(text, { from: "owner", via: device ? "client" : "terminal", choice }, files)
-      );
-    } else if (request.method === "POST" && request.url === "/brain/retry") {
-      const body = await readBody(request);
-      if (typeof body.id !== "string") throw new RequestInputError("须给出要重试的一轮的 id");
-      json(response, 200, brain.retry(body.id, { from: "owner", via: device ? "client" : "terminal" }));
-    } else if (request.method === "POST" && request.url === "/brain/stop")
-      json(response, 200, await brain.stop());
-    else if (request.method === "GET" && request.url === "/proposals")
-      json(response, 200, { proposals: proposals.list() });
-    else if (request.method === "POST" && request.url === "/proposals")
-      json(response, 200, await proposals.propose(await readBody(request)));
-    else if (request.method === "POST" && PROPOSAL_ANSWER.test(request.url ?? "")) {
-      const id = PROPOSAL_ANSWER.exec(request.url ?? "")?.[1] ?? "";
-      const body = await readBody(request);
-      if (typeof body.approve !== "boolean") throw new RequestInputError("approve 须为 true 或 false");
-      const answer = await proposals.answer(id, body.approve, body.secrets);
-      // The brain starts again to see the change before it reads the answer.
-      if (answer.changed) brain.reload();
-      // The answer stands once applied; a brain that cannot take the message now only misses hearing it.
-      let message: string | null = null;
-      try {
-        message = brain.send(answer.message, { from: "owner", via: "confirmation" }).id;
-      } catch (error) {
-        console.error(
-          `[proposals] 答复已生效，但没能告诉大脑：${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      json(response, 200, { approved: answer.approved, message });
-    } else json(response, 404, { error: "没有这个接口" });
-  }
-  const serve = (request: IncomingMessage, response: ServerResponse) => {
-    handle(request, response).catch((error: unknown) => {
-      if (error instanceof RequestInputError)
-        json(response, 400, {
-          error: error.message,
-          ...(error instanceof ModelFieldError ? { field: error.field } : {})
-        });
-      else if (response.headersSent) {
-        console.error(error);
-        response.destroy();
-      } else {
-        console.error(error);
-        json(response, 500, { error: error instanceof Error ? error.message : String(error) });
-      }
-    });
-  };
   // Paired devices' requests arrive on their links and are answered like local ones, within DEVICE_ROUTES.
-  const remote = createServer(serve);
+  const remote = createServer();
   const link = new LinkServer({
     identity: loadSelf,
     devices,
@@ -578,6 +134,23 @@ export async function startAgentService(options: {
       ...shown,
       online: link.linkOf(shown.id) !== undefined
     }));
+  const serve = serviceHandler({
+    status,
+    loadSelf,
+    settings: { home: options.home, store, brain },
+    pairing,
+    devices,
+    nodes,
+    computer,
+    brain,
+    proposals,
+    updater,
+    link,
+    deviceViews,
+    jobs,
+    outputs
+  });
+  remote.on("request", serve);
   const server = await listenControl(address, serve);
   await link.setAddresses([]);
   const refreshAddresses = () =>

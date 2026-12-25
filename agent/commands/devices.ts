@@ -2,7 +2,7 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
 import type { PairingRequest } from "../link-server.js";
 import { PAIRING_MINUTES, type PairingOffer } from "../pairing.js";
 import { terminalQr } from "../qr.js";
-import type { DeviceView } from "../service.js";
+import type { DeviceView } from "../service-events.js";
 import type { CommandContext } from "./context.js";
 import { UsageError, type Words } from "./usage.js";
 

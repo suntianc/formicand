@@ -76,7 +76,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **切换电脑**　[电脑标签](../web/assets/controllers/computer-tabs.js) → [电脑列表](../web/assets/controllers/computers.js) → [桌面宿主](../desktop/personal-agent.cjs) → [电脑直连](../src/kit/link/computers.ts)。新电脑返回目录后，[项目列表](../web/assets/controllers/project-controller.js)整体入场。见[直连测试](../test/computer-window.test.js)和[切换用例](../e2e/computers.spec.js)。
 - **多电脑侧栏**　宽屏「工作」视图里，[选中的电脑标签和会话列表](../web/assets/styles/work/computers.css)与主面板共用底色。[侧栏调宽](../web/assets/sidebar-layout.js)只在列表上方露出的右边缘响应拖动。
 - **让 Queen 派活**　[派活工具](../agent/brain/node-tools.ts) → [派活记录](../agent/node-jobs.ts) → [目标节点](../src/dashboard/node-jobs.ts) → [节点任务测试](../test/node-jobs.test.js)和 [Queen 侧栏用例](../e2e/queen-side.spec.js)。
-- **对话和交互回复**　[发送区](../web/assets/controllers/personal-agent-composer.js) → [服务](../agent/service.ts) → [大脑](../agent/brain/brain.ts) → [消息视图](../web/assets/controllers/personal-agent-view.js) → [跨端对话用例](../e2e/personal-agent.spec.js)。
+- **对话和交互回复**　[发送区](../web/assets/controllers/personal-agent-composer.js) → [服务接口](../agent/service-routes.ts) → [大脑](../agent/brain/brain.ts) → [消息视图](../web/assets/controllers/personal-agent-view.js) → [跨端对话用例](../e2e/personal-agent.spec.js)。
 - **命令和配对窗口**　[Queen 命令表](../agent/commands/usage.ts)与[配对窗口](../agent/window/)共用[服务设置](../agent/settings.ts)。窗口资源由[构建脚本](../scripts/agent-window-assets.mjs)装配，见[窗口用例](../e2e/queen-window.spec.js)。
 
 ### 桌面、网页与窗口操作
@@ -101,17 +101,17 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 ### 各层职责
 
-| 层       | 负责                                             | 入口                                                                                                 |
-| -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| 桌面     | 窗口、可信 IPC、会话凭据、连接本机后端           | [主进程](../desktop/main.cjs) · [后端连接](../desktop/backend.cjs)                                   |
-| 渲染器   | 页面装配、草稿、导航、事件订阅                   | [app](../web/app.js) · [控制器](../web/assets/controllers/)                                          |
-| 命令行   | 进程认领、服务启停、配对和升级                   | [本机后端](../src/cli/backend.ts) · [服务器版](../src/cli/server.ts)                                 |
-| 后端     | HTTP/SSE、服务装配、Run 编排                     | [application](../src/dashboard/application.ts) · [routes](../src/dashboard/routes.ts)                |
-| 运行时   | 调度、派单、收件箱、恢复和进程退出               | [Coordinator](../src/runtime/coordinator-runtime.ts) · [ProcessHost](../src/runtime/process-host.ts) |
-| Pi       | 区分 Maestro 与子代理，装配提示词、工具和上下文  | [扩展入口](../.pi/extensions/formicand.ts) · [分派](../.pi/runtime/extension.ts)                     |
-| 数据     | 领域类型、工作区、事件、文件锁与数据库适配       | [domain](../src/domain/) · [workspace](../src/workspace/) · [storage](../src/storage/)               |
-| Queen    | 独立服务、设备管理、对话与派活                   | [命令行](../agent/cli.ts) · [服务](../agent/service.ts) · [大脑](../agent/brain/)                    |
-| 共享能力 | 模型、上下文、附件、搜索、浏览器、窗口和设备通信 | [kit](../src/kit/)                                                                                   |
+| 层       | 负责                                             | 入口                                                                                                                  |
+| -------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 桌面     | 窗口、可信 IPC、会话凭据、连接本机后端           | [主进程](../desktop/main.cjs) · [后端连接](../desktop/backend.cjs)                                                    |
+| 渲染器   | 页面装配、草稿、导航、事件订阅                   | [app](../web/app.js) · [控制器](../web/assets/controllers/)                                                           |
+| 命令行   | 进程认领、服务启停、配对和升级                   | [本机后端](../src/cli/backend.ts) · [服务器版](../src/cli/server.ts)                                                  |
+| 后端     | HTTP/SSE、服务装配、Run 编排                     | [application](../src/dashboard/application.ts) · [routes](../src/dashboard/routes.ts)                                 |
+| 运行时   | 调度、派单、收件箱、恢复和进程退出               | [Coordinator](../src/runtime/coordinator-runtime.ts) · [ProcessHost](../src/runtime/process-host.ts)                  |
+| Pi       | 区分 Maestro 与子代理，装配提示词、工具和上下文  | [扩展入口](../.pi/extensions/formicand.ts) · [分派](../.pi/runtime/extension.ts)                                      |
+| 数据     | 领域类型、工作区、事件、文件锁与数据库适配       | [domain](../src/domain/) · [workspace](../src/workspace/) · [storage](../src/storage/)                                |
+| Queen    | 独立服务、设备管理、对话与派活                   | [命令行](../agent/cli.ts) · [服务](../agent/service.ts)和[接口](../agent/service-routes.ts) · [大脑](../agent/brain/) |
+| 共享能力 | 模型、上下文、附件、搜索、浏览器、窗口和设备通信 | [kit](../src/kit/)                                                                                                    |
 
 依赖从应用指向共享能力。`agent/` 跨应用只能引用 `src/kit/`，其他应用代码不能导入 `agent/`，类型导入同样受限。`src/kit/` 不反向引用应用，`src/runtime/` 不引入 Dashboard，`src/gui/` 不引入 HTTP 或 CLI。跨层改动先看 [Pi 依赖边界](../AGENTS.md#pi-依赖边界)和[架构回归](../test/architecture-boundaries.test.js)。
 
@@ -137,7 +137,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 [设备协议](../src/kit/link/api.ts)分开维护 Queen 接口 `AGENT_API`、可选能力 `AGENT_FEATURES` 和节点接口 `NODE_API`。新增能力先协商，再启用。接口不兼容时同步客户端版本判断，保留状态查询和升级路径。
 
-**配对与通讯录。** 同机通过[本机通道](../src/kit/link/local.ts)核对身份。跨机由 [Queen 监听](../agent/link-server.ts)和[配对流程](../agent/pairing.ts)处理。[服务](../agent/service.ts)按设备类型限制接口。用户给设备起的名字存在 `devices.json`，经 `PUT /devices/<指纹>/name` 修改，随通讯录下发。设备通过 `PUT /computers/self` 上报直连端口，Queen 根据连接来源确定地址。`GET /computers` 持续下发[通讯录](../agent/directory.ts)，每行一份完整清单。[设备端](../src/kit/link/paired-device.ts)把它存到 `personal-agent.json` 的 `directory`，Queen 离线或应用重启后仍可使用。
+**配对与通讯录。** 同机通过[本机通道](../src/kit/link/local.ts)核对身份。跨机由 [Queen 监听](../agent/link-server.ts)和[配对流程](../agent/pairing.ts)处理。[服务接口](../agent/service-routes.ts)按设备类型限制范围。用户给设备起的名字存在 `devices.json`，经 `PUT /devices/<指纹>/name` 修改，随通讯录下发。设备通过 `PUT /computers/self` 上报直连端口，Queen 根据连接来源确定地址。`GET /computers` 持续下发[通讯录](../agent/directory.ts)，每行一份完整清单。[设备端](../src/kit/link/paired-device.ts)把它存到 `personal-agent.json` 的 `directory`，Queen 离线或应用重启后仍可使用。
 
 #### 直接操作另一台电脑
 

@@ -5,7 +5,7 @@ import type { BrainEvent } from "./brain/brain.js";
 import { controlAddress, controlEvents, controlRequest } from "../src/kit/link/local.js";
 import { proposalCard } from "./proposal-card.js";
 import type { Proposal } from "./proposals.js";
-import type { ServiceEvent } from "./service.js";
+import type { ServiceEvent } from "./service-events.js";
 import { maskableOutput } from "../src/kit/terminal.js";
 
 interface Turn {
