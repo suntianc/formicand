@@ -1,6 +1,8 @@
 import { createConversationViewport } from "./conversation-viewport.js";
 import { patchStreamingAnswer } from "./conversation-stream-view.js";
 import { stoppedRequestFailure } from "./conversation-failure.js";
+import { patchConversationParts, readingAnchor } from "./conversation-parts.js";
+import { withResentEdit } from "./conversation-resend.js";
 import { createConversationRounds } from "./conversation-rounds.js";
 import { atConversationEnd } from "./conversation-layout.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
@@ -18,7 +20,6 @@ import { renderMarkdown } from "../markdown.js";
 import { artifactReferencePath, resolveArtifactLink } from "../artifacts.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
-import { reconcileParts, reconcileRange } from "../ui/reconcile.js";
 import { playMotion, reducedMotion, rememberMotionPhase } from "../ui/motion.js";
 import { createStreamReveal } from "../ui/stream-reveal.js";
 import { contextWindowDividers, contextWindowPending } from "../ui/context-window.js";
@@ -416,6 +417,254 @@ export function createConversationView({
     return undefined;
   }
 
+  /** What has the keyboard, so a replaced row can take it back. */
+  function focusedDisclosure(scroll, taskId) {
+    const focused = scroll.ownerDocument.activeElement;
+    const detail = focused?.tagName === "SUMMARY" ? focused.parentElement : undefined;
+    const recovering = focused?.closest?.("[data-recovery-task]")?.dataset.recoveryTask === taskId;
+    return {
+      activityKey: detail?.dataset.activityKey,
+      historyKey: detail?.dataset.historyKey,
+      retry: Boolean(recovering && focused.hasAttribute("data-retry-request"))
+    };
+  }
+
+  // While a sent user message is still local, its exchange key is positional
+  // ("position:N"). Once persistence confirms the message's real key, carry
+  // over any disclosures and focus the reader already opened during the run.
+  function carryProvisionalKeys(exchanges, taskId, focus) {
+    const provisionalStates = [...activityStates].filter(([key]) => key.startsWith(taskId + ":position:"));
+    for (const [exchangeIndex, exchange] of exchanges.entries()) {
+      const provisional = `${taskId}:position:${exchangeIndex}`;
+      const actual = `${taskId}:${exchange.key}`;
+      if (provisional === actual) continue;
+      if (state.executionHistoryOpen.has(provisional)) {
+        if (!state.executionHistoryOpen.has(actual))
+          state.executionHistoryOpen.set(actual, state.executionHistoryOpen.get(provisional));
+        state.executionHistoryOpen.delete(provisional);
+      }
+      const prefix = `${provisional}:`;
+      for (const [key, value] of provisionalStates) {
+        if (!key.startsWith(prefix)) continue;
+        const migrated = `${actual}:${key.slice(prefix.length)}`;
+        if (!activityStates.has(migrated)) activityStates.set(migrated, value);
+        activityStates.delete(key);
+      }
+      if (focus.historyKey === provisional) focus.historyKey = actual;
+      if (focus.activityKey?.startsWith(prefix))
+        focus.activityKey = `${actual}:${focus.activityKey.slice(prefix.length)}`;
+    }
+  }
+
+  /** Nothing to draw yet: the history on its way, why it did not come, or the welcome. */
+  function renderEmpty(task) {
+    viewport.deactivate();
+    if (state.detail?.loading) {
+      const conversation = $("#conversation");
+      if (!state.detail.loadError) {
+        if (!conversation.querySelector("[data-history-loading]"))
+          conversation.innerHTML = conversationSkeleton();
+      } else conversation.replaceChildren();
+      if (state.detail.loadError) {
+        const error = document.createElement("p");
+        error.textContent = state.detail.loadError;
+        const button = document.createElement("button");
+        button.className = "app-button is-secondary";
+        button.textContent = ui("重试");
+        button.onclick = () => retryDetail(task.taskId);
+        conversation.append(error, button);
+      }
+      lastRender = undefined;
+      roundRenderer.clear();
+      streamFastState = undefined;
+      return;
+    }
+    const conversation = $("#conversation");
+    if (!conversation.querySelector(".welcome-empty"))
+      conversation.innerHTML = welcomeMarkup("welcome-empty");
+    thinkingPhase.clear();
+    lastRender = undefined;
+    roundRenderer.clear();
+    streamFastState = undefined;
+    renderedEditTask = undefined;
+  }
+
+  /** The parts after the last round: a restored edit, why the task stopped, and a window being changed. */
+  function trailingMarkup(task, { inlineEditorRendered, failure, windowProgress }) {
+    // A restored edit can outlive its message after another window branches
+    // the conversation. Keep its draft reachable for cancellation or recovery.
+    const restoredEditor = inlineEditorRendered
+      ? ""
+      : messageEdit?.markup(task.taskId, messageEdit.editingMessageId) || "";
+    return (
+      (restoredEditor
+        ? `<article class="chat-message user is-editing" data-view-key="${esc(`${task.taskId}:restored-edit`)}"><div class="message-copy"><div class="user-message-bubble">${restoredEditor}${messageEdit.actions?.(task.taskId, messageEdit.editingMessageId) || ""}</div></div></article>`
+        : "") +
+      (failure ? renderFailure(task, failure) : "") +
+      contextWindowPending(windowProgress)
+    );
+  }
+
+  /** The divider drawn while the change ran turns solid where the new window begins. */
+  function settleWindowDivider(scroll, taskId, windows, windowProgress) {
+    const pendingBefore = pendingWindow;
+    pendingWindow = windowProgress?.kind === "compacting" ? { taskId, windows: windows.length } : undefined;
+    if (pendingBefore?.taskId === taskId && !pendingWindow && windows.length > pendingBefore.windows)
+      [...scroll.querySelectorAll(".context-window-divider:not(.is-pending)")]
+        .at(-1)
+        ?.classList.add("is-arriving");
+  }
+
+  function bindRecovery(roots, scroll, task) {
+    const ownsRecovery = () => state.selected === task.taskId && state.detail?.task?.taskId === task.taskId;
+    for (const [selector, action] of [
+      ["[data-edit-message]", () => edit?.(task.taskId, state.detail?.editableMessage)],
+      ["[data-retry-request]", () => retry?.(task.taskId)],
+      ["[data-window-retry]", () => retryWindow?.(task.taskId)]
+    ]) {
+      const node = queryInRoots(roots, selector)[0];
+      if (!node || boundNodes.has(node)) continue;
+      boundNodes.add(node);
+      node.addEventListener("click", async () => {
+        if (!ownsRecovery() || node.disabled) return;
+        if (!node.matches("[data-retry-request], [data-window-retry]")) return action();
+        node.disabled = true;
+        node.setAttribute("aria-busy", "true");
+        const label = node.querySelector("span");
+        if (label) label.textContent = ui("正在重试…");
+        try {
+          await action();
+        } finally {
+          node.disabled = false;
+          node.removeAttribute("aria-busy");
+          if (label) label.textContent = ui("重试");
+        }
+      });
+    }
+    const detailsButton = queryInRoots(roots, "[data-error-details]")[0];
+    if (detailsButton && !boundNodes.has(detailsButton)) {
+      boundNodes.add(detailsButton);
+      detailsButton.addEventListener("click", () => {
+        const panel = scroll.querySelector("[data-error-detail]");
+        if (!panel) return;
+        const expanded = detailsButton.getAttribute("aria-expanded") !== "true";
+        detailsButton.setAttribute("aria-expanded", String(expanded));
+        panel.hidden = !expanded;
+        if (expanded) errorDetailsOpen.add(task.taskId);
+        else errorDetailsOpen.delete(task.taskId);
+      });
+    }
+  }
+
+  function bindActivities(roots, focus) {
+    queryInRoots(roots, "details[data-activity-key]").forEach((node) => {
+      const saved = activityStates.get(node.dataset.activityKey);
+      if (saved) {
+        node.open = saved.open;
+        restoreReadingPosition(node);
+      }
+      const remember = () => {
+        if (node.isConnected) rememberActivity(node);
+      };
+      if (!boundNodes.has(node)) {
+        boundNodes.add(node);
+        node.addEventListener("toggle", () => {
+          remember();
+          if (node.isConnected) {
+            rerenderForToggle(node);
+            restoreReadingPosition(node);
+          }
+        });
+      }
+      readingCopies(node).forEach((copy) => {
+        if (boundNodes.has(copy)) return;
+        boundNodes.add(copy);
+        copy.addEventListener("scroll", remember, { passive: true });
+      });
+      if (node.dataset.activityKey === focus.activityKey) {
+        const history = node.closest(".execution-history");
+        (history && !history.open ? history : node)
+          .querySelector("summary")
+          ?.focus?.({ preventScroll: true });
+      }
+    });
+  }
+
+  function bindHistories(roots, focus) {
+    queryInRoots(roots, ".execution-history").forEach((history) => {
+      const savedOpen = isHistoryOpenFor(history.dataset.historyKey);
+      history.open = savedOpen;
+      if (!boundNodes.has(history)) {
+        boundNodes.add(history);
+        history.addEventListener("toggle", () => {
+          if (history.isConnected) {
+            state.executionHistoryOpen.set(history.dataset.historyKey, detailsOpen(history));
+            rerenderForToggle(history);
+            if (detailsOpen(history))
+              history.querySelectorAll("details[data-activity-key]").forEach(restoreReadingPosition);
+          }
+        });
+      }
+      if (history.dataset.historyKey === focus.historyKey)
+        history.querySelector("summary")?.focus?.({ preventScroll: true });
+    });
+  }
+
+  /** Stay at the end, follow a message just sent, or keep the reader's line where it was. */
+  function followReader(
+    scroll,
+    { anchor, virtualScroll, preserveScroll, wasAtEnd, resendActive, previousTop }
+  ) {
+    // Creation, steering and its acknowledgement can replace a row. The
+    // upload snapshot belongs to one send and stays the same through all three.
+    const latest = state.localMessages.at(-1);
+    const latestLocal = latest?.localUploads ?? latest;
+    const sent = Boolean(latestLocal) && latestLocal !== followedLocal;
+    followedLocal = latestLocal;
+    if (virtualScroll) {
+      if (anchor?.node.isConnected && typeof anchor.top === "number") {
+        const delta = (anchor.node.offsetTop ?? anchor.top) - anchor.top;
+        if (delta !== 0) scroll.scrollTop = previousTop + delta;
+      }
+    } else if (!preserveScroll && (wasAtEnd || sent || resendActive)) {
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+  }
+
+  /** Remember the answer being written, so its next words go straight into it. */
+  function rememberStreamingAnswer({ task, messages, exchanges, candidate, roots, scroll, partOffset }) {
+    const tailRecord = state.detail?.runtimeEvents?.at(-1);
+    const ownsTail =
+      candidate.exchange === exchanges.at(-1) &&
+      !candidate.exchange.awaitingDelivery &&
+      !candidate.exchange.continued &&
+      tailRecord !== undefined &&
+      candidate.exchange.events.at(-1) === tailRecord;
+    if (!ownsTail || state.detail.parked || !task.activeRunId) return;
+    const answerEl =
+      findStreamingAnswerNode(roots, candidate.expectedKey) ||
+      findStreamingAnswerNode([scroll], candidate.expectedKey);
+    const bodyEl = answerEl?.querySelector?.(".markdown-body");
+    if (!bodyEl) return;
+    streamFastState = {
+      taskId: task.taskId,
+      runId: task.activeRunId,
+      taskStatus: task.status,
+      messagesRef: messages,
+      localMessagesRef: state.localMessages,
+      conversationVersion: state.detail?.conversationVersion,
+      eventsRef: state.detail.runtimeEvents,
+      eventsLen: state.detail.runtimeEvents.length,
+      tailRecord,
+      activePartIndex: partOffset + candidate.roundIndex,
+      historyKey: candidate.historyKey,
+      expectedKey: candidate.expectedKey,
+      streaming: candidate.streaming,
+      answerEl,
+      bodyEl
+    };
+  }
+
   function renderConversation(
     messages,
     task,
@@ -443,43 +692,10 @@ export function createConversationView({
     }
     streamFastState = undefined;
     lastRenderArgs = { messages, task };
-    // An edit being sent replaces its message and what followed it in place;
-    // keeping the same round structure and cutting replaced runtime events
-    // avoids shifting earlier rounds or flashing an empty pane before the
-    // backend's new version arrives.
     const resend = messageEdit?.resending?.(task.taskId);
-    const resendFrom = resend ? (messages || []).findIndex((message) => message.id === resend.messageId) : -1;
-    const resendActive = resendFrom >= 0;
-    let runtimeEvents = state.detail?.runtimeEvents || [];
-    if (resendActive) {
-      messages = [
-        ...messages.slice(0, resendFrom),
-        { id: `${task.taskId}:resend`, role: "user", content: resend.text }
-      ];
-      if (resendFrom === 0) {
-        runtimeEvents = [];
-      } else {
-        let cutAt = runtimeEvents.findIndex((record) => {
-          const event = record?.type === "runtime_event" ? record.payload : record;
-          const incoming = event?.message;
-          const identity = incoming?.id ?? incoming?.details?._formicandInbox?.messageId;
-          return event?.type === "message_start" && identity === resend.messageId;
-        });
-        if (cutAt < 0 && resend.runId) {
-          const hasEditContinuation = runtimeEvents.some((record) => {
-            const event = record?.type === "runtime_event" ? record.payload : record;
-            return (
-              record?.runId === resend.runId &&
-              event?.type === "message_start" &&
-              event?.message?.customType === "formicand-main-continuation"
-            );
-          });
-          if (hasEditContinuation)
-            cutAt = runtimeEvents.findIndex((record) => record?.runId === resend.runId);
-        }
-        if (cutAt >= 0) runtimeEvents = runtimeEvents.slice(0, cutAt);
-      }
-    }
+    const edited = withResentEdit(messages, state.detail?.runtimeEvents || [], task, resend);
+    const { resendActive } = edited;
+    messages = edited.messages;
     const localMessages = resendActive ? [] : state.localMessages;
     viewport.select(scroll, task.taskId);
     if (lastRender?.taskId !== task.taskId) browserChecks.clear();
@@ -489,16 +705,7 @@ export function createConversationView({
     for (const history of scroll.querySelectorAll(".execution-history"))
       state.executionHistoryOpen.set(history.dataset.historyKey, detailsOpen(history));
     for (const node of scroll.querySelectorAll("details[data-activity-key]")) rememberActivity(node);
-    const focused = scroll.ownerDocument.activeElement;
-    const focusedDetail = focused?.tagName === "SUMMARY" ? focused.parentElement : undefined;
-    let focusedActivityKey = focusedDetail?.dataset.activityKey;
-    let focusedHistoryKey = focusedDetail?.dataset.historyKey;
-    const focusedRecovery =
-      focused?.closest?.("[data-recovery-task]")?.dataset.recoveryTask === task.taskId
-        ? focused?.hasAttribute?.("data-retry-request")
-          ? "[data-retry-request]"
-          : undefined
-        : undefined;
+    const focus = focusedDisclosure(scroll, task.taskId);
     const all = [
       ...(messages || []).filter(
         (message) =>
@@ -512,35 +719,10 @@ export function createConversationView({
     const exchanges = projectExchanges(
       messages || [],
       localMessages,
-      runtimeEvents,
+      edited.runtimeEvents,
       state.detail?.conversationVersion
     );
-    // While a sent user message is still local, its exchange key is positional
-    // ("position:N"). Once persistence confirms the message's real key, carry
-    // over any disclosures and focus the reader already opened during the run.
-    const provisionalStates = [...activityStates].filter(([key]) =>
-      key.startsWith(task.taskId + ":position:")
-    );
-    for (const [exchangeIndex, exchange] of exchanges.entries()) {
-      const provisional = `${task.taskId}:position:${exchangeIndex}`;
-      const actual = `${task.taskId}:${exchange.key}`;
-      if (provisional === actual) continue;
-      if (state.executionHistoryOpen.has(provisional)) {
-        if (!state.executionHistoryOpen.has(actual))
-          state.executionHistoryOpen.set(actual, state.executionHistoryOpen.get(provisional));
-        state.executionHistoryOpen.delete(provisional);
-      }
-      const prefix = `${provisional}:`;
-      for (const [key, value] of provisionalStates) {
-        if (!key.startsWith(prefix)) continue;
-        const migrated = `${actual}:${key.slice(prefix.length)}`;
-        if (!activityStates.has(migrated)) activityStates.set(migrated, value);
-        activityStates.delete(key);
-      }
-      if (focusedHistoryKey === provisional) focusedHistoryKey = actual;
-      if (focusedActivityKey?.startsWith(prefix))
-        focusedActivityKey = `${actual}:${focusedActivityKey.slice(prefix.length)}`;
-    }
+    carryProvisionalKeys(exchanges, task.taskId, focus);
     const currentExchangeIndex = exchanges.findLastIndex((exchange) => !exchange.awaitingDelivery);
     const windows = state.detail?.contextWindows ?? [];
     const windowDividers = contextWindowDividers(windows, exchanges);
@@ -552,35 +734,7 @@ export function createConversationView({
     );
     const paused = task.status === "paused" ? task.pause || {} : undefined;
     if (!all.length && !failure && !paused && !messageEdit?.editingMessageId) {
-      viewport.deactivate();
-      if (state.detail?.loading) {
-        const conversation = $("#conversation");
-        if (!state.detail.loadError) {
-          if (!conversation.querySelector("[data-history-loading]"))
-            conversation.innerHTML = conversationSkeleton();
-        } else conversation.replaceChildren();
-        if (state.detail.loadError) {
-          const error = document.createElement("p");
-          error.textContent = state.detail.loadError;
-          const button = document.createElement("button");
-          button.className = "app-button is-secondary";
-          button.textContent = ui("重试");
-          button.onclick = () => retryDetail(task.taskId);
-          conversation.append(error, button);
-        }
-        lastRender = undefined;
-        roundRenderer.clear();
-        streamFastState = undefined;
-        return;
-      }
-      const conversation = $("#conversation");
-      if (!conversation.querySelector(".welcome-empty"))
-        conversation.innerHTML = welcomeMarkup("welcome-empty");
-      thinkingPhase.clear();
-      lastRender = undefined;
-      roundRenderer.clear();
-      streamFastState = undefined;
-      renderedEditTask = undefined;
+      renderEmpty(task);
       return;
     }
     const wasAtEnd = atConversationEnd(scroll);
@@ -602,20 +756,9 @@ export function createConversationView({
         : undefined;
     const rounds = groupConversationRounds(exchanges, state.detail, currentExchangeIndex, windowDividers);
     const viewportState = viewport.prepare(scroll, task.taskId, rounds, previous, historyPrepend);
-    // Capture a visible viewport anchor before virtual scroll hydration so any
-    // height delta above the viewport keeps the reader's line stationary.
-    let scrollAnchorNode;
-    let scrollAnchorTop;
-    if (virtualScroll && scroll.clientHeight > 0 && previousScrollTop > 0) {
-      for (const child of scroll.childNodes) {
-        if (child.nodeType !== 1) continue;
-        if ((child.offsetTop ?? 0) + (child.offsetHeight ?? 0) > previousScrollTop) {
-          scrollAnchorNode = child;
-          scrollAnchorTop = child.offsetTop;
-          break;
-        }
-      }
-    }
+    // Take the anchor before virtual rounds fill in, so a height change above
+    // the viewport keeps the reader's line stationary.
+    const anchor = virtualScroll ? readingAnchor(scroll, previousScrollTop) : undefined;
     const {
       parts,
       roundPartSignatures,
@@ -642,75 +785,18 @@ export function createConversationView({
       parts.unshift(leading);
       partSignatures.unshift(fingerprint(leading));
     }
-    // A restored edit can outlive its message after another window branches
-    // the conversation. Keep its draft reachable for cancellation or recovery.
-    const restoredEditor = inlineEditorRendered
-      ? ""
-      : messageEdit?.markup(task.taskId, messageEdit.editingMessageId) || "";
     const windowProgress = selectedWindowProgress(state);
-    const trailingPart =
-      (restoredEditor
-        ? `<article class="chat-message user is-editing" data-view-key="${esc(`${task.taskId}:restored-edit`)}"><div class="message-copy"><div class="user-message-bubble">${restoredEditor}${messageEdit.actions?.(task.taskId, messageEdit.editingMessageId) || ""}</div></div></article>`
-        : "") +
-      (failure ? renderFailure(task, failure) : "") +
-      contextWindowPending(windowProgress);
+    const trailingPart = trailingMarkup(task, { inlineEditorRendered, failure, windowProgress });
     parts.push(trailingPart);
     partSignatures.push(fingerprint(trailingPart));
-    let changed = false;
-    let bindRoots = [];
-    let nextCounts;
-    if (previous && parts.length === previous.partSignatures.length) {
-      // Patch only the exact part indices whose markup changed. Expanding an
-      // earlier round or hydrating/dehydrating virtual shells stays O(1) in DOM work.
-      nextCounts = [...previous.counts];
-      let offset = 0;
-      for (let index = 0; index < parts.length; index += 1) {
-        if (partSignatures[index] === previous.partSignatures[index]) {
-          offset += nextCounts[index];
-          continue;
-        }
-        changed = true;
-        const { count, nodes } = reconcileRange(scroll, parts[index], offset, nextCounts[index]);
-        nextCounts[index] = count;
-        offset += count;
-        bindRoots.push(...nodes);
-      }
-    } else {
-      let first = 0;
-      if (previous)
-        while (
-          first < parts.length &&
-          first < previous.partSignatures.length &&
-          partSignatures[first] === previous.partSignatures[first]
-        )
-          first += 1;
-      if (!previous || first < parts.length || parts.length !== previous.partSignatures.length) {
-        changed = true;
-        const kept = previous ? previous.counts.slice(0, first) : [];
-        const offset = kept.reduce((sum, count) => sum + count, 0);
-        const counts = reconcileParts(scroll, parts.slice(kept.length), scroll.childNodes[offset] ?? null);
-        nextCounts = [...kept, ...counts];
-        if (!previous) bindRoots = [scroll];
-        else {
-          for (let index = offset; index < scroll.childNodes.length; index += 1)
-            bindRoots.push(scroll.childNodes[index]);
-        }
-      }
-    }
-    // The divider drawn while the change ran turns solid where the new window begins.
-    const pendingBefore = pendingWindow;
-    pendingWindow =
-      windowProgress?.kind === "compacting" ? { taskId: task.taskId, windows: windows.length } : undefined;
-    if (pendingBefore?.taskId === task.taskId && !pendingWindow && windows.length > pendingBefore.windows)
-      [...scroll.querySelectorAll(".context-window-divider:not(.is-pending)")]
-        .at(-1)
-        ?.classList.add("is-arriving");
+    const { changed, bindRoots, counts } = patchConversationParts(scroll, previous, parts, partSignatures);
+    settleWindowDivider(scroll, task.taskId, windows, windowProgress);
     if (changed) {
       lastRender = {
         taskId: task.taskId,
         firstChild: scroll.firstChild,
         partSignatures,
-        counts: nextCounts,
+        counts,
         exchangeKeys,
         exchangeVirtualized,
         exchangePartOffset
@@ -718,113 +804,24 @@ export function createConversationView({
       if (!virtualScroll && (!previous || parts.length !== previous.partSignatures.length))
         animateArrivals(scroll, task.taskId, historyPrepend);
       streamReveal.apply(scroll);
-      const ownsRecovery = () => state.selected === task.taskId && state.detail?.task?.taskId === task.taskId;
-      for (const [selector, action] of [
-        ["[data-edit-message]", () => edit?.(task.taskId, state.detail?.editableMessage)],
-        ["[data-retry-request]", () => retry?.(task.taskId)],
-        ["[data-window-retry]", () => retryWindow?.(task.taskId)]
-      ]) {
-        const node = queryInRoots(bindRoots, selector)[0];
-        if (!node || boundNodes.has(node)) continue;
-        boundNodes.add(node);
-        node.addEventListener("click", async () => {
-          if (!ownsRecovery() || node.disabled) return;
-          if (!node.matches("[data-retry-request], [data-window-retry]")) return action();
-          node.disabled = true;
-          node.setAttribute("aria-busy", "true");
-          const label = node.querySelector("span");
-          if (label) label.textContent = ui("正在重试…");
-          try {
-            await action();
-          } finally {
-            node.disabled = false;
-            node.removeAttribute("aria-busy");
-            if (label) label.textContent = ui("重试");
-          }
-        });
-      }
-      const detailsButton = queryInRoots(bindRoots, "[data-error-details]")[0];
-      if (detailsButton && !boundNodes.has(detailsButton)) {
-        boundNodes.add(detailsButton);
-        detailsButton.addEventListener("click", () => {
-          const panel = scroll.querySelector("[data-error-detail]");
-          if (!panel) return;
-          const expanded = detailsButton.getAttribute("aria-expanded") !== "true";
-          detailsButton.setAttribute("aria-expanded", String(expanded));
-          panel.hidden = !expanded;
-          if (expanded) errorDetailsOpen.add(task.taskId);
-          else errorDetailsOpen.delete(task.taskId);
-        });
-      }
+      bindRecovery(bindRoots, scroll, task);
       bindArtifactLinks(bindRoots);
       hydrateLinkPreviews(bindRoots);
       if (task.browserSession)
         for (const article of queryInRoots(bindRoots, '.chat-message.main[data-answer-kind="final"]'))
           hydrateBrowserReply(article, browserChecks);
       hydrateImages(bindRoots);
-      queryInRoots(bindRoots, "details[data-activity-key]").forEach((node) => {
-        const saved = activityStates.get(node.dataset.activityKey);
-        if (saved) {
-          node.open = saved.open;
-          restoreReadingPosition(node);
-        }
-        const remember = () => {
-          if (node.isConnected) rememberActivity(node);
-        };
-        if (!boundNodes.has(node)) {
-          boundNodes.add(node);
-          node.addEventListener("toggle", () => {
-            remember();
-            if (node.isConnected) {
-              rerenderForToggle(node);
-              restoreReadingPosition(node);
-            }
-          });
-        }
-        readingCopies(node).forEach((copy) => {
-          if (boundNodes.has(copy)) return;
-          boundNodes.add(copy);
-          copy.addEventListener("scroll", remember, { passive: true });
-        });
-        if (node.dataset.activityKey === focusedActivityKey) {
-          const history = node.closest(".execution-history");
-          (history && !history.open ? history : node)
-            .querySelector("summary")
-            ?.focus?.({ preventScroll: true });
-        }
+      bindActivities(bindRoots, focus);
+      bindHistories(bindRoots, focus);
+      if (focus.retry) scroll.querySelector("[data-retry-request]")?.focus?.({ preventScroll: true });
+      followReader(scroll, {
+        anchor,
+        virtualScroll,
+        preserveScroll,
+        wasAtEnd,
+        resendActive,
+        previousTop: previousScrollTop
       });
-      queryInRoots(bindRoots, ".execution-history").forEach((history) => {
-        const savedOpen = isHistoryOpenFor(history.dataset.historyKey);
-        history.open = savedOpen;
-        if (!boundNodes.has(history)) {
-          boundNodes.add(history);
-          history.addEventListener("toggle", () => {
-            if (history.isConnected) {
-              state.executionHistoryOpen.set(history.dataset.historyKey, detailsOpen(history));
-              rerenderForToggle(history);
-              if (detailsOpen(history))
-                history.querySelectorAll("details[data-activity-key]").forEach(restoreReadingPosition);
-            }
-          });
-        }
-        if (history.dataset.historyKey === focusedHistoryKey)
-          history.querySelector("summary")?.focus?.({ preventScroll: true });
-      });
-      if (focusedRecovery) scroll.querySelector(focusedRecovery)?.focus?.({ preventScroll: true });
-      // Creation, steering and its acknowledgement can replace a row. The
-      // upload snapshot belongs to one send and stays the same through all three.
-      const latest = state.localMessages.at(-1);
-      const latestLocal = latest?.localUploads ?? latest;
-      const sent = Boolean(latestLocal) && latestLocal !== followedLocal;
-      followedLocal = latestLocal;
-      if (virtualScroll) {
-        if (scrollAnchorNode?.isConnected && typeof scrollAnchorTop === "number") {
-          const delta = (scrollAnchorNode.offsetTop ?? scrollAnchorTop) - scrollAnchorTop;
-          if (delta !== 0) scroll.scrollTop = previousScrollTop + delta;
-        }
-      } else if (!preserveScroll && (wasAtEnd || sent || resendActive)) {
-        scroll.scrollTop = scroll.scrollHeight;
-      }
     }
     messageEdit?.bind(scroll, task.taskId);
     if (preserveScroll) scroll.scrollTop = previousScrollTop;
@@ -834,48 +831,16 @@ export function createConversationView({
         queryInRoots(bindRoots, "[data-thinking-key]"),
         (node) => node.dataset.thinkingKey
       );
-    const tailRecord = state.detail?.runtimeEvents?.at(-1);
-    const activeOwnsGlobalTail =
-      Boolean(activeStreamingCandidate) &&
-      activeStreamingCandidate.exchange === exchanges.at(-1) &&
-      !activeStreamingCandidate.exchange.awaitingDelivery &&
-      !activeStreamingCandidate.exchange.continued &&
-      tailRecord !== undefined &&
-      activeStreamingCandidate.exchange.events.at(-1) === tailRecord;
-    if (
-      activeOwnsGlobalTail &&
-      !editing &&
-      !virtualScroll &&
-      !failure &&
-      !paused &&
-      !state.detail?.parked &&
-      task.activeRunId &&
-      state.detail?.runtimeEvents
-    ) {
-      const answerEl =
-        findStreamingAnswerNode(changed ? bindRoots : [scroll], activeStreamingCandidate.expectedKey) ||
-        findStreamingAnswerNode([scroll], activeStreamingCandidate.expectedKey);
-      const bodyEl = answerEl?.querySelector?.(".markdown-body");
-      if (answerEl && bodyEl) {
-        streamFastState = {
-          taskId: task.taskId,
-          runId: task.activeRunId,
-          taskStatus: task.status,
-          messagesRef: messages,
-          localMessagesRef: state.localMessages,
-          conversationVersion: state.detail?.conversationVersion,
-          eventsRef: state.detail.runtimeEvents,
-          eventsLen: state.detail.runtimeEvents.length,
-          tailRecord,
-          activePartIndex: exchangePartOffset + activeStreamingCandidate.roundIndex,
-          historyKey: activeStreamingCandidate.historyKey,
-          expectedKey: activeStreamingCandidate.expectedKey,
-          streaming: activeStreamingCandidate.streaming,
-          answerEl,
-          bodyEl
-        };
-      }
-    }
+    if (activeStreamingCandidate && !editing && !virtualScroll && !failure && !paused)
+      rememberStreamingAnswer({
+        task,
+        messages,
+        exchanges,
+        candidate: activeStreamingCandidate,
+        roots: changed ? bindRoots : [scroll],
+        scroll,
+        partOffset: exchangePartOffset
+      });
   }
 
   // The final round is one render part even when the user interjected. Its
