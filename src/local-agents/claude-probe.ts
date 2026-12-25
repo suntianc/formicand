@@ -53,6 +53,7 @@ export async function probeClaude(
   const { query } = await import("@anthropic-ai/claude-agent-sdk");
   const binary = await claudeSdkExecutable(context.executablePath);
   let close: (() => void) | undefined;
+  const cleanup = { ...exit, graceMs: 0, dispose: () => close?.() };
   return withProbeChild(
     context,
     async (launch) => {
@@ -130,18 +131,15 @@ export async function probeClaude(
               context.signal
             )
           : undefined;
+        // As in Paseo, let a healthy CLI finish OAuth rotation. A stalled optional usage
+        // request still yields the catalog, but its process must not block the next probe.
+        if (!plan || usage !== undefined) cleanup.graceMs = 60_000;
         const limits = claudeLimits(usage);
         return { loggedIn, models, ...(plan ? { plan } : {}), ...(limits.length ? { limits } : {}) };
       } finally {
         end();
       }
     },
-    {
-      ...exit,
-      // As in Paseo, allow an OAuth token rotation to finish writing before closing the SDK.
-      // The caller can already publish the result and shutdown still owns the process.
-      graceMs: 60_000,
-      dispose: () => close?.()
-    }
+    cleanup
   );
 }

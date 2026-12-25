@@ -23,6 +23,7 @@ function unexpected() {
 }
 record({
   args,
+  cwd: process.cwd(),
   entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
   leaked: Object.keys(process.env).filter((key) =>
     /^(FORMICAND_|PI_|CODEX_THREAD_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|ANTHROPIC_API_KEY|OPENAI_API_KEY|NODE_OPTIONS|ELECTRON_RUN_AS_NODE)/i.test(
@@ -58,7 +59,7 @@ if (mode === "unsupported") {
   process.exitCode = 1;
   return;
 }
-const loggedIn = mode !== "login";
+const loggedIn = mode !== "login" && mode !== "login-hang";
 if (command === "agy" && args[0] !== "acp") {
   if (!["usage --json", "-p /usage --output-format json"].includes(args.join(" "))) unexpected();
   if (mode === "hang-usage") return hang();
@@ -204,6 +205,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
     switch (method) {
       case "initialize":
+        if (mode === "broken-init") {
+          control({ models: null });
+          return hang();
+        }
+        if (mode === "login-hang") hang();
         return control({
           commands: [],
           agents: [],
@@ -223,6 +229,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
               : { subscriptionType: "max", email: "secret@example.invalid", tokenSource: "claude.ai" }
         });
       case "get_usage":
+        if (mode === "hang-usage") return hang();
         if (mode === "no-usage") return control({ rate_limits_available: false });
         return control({
           rate_limits_available: true,
