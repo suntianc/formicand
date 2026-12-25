@@ -1,3 +1,5 @@
+import { counts } from "./cache-pricing.mjs";
+
 /** Count observable cleanup and recovery, without exporting arguments, paths or result text. */
 export function contextActivity(entries) {
   const calls = new Map();
@@ -19,10 +21,35 @@ export function contextActivity(entries) {
     repeatedCommands: 0,
     filesReopenedAfterHandoff: 0
   };
-  let directory,
+  let pendingBatch,
+    lastAssistant,
+    directory,
     window = 0,
     preview = [];
   for (const entry of entries) {
+    if (entry.type === "compaction" || entry.type === "model_change") pendingBatch = undefined;
+    if (entry.type === "custom" && entry.customType === "formicand-context-budget") {
+      // Only known numeric fields leave the transcript. The next uncached
+      // input is an observation, not a cost attributable to this edit.
+      pendingBatch = { nextMiss: null };
+      for (const key of [
+        "usedTokens",
+        "effectiveTokens",
+        "pressureAt",
+        "targetSavings",
+        "estimatedSavings",
+        "estimatedPrefix",
+        "estimatedSuffix",
+        "estimatedRewrite",
+        "cacheRead",
+        "requestsSinceEdit",
+        "results"
+      ]) {
+        const value = entry.data?.[key];
+        pendingBatch[key] = Number.isSafeInteger(value) && value >= 0 ? value : null;
+      }
+      (stats.batches ??= []).push(pendingBatch);
+    }
     if (entry.type === "compaction") {
       // Replaying an observation after a handoff has a different cause.
       latest.clear();
@@ -43,6 +70,12 @@ export function contextActivity(entries) {
     if (entry.type === "context_edit") cleared.add(entry.targetId);
     const message = entry.message;
     if (message?.role === "assistant") {
+      if (pendingBatch) {
+        if (message.provider === lastAssistant?.provider && message.model === lastAssistant?.model)
+          pendingBatch.nextMiss = counts(message.usage).miss;
+        pendingBatch = undefined;
+      }
+      lastAssistant = message;
       for (const part of message.content) {
         if (part.type !== "toolCall") continue;
         calls.set(part.id, part);

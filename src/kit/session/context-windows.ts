@@ -2,6 +2,7 @@ import {
   convertToLlm,
   estimateTokens,
   serializeConversation,
+  SettingsManager,
   type CompactionEntryDraft,
   type CompactionResult,
   type ContextEditEntryDraft,
@@ -10,9 +11,18 @@ import {
   type SessionEntry,
   type TurnEndEvent
 } from "@earendil-works/pi-coding-agent";
-import { isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, isContextOverflow, type ToolCall } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import { MARK_LIMIT, previewResults, reviewResults } from "./context-review.js";
+import { recentGrowth, recentReadProtection } from "./context-feedback.js";
+import {
+  cleanupPriority,
+  contextBudget,
+  planCleanup,
+  resultAllowance,
+  textTokens,
+  type ContextBudget
+} from "./context-budget.js";
 import {
   CONTEXT_CAPACITY_NOTICE,
   CONTEXT_WINDOW_REQUEST,
@@ -22,18 +32,32 @@ import {
   type WindowDetails
 } from "./context-handoff.js";
 import { withFallbackModel, writeHandoffSummary, type SummaryModel } from "./handoff-summary.js";
-import { computerPreview } from "./computer-preview.js";
-import {
-  archiveNotice,
-  archiveToolResult,
-  LARGE_RESULT_CHARS,
-  sessionDataDirectory
-} from "./tool-results.js";
-import { truncateToolText } from "../tool-output.js";
+import { prepareToolResult, sessionDataDirectory } from "./tool-results.js";
+import { fitHistoryPage } from "./session-history.js";
 
-const NOTICE_THRESHOLD = 0.75;
-const PRESSURE_THRESHOLD = 0.82;
 const RESULT_MARK = "formicand-context-mark";
+const BUDGET_DECISION = "formicand-context-budget";
+
+/** An edit invalidates prior usage. Pi counts only the active system sections and tools. */
+function projectedSize(messages: TurnEndEvent["context"]["contextMessages"]) {
+  const system = getCurrentSystemMessage(messages);
+  let tokens = system ? estimateTokens(system) : 0;
+  for (const message of messages) if (message.role !== "system") tokens += estimateTokens(message);
+  return tokens;
+}
+
+/** Resolve the merged compaction settings with the same SDK method as AgentSession. */
+function currentBudget(pi: ExtensionAPI, ctx: ExtensionContext, usage = ctx.getContextUsage()) {
+  if (!usage || usage.tokens === null || !Number.isSafeInteger(usage.tokens) || usage.tokens < 0) return;
+  const { compaction } = pi.getSettings();
+  const settings = SettingsManager.inMemory({ compaction }).getCompactionSettings(ctx.model);
+  return contextBudget(
+    usage.contextWindow,
+    usage.tokens,
+    settings,
+    recentGrowth(ctx.sessionManager.getBranch(), ctx.model)
+  );
+}
 
 const contextParameters = Type.Object(
   {
@@ -72,7 +96,7 @@ export interface ContextWindowOptions {
   /** A cheaper model for the summary, asked at each window change; the session's own model otherwise. */
   summaryModel?: () => SummaryModel | undefined;
   /** One capacity tip per window, escalating to handoff advice only if pressure persists. */
-  capacityNotice?: (remainingTokens: number, advice: CapacityAdvice) => string;
+  capacityNotice?: (remainingTokens: number, advice: CapacityAdvice, beforeHandoff: number) => string;
   /** The description of a `clear_context` tool the agent can call; no tool when absent. */
   clearContextTool?: string;
   folding?: ReturnType<typeof registerToolResultTrim>;
@@ -235,7 +259,10 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
           const review = options.folding.review(ctx);
           if (params.action === "inspect") {
             const usage = ctx.getContextUsage();
-            const view = inspection(review, usage?.contextWindow, usage?.tokens, review.justOffered);
+            const budget = currentBudget(pi, ctx, usage);
+            const view = budget
+              ? inspection(review, budget, review.justOffered)
+              : previewResults(review, { used: usage?.tokens, capacity: usage?.contextWindow }, Infinity);
             return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
           }
           const ids = params.ids ?? [];
@@ -288,29 +315,29 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
     const manual = await requestedWindow(ctx);
     if (manual) return { entries: [...event.entries, manual] };
     if (!options.capacityNotice) return;
-    const usage = ctx.getContextUsage();
-    if (!usage || usage.tokens === null) return;
     // The preceding tool-result hook may already have freed space in this batch.
     const trimmed = event.entries.some((entry) => entry.type === "context_edit");
-    const tokens = trimmed
-      ? event.context.contextMessages.reduce((total, message) => total + estimateTokens(message), 0)
-      : usage.tokens;
-    if (tokens <= usage.contextWindow * NOTICE_THRESHOLD) return;
+    const usage = ctx.getContextUsage();
+    const budget = currentBudget(
+      pi,
+      ctx,
+      trimmed && usage ? { ...usage, tokens: projectedSize(event.context.contextMessages) } : usage
+    );
+    if (!budget || budget.usedTokens <= budget.noticeAt) return;
     const branch = ctx.sessionManager.getBranch();
     const current = latestWindow(branch);
     const inWindow = branch.slice(current ? branch.indexOf(current) + 1 : 0).reverse();
     const previous = inWindow.find(
       (entry) => entry.type === "custom_message" && entry.customType === CONTEXT_CAPACITY_NOTICE
     );
-    const urgent = tokens > usage.contextWindow * PRESSURE_THRESHOLD;
+    const urgent = budget.pressure;
     if (previous?.type === "custom_message" && (!urgent || previous.details === "handoff")) return;
     // Never ask the model to inspect the list it just received. Keep the
     // handoff warning independent of whether the model reviewed on its own.
     if (!urgent && event.toolResults.some(offeredReview)) return;
     let advice: CapacityAdvice = { kind: "automatic" };
     if (urgent) advice = { kind: "handoff" };
-    else if (!trimmed && options.folding)
-      advice = options.folding.advice(ctx, event, usage.contextWindow, tokens);
+    else if (!trimmed && options.folding) advice = options.folding.advice(ctx, event, budget);
     if (
       advice.kind === "review" &&
       inWindow.some(
@@ -324,7 +351,11 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
         {
           type: "custom_message",
           customType: CONTEXT_CAPACITY_NOTICE,
-          content: options.capacityNotice(Math.max(0, usage.contextWindow - tokens), advice),
+          content: options.capacityNotice(
+            Math.max(0, budget.windowTokens - budget.usedTokens),
+            advice,
+            budget.remainingTokens
+          ),
           details: advice.kind,
           display: false
         }
@@ -389,16 +420,6 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
   };
 }
 
-const RESULT_PREVIEW_CHARS = 1_000;
-/**
- * Clearing old results costs one cache miss on everything after the first
- * cleared result, and saves on every later request. Measured on real runs
- * (2026-11), starting at 100K tokens and clearing at least half that each time
- * cost least; a small window starts at half of itself.
- */
-const EDIT_START_TOKENS = 100_000;
-const EDIT_START_WINDOW_SHARE = 0.5;
-const MINIMUM_SAVINGS_SHARE = 0.5;
 const RECENT_RESULTS = 5;
 /**
  * What stands in for an old result. The call that produced it stays visible,
@@ -451,17 +472,26 @@ function eligibleResults(
   const branch = ctx.sessionManager.getBranch();
   const edited = new Set<string>();
   const marked = new Set<string>();
+  let requestsSinceEdit: number | null = null;
   for (const entry of branch) {
-    if (entry.type === "context_edit") edited.add(entry.targetId);
+    if (entry.type === "context_edit") {
+      edited.add(entry.targetId);
+      requestsSinceEdit = 0;
+    }
+    if (entry.type === "model_change" || entry.type === "compaction") requestsSinceEdit = null;
+    if (entry.type === "message" && entry.message.role === "assistant" && requestsSinceEdit !== null)
+      requestsSinceEdit++;
     if (entry.type !== "custom" || entry.customType !== RESULT_MARK) continue;
     const data = entry.data as { ids?: unknown } | undefined;
     if (!Array.isArray(data?.ids)) continue;
     for (const id of data.ids) if (typeof id === "string") marked.add(id);
   }
   const directories = options.directories?.(branch);
-  const results: { id: string; message: ToolResultMessage; turn: number; cwd: string }[] = [];
+  const readRecently = recentReadProtection(branch, ctx.model);
+  const results: { id: string; message: ToolResultMessage; turn: number; cwd: string; prefix: number }[] = [];
   const calls = new Map<string, ToolCall>();
   let turn = 0;
+  let projectedTokens = 0;
   for (const { sourceEntry, messages } of contextEntries) {
     for (const message of messages) {
       if (message.role === "assistant") {
@@ -469,8 +499,9 @@ function eligibleResults(
         for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, part);
       } else if (message.role === "toolResult") {
         const id = sourceEntry.id;
-        results.push({ id, message, turn, cwd: directories?.get(id) ?? ctx.cwd });
+        results.push({ id, message, turn, cwd: directories?.get(id) ?? ctx.cwd, prefix: projectedTokens });
       }
+      if (message.role !== "system") projectedTokens += estimateTokens(message);
     }
   }
   const kept =
@@ -493,6 +524,7 @@ function eligibleResults(
     const duplicate =
       newer?.latest.isError === message.isError &&
       JSON.stringify(newer.latest.content) === JSON.stringify(message.content);
+    if (!duplicate && !marked.has(id) && readRecently.has(id)) continue;
     const content = [{ type: "text" as const, text: clearedResult(id) }];
     const savings = estimateTokens(message) - estimateTokens({ ...message, content });
     if (savings <= 0) continue;
@@ -501,6 +533,7 @@ function eligibleResults(
       call,
       cwd,
       savings,
+      suffixTokens: projectedTokens - results[index].prefix,
       content,
       turnsAgo: turn - resultTurn,
       isError: message.isError,
@@ -512,13 +545,10 @@ function eligibleResults(
     });
   }
   // Stable order within a cleanup priority: oldest first.
-  return candidates.reverse();
+  return { candidates: candidates.reverse(), requestsSinceEdit };
 }
 
-type Candidate = ReturnType<typeof eligibleResults>[number];
-const priority = (item: Candidate) => (item.marked ? 0 : item.duplicate ? 1 : item.refetchable ? 2 : 3);
-
-const startTokens = (capacity: number) => Math.min(EDIT_START_TOKENS, capacity * EDIT_START_WINDOW_SHARE);
+type Candidate = ReturnType<typeof eligibleResults>["candidates"][number];
 
 function offeredReview(message: ToolResultMessage) {
   if (message.toolName !== "clear_context" || message.isError) return false;
@@ -526,74 +556,72 @@ function offeredReview(message: ToolResultMessage) {
   return Array.isArray(details?.candidates) && details.candidates.length > 0;
 }
 
-function inspection(
-  review: ReturnType<typeof reviewResults>,
-  capacity: number | undefined,
-  used: number | null | undefined,
-  justOffered = false
-) {
-  if (capacity === undefined || used === null || used === undefined)
-    return previewResults(review, { used, capacity }, Infinity);
+function inspection(review: ReturnType<typeof reviewResults>, budget: ContextBudget, justOffered = false) {
+  const { usedTokens: used, windowTokens: capacity } = budget;
   // An inspection must not tip the window into urgent cleanup and immediately
   // invalidate its own suggestions.
-  const room = justOffered && used > startTokens(capacity) ? 0 : capacity * PRESSURE_THRESHOLD - used;
-  return previewResults(review, { used, capacity, remaining: Math.max(0, capacity - used) }, room);
-}
-
-function minimumSavings(capacity: number, pressure: boolean) {
-  const normal = startTokens(capacity) * MINIMUM_SAVINGS_SHARE;
-  return pressure ? Math.min(normal, Math.max(512, capacity * 0.05)) : normal;
+  const room = justOffered && used > budget.editAt ? 0 : budget.pressureAt - used;
+  return previewResults(
+    review,
+    {
+      used,
+      capacity,
+      remaining: Math.max(0, capacity - used),
+      ...(budget.reservedTokens && { beforeHandoff: budget.remainingTokens })
+    },
+    room
+  );
 }
 
 /** By the time we send a notice, a full-sized cleanup has already had its
  * chance. A mark can only change which results go into the next smaller batch. */
-function nextBatchAdvice(results: Candidate[], capacity: number, used: number): CapacityAdvice {
-  const minimum = minimumSavings(capacity, true);
+function nextBatchAdvice(results: Candidate[], budget: ContextBudget): CapacityAdvice {
+  const goal = Math.max(budget.pressureMinimum, budget.pressureAt + 1 - budget.cleanupTarget);
   const review = reviewResults(results);
   const { cleanup } = review;
-  if (cleanup.markedTokens + cleanup.duplicateTokens >= minimum) return { kind: "automatic" };
-  const recommended = new Set(inspection(review, capacity, used).candidates.map((item) => item.id));
+  if (cleanup.markedTokens + cleanup.duplicateTokens >= goal) return { kind: "automatic" };
+  const recommended = new Set(inspection(review, budget).candidates.map((item) => item.id));
   let saved = 0;
-  for (const item of results.sort((a, b) => priority(a) - priority(b))) {
-    if (saved >= minimum && recommended.has(item.id)) return { kind: "review", count: recommended.size };
+  for (const item of results.sort((a, b) => cleanupPriority(a) - cleanupPriority(b))) {
+    if (saved >= goal && recommended.has(item.id)) return { kind: "review", count: recommended.size };
     saved += item.savings;
   }
-  return { kind: saved < minimum ? "handoff" : "automatic" };
+  return { kind: saved < budget.pressureMinimum ? "handoff" : "automatic" };
 }
 
 function editsForTurn(
   event: TurnEndEvent,
   ctx: ExtensionContext,
   options: ToolResultTrimOptions,
-  refetchable: ReadonlySet<string>
-): ContextEditEntryDraft[] {
-  const usage = ctx.getContextUsage();
-  if (!usage || usage.tokens === null) return [];
-  if (usage.tokens <= startTokens(usage.contextWindow)) return [];
+  refetchable: ReadonlySet<string>,
+  budget: ContextBudget
+): TurnEndEvent["entries"] {
+  if (budget.usedTokens <= budget.editAt) return [];
   // The model has not yet seen this turn's preview. Give it one step to
   // choose a batch. Consecutive inspections and urgent pressure cannot wait.
-  const pressure = usage.tokens > usage.contextWindow * PRESSURE_THRESHOLD;
-  if (!pressure && event.toolResults.some(offeredReview)) return [];
-  const candidates = eligibleResults(event.context.contextEntries, ctx, options, refetchable).sort(
-    (a, b) => priority(a) - priority(b)
+  if (!budget.pressure && event.toolResults.some(offeredReview)) return [];
+  const { candidates, requestsSinceEdit } = eligibleResults(
+    event.context.contextEntries,
+    ctx,
+    options,
+    refetchable
   );
-  const entries: ContextEditEntryDraft[] = [];
-  const edit = ({ id, content }: Candidate): ContextEditEntryDraft => ({
+  const usage = event.message.role === "assistant" ? event.message.usage : undefined;
+  const cacheRead =
+    usage && (usage.cacheRead > 0 || ("cacheReadReported" in usage && usage.cacheReadReported === true))
+      ? usage.cacheRead
+      : null;
+  const plan = planCleanup(candidates, budget, cacheRead, requestsSinceEdit);
+  if (!plan) return [];
+  const { selected, ...estimates } = plan;
+  const entries = selected.map(({ id, content }): ContextEditEntryDraft => ({
     type: "context_edit",
     targetId: id,
     replacement: { content }
-  });
-  // A smaller batch is worthwhile under imminent pressure. Otherwise avoid
-  // breaking the provider's cached prefix for a small one-off saving.
-  const minimum = minimumSavings(usage.contextWindow, pressure);
-  let saved = 0;
-  for (const item of candidates) {
-    entries.push(edit(item));
-    saved += item.savings;
-    if (saved >= minimum) return entries;
-  }
-  // Too little to clear yet: a small edit would not repay the cache it breaks.
-  return [];
+  }));
+  // One non-projected, numeric record per actual batch. No tool IDs or bodies.
+  const data = { ...budget, ...estimates, cacheRead, requestsSinceEdit, results: entries.length };
+  return [...entries, { type: "custom", customType: BUDGET_DECISION, data }];
 }
 
 /**
@@ -603,56 +631,72 @@ function editsForTurn(
  */
 export function registerToolResultTrim(pi: ExtensionAPI, options: ToolResultTrimOptions = {}) {
   const refetchable = new Set<string>([...REFETCHABLE_TOOLS, ...(options.refetchable ?? [])]);
+  // The first result sees the completed assistant usage. Pi already counts
+  // earlier sequential results by the time later ones arrive, but persists
+  // parallel results only after they all finish. Freeze one budget for both.
+  let turn: ContextBudget | undefined;
+  let spent = 0;
+  let outstanding = 0;
+  const resetTurn = () => {
+    turn = undefined;
+    spent = 0;
+    outstanding = 0;
+  };
+  pi.on("turn_start", resetTurn);
+  pi.on("session_start", resetTurn);
+  pi.on("session_compact", resetTurn);
+  pi.on("model_select", resetTurn);
+  pi.on("message_end", ({ message }) => {
+    if (message.role === "assistant")
+      outstanding = message.content.filter((part) => part.type === "toolCall").length;
+  });
   pi.on("tool_result", async (event, ctx) => {
     // Nested tool calls feed script execution. Their outer result is sized separately.
     if (event.parentToolCallId) return;
-    const { toolName, toolCallId, content, structuredContent, isError, details } = event;
-    const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-    const structuredText = structuredContent === undefined ? "" : JSON.stringify(structuredContent);
-    if (Math.max(text.length, structuredText.length) <= LARGE_RESULT_CHARS) return;
-    if (!ctx.sessionManager.getSessionFile()) return;
-    const path = await archiveToolResult(sessionDataDirectory(ctx.sessionManager), {
-      toolName,
-      toolCallId,
-      content,
-      structuredContent,
-      isError
-    });
-    const size = Math.ceil(Buffer.byteLength(text || structuredText) / 1024);
-    const preview =
-      computerPreview(toolName, details, path) ??
-      truncateToolText(text || structuredText, RESULT_PREVIEW_CHARS);
-    return {
-      content: [
-        {
-          type: "text",
-          text: `${archiveNotice(path, size)}\n\nPreview:\n${preview}`
-        },
-        ...content.filter((block) => block.type === "image")
-      ],
-      // A view of the conversation shows the result itself; only the model sees the preview.
-      details: {
-        ...(details && typeof details === "object" ? details : {}),
-        archivedOutput: { content, structuredContent }
-      }
-    };
+    if (ctx.model) turn ??= currentBudget(pi, ctx);
+    const { toolName, toolCallId, content, isError } = event;
+    const images = content.filter((block) => block.type === "image");
+    const imageTokens = images.length
+      ? estimateTokens({ role: "toolResult", toolName, toolCallId, content: images, isError, timestamp: 0 })
+      : 0;
+    const allowance = turn ? Math.max(0, resultAllowance(turn, spent, outstanding) - imageTokens) : undefined;
+    outstanding = Math.max(0, outstanding - 1);
+    spent += imageTokens;
+    // Never turn a recovered page into another archive. Control receipts
+    // already bound their own previews and must stay valid JSON.
+    const paged =
+      toolName === "read_history" || (toolName === "session_notes" && event.input.action === "read");
+    if (paged || toolName === "clear_context" || !ctx.sessionManager.getSessionFile()) {
+      const page = paged && allowance !== undefined ? fitHistoryPage(content, allowance) : undefined;
+      spent += textTokens(
+        (page ?? content).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+      );
+      return page ? { content: page } : undefined;
+    }
+    const result = prepareToolResult(event, allowance);
+    // Reserve synchronously, before a parallel result can claim this space.
+    spent += result.tokens;
+    if (!result.save) return;
+    await result.save(sessionDataDirectory(ctx.sessionManager));
+    return result.replacement;
   });
   pi.on("turn_end", (event, ctx) => {
     if (event.outcome !== "completed") return;
-    const entries = editsForTurn(event, ctx, options, refetchable);
+    const budget = currentBudget(pi, ctx);
+    if (!budget) return;
+    const entries = editsForTurn(event, ctx, options, refetchable, budget);
     if (entries.length) return { entries: [...event.entries, ...entries] };
   });
   return {
-    advice(ctx: ExtensionContext, event: TurnEndEvent, capacity: number, used: number) {
+    advice(ctx: ExtensionContext, event: TurnEndEvent, budget: ContextBudget) {
       return nextBatchAdvice(
-        eligibleResults(event.context.contextEntries, ctx, options, refetchable),
-        capacity,
-        used
+        eligibleResults(event.context.contextEntries, ctx, options, refetchable).candidates,
+        budget
       );
     },
     review(ctx: ExtensionContext) {
       const projection = ctx.sessionManager.buildSessionProjection();
-      const candidates = eligibleResults(projection.entries, ctx, options, refetchable);
+      const { candidates } = eligibleResults(projection.entries, ctx, options, refetchable);
       const last = projection.messages
         .slice()
         .reverse()

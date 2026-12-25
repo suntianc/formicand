@@ -75,10 +75,8 @@ const SHORT_PAGE_CHARS = 200;
 /** Services asked for one page after this computer could not read it; each request may cost the account. */
 const SERVICE_READS = 2;
 /**
- * A tool result stays under this many characters. Past 20,000 the session
- * archives it and the model gets a short preview (context-windows), and the
- * personal Agent cannot open that archive; a long page comes in parts instead,
- * the later ones from the pages kept below.
+ * Page before the session's absolute archive limit. With less space the
+ * session may still archive a part, retrievable through read_history.
  */
 const RESULT_CHARS = 18_000;
 /** Room a part keeps for its text however long its header is, and room for the lines that place it. */

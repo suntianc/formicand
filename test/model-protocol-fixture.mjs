@@ -99,22 +99,21 @@ export const completionChunk = (delta, finish_reason = null) =>
 export function protocolStream(api, reply) {
   if (api === "openai-completions") {
     const chunk = completionChunk;
-    const delta = reply.name
+    const calls = reply.parallelCalls ?? (reply.name ? [reply] : []);
+    const delta = calls.length
       ? {
-          tool_calls: [
-            {
-              index: 0,
-              id: reply.callId ?? "call_protocol",
-              type: "function",
-              function: { name: reply.name, arguments: JSON.stringify(reply.arguments) }
-            }
-          ]
+          tool_calls: calls.map((call, index) => ({
+            index,
+            id: call.callId ?? (index ? "call_protocol_" + index : "call_protocol"),
+            type: "function",
+            function: { name: call.name, arguments: JSON.stringify(call.arguments) }
+          }))
         }
       : { content: reply.text };
     return (
       chunk({ role: "assistant" }) +
       chunk(delta) +
-      chunk({}, reply.finishReason ?? (reply.name ? "tool_calls" : "stop")) +
+      chunk({}, reply.finishReason ?? (calls.length ? "tool_calls" : "stop")) +
       "data: [DONE]\n\n"
     );
   }

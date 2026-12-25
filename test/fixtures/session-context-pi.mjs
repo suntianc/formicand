@@ -59,6 +59,7 @@ export async function sessionContextFixture(
       const sequence = summary ? summaries.length : requests.length;
       const {
         usage = 1000,
+        cacheRead,
         error,
         ...reply
       } = summary ? await summarize(body, sequence) : await handle(body, sequence);
@@ -71,13 +72,21 @@ export async function sessionContextFixture(
         id: "usage",
         object: "chat.completion.chunk",
         choices: [],
-        usage: { prompt_tokens: usage, completion_tokens: 10, total_tokens: usage + 10 }
+        usage: {
+          prompt_tokens: usage,
+          completion_tokens: 10,
+          total_tokens: usage + 10,
+          ...(cacheRead !== undefined && { prompt_tokens_details: { cached_tokens: cacheRead } })
+        }
       };
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(
         protocolStream(api, reply)
           .replaceAll("call_protocol", `call_${sequence}`)
-          .replace("data: [DONE]", `data: ${JSON.stringify(data)}\n\ndata: [DONE]`)
+          .replace(
+            "data: [DONE]",
+            usage === null ? "data: [DONE]" : `data: ${JSON.stringify(data)}\n\ndata: [DONE]`
+          )
       );
     } catch (error) {
       failures.push(error.stack);

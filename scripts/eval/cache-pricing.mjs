@@ -70,8 +70,8 @@ export function counts(usage, rate) {
   const total = input + cacheRead + cacheWrite;
   if (!usage.cacheReadReported && !cacheRead && total > 0) return { ...unknown, input: total, output };
   const miss = input + cacheWrite;
-  const cost = (cacheRead * rate.hit + miss * rate.miss + output * rate.output) / 1e6;
-  return { input: total, hit: cacheRead, miss, output, cost: round(cost) };
+  const cost = rate ? round((cacheRead * rate.hit + miss * rate.miss + output * rate.output) / 1e6) : null;
+  return { input: total, hit: cacheRead, miss, output, cost };
 }
 
 const round = (value) => Number(value.toFixed(12));

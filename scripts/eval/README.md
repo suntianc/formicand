@@ -34,6 +34,8 @@ node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario rules --out "$O
 
 每个样本的 `context` 记录上下文管理的额外调用次数、查看候选次数、候选及展示数量的峰值、被选中的最靠后位置（从 1 开始）、标记数和实际释放数。旧版未报告候选总数时 `maxCandidates` 为 `null`。用 `markedReleased / marked` 查看有多少标记实际参与了清理，未标记时不计算比例。
 
+有清理决策记录时，`context.batches` 每批列出清理前占用、有效预算、高压线、距上次清理的请求数和清理条数。`targetSavings` 是目标，`estimatedSavings` 是按消息大小估算的释放量。`estimatedPrefix` 和 `estimatedSuffix` 分别估算最早改动前保留的前缀和清理后剩余的后缀。`estimatedRewrite` 结合上一请求的缓存读取量估算需要重建的部分。`nextMiss` 来自清理后同一窗口和模型的下一条回复，包含那次请求的全部未命中输入。缺回执的项记为 `null`。比较实际费用和输入量时，用同任务的请求归档做对照。
+
 `historyReads` 统计按编号成功回读已清理结果的次数。`repeatedReads` 与 `repeatedCommands` 统计同一窗口、同一目录下，上次成功结果已清理后又以相同参数成功读取文件或执行命令的次数。`filesReopenedAfterHandoff` 单独统计新窗口中重新读取过的文件，同一目录和路径在每个新窗口只记一次，不区分读取范围。重复观察也可能是为了核对修改，判断原因需要结合任务过程。
 
 ### 离线重算
