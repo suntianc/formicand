@@ -493,6 +493,8 @@ test(
     const prompt = system(sent[0]);
     assert.match(prompt, /^# Formicand Maestro\n/);
     assert.match(prompt, /proactively use `call_subagent`/i);
+    assert.match(prompt, /session_notes.*search phrase or known result ID/);
+    assert.match(prompt, /missing output.*read_history.*search_history.*unverified/);
     assert.match(prompt, /no-network and source limits across all tools and delegates/);
     assert.equal(prompt.match(/## Web research/g)?.length, 1);
     assert.match(prompt, /<web_search>\nBuilt-in web search is on/);

@@ -25,9 +25,11 @@ export function registerHistoryTools(pi: ExtensionAPI, options: HistoryToolOptio
   pi.registerTool({
     name: "search_history",
     label: "Search session history",
-    description: projectHistory
-      ? "Find a literal phrase in original messages and tool results, newest first. Scope session (default) searches this session, including earlier windows; scope project searches the other sessions of this project, newest session first, and each match names its session for read_history."
-      : "Find a literal phrase in this session's original messages and tool results, including earlier windows. Returns entry IDs and snippets, newest first.",
+    description:
+      "Find literal text in this session, including earlier windows, newest first. For output use role=toolResult. For a command or path use role=assistant. Check the call and time. Read the match by id, a matched call's output by resultId when present." +
+      (projectHistory
+        ? " Scope project searches other sessions here, newest session first. Pass session to read_history."
+        : ""),
     parameters: Type.Object({
       query: Type.String({ minLength: 1, maxLength: 300 }),
       ...(projectHistory && {
@@ -81,7 +83,7 @@ export function registerHistoryTools(pi: ExtensionAPI, options: HistoryToolOptio
     name: "read_history",
     label: "Read session history",
     description:
-      "Read original history by entry ID or a tool result's displayed archive path. Ranges use zero-based character offsets. Select an image by its one-based number." +
+      "Read original history by placeholder ID, archive path or search hit id. Use the hit's field and offset only with its own id. To read a matched call's output, pass resultId as id. Continue at the returned end if needed. Character offsets start at 0, image numbers at 1." +
       (projectHistory ? " Name the session a project search returned to read from another session." : ""),
     parameters: Type.Object({
       id: Type.String({ minLength: 1 }),
