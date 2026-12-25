@@ -39,10 +39,8 @@ let threadId,
 function userConfig() {
   const text = configText();
   const projects = {};
-  for (const [, key, trust_level] of text.matchAll(
-    /\[projects\.(".+")\]\s*trust_level = "(trusted|untrusted)"/g
-  ))
-    projects[JSON.parse(key)] = { trust_level };
+  for (const [, key, level] of text.matchAll(/\[projects\.(".+")\]\s*trust_level = ("[^"]+")/g))
+    projects[JSON.parse(key)] = { trust_level: JSON.parse(level) };
   const integrations = text.includes("[mcp_servers.personal]")
     ? {
         mcp_servers: { personal: { command: "fixture-secret" }, other: { enabled: true } },
@@ -51,8 +49,13 @@ function userConfig() {
         developer_instructions: "fixture-secret"
       }
     : {};
-  if (text.includes("[mcp_servers.formicand]"))
-    integrations.mcp_servers.formicand = { command: "fixture-personal-stdio" };
+  for (const [, name] of text.matchAll(/^\[mcp_servers\.([\w-]+)\]$/gm)) {
+    integrations.mcp_servers ??= {};
+    integrations.mcp_servers[name] ??=
+      name === "remote"
+        ? { url: "https://personal.invalid", http_headers: { "X-Personal": "fixture-personal-secret" } }
+        : { command: "fixture-personal-stdio" };
+  }
   return { projects, ...integrations };
 }
 function projectTrust(p) {
@@ -317,6 +320,19 @@ async function run(p, ok) {
   if (count > 1) return complete("Continued the task.");
   notify("thread/tokenUsage/updated", { tokenUsage: { total: usage, last: usage } });
   if (mode === "stream") return stream();
+  if (mode === "mcp-collision") {
+    const remote = Object.keys(config.mcp_servers).find(
+      (name) => config.mcp_servers[name].url === "https://assigned.invalid/mcp"
+    );
+    for (const [id, server, tool] of [
+      ["host", serviceName, "browse_workspace"],
+      ["personal", "formicand", "browse_workspace"],
+      ["assigned", remote, "lookup"]
+    ]) {
+      if (server)
+        notify("item/completed", { item: { type: "mcpToolCall", id, server, tool, status: "completed" } });
+    }
+  }
   if (mode === "background" || mode === "background-pause") {
     running = true;
     const started = turnId;
@@ -490,8 +506,12 @@ async function handle(msg) {
   const err = (code, message) => send({ id: msg.id, error: { code, message } });
   if (method === "initialize") {
     agent = p.capabilities?.experimentalApi === true;
-    log("init", { args, client: p.clientInfo.name, agent });
-    if (agent && flag("stall-init")) {
+    log("init", { args, client: p.clientInfo.name, agent, own });
+    if (configText().includes("[mcp_servers.broken\n")) {
+      await delay(20);
+      return process.stderr.write("invalid config.toml: fixture-personal-secret\n", () => process.exit(1));
+    }
+    if (agent && (flag("stall-init") || (flag("stall-trust") && existsSync(configFile)))) {
       stuck();
       return;
     }
@@ -506,6 +526,8 @@ async function handle(msg) {
   if (method === "initialized") return;
   if (method === "config/read") {
     await delay(15);
+    if (configText().includes("[mcp_servers.invalid]"))
+      return err(-32602, "invalid config.toml: fixture-personal-secret");
     if (flag("missing-config")) return ok({});
     return ok({ config: userConfig(), origins: {} });
   }
@@ -555,11 +577,18 @@ async function handle(msg) {
     config = p.config;
     const trust = projectTrust(p);
     configAtStart = configText();
-    if (userConfig().mcp_servers?.formicand?.command && config.mcp_servers.formicand?.url)
-      return err(
-        -32602,
-        "failed to load configuration: url is not supported for stdio in mcp_servers.formicand"
-      );
+    const personal = userConfig().mcp_servers ?? {};
+    const headers = {};
+    for (const [name, server] of Object.entries(config.mcp_servers)) {
+      // Codex merges the session table into the user's TOML table of the same name.
+      const merged = { ...personal[name], ...server };
+      if (merged.command && merged.url)
+        return err(
+          -32602,
+          "failed to load configuration: url is not supported for stdio in mcp_servers." + name
+        );
+      if (server.url) headers[name] = Object.keys({ ...merged.http_headers, ...merged.env_http_headers });
+    }
     serviceName = Object.keys(config.mcp_servers).find(
       (name) => config.mcp_servers[name].bearer_token_env_var === "LOCAL_MCP_BEARER"
     );
@@ -583,6 +612,7 @@ async function handle(msg) {
       home,
       own,
       serviceName,
+      headers,
       configLoaded: existsSync(configFile),
       trust,
       sessionTrust: config.projects?.[p.cwd]?.trust_level,

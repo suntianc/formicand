@@ -62,10 +62,14 @@ export function codexServers({ tools }: LocalRun, env: NodeJS.ProcessEnv) {
 
 export type CodexConfig = Awaited<ReturnType<typeof codexConfig>>;
 
-function disabledEntries(value: unknown) {
-  if (value == null) return {};
+function entryNames(value: unknown) {
+  if (value == null) return [];
   if (!isRecord(value)) throw protocolError();
-  return Object.fromEntries(Object.keys(value).map((name) => [name, { enabled: false }]));
+  return Object.keys(value);
+}
+
+function disabledEntries(value: unknown) {
+  return Object.fromEntries(entryNames(value).map((name) => [name, { enabled: false }]));
 }
 
 function projectTrust(value: unknown, cwd: string, project: string) {
@@ -84,42 +88,47 @@ function projectTrust(value: unknown, cwd: string, project: string) {
   }
 }
 
-// TOML tables merge recursively. Reusing a disabled name can accidentally
-// combine a user's stdio command or headers with a delegated HTTP server.
-function sessionServers(selected: Map<string, unknown>, personal: unknown) {
-  const entries = new Map<string, unknown>(Object.entries(disabledEntries(personal)));
+// TOML tables merge recursively, even for disabled servers. Reserve every
+// existing name, but leave inherited services and their settings untouched.
+function sessionServers(selected: Map<string, unknown>, personal: unknown, disablePersonal: boolean) {
+  const reserved = new Set(entryNames(personal));
+  const entries = new Map<string, unknown>();
+  if (disablePersonal) for (const name of reserved) entries.set(name, { enabled: false });
   const aliases = new Map<string, string>();
   let formicand = "formicand";
   for (const [name, server] of selected) {
     let id = name;
-    if (entries.has(name)) {
+    if (reserved.has(name)) {
       let suffix = 0;
       do {
         id = name + "_" + ++suffix;
-      } while (entries.has(id) || selected.has(id));
-      aliases.set(id, name);
+      } while (reserved.has(id) || selected.has(id));
       if (name === "formicand") formicand = id;
     }
+    aliases.set(id, name);
     entries.set(id, server);
   }
   return { formicand, aliases, servers: Object.fromEntries(entries) };
+}
+
+export function codexAccess({ tools }: LocalRun) {
+  const edit = tools.allowed.includes("edit") || tools.allowed.includes("write");
+  // Only the built-in Reviewer has submit_review. Its shell tests a disposable
+  // checkout, without an editing tool or access to the shared Git metadata.
+  const reviewer = tools.names.includes("submit_review") && tools.allowed.includes("bash");
+  return { edit, reviewer, writable: edit || reviewer };
 }
 
 export async function codexConfig(
   input: LocalRun,
   home: CodexHome,
   mcp: ReturnType<typeof codexServers>,
-  current: unknown
+  current: Record<string, unknown>
 ) {
-  if (!isRecord(current)) throw protocolError();
   const { launch, tools, controls } = input;
   const { model, inheritUserConfig: inherit } = launch;
   const effort = launch.effort === "off" ? "none" : launch.effort;
-  const edit = tools.allowed.includes("edit") || tools.allowed.includes("write");
-  // Only the built-in Reviewer has submit_review. Its shell tests a disposable
-  // checkout, without an editing tool or access to the shared Git metadata.
-  const reviewer = tools.names.includes("submit_review") && tools.allowed.includes("bash");
-  const writable = edit || reviewer;
+  const { edit, reviewer, writable } = codexAccess(input);
   const full = launch.runPermission === "full" && edit;
   const approvalPolicy = full ? "never" : "on-request";
   const cwd = await realpath(input.cwd);
@@ -127,10 +136,7 @@ export async function codexConfig(
   const roots = writable ? [cwd, await realpath(input.deliverablesDirectory), ...(edit ? metadata : [])] : [];
   const trust = projectTrust(current.projects, cwd, project);
   const fallback = !inherit && !home.source;
-  const { formicand, aliases, servers } = sessionServers(
-    mcp.servers,
-    fallback ? current.mcp_servers : undefined
-  );
+  const { formicand, aliases, servers } = sessionServers(mcp.servers, current.mcp_servers, fallback);
   const gitEnv = home.scratch && edit ? await commitEnvironment(cwd, home.scratch, home.env, "Codex") : {};
   const profile = "delegated-" + randomUUID();
   const paths = new Map<string, string>([[":root", "read"]]);
@@ -148,6 +154,11 @@ export async function codexConfig(
     "Read applicable project AGENTS.md and CLAUDE.md files. Work directly. Use the " +
       formicand +
       " MCP server for ask_main and coordination. Never wait for local user input or spawn other agents.",
+    ...Array.from(aliases, ([id, name]) =>
+      id !== name && name !== "formicand"
+        ? "Use the " + id + " MCP server for the assigned " + name + " tools."
+        : ""
+    ),
     reviewer
       ? "Do not edit source files or use apply_patch. Run tests in this temporary checkout and write review outputs only in the deliverables directory."
       : !edit

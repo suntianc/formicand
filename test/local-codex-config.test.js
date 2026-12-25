@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { codexHome } from "../dist/src/local-agents/codex/launch.js";
+import { processIsAlive } from "../dist/src/runtime/process-identity.js";
 import { localAgent } from "./fixtures/local-agent.mjs";
 import { eventually } from "./fixtures/local-programs.mjs";
 
@@ -87,6 +88,160 @@ for (const site of ["repository", "worktree", "plain", "trusted", "untrusted", "
       if (!explicit) assert.equal(row.sessionTrust, "trusted");
     }
   });
+
+test("isolated dispatch and rework each start a single Codex server for ordinary user settings", async (t) => {
+  const f = await fixture(t, { settings: { inheritUserConfig: false } });
+  const first = await f.dispatch("work", { developmentId: "development" });
+  await success(f, first);
+  await appendFile(configFile(), '\n[projects."/other"]\ntrust_level = "trusted"\n');
+  await success(f, await f.dispatch("again", { continueCallId: first.callId }));
+  const inits = (await calls(f, "init")).filter((row) => row.agent);
+  assert.deepEqual(
+    inits.map((row) => row.pid),
+    (await calls(f, "run")).map((row) => row.pid)
+  );
+});
+
+async function privateHomeAvailable() {
+  if (process.platform !== "win32") return true;
+  const home = await codexHome(process.env, false);
+  await home.close();
+  return Boolean(home.source);
+}
+
+test("an escaped TOML value still preserves explicit distrust in an isolated worktree", async (t) => {
+  const f = await fixture(t, { settings: { inheritUserConfig: false } });
+  await appendFile(
+    configFile(),
+    "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrust\\u0065d"\n'
+  );
+  await success(f, await f.dispatch("work", { developmentId: "development" }));
+  assert.equal((await f.wait("run")).trust, "untrusted");
+});
+
+test("an unreadable config.toml does not block private Codex dispatch", async (t) => {
+  const f = await fixture(t, { settings: { inheritUserConfig: false } });
+  if (!(await privateHomeAvailable())) return t.skip("File links are required for a private CODEX_HOME");
+  await rm(configFile());
+  await mkdir(configFile());
+  await success(f, await f.dispatch("work"));
+  assert.equal((await calls(f, "init")).filter((row) => row.agent).length, 1);
+});
+
+test("a stalled Codex trust lookup is stopped before an isolated assignment finishes", async (t) => {
+  const f = await fixture(t, { settings: { inheritUserConfig: false } });
+  if (!(await privateHomeAvailable())) return t.skip("File links are required for a private CODEX_HOME");
+  await appendFile(
+    configFile(),
+    "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrusted"\n'
+  );
+  await f.release("stall-trust");
+  await success(f, await f.dispatch("work"));
+  const stuck = await f.wait("stuck");
+  await eventually(() => ![stuck.pid, stuck.child, stuck.detached].some((pid) => processIsAlive(pid)), 2500);
+});
+
+for (const [name, invalid] of [
+  ["startup", "[mcp_servers.broken\n"],
+  ["config/read", '[mcp_servers.invalid]\ncommand = "unused"\nurl = "https://invalid.example"\n']
+])
+  test("a broken user config at " + name + " does not block an isolated Codex session", async (t) => {
+    const f = await fixture(t, { settings: { inheritUserConfig: false } });
+    if (!(await privateHomeAvailable())) return t.skip("File links are required for a private CODEX_HOME");
+    await appendFile(
+      configFile(),
+      "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrusted"\n' + invalid
+    );
+    const before = await readFile(configFile());
+    const first = await f.dispatch("work", { developmentId: "development" });
+    assert.equal(f.programs.snapshot().programs.find((row) => row.program === "codex").status, "ready");
+    await success(f, first);
+    await success(f, await f.dispatch("again", { continueCallId: first.callId }));
+    assert.deepEqual(await readFile(configFile()), before);
+    const runs = await calls(f, "run");
+    assert.deepEqual(
+      runs.map((row) => row.method),
+      ["thread/start", "thread/resume"]
+    );
+    assert.ok(runs.every((row) => !row.configLoaded && row.own !== process.env.CODEX_HOME));
+    for (const row of await calls(f, "init")) assert.equal(processIsAlive(row.pid), false);
+    const log = await readFile(join(f.directory(first), "agent-stderr.log"), "utf8");
+    assert.match(log, /project trust unavailable/);
+    assert.doesNotMatch(log, /fixture-personal-secret/);
+  });
+
+test("a config/read failure in the active Codex home still blocks a thread", async (t) => {
+  const f = await fixture(t);
+  await appendFile(
+    configFile(),
+    '[mcp_servers.invalid]\ncommand = "unused"\nurl = "https://invalid.example"\n'
+  );
+  const reply = await f.callback(await f.dispatch("work"));
+  assert.equal(reply.status, "failed");
+  assert.match(reply.error, /配置无效/);
+  assert.equal((await calls(f, "run")).length, 0);
+});
+
+test("inherited Codex keeps a personal formicand server separate on start and resume", async (t) => {
+  const f = await fixture(t);
+  await appendFile(
+    configFile(),
+    '[mcp_servers.formicand]\ncommand = "personal"\n[mcp_servers.formicand_1]\ncommand = "other"\n'
+  );
+  const before = await readFile(configFile());
+  const first = await f.dispatch("mcp-collision", { developmentId: "development" });
+  await success(f, first);
+  await success(f, await f.dispatch("again", { continueCallId: first.callId }));
+  assert.deepEqual(await readFile(configFile()), before);
+  const runs = await calls(f, "run");
+  assert.deepEqual(
+    runs.map((row) => row.method),
+    ["thread/start", "thread/resume"]
+  );
+  for (const row of runs) {
+    assert.deepEqual(row.servers, [row.serviceName]);
+    assert.ok(!["formicand", "formicand_1"].includes(row.serviceName));
+    assert.deepEqual(row.disabled, []);
+  }
+  const prompts = await calls(f, "prompt");
+  for (const [i, row] of runs.entries())
+    assert.ok(prompts[i].system.includes("Use the " + row.serviceName + " MCP server"));
+  const trace = await f.trace(first);
+  assert.equal(trace.find((e) => e.toolCallId === "host").toolName, "browse_workspace");
+  assert.equal(trace.find((e) => e.toolCallId === "personal").toolName, "mcp__formicand__browse_workspace");
+});
+
+test("inherited Codex does not merge a personal HTTP header into an assigned MCP server", async (t) => {
+  const f = await fixture(t, { executor: { mcp: ["remote", "remote_1"] } });
+  await appendFile(
+    configFile(),
+    '[mcp_servers.remote]\nurl = "https://personal.invalid"\nhttp_headers = { X-Personal = "fixture-personal-secret" }\n'
+  );
+  await writeFile(
+    join(f.home, "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        remote: { url: "https://assigned.invalid/mcp", headers: { "X-Assigned": "fixture-assigned-secret" } },
+        remote_1: { command: "other" }
+      }
+    })
+  );
+  const first = await f.dispatch("mcp-collision", { developmentId: "development" });
+  await success(f, first);
+  await success(f, await f.dispatch("again", { continueCallId: first.callId }));
+  const prompts = await calls(f, "prompt");
+  for (const [index, row] of (await calls(f, "run")).entries()) {
+    const assigned = Object.keys(row.headers).find((name) => name !== row.serviceName);
+    assert.deepEqual(row.headers[assigned], ["X-Assigned"]);
+    assert.ok(!row.servers.includes("remote"));
+    assert.ok(row.servers.includes("remote_1") && assigned !== "remote_1");
+    assert.ok(prompts[index].system.includes("Use the " + assigned + " MCP server"));
+    assert.deepEqual(row.disabled, []);
+  }
+  const trace = await f.trace(first);
+  assert.equal(trace.find((e) => e.toolCallId === "assigned").toolName, "mcp__remote__lookup");
+  assert.doesNotMatch(JSON.stringify([trace, await f.calls()]), /fixture-(personal|assigned)-secret/);
+});
 
 test("a private Codex home uses the terminal's auth.lock, even if Codex creates the lock later", async (t) => {
   const f = await fixture(t);

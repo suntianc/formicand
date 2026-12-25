@@ -1,16 +1,16 @@
 // Startup and thread lifecycle adapted from Paseo 41b6cfdc codex-app-server-agent.ts
 // (Apache-2.0, Copyright (c) 2025-present Mohamed Boudra) and T3 Code 450315e7
 // CodexAdapter.ts (MIT). Each Formicand runner owns one stdio app-server.
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isRecord } from "../../kit/is-record.js";
-import { pathExists } from "../../kit/path-exists.js";
 import { rateLimits } from "../codex-probe.js";
 import { LocalFailure, saveLocalSession } from "../launch.js";
 import type { UsageWindow } from "../probe.js";
 import type { LocalRun } from "../runner.js";
 
-import { codexConfig, codexServers } from "./config.js";
+import { codexAccess, codexConfig, codexServers } from "./config.js";
 import { codexDiagnostic, codexError, loginError, protocolError } from "./errors.js";
 import { appServerArgs, codexHome } from "./launch.js";
 import { CodexClient } from "./transport.js";
@@ -24,6 +24,56 @@ async function initialize(client: CodexClient) {
   if (typeof init.userAgent !== "string" || !init.userAgent.trim()) throw protocolError();
   client.notify("initialized");
   return init.userAgent;
+}
+
+async function readConfig(client: CodexClient, cwd: string) {
+  const { config } = await client.request("config/read", { cwd, includeLayers: false, excludeOrigins: true });
+  if (!isRecord(config)) throw protocolError();
+  return config;
+}
+
+// Only an explicit distrust changes the default for a writable private session.
+// Let Codex interpret TOML when necessary, without giving this reader any tools.
+async function userProjects(input: LocalRun, source: string) {
+  const text = await readFile(join(source, "config.toml"), { encoding: "utf8", signal: input.signal }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      if (["EISDIR", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(error.code ?? "")) {
+        console.error("[formicand] Codex project trust unavailable", error.code);
+        return "";
+      }
+      throw error;
+    }
+  );
+  // Escapes in a quoted key or value can hide either marker. Keep this a
+  // conservative fast path and leave decoding and project lookup to Codex.
+  const escaped = /\\(?:u[\da-f]{4}|U[\da-f]{8}|x[\da-f]{2}|[ \t]*\r?\n)/i.test(text);
+  if (
+    !escaped &&
+    (!text.includes("trust_level") || (codexAccess(input).writable && !text.includes("untrusted")))
+  )
+    return;
+
+  let reader: CodexClient | undefined;
+  try {
+    reader = new CodexClient(
+      input.executablePath,
+      appServerArgs(false),
+      input.cwd,
+      input.env,
+      AbortSignal.any([input.signal, AbortSignal.timeout(4000)]),
+      () => {},
+      async () => undefined
+    );
+    await initialize(reader);
+    return (await readConfig(reader, input.cwd)).projects;
+  } catch (error) {
+    input.signal.throwIfAborted();
+    // A broken personal config must not prevent a private session from starting.
+    console.error(codexDiagnostic(error), "project trust unavailable");
+  } finally {
+    await reader?.close();
+  }
 }
 
 async function confirmTools(
@@ -72,45 +122,26 @@ export async function runCodex(input: LocalRun) {
   let limits: UsageWindow[] = [];
   try {
     const mcp = codexServers(input, home.env);
-    const open = (env: NodeJS.ProcessEnv) =>
-      new CodexClient(
-        input.executablePath,
-        appServerArgs(launch.inheritUserConfig),
-        input.cwd,
-        env,
-        input.signal,
-        (method, p) => {
-          if (method === "account/rateLimits/updated") limits = rateLimits(p).limits;
-          else turn?.observe(method, p);
-        },
-        async (method, p) => turn?.answer(method, p)
-      );
-    const settings = async (server: CodexClient) =>
-      codexConfig(
-        input,
-        home,
-        mcp,
-        (await server.request("config/read", { cwd: input.cwd, includeLayers: false, excludeOrigins: true }))
-          .config
-      );
-    let config;
-    if (home.source && (await pathExists(join(home.source, "config.toml")))) {
-      // A private home cannot see an explicit distrust of the parent repository.
-      // Read only the trust decision through Codex, without starting a user thread.
-      const reader = open(input.env);
-      try {
-        await initialize(reader);
-        config = await settings(reader);
-      } finally {
-        await reader.close();
-      }
-    }
-    client = open(home.env);
+    const projects = home.source ? await userProjects(input, home.source) : undefined;
+    client = new CodexClient(
+      input.executablePath,
+      appServerArgs(launch.inheritUserConfig),
+      input.cwd,
+      home.env,
+      input.signal,
+      (method, p) => {
+        if (method === "account/rateLimits/updated") limits = rateLimits(p).limits;
+        else turn?.observe(method, p);
+      },
+      async (method, p) => turn?.answer(method, p)
+    );
     const userAgent = await initialize(client);
     const { account } = await client.request("account/read", { refreshToken: false });
     if (account === null) throw loginError();
     if (!isRecord(account) || typeof account.type !== "string" || !account.type.trim()) throw protocolError();
-    config ??= await settings(client);
+    const current = await readConfig(client, input.cwd);
+    if (projects != null) current.projects = projects;
+    const config = await codexConfig(input, home, mcp, current);
     const started = original
       ? await client.request("thread/resume", {
           ...config.thread,

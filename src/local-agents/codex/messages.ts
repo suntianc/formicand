@@ -150,8 +150,12 @@ export class CodexMessages {
         break;
       }
       case "mcpToolCall": {
-        const server = this.aliases.get(text(item.server)) ?? text(item.server);
-        const name = server === "formicand" ? text(item.tool) : "mcp__" + server + "__" + text(item.tool);
+        const server = text(item.server);
+        const assigned = this.aliases.get(server);
+        const name =
+          assigned === "formicand"
+            ? text(item.tool)
+            : "mcp__" + (assigned ?? server) + "__" + text(item.tool);
         this.events.toolStart(id, name, item.arguments);
         if (done)
           this.events.toolEnd(
