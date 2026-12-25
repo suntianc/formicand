@@ -1,6 +1,7 @@
 import { containsFilePath } from "../kit/file-path.js";
 import { callStrings, namedPaths } from "../kit/path-mentions.js";
 import { protectedInstallRoot } from "./protected-paths.js";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
@@ -74,12 +75,23 @@ export function privateDataRefusal(
   userHome: string = homedir()
 ): PrivateDataRefusal | undefined {
   const root = resolve(home);
-  for (const { spelled, target } of namedPaths(input, root, userHome))
-    if (!reachable(root, target)) return refusal(spelled);
+  // A moved data folder is reached through a link; the shell of an Agent shows the place itself.
+  for (const place of new Set([root, realHome(root)]))
+    for (const { spelled, target } of namedPaths(input, place, userHome))
+      if (!reachable(place, target)) return refusal(spelled);
   for (const text of callStrings(input))
     for (const name of PRIVATE_NAMES)
       if ((sep === "\\" ? text.toLowerCase() : text).includes(name)) return refusal(name);
   return undefined;
+}
+
+function realHome(home: string): string {
+  try {
+    return realpathSync(home);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return home;
+    throw error;
+  }
 }
 
 function refusal(path: string): PrivateDataRefusal {

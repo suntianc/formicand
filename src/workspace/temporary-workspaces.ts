@@ -1,7 +1,8 @@
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readdir, realpath, rename } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { lstat, mkdir, open, realpath, rename } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { pathExists } from "../kit/path-exists.js";
 
 export interface TemporaryWorkspace {
   version: 1;
@@ -21,16 +22,16 @@ export class TemporaryWorkspaceStore {
   async create(taskStorageRoot: string): Promise<{ root: string; record: TemporaryWorkspace }> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     await mkdir(taskStorageRoot, { recursive: true });
-    const storageRoot = await realpath(taskStorageRoot);
     const workspaceId = randomUUID();
-    const root = join(await realpath(this.directory), workspaceId);
-    const staging = join(await realpath(this.directory), `.pending-${workspaceId}`);
+    // Named through the data folder as configured, so the record holds when that folder moves.
+    const root = join(this.directory, workspaceId);
+    const staging = join(this.directory, `.pending-${workspaceId}`);
     await mkdir(staging, { mode: 0o700 });
     const record: TemporaryWorkspace = {
       version: 1,
       workspaceId,
       holdingTaskId: `temporary-${workspaceId}`,
-      taskStorageRoot: storageRoot,
+      taskStorageRoot: resolve(taskStorageRoot),
       createdAt: new Date().toISOString(),
       retention: "until-explicit-discard"
     };
@@ -44,29 +45,11 @@ export class TemporaryWorkspaceStore {
     await rename(staging, root);
     return { root, record };
   }
-  async roots(): Promise<string[]> {
-    const entries = await readdir(this.directory, { withFileTypes: true }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      }
-    );
-    const roots: string[] = [];
-    if (!entries.length) return roots;
-    const parent = await realpath(this.directory);
-    for (const entry of entries) {
-      if (
-        !entry.isDirectory() ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(entry.name)
-      )
-        continue;
-      const root = join(parent, entry.name);
-      if ((await realpath(root)) !== resolve(root)) throw new Error("临时工作区路径不能是符号链接");
-      const record = await readTemporaryWorkspace(root);
-      if (!record || record.workspaceId !== entry.name) throw new Error("临时工作区记录与目录不一致");
-      roots.push(root);
-    }
-    return roots;
+  /** Whether `root` is one of these workspaces, also when it was recorded before the data folder moved. */
+  async owns(root: string): Promise<boolean> {
+    if (!isAbsolute(root) || !(await pathExists(root))) return false;
+    if ((await realpath(dirname(root))) !== (await realpath(this.directory))) return false;
+    return (await readTemporaryWorkspace(root)) !== undefined;
   }
 }
 export async function readTemporaryWorkspace(root: string): Promise<TemporaryWorkspace | undefined> {
@@ -99,7 +82,8 @@ export async function readTemporaryWorkspace(root: string): Promise<TemporaryWor
     value.retention !== "until-explicit-discard"
   )
     throw new Error("临时工作区记录无效");
-  if (!isAbsolute(root) || basename(root) !== value.workspaceId || (await realpath(root)) !== resolve(root))
+  // The data folder may be a link to where it was moved; the workspace itself never is one.
+  if (!isAbsolute(root) || basename(root) !== value.workspaceId || (await lstat(root)).isSymbolicLink())
     throw new Error("临时工作区路径与记录不一致");
   return value as TemporaryWorkspace;
 }

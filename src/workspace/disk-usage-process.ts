@@ -12,6 +12,8 @@ function run(request: DiskRequest) {
   return removeFolder(request.remove);
 }
 
+// Electron would show an `.asar` file an Agent downloaded as a folder: no size, and never deleted.
+Object.assign(process, { noAsar: true });
 const BEHIND = 10;
 // Only an administrator may raise a priority that is lower already.
 if (getPriority() < BEHIND) setPriority(BEHIND);

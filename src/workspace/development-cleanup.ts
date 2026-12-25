@@ -1,4 +1,5 @@
-import { realpath, rm } from "node:fs/promises";
+import { removeTree } from "../kit/remove-tree.js";
+import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { branchTip, git, GitCommandError, gitWorktrees } from "./development-workspace.js";
 import { removeMergeSite } from "./project-merge.js";
@@ -66,7 +67,7 @@ export async function removeDevelopmentSites(
     if (worktree?.branch?.startsWith("refs/heads/"))
       branches.add(worktree.branch.slice("refs/heads/".length));
     if (worktree) await removeMergeSite(repository, directory);
-    else if (present) await rm(directory, { recursive: true, force: true });
+    else if (present) await removeTree(directory);
   }
   if (!tracked) return;
   const checkedOut = new Set((await gitWorktrees(repository)).map((entry) => entry.branch));

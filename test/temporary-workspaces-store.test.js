@@ -17,11 +17,12 @@ test("temporary allocation commits distinct validated records and restart discov
   const spaces = await Promise.all(Array.from({ length: 12 }, () => store.create(join(data, "history"))));
   assert.equal(new Set(spaces.map((space) => space.root)).size, 12);
   assert.equal(new Set(spaces.map((space) => space.record.holdingTaskId)).size, 12);
-  await mkdir(join(store.directory, ".pending-interrupted"));
-  assert.deepEqual(
-    (await new TemporaryWorkspaceStore(data).roots()).sort(),
-    spaces.map((space) => space.root).sort()
-  );
+  const pending = join(store.directory, ".pending-interrupted");
+  await mkdir(pending);
+  const reopened = new TemporaryWorkspaceStore(data);
+  for (const { root } of spaces) assert.equal(await reopened.owns(root), true);
+  for (const other of [pending, data, join(store.directory, "gone"), "relative"])
+    assert.equal(await reopened.owns(other), false, other);
   for (const { root, record } of spaces) {
     assert.equal(record.retention, "until-explicit-discard");
     assert.equal(record.workspaceId, basename(root));
@@ -32,11 +33,12 @@ test("temporary allocation commits distinct validated records and restart discov
     join(first.root, ".formicand-temporary-workspace.json"),
     JSON.stringify({ ...first.record, holdingTaskId: "workspace" })
   );
-  await assert.rejects(store.roots(), /记录无效/);
+  await assert.rejects(store.owns(first.root), /记录无效/);
   await writeFile(join(first.root, ".formicand-temporary-workspace.json"), JSON.stringify(first.record));
   const fake = join(data, first.record.workspaceId);
   await symlink(first.root, fake);
   await assert.rejects(readTemporaryWorkspace(fake), /路径与记录不一致/);
+  assert.equal(await store.owns(fake), false);
   assert.deepEqual(
     JSON.parse(await readFile(join(first.root, ".formicand-temporary-workspace.json"), "utf8")),
     first.record

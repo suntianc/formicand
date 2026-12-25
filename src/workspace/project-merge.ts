@@ -1,5 +1,6 @@
+import { removeTree } from "../kit/remove-tree.js";
 import { execFile } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
@@ -59,7 +60,7 @@ export async function removeMergeSite(repository: string, directory: string): Pr
     await git(repository, ["worktree", "remove", "--force", "--force", directory]);
     // eslint-disable-next-line no-restricted-syntax -- worktree 登记损坏或目录已被删时 remove 会失败，下面的 rm 与 prune 才是这一现场真正的清理路径
   } catch {
-    await rm(directory, { recursive: true, force: true });
+    await removeTree(directory);
     // eslint-disable-next-line no-restricted-syntax -- prune 只清理失效的 worktree 登记，rm 已经把目录删掉，登记清理失败不影响清理结果
     await git(repository, ["worktree", "prune"]).catch(() => undefined);
   }
