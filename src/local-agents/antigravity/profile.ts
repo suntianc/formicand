@@ -5,9 +5,11 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { pathExists } from "../../kit/path-exists.js";
 import { isRecord } from "../../kit/is-record.js";
 import { linkKind, referenceFile } from "../../platform/copied-files.js";
+import { antigravityHookCommand } from "../../platform/local-program-command.js";
 import { LocalFailure } from "../launch.js";
 import type { LocalTools } from "../tools.js";
 
@@ -109,6 +111,26 @@ async function configureTools(home: string, tools: LocalTools, inheritFrom?: str
   await writeFile(join(home, "config", "mcp_config.json"), JSON.stringify({ ...settings, mcpServers }), {
     mode: 0o600
   });
+  return Object.keys(mcpServers).filter((name) => name !== "formicand");
+}
+
+// In default mode write_file can run without an ACP callback. The hook can
+// explain denials to the model. strict still prompts if the hook fails open.
+async function configureGuard(home: string, app: string, tools: LocalTools) {
+  const config = join(home, "config");
+  const connection = join(config, "hook-connection.json");
+  const client = fileURLToPath(new URL("./hook-client.js", import.meta.url));
+  const command = antigravityHookCommand(process.execPath, client, connection);
+  const hook = { type: "command", command, timeout: 30 };
+  const hooks = { formicand: { PreToolUse: [{ matcher: "*", hooks: [hook] }] } };
+  const save = (path: string, value: unknown) =>
+    writeFile(path, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+  await save(join(app, "settings.json"), { toolPermission: "strict" });
+  await save(connection, {
+    port: Number(new URL(tools.url).port),
+    authorization: tools.headers.Authorization
+  });
+  await save(join(config, "hooks.json"), hooks);
 }
 
 // The replacement backend can clean a killed runner's scratch space using
@@ -149,6 +171,7 @@ export async function agyProfile(
     const log = join(home, "agy.log");
     await mkdir(app, { mode: 0o700 });
     const data = options ? join(options.directory, "antigravity") : app;
+    let inherited: string[] = [];
     if (options) {
       await mkdir(data, { recursive: true, mode: 0o700 });
       if (!(await lstat(data)).isDirectory())
@@ -162,7 +185,8 @@ export async function agyProfile(
       }
       await mkdir(join(home, "config"), { mode: 0o700 });
       if (options.inherit) await inheritIntegrations(root, cli, home);
-      await configureTools(home, options.tools, options.inherit ? root : undefined);
+      inherited = await configureTools(home, options.tools, options.inherit ? root : undefined);
+      if (!options.full) await configureGuard(home, app, options.tools);
     }
     for (const name of fileLogin) await loginReference(join(cli, name), join(app, name));
     const env = agyEnvironment(source);
@@ -183,9 +207,11 @@ export async function agyProfile(
     // The standalone usage command can ignore GEMINI_HOME. Never show a
     // different account's limits when the CLI uses a non-default profile.
     const usage = cli === join(defaultRoot, "antigravity-cli");
-    return { args, env, home, data, log, close, usage };
+    return { args, env, home, data, log, close, usage, inherited, full: options?.full === true };
   } catch (error) {
     await close();
     throw error;
   }
 }
+
+export type AgyProfile = Awaited<ReturnType<typeof agyProfile>>;

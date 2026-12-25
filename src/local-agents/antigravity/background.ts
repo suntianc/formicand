@@ -125,18 +125,26 @@ export class Background {
   private readonly reported = new Set<string>();
   private readonly prior = new Set<string>();
   private offset = 0;
+  private skippingLine = false;
   private index = -1;
   private awaitingReply = false;
   private final?: string;
   private started = false;
   constructor(
     private readonly root: string,
-    private readonly id: string
+    private readonly id: string,
+    private readonly signal: AbortSignal
   ) {}
   async start() {
-    this.index = (await nativeStep(this.root, this.id))?.idx ?? -1;
-    this.final = undefined;
-    if (this.started) return;
+    this.index = (await nativeStep(this.root, this.id, this.signal))?.idx ?? -1;
+    if (this.started) {
+      // A cancelled prompt can leave an unanswered planner record. Keep
+      // worker start/finish evidence, but never wait for the old reply.
+      await this.readSteps();
+      this.awaitingReply = false;
+      this.final = undefined;
+      return;
+    }
     this.started = true;
     this.offset = (await managed(this.root, transcript(this.id)))?.size ?? 0;
     const path = [...generated(this.id), "subagents"];
@@ -224,6 +232,14 @@ export class Background {
       let start = 0;
       while (start < bytes.length) {
         const newline = bytes.indexOf(10, start);
+        // A large file dump can span many reads. Scan through its LF,
+        // including when the writer has not appended it yet, then resume
+        // at the next JSON record without accumulating the whole line.
+        if (this.skippingLine || (newline < 0 && start === 0 && more)) {
+          this.skippingLine = newline < 0;
+          start = newline < 0 ? bytes.length : newline + 1;
+          continue;
+        }
         if (newline < 0 && more) break;
         const end = newline < 0 ? bytes.length : newline;
         const step = parse(bytes.toString("utf8", start, end));
@@ -233,16 +249,18 @@ export class Background {
       }
       this.offset += start;
       if (!more) return;
-      if (!start) throw new AgyFailure("session");
     }
   }
-  async state(active: boolean, answered: boolean) {
+  async state(active: boolean, answered: boolean, rejected: boolean) {
     await this.readSteps();
-    const native = await nativeStep(this.root, this.id, this.index);
+    const native = await nativeStep(this.root, this.id, this.signal, this.index);
     const busy = await workers(this.root, this.id, [], this.prior, this.reported);
+    // After an ACP denial agy 1.6.4 fails the rest of that batch and
+    // returns end_turn. No further planner reply will arrive for it.
+    if (rejected) this.awaitingReply = false;
     const pending =
       busy ||
-      native?.pending === true ||
+      (!rejected && native?.pending === true) ||
       this.tasks.size > 0 ||
       (this.awaitingReply && !answered) ||
       [...this.children].some((id) => !this.reported.has(id));

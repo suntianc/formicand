@@ -162,6 +162,7 @@ test("Antigravity auto checks every path and shell target, refuses unsafe callba
     "override",
     "preview",
     "subject",
+    "unknownSubject",
     "rawOutput",
     "unresolvedCommand",
     "blocked",
@@ -194,8 +195,13 @@ test("Antigravity Reviewer runs tests in its own checkout, cannot edit and submi
   const start = await f.wait("run");
   assert.notEqual(start.cwd, await realpath(f.project));
   assert.ok(!start.args.includes("--dangerously-skip-permissions"));
-  assert.equal((await f.wait("role")).edit, "choice-1");
-  assert.equal((await f.wait("role")).bash, "choice-2");
+  assert.deepEqual((await f.wait("native")).results, {
+    edit: "hook",
+    test: "executed",
+    schema: "executed",
+    invalid: "executed",
+    submission: "executed"
+  });
   assert.ok((await f.wait("list")).names.includes("submit_review"));
   assert.equal((await f.wait("review")).invalid.isError, true);
   assert.equal(reply.review.verdict, "pass");
@@ -243,8 +249,7 @@ test("Antigravity read-only agents get just the selected MCP servers and cannot 
   await success(f, call);
   const start = await f.wait("run");
   assert.ok(!start.args.includes("--dangerously-skip-permissions"));
-  assert.equal((await f.wait("role")).edit, "choice-1");
-  assert.equal((await f.wait("role")).bash, "choice-1");
+  assert.deepEqual((await f.wait("native")).results, { edit: "hook", test: "hook" });
   assert.deepEqual(start.servers.sort(), ["compiler", "formicand", "remote"]);
   assert.equal(start.stdio, true);
   assert.equal(start.http, true);

@@ -2,6 +2,7 @@
 // (Apache-2.0, Copyright (c) 2025-present Mohamed Boudra) and T3 Code
 // 450315e7 AntigravityProtocol.ts and AntigravityTurnOutcome.ts (MIT).
 import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isRecord } from "../../kit/is-record.js";
 import { watchFiles } from "../../runtime/file-watch.js";
@@ -9,17 +10,25 @@ import { untilAborted } from "../probe.js";
 import type { LocalRun } from "../runner.js";
 import { Background } from "./background.js";
 import { AgyFailure, agyError } from "./errors.js";
+import { preToolUse } from "./hook.js";
 import { AgyMessages, turnUsage } from "./messages.js";
 import { readBlock, managed } from "./native.js";
-import type { agyPermissions } from "./permissions.js";
-import type { agyProfile } from "./profile.js";
+import type { AgyPermissions } from "./permissions.js";
+import type { AgyProfile } from "./profile.js";
 import { cancelled, type AgyClient, type Frame } from "./protocol.js";
 import { select } from "./session.js";
 import { agyOutput, agyTool, mergeCall } from "./tool-calls.js";
 
-type Profile = Awaited<ReturnType<typeof agyProfile>>;
-type Answer = Awaited<ReturnType<typeof agyPermissions>>["answer"];
 type Prompt = { text: string; uuid?: string };
+function operation(id: string, call: Frame) {
+  const { native, name, files } = agyTool(call);
+  const target = files[0] && basename(files[0]);
+  return {
+    id: id.slice(0, 160),
+    tool: native ?? name,
+    file: target && /^[\p{L}\p{N}_. -]{1,120}$/u.test(target) ? target : undefined
+  };
+}
 const relayed = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}:.+/i;
 
 export class AgyTurn {
@@ -29,6 +38,8 @@ export class AgyTurn {
   private readonly active = new Set<string>();
   private approvals = 0;
   private readonly ended = new Set<string>();
+  private readonly denied = new Map<string, ReturnType<typeof operation>>();
+  private readonly skipped = new Map<string, ReturnType<typeof operation>>();
   private pausing = false;
   private sent = false;
   private completed = false;
@@ -41,10 +52,10 @@ export class AgyTurn {
   constructor(
     private readonly input: LocalRun,
     private readonly client: AgyClient,
-    private readonly profile: Profile,
+    private readonly profile: AgyProfile,
     private readonly sessionId: string,
     private readonly background: Background,
-    private readonly answer: Answer
+    private readonly permissions: AgyPermissions
   ) {
     this.messages = new AgyMessages(input.events, input.launch.model);
   }
@@ -66,6 +77,25 @@ export class AgyTurn {
     this.wake?.();
   }
 
+  private continuation() {
+    // Tool IDs identify the calls in this session. Don't repeat command
+    // text, file contents or the CLI error body in a new prompt.
+    return [
+      "Formicand denied these operations: " + JSON.stringify([...this.denied.values()]) + ".",
+      ...(this.skipped.size
+        ? [
+            "These other operations in the same batch did not run: " +
+              JSON.stringify([...this.skipped.values()]) +
+              "."
+          ]
+        : []),
+      "Do not retry denied operations or bypass the restriction. Continue the remaining permitted work.",
+      this.input.tools.names.includes("submit_review")
+        ? "Give your final verdict using submit_review."
+        : "Give your final conclusion."
+    ].join("\n");
+  }
+
   private tool(update: Frame) {
     const id = update.toolCallId;
     if (typeof id !== "string" || !id) throw new AgyFailure("protocol");
@@ -76,6 +106,13 @@ export class AgyTurn {
     const { name, args, detached, subagent } = agyTool(call);
     const { events } = this.input;
     const terminal = call.status === "completed" || call.status === "failed" || call.status === "cancelled";
+    if (
+      (!known || known.status === "pending") &&
+      call.status === "failed" &&
+      this.denied.size &&
+      !this.denied.has(id)
+    )
+      this.skipped.set(id, operation(id, call));
     if (!known) {
       if (this.returned) this.deferred = true;
       this.messages.step();
@@ -87,7 +124,12 @@ export class AgyTurn {
     if (terminal || detached) {
       if (!failed && !detached)
         this.background.output(text, subagent ? "invoke_subagent" : name, call.rawOutput);
-      events.toolEnd(id, text, failed, exit === undefined ? undefined : { exitCode: exit });
+      const result = this.denied.has(id)
+        ? "Formicand 已拒绝此操作。"
+        : this.skipped.has(id)
+          ? "同批操作已取消。"
+          : text;
+      events.toolEnd(id, result, failed, exit === undefined ? undefined : { exitCode: exit });
       this.active.delete(id);
       this.ended.add(id);
       if (!this.active.size) this.messages.waiting();
@@ -126,14 +168,14 @@ export class AgyTurn {
         this.boundary = update.state === "idle" && !this.active.size;
         break;
       case "current_mode_update":
-        if (update.currentModeId !== "default") throw new AgyFailure("mode");
+        if (!this.profile.full && update.currentModeId !== "default") throw new AgyFailure("mode");
         break;
       case "config_option_update": {
         const model = select(update.configOptions, "model");
         if (model && model.current !== this.input.launch.model)
           throw new AgyFailure("model", this.input.launch.model);
         const mode = select(update.configOptions, "mode");
-        if (mode && mode.current !== "default") throw new AgyFailure("mode");
+        if (!this.profile.full && mode && mode.current !== "default") throw new AgyFailure("mode");
         break;
       }
       case "retry":
@@ -171,16 +213,19 @@ export class AgyTurn {
           resolve();
         };
       });
-      const state = await this.background.state(this.active.size > 0 || this.approvals > 0, this.boundary);
+      const active = this.active.size > 0 || this.approvals > 0;
+      const rejected = this.denied.size > 0 && !active;
+      const state = await this.background.state(active, this.boundary, rejected);
       if (state.error !== undefined) throw agyError(state.error, model);
       // agy maps QUOTA_EXHAUSTED to refusal. A real, different error
       // (including a native error step) always takes priority over this.
-      if (stopReason === "refusal") throw new AgyFailure("quota", JSON.stringify(result._meta ?? {}));
+      if (stopReason === "refusal") throw new AgyFailure("quota", JSON.stringify(result._meta ?? {}), model);
       if (this.pausing) return;
       // If a frame arrived while reading the native state, check both
       // together again before consuming the reply or clearing its boundary.
       if (this.revision !== revision) continue;
       if (!this.active.size && !this.approvals && !state.pending) {
+        if (rejected) return state.text;
         if (!this.deferred || this.boundary || (state.final && this.reply)) return;
         if (state.text) {
           this.messages.chunk(state.text);
@@ -222,6 +267,14 @@ export class AgyTurn {
         this.reply = this.boundary = false;
       };
       const inactive = () => this.pausing || this.completed || !this.sent || client.signal.aborted;
+      if (!this.profile.full)
+        this.input.tools.setPreToolUse(
+          preToolUse(this.sessionId, async (id, call) => {
+            await controls.beforeTool();
+            if (inactive()) return { decision: "deny", reason: "The assignment is not active." };
+            return this.permissions.hook(id, call, this.calls.get(id));
+          })
+        );
       client.permission = async (params) => {
         if (params.sessionId !== this.sessionId || inactive()) return cancelled;
         const id = isRecord(params.toolCall) ? params.toolCall.toolCallId : undefined;
@@ -230,11 +283,15 @@ export class AgyTurn {
         try {
           await controls.beforeTool();
           if (inactive()) return cancelled;
-          const { result, pending } = await this.answer(
+          const { result, pending, denied } = await this.permissions.answer(
             params,
             typeof id === "string" ? this.calls.get(id) : undefined
           );
           if (inactive()) return cancelled;
+          if (denied && typeof id === "string") {
+            this.denied.set(id, operation(id, denied));
+            this.messages.discardDraft();
+          }
           // agy may report a pending tool in the permission request before
           // any tool_call frame. Approving the request does not finish it.
           if (pending && typeof id === "string" && !this.calls.has(id)) this.tool(pending);
@@ -252,11 +309,11 @@ export class AgyTurn {
         sessionId: this.sessionId,
         prompt: [{ type: "text", text: next.text }]
       });
-      await this.settle(result);
+      const final = await this.settle(result);
       if (next.uuid) await controls.accepted([next.uuid]);
       client.signal.throwIfAborted();
       this.completed = true;
-      const text = this.messages.finish();
+      const text = this.messages.finish(final);
       const resume = this.pausing;
       events.message(
         randomUUID(),
@@ -265,12 +322,15 @@ export class AgyTurn {
         resume ? "aborted" : "stop",
         turnUsage(result) ?? this.messages.usage
       );
-      return { resume, text };
+      const continuation =
+        this.denied.size && !text.trim() && !this.input.tools.review ? this.continuation() : undefined;
+      return { resume, text, continuation };
     } finally {
       signal.removeEventListener("abort", cancel);
       client.update = undefined;
       client.promptReturned = undefined;
       client.permission = undefined;
+      this.input.tools.setPreToolUse();
       this.messages.stop();
       stop();
       await logged;
@@ -281,28 +341,37 @@ export class AgyTurn {
 export async function runTurns(
   input: LocalRun,
   client: AgyClient,
-  profile: Profile,
+  profile: AgyProfile,
   sessionId: string,
   brief: string,
-  answer: Answer,
+  permissions: AgyPermissions,
   selectTurn: (turn: AgyTurn | undefined) => void
 ) {
   const queue: Prompt[] = [];
-  const background = new Background(profile.data, sessionId);
+  const background = new Background(profile.data, sessionId, client.signal);
   const { controls } = input;
   let active: AgyTurn | undefined;
   await controls.start((text, uuid) => queue.push({ text, uuid }));
   await controls.onPause(() => active?.pause());
   let next: Prompt = { text: brief };
+  let denials = 0;
   for (;;) {
-    active = new AgyTurn(input, client, profile, sessionId, background, answer);
+    active = new AgyTurn(input, client, profile, sessionId, background, permissions);
     selectTurn(active);
-    const { resume, text } = await active.run(next);
+    const { resume, text, continuation } = await active.run(next);
     active = undefined;
     selectTurn(undefined);
+    if (resume) await untilAborted(controls.beforeTool(), client.signal);
     await controls.deliver();
     client.signal.throwIfAborted();
-    if (!resume && !queue.length) {
+    if (continuation) {
+      if (++denials > 2) throw new AgyFailure("permission");
+      const guidance = queue.shift();
+      next = guidance ? { ...guidance, text: continuation + "\n\n" + guidance.text } : { text: continuation };
+      continue;
+    }
+    denials = 0;
+    if ((!resume || input.tools.review) && !queue.length) {
       if (text.trim()) return text;
       const review = input.tools.review;
       if (review) return review.report?.trim() || "Review verdict: " + review.verdict;

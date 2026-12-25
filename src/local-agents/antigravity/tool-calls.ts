@@ -4,6 +4,7 @@
 // from T3 Code 450315e7 AntigravityProtocol.ts (MIT).
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../../kit/is-record.js";
+import { antigravityShell } from "../../platform/local-program-command.js";
 import type { Frame } from "./protocol.js";
 
 export function firstText(data: Frame, ...keys: string[]) {
@@ -39,6 +40,11 @@ function paths(input: Frame, call: Frame) {
     "file_path",
     "File",
     "DirectoryPath",
+    "Directory",
+    "SearchPath",
+    "SearchDirectory",
+    "search_path",
+    "directory_path",
     "SourcePath",
     "DestinationPath",
     "NewPath",
@@ -51,6 +57,10 @@ function paths(input: Frame, call: Frame) {
     "move_path"
   ])
     if (input[key] != null) values.push(input[key]);
+  for (const key of ["Paths", "SearchPaths", "SearchDirectories", "paths"]) {
+    const paths = input[key];
+    if (Array.isArray(paths)) values.push(...paths);
+  }
   if (Array.isArray(call.locations))
     for (const item of call.locations) values.push(isRecord(item) ? item.path : null);
   if (Array.isArray(call.content))
@@ -83,6 +93,7 @@ const names = new Map([
   ["read_url_content", "visit"],
   ["view_content_chunk", "visit"]
 ]);
+const nativeTools = new Set([...names.keys(), ...names.values(), "powershell"]);
 
 function callName(call: Frame) {
   const title = firstText(call, "name", "title")?.trim();
@@ -95,7 +106,7 @@ function callName(call: Frame) {
 }
 
 export function agyTool(call: Frame) {
-  const input = isRecord(call.rawInput) ? call.rawInput : {};
+  const input = isRecord(call.rawInput) ? call.rawInput : isRecord(call.args) ? call.args : {};
   const native = callName(call);
   const mcp =
     native === "call_mcp_tool" ||
@@ -118,7 +129,8 @@ export function agyTool(call: Frame) {
   const files = paths(input, call);
   const path = files[0];
   const kind = call.kind;
-  let name = names.get(native ?? "") ?? native ?? "tool";
+  const mapped = names.get(native ?? "") ?? native;
+  let name = mapped ?? "tool";
   let args: Frame = {};
   if (mcp) {
     const tool = firstText(input, "ToolName");
@@ -127,11 +139,7 @@ export function agyTool(call: Frame) {
     const original = isRecord(input.Arguments) ? input.Arguments : input;
     args = Object.fromEntries(Object.entries(original).filter(([k]) => k !== "toolSummary"));
   } else if (kind === "execute" || name === "bash" || name === "powershell" || command) {
-    if (native !== "schedule")
-      name =
-        name === "powershell" || /\b(?:pwsh|powershell)(?:\.exe)?\s/i.test(command ?? "")
-          ? "powershell"
-          : "bash";
+    if (native !== "schedule" && name !== "powershell") name = antigravityShell(command ?? "");
     args = { command, cwd };
   } else if (
     ["edit", "delete", "move", "write"].includes(String(kind)) ||
@@ -140,8 +148,8 @@ export function agyTool(call: Frame) {
   ) {
     name = name === "write" || kind === "write" ? "write" : "edit";
     args = { path, ...(files.length > 1 ? { paths: files } : {}) };
-  } else if (kind === "read" || name === "read") {
-    if (name !== "ls") name = "read";
+  } else if (name === "read" || (kind === "read" && !mapped)) {
+    name = "read";
     const start = input.StartLine,
       end = input.EndLine;
     args = {
@@ -168,7 +176,24 @@ export function agyTool(call: Frame) {
     !mcp &&
     (((name === "bash" || name === "powershell") && input.IsDaemon === true) ||
       (native === "schedule" && !!firstText(input, "CronExpression")));
-  return { name, native, args, command, cwd, files, mcp, subagent, detached };
+  return {
+    name,
+    native,
+    input,
+    // A broad ACP kind can help display a nameless tool, but must not
+    // turn a new tool (or an ungranted search) into a granted read.
+    known:
+      !!native &&
+      nativeTools.has(native) &&
+      (mapped === name || (mapped === "bash" && name === "powershell")),
+    args,
+    command,
+    cwd,
+    files,
+    mcp,
+    subagent,
+    detached
+  };
 }
 
 export function agyOutput(call: Frame) {
@@ -198,7 +223,7 @@ export function agyOutput(call: Frame) {
 
 export function mergeCall(previous: Frame | undefined, next: Frame): Frame {
   const before = previous?.rawInput;
-  const input =
-    isRecord(before) && isRecord(next.rawInput) ? { ...before, ...next.rawInput } : (next.rawInput ?? before);
+  const after = next.rawInput ?? next.args;
+  const input = isRecord(before) && isRecord(after) ? { ...before, ...after } : (after ?? before);
   return { ...previous, ...next, rawInput: input };
 }

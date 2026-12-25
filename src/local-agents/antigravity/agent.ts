@@ -10,7 +10,7 @@ import { LocalFailure, saveLocalSession } from "../launch.js";
 import type { LocalRun } from "../runner.js";
 import { AgyFailure, agyError, diagnostic } from "./errors.js";
 import { boundedText } from "./native.js";
-import { agyPermissions } from "./permissions.js";
+import { agyFull, agyPermissions } from "./permissions.js";
 import { agyProfile } from "./profile.js";
 import { AgyClient } from "./protocol.js";
 import { openSession } from "./session.js";
@@ -40,13 +40,13 @@ export async function runAntigravity(input: LocalRun) {
   let client: AgyClient | undefined;
   let turn: AgyTurn | undefined;
   try {
-    const permissions = await agyPermissions(input);
     profile = await agyProfile(input.env, {
       directory: sessionDirectory,
       inherit: launch.inheritUserConfig,
-      full: permissions.full,
+      full: agyFull(input),
       tools: input.tools
     });
+    const permissions = await agyPermissions(input, profile);
     if (!launch.inheritUserConfig)
       Object.assign(profile.env, await commitEnvironment(cwd, profile.home, profile.env, "Antigravity"));
     const command = localProgramCommand(input.executablePath, profile.args, profile.env);
@@ -59,14 +59,14 @@ export async function runAntigravity(input: LocalRun) {
       stdio: ["pipe", "pipe", "pipe"]
     });
     client = new AgyClient(child, signal, launch.model, (chunk) => turn?.stderr(chunk));
-    const { version, sessionId, brief } = await openSession(client, input);
+    const { version, sessionId, brief } = await openSession(client, input, profile.full);
     await saveLocalSession(sessionDirectory, {
       program: "antigravity",
       model: launch.model,
       sessionId,
       version
     });
-    return await runTurns(input, client, profile, sessionId, brief, permissions.answer, (active) => {
+    return await runTurns(input, client, profile, sessionId, brief, permissions, (active) => {
       turn = active;
     });
   } catch (error) {

@@ -76,24 +76,35 @@ if (command === "agy" && args[0] !== "acp") {
       name: "usage",
       data: {
         plan: "Pro",
-        groups: [
-          {
-            name: "Gemini",
-            buckets: [
-              {
-                id: "fast",
-                name: "Fast",
-                window: "5h",
-                remaining_fraction: 0.25,
-                reset_time: "2031-01-01T00:00:00Z"
-              },
-              { id: "all", window: "weekly", remaining_fraction: 0 },
-              { id: "disabled", disabled: true, remaining_fraction: 1 },
-              { id: "missing", remaining_fraction: null },
-              { id: "bonus", remaining_fraction: 1.1, reset_time: "1970-01-01T00:00:00Z" }
-            ]
-          }
-        ]
+        groups:
+          mode === "mixed-pools"
+            ? [
+                { name: "Flash", buckets: [{ id: "flash", remaining_fraction: 0 }] },
+                { name: "Pro", buckets: [{ id: "pro", remaining_fraction: 0.25 }] }
+              ]
+            : mode === "family-pools"
+              ? [
+                  { name: "Gemini Models", buckets: [{ id: "gemini-5h", remaining_fraction: 0 }] },
+                  { name: "Claude and GPT models", buckets: [{ id: "3p-weekly", remaining_fraction: 1 }] }
+                ]
+              : [
+                  {
+                    name: "Gemini",
+                    buckets: [
+                      {
+                        id: "fast",
+                        name: "Fast",
+                        window: "5h",
+                        remaining_fraction: 0.25,
+                        reset_time: "2031-01-01T00:00:00Z"
+                      },
+                      { id: "all", window: "weekly", remaining_fraction: mode === "recovered" ? 0.5 : 0 },
+                      { id: "disabled", disabled: true, remaining_fraction: 1 },
+                      { id: "missing", remaining_fraction: null },
+                      { id: "bonus", remaining_fraction: 1.1, reset_time: "1970-01-01T00:00:00Z" }
+                    ]
+                  }
+                ]
       }
     }
   });
@@ -115,7 +126,7 @@ const option = (id, currentValue, values) => ({
 });
 const options = (model) => [
   option("mode", "default", ["default", "auto"]),
-  option("model", model, ["flash", "pro"]),
+  option("model", model, mode === "family-pools" ? ["gemini-4-neon", "claude-4", "gpt-5"] : ["flash", "pro"]),
   model === "flash"
     ? option("thought_level", "low", ["low", "high"])
     : option("thought_level", "high", ["medium", "high"])
@@ -220,7 +231,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         if (!loggedIn) return fail(-32000, "Authentication required");
         success({
           sessionId: "probe",
-          configOptions: options("flash").filter((o) => mode !== "missing-mode" || o.id !== "mode")
+          configOptions: options(mode === "family-pools" ? "gemini-4-neon" : "flash").filter(
+            (o) => mode !== "missing-mode" || o.id !== "mode"
+          )
         });
         if (mode === "missing-commands") return hang();
         return send({

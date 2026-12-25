@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -35,6 +35,11 @@ export async function lines(path) {
 
 export async function installFixture(program, executablePath) {
   const script = await readFile(new URL(program + "-run.cjs", import.meta.url), "utf8");
+  if (program === "antigravity")
+    await copyFile(
+      new URL("antigravity-native.cjs", import.meta.url),
+      join(dirname(executablePath), "antigravity-native.cjs")
+    );
   if (process.platform === "win32" && program !== "claude") {
     await writeFile(executablePath + ".cjs", script);
     await writeFile(executablePath, '@"' + process.execPath + '" "%~f0.cjs" %*\r\n');

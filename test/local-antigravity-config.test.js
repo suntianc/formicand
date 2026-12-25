@@ -39,6 +39,8 @@ async function seed(f, login) {
     await mkdir(name, { recursive: true });
   for (const [name, text] of [
     [join(config, "config.json"), ' { "trusted": false }\r\n'],
+    [join(config, "hooks.json"), ' { "personal": { "PreToolUse": [] } }\r\n'],
+    [join(app, "settings.json"), ' { "toolPermission": "default" }\r\n'],
     [
       join(config, "mcp_config.json"),
       ' {"mcpServers":{"personal":{"command":"fixture"},"formicand":{"command":"collision"}}} \r\n'
@@ -110,6 +112,41 @@ test("four live Antigravity assignments hold independent locks, user config and 
   const runs = await rows(f, "run");
   for (const key of ["pid", "profile", "sessionId", "cwd", "data"])
     assert.equal(new Set(runs.map((row) => row[key])).size, 4, key);
+  const guards = await Promise.all(
+    runs.map(async ({ profile }) => {
+      const config = join(profile, "config");
+      const endpoint = JSON.parse(await readFile(join(config, "hook-connection.json"), "utf8"));
+      const settings = JSON.parse(await readFile(join(profile, "antigravity-cli", "settings.json"), "utf8"));
+      assert.equal(settings.toolPermission, "strict");
+      assert.ok(!(await readFile(join(config, "hooks.json"), "utf8")).includes(endpoint.authorization));
+      return endpoint;
+    })
+  );
+  assert.equal(new Set(guards.map((g) => g.port)).size, 4);
+  assert.equal(new Set(guards.map((g) => g.authorization)).size, 4);
+  await Promise.all(
+    guards.map(async ({ port, authorization }, i) => {
+      const { cwd, sessionId } = runs[i];
+      const request = (auth, target) =>
+        fetch("http://127.0.0.1:" + port + "/pre-tool-use", {
+          method: "POST",
+          headers: { Authorization: auth, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hookEventName: "PreToolUse",
+            rootConversationId: sessionId,
+            conversationId: sessionId,
+            cwd,
+            toolCall: { id: "same-tool-id", name: "write_file", args: { Path: join(target, "own.txt") } }
+          })
+        });
+      const other = (i + 1) % guards.length;
+      const denied = await request(guards[other].authorization, cwd);
+      assert.equal(denied.status, 403);
+      await denied.text();
+      assert.equal((await (await request(authorization, cwd)).json()).decision, "allow");
+      assert.equal((await (await request(authorization, runs[other].cwd)).json()).decision, "deny");
+    })
+  );
   assert.ok(runs.every((row) => processIsAlive(row.pid)));
   for (const row of (await rows(f, "open")).filter((row) => row.agent)) {
     assert.equal(row.login, "unified");

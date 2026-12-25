@@ -2,15 +2,17 @@
 // Copyright (c) 2025-present Mohamed Boudra). Quota clocks and native
 // failures adapted from T3 Code 450315e7 AntigravityTurnOutcome.ts (MIT).
 import { isRecord } from "../../kit/is-record.js";
-import { LocalFailure, NEW_WORK, quotaMessage } from "../launch.js";
+import { ANTIGRAVITY_MODEL_LIMIT, LocalFailure, NEW_WORK, quotaMessage } from "../launch.js";
 import { resetTime } from "../probe.js";
 
-const trailingWarning = /\r?\n⚠\ufe0f?[ \t]+([^\r\n]+)\r?\n$/;
-const standaloneWarning = /^(?:\r?\n)?⚠\ufe0f?[ \t]*([^\r\n]+)(?:\r?\n)?$/;
+const trailingWarning = /\r?\n⚠\ufe0f?[ \t]+([^\r\n]+)$/;
+const standaloneWarning = /^(?:\r?\n)?⚠\ufe0f?[ \t]*([^\r\n]+)$/;
+const legacyFooter = /⚠\ufe0f?[ \t]*\r?\n[ \t]*([^\r\n]+)$/;
 const statusError = /^(?:[A-Z][A-Z0-9_]+|\d{3}) \(code \d{3}\): [^\r\n]+$/;
 const executorError = /^(?:agent executor error|failed to construct executor): [^\r\n]+$/;
 
 export function parseTurnError(text: string) {
+  text = text.trimEnd();
   const trailing = trailingWarning.exec(text)?.[1];
   if (trailing && (statusError.test(trailing) || executorError.test(trailing))) return trailing;
   const standalone = standaloneWarning.exec(text)?.[1];
@@ -22,7 +24,7 @@ export function parseTurnError(text: string) {
       ))
   )
     return standalone;
-  const legacy = text.replace(/^⚠\ufe0f?\s*/, "").replace(/\r?\n$/, "");
+  const legacy = legacyFooter.exec(text)?.[1] ?? text.replace(/^⚠\ufe0f?\s*/, "");
   return executorError.test(legacy) ? legacy : undefined;
 }
 
@@ -61,6 +63,7 @@ const failures = {
   verification: "账号需要验证，请在终端打开 agy 完成验证并重新检测。",
   session: "无法续接原会话。" + NEW_WORK,
   mode: "未确认运行模式，请更新 agy 并重新检测。",
+  permission: "连续多轮因权限检查被拒绝，仍未返回结论，请调整任务范围后重新派活。",
   effort: "未采用指定的推理强度，请在设置中核对模型和强度。",
   mcp: "未接通 Formicand 工具，请检查 MCP 设置和程序版本后重新检测。",
   commands: "未收到初始化命令列表，请更新 agy 并重新检测。",
@@ -81,9 +84,16 @@ const failures = {
 export class AgyFailure extends LocalFailure {
   constructor(
     readonly kind: keyof typeof failures | "model" | "quota",
-    value?: string
+    value?: string,
+    model?: string
   ) {
-    const limit = kind === "quota" ? { id: "antigravity:usage", resetsAt: recovery(value ?? "") } : undefined;
+    const limit =
+      kind === "quota"
+        ? {
+            id: model ? ANTIGRAVITY_MODEL_LIMIT + model : "antigravity:usage",
+            resetsAt: recovery(value ?? "")
+          }
+        : undefined;
     super(
       kind === "quota"
         ? quotaMessage("antigravity", limit!)
@@ -165,7 +175,7 @@ export function agyError(
       text
     )
   )
-    return new AgyFailure("quota", text + " " + JSON.stringify(data));
+    return new AgyFailure("quota", text + " " + JSON.stringify(data), model);
   if (
     record.code === -32601 ||
     record.code === -32602 ||

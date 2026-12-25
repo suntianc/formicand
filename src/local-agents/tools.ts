@@ -127,6 +127,8 @@ function textResult(text: string, isError = false) {
 /** Each request gets a stateless transport. A long ask_main must not block another tool. */
 async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, signal: AbortSignal) {
   const authorization = "Bearer " + randomBytes(32).toString("hex");
+  type PreToolUse = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  let preToolUse: PreToolUse | undefined;
   // agy has no server-status method. Its authenticated tools/list request
   // confirms discovery before we send the assignment.
   let discovered!: () => void;
@@ -145,6 +147,7 @@ async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, s
       res.writeHead(403).end();
       return;
     }
+    if (req.method === "POST" && req.url === "/pre-tool-use" && preToolUse) return preToolUse(req, res);
     if (req.url !== "/mcp" || req.method !== "POST") {
       res.writeHead(405, { Allow: "POST" }).end();
       return;
@@ -197,6 +200,9 @@ async function serve(tools: Map<string, RuntimeTool>, controls: LocalControls, s
   return {
     url: "http://127.0.0.1:" + address.port + "/mcp",
     headers: { Authorization: authorization },
+    setPreToolUse(handler?: PreToolUse) {
+      preToolUse = handler;
+    },
     listed,
     async close() {
       const closed = once(http, "close");

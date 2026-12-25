@@ -32,3 +32,34 @@ export function localProgramCommand(
   }
   return { file, args, batch };
 }
+
+/** agy runs hooks via sh -c or cmd /c. Use the same interpreter as the
+ * runner (including packaged Electron), never a node from the project PATH. */
+export function antigravityHookCommand(
+  executable: string,
+  client: string,
+  connection: string,
+  platform = process.platform
+) {
+  const paths = [executable, client, connection];
+  if (platform === "win32") {
+    if (paths.some((path) => !win32.isAbsolute(path) || /["%\r\n\0]/.test(path)))
+      throw new Error("Invalid Windows hook path");
+    // Start with SET so cmd /c doesn't strip the quotes around the executable.
+    return 'set "ELECTRON_RUN_AS_NODE=1"&&' + paths.map((path) => '"' + path + '"').join(" ");
+  }
+  return (
+    "ELECTRON_RUN_AS_NODE=1 exec " + paths.map((path) => "'" + path.replaceAll("'", "'\\''") + "'").join(" ")
+  );
+}
+
+/** Bare commands in Windows ACP subjects use PowerShell, too. */
+export function antigravityShell(command: string, platform = process.platform) {
+  if (/^(?:\S*[/\\])?(?:bash|sh|zsh)(?:\.exe)?\s/i.test(command.trim())) return "bash";
+  return platform === "win32" ||
+    /\b(?:pwsh|powershell)(?:\.exe)?\s|(?:^|[;|&]\s*)(?:Set|Add|Clear|Remove|New|Move|Copy|Rename|Out)-(?:Content|Item|File)\b/i.test(
+      command.trim()
+    )
+    ? "powershell"
+    : "bash";
+}

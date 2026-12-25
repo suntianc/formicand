@@ -2,7 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RequestInputError } from "../kit/request-input-error.js";
-import { compareAntigravityVersions, probeAntigravity } from "./antigravity-probe.js";
+import {
+  antigravityPool,
+  antigravityRecovered,
+  compareAntigravityVersions,
+  probeAntigravity
+} from "./antigravity-probe.js";
 import { probeClaude } from "./claude-probe.js";
 import { probeCodex } from "./codex-probe.js";
 import { createProgramLocator } from "../platform/local-program-executable.js";
@@ -63,7 +68,7 @@ function exhausted(selection: LocalSelection, id: string, resetsAt?: string) {
       return selection.model.toLowerCase().includes(id.slice("seven_day_".length));
     return id === "five_hour" || id === "seven_day" || id === "usage";
   }
-  return selection.program === "codex" ? id.startsWith("codex:") : true;
+  return selection.program === "codex" ? id.startsWith("codex:") : antigravityPool(id, selection.model);
 }
 
 async function inspect(
@@ -165,6 +170,7 @@ export function createLocalPrograms(options: Options) {
     if (entry.job && !entry.job.controller.signal.aborted) return;
     if (entry.checkedAt && Date.now() - entry.checkedAt < (force ? REPEAT_MS : CACHE_MS)) return;
     const previous = entry.job?.done;
+    const rejections = new Map(entry.rejected);
     const started = Date.now();
     const controller = new AbortController();
     const done = (async () => {
@@ -189,9 +195,15 @@ export function createLocalPrograms(options: Options) {
         entry.reading = reading;
         // get_usage is optional. A new model list alone says nothing about a
         // quota failure; only a more recent reading for that pool replaces it.
-        for (const row of reading.limits ?? []) {
-          const rejection = entry.rejected?.get(row.id);
-          if (rejection && rejection.at < started) entry.rejected?.delete(row.id);
+        for (const [id, rejection] of rejections) {
+          // A runner may have rejected the same model during this probe,
+          // even in the same millisecond that the probe started.
+          if (rejection !== entry.rejected?.get(id) || !reading.limits) continue;
+          if (
+            reading.limits.some((row) => row.id === id) ||
+            (program === "antigravity" && antigravityRecovered(id, reading.limits))
+          )
+            entry.rejected.delete(id);
         }
       }
     })()
