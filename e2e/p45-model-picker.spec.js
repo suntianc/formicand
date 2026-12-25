@@ -182,6 +182,132 @@ test("an off connection default starts before Low and is only restored by resett
   });
 });
 
+function effortCatalog() {
+  const models = ["regular", "plain", "default-off", "fixed"];
+  const relay = provider("relay", "中转", models);
+  Object.assign(relay.models[1], { levels: ["off"], reasoningEffort: "off" });
+  relay.models[2].reasoningEffort = "off";
+  Object.assign(relay.models[3], { levels: ["low"], reasoningEffort: "low" });
+  return {
+    ...catalog(models),
+    mainProviderId: "relay",
+    connectionProfileId: "relay#regular",
+    providers: [relay]
+  };
+}
+
+test("the composer can reselect a non-reasoning model from recents without a spurious Off label", async ({
+  page
+}) => {
+  await withComposer(page, effortCatalog(), async ({ trigger, sources, list, rail }) => {
+    await trigger.click();
+    await list.locator('[data-model="plain"]').click();
+    await list.locator('[data-model="regular"]').click();
+    await rail.press("Home");
+    await sources.getByText("最近用过").click();
+    const plain = list.locator('[data-model="plain"]');
+    await expect(plain).toHaveAccessibleName("plain · 中转");
+    await plain.click();
+    await expect(trigger.locator(".model-name")).toHaveText("plain");
+    await expect(rail).toHaveCount(0);
+    await sources.getByText("中转").click();
+    await list.locator('[data-model="regular"]').click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
+  });
+});
+
+test("restoring a model's Off default keeps a reusable composer recent across reloads", async ({ page }) => {
+  await withComposer(page, effortCatalog(), async ({ trigger, menu, sources, list, rail }) => {
+    await trigger.click();
+    const quiet = list.locator('[data-model="default-off"]');
+    await quiet.click();
+    await sources.getByText("最近用过").click();
+    await expect(quiet).toHaveAccessibleName("default-off · 中转");
+    await rail.press("ArrowRight");
+    await expect(quiet).toHaveAccessibleName("default-off · 低 · 中转");
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "关闭");
+    await sources.getByText("中转").click();
+    await list.locator('[data-model="regular"]').click();
+    await page.reload();
+    await expect(trigger.locator(".model-name")).toHaveText("regular");
+    await trigger.click();
+    await rail.press("Home");
+    await sources.getByText("最近用过").click();
+    await expect(quiet).toHaveAccessibleName("default-off · 中转");
+    await quiet.click();
+    await expect(trigger.locator(".model-name")).toHaveText("default-off");
+    await expect(rail).toHaveAttribute("aria-valuetext", "关闭");
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await expect(menu.getByRole("button", { name: "恢复默认" })).toHaveCount(0);
+    await rail.press("ArrowRight");
+    await expect(rail).toHaveAttribute("aria-valuetext", "低");
+  });
+});
+
+for (const [model, supportsReasoningEffort] of [
+  ["default-off", true],
+  ["plain", false]
+]) {
+  test(`an accepted run records ${model} even without opening the picker`, async ({ page }) => {
+    const relay = await modelProtocolFixture("openai-completions", () => ({ text: "默认档运行完成" }));
+    const dashboard = await startConfiguredDashboard({
+      config: { baseUrl: relay.baseUrl, model, reasoningEffort: "off", supportsReasoningEffort }
+    });
+    try {
+      await page.goto(dashboard.base);
+      const trigger = page.locator("#model-select");
+      await expect(trigger.locator(".reasoning-name")).toHaveText("关闭");
+      await page.locator("#composer-input").fill("按连接默认强度执行");
+      await page.locator("#send-button").click();
+      await expect(page.locator("#conversation")).toContainText("默认档运行完成", { timeout: 30000 });
+      await trigger.click();
+      const menu = page.locator("#model-menu");
+      await expect(menu.getByRole("slider")).toHaveCount(supportsReasoningEffort ? 1 : 0);
+      await menu.getByText("最近用过").click();
+      await expect(menu.locator(".model-result")).toHaveAccessibleName(`${model} · 当前连接`);
+    } finally {
+      await dashboard.stop();
+      await relay.close();
+    }
+  });
+}
+
+test("an Agent reselecting a non-reasoning recent leaves the next model at its own default", async ({
+  page
+}) => {
+  await withComposer(page, effortCatalog(), async () => {
+    const panel = await openBuiltinAgent(page, "main");
+    const menu = page.locator("#agent-model-menu");
+    await panel.locator("[data-agent-model]").click();
+    const plain = menu.locator('[data-model="plain"]');
+    const regular = menu.locator('[data-model="regular"]');
+    await plain.click();
+    await regular.click();
+    await menu.getByRole("slider").press("Home");
+    await menu.getByText("最近用过").click();
+    await plain.click();
+    await expect(menu.getByRole("slider")).toHaveCount(0);
+    await menu.locator(".model-sources").getByText("中转").click();
+    await regular.click();
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuetext", "高");
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await menu.getByText("最近用过").click();
+    await expect(plain).toHaveAccessibleName("plain · 中转");
+  });
+});
+
+test("a model with one fixed level does not pass that level on when switching models", async ({ page }) => {
+  await withComposer(page, effortCatalog(), async ({ trigger, list, rail }) => {
+    await trigger.click();
+    await rail.press("End");
+    await list.locator('[data-model="fixed"]').click();
+    await expect(rail).toHaveCount(0);
+    await list.locator('[data-model="regular"]').click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
+  });
+});
+
 test("the composer skips an Agent's off choice without deleting it from shared recents", async ({ page }) => {
   const models = ["alpha", "beta"];
   const data = { ...catalog(models), mainProviderId: "one", providers: [provider("one", "第一家", models)] };

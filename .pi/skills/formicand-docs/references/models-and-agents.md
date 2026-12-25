@@ -44,7 +44,13 @@ OpenAI 官方 API 建议选 Responses。对 `https://api.openai.com/v1` 上的 G
 
 Executor 和 Reviewer 的 `profileId`、自定义 Agent 的 `profile` 可以保存 `local:程序#模型编号`。程序名用 `claude`、`codex` 或 `antigravity`。遇到这类引用，先检查后端所在电脑上程序是否启用、能否找到可执行文件、是否已登录，以及它还提供哪些模型。隐藏模型只影响选择列表。请用户在对应终端完成登录，避免在对话中索取凭据。主对话、路由和辅助模型都要选 API 供应商的模型。
 
-`runPermission` 选择 `auto`（自动处理）或 `full`（完全访问），与角色的只读或可写职责分开。内置角色先看项目，再看全局。未指定时沿用程序默认值。各字段见[配置文件](../../../../docs/guide.md#配置文件)。
+`runPermission` 选择 `auto`（自动处理）或 `full`（完全访问），与角色的只读或可写职责分开。内置角色先看项目，再看全局。角色或自定义 Agent 未指定时沿用程序的 `runPermission`，程序默认使用 `auto`。
+
+手动配置时，先[确认后端使用的配置文件](settings-data-troubleshooting.md#先看谁启动了后端)。在 `localPrograms` 下分别设置 `claude`、`codex` 或 `antigravity`。
+
+- `enabled`（启用程序）和 `inheritUserConfig`（沿用本机配置）默认开启。找不到程序时，用 `executablePath` 指定对应命令 `claude`、`codex` 或 `agy` 的绝对路径。
+- `hiddenModels` 列出要隐藏的模型编号。`modelEfforts` 按模型编号指定默认推理强度，须选该模型支持的档位。
+- 只有 Claude 支持 `formicandEntrypoint`，默认关闭。开启且检测到订阅时，Claude 以 Formicand 标识运行。
 
 Claude 子助手使用后端所在电脑的 Claude Code 登录。启动后可在会话的派活行核对程序和模型。自动处理会检查受保护路径和工作副本，完全访问跳过这些检查。两档都可接收途中消息，暂停在下次工具调用前生效。关闭沿用本机配置后，项目指令和分配给 Agent 的技能及 MCP 服务仍可用。
 

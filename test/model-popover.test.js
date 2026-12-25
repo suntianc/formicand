@@ -74,6 +74,72 @@ test("recent selections follow the connected computer, reject corrupt entries an
   assert.equal(recent.list(local)[0].level, "high");
 });
 
+test("recents persist no reasoning and the Off default separately from an explicit Off choice", () => {
+  const sources = apiSources({
+    providers: [
+      {
+        id: "relay",
+        name: "Relay",
+        models: [
+          { id: "plain", supportsReasoningEffort: false },
+          { id: "optional", levels: ["off", "low", "high"], reasoningEffort: "off" }
+        ]
+      }
+    ]
+  });
+  let saved;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_, value) => {
+      saved = value;
+    }
+  };
+  const recent = createRecentModels(storage, () => "host");
+  const [plain, optional] = sources[0].models;
+  recent.remember(plain, "off");
+  recent.remember(optional, null);
+  assert.deepEqual(JSON.parse(saved), [
+    { source: "api:relay", model: "optional", level: null },
+    { source: "api:relay", model: "plain", level: null }
+  ]);
+  const reopened = createRecentModels(storage, () => "host");
+  assert.deepEqual(reopened.list(sources), [
+    { entry: optional, level: null },
+    { entry: plain, level: null }
+  ]);
+  reopened.remember(optional, "off");
+  assert.deepEqual(reopened.list(sources), [{ entry: plain, level: null }]);
+  assert.deepEqual(reopened.list(sources, { allowOff: true }), [
+    { entry: optional, level: "off" },
+    { entry: plain, level: null }
+  ]);
+});
+
+test("legacy Off recents are recovered only for models without reasoning levels", () => {
+  const sources = apiSources({
+    models: ["plain", "optional", "retired"],
+    levels: {
+      plain: { levels: ["off"] },
+      optional: { levels: ["off", "low", "high"] },
+      retired: { levels: ["low", "high"] }
+    }
+  });
+  const saved = JSON.stringify(
+    ["plain", "optional", "retired", "missing"].map((model) => ({
+      source: "api:default",
+      model,
+      level: "off"
+    }))
+  );
+  const recent = createRecentModels({ getItem: () => saved }, () => "host");
+  const [plain, optional] = sources[0].models;
+  assert.deepEqual(recent.list(sources), [{ entry: plain, level: null }]);
+  assert.deepEqual(recent.list(sources, { allowOff: true }), [
+    { entry: plain, level: null },
+    { entry: optional, level: "off" }
+  ]);
+});
+
 test("search retains aliases and stable ids even if two models on a provider have the same display name", () => {
   const group = apiSources({
     providers: [

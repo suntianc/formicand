@@ -170,7 +170,8 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     const chosen = selection.thinkingLevel;
     level = modelEffort(active, chosen ?? (inherit?.selected ? inherit.thinkingLevel : selection.fallback));
     if (remember && active) {
-      recent.remember(active, level);
+      const explicitOff = page.allowOff && chosen === "off";
+      recent.remember(active, level === "off" && !explicitOff ? null : level);
       if (key === RECENT && !query) reset = true;
     }
     levels = railLevels(active);
@@ -197,7 +198,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     const stops = railLevels(entry);
     if (level && !stops.includes(level)) return;
     if (level === undefined && !page.selection.inheritsEffort) level = page.selection.thinkingLevel;
-    apply(entry, level && stops.length ? nearestLevel(level, stops) : null);
+    apply(entry, level && stops.length > 1 ? nearestLevel(level, stops) : null);
   }
 
   function setLevel(value) {

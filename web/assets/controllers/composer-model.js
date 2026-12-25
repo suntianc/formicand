@@ -402,7 +402,8 @@ export function createComposerModel({
     if (selectedTask() === taskId) {
       modelState.model = runModel;
       setModelLabel(runModel);
-      recent.remember(currentEntry(), modelState.thinkingLevel ?? fallbackThinkingLevel());
+      const level = modelState.thinkingLevel ?? fallbackThinkingLevel();
+      recent.remember(currentEntry(), level === "off" ? null : level);
     }
   }
   function syncProject() {

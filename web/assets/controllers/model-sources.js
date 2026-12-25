@@ -115,7 +115,11 @@ export function modelEffort(entry, level) {
   );
 }
 
-/** Remember only the source, model id and actual level. Resolve them against this caller's live catalog. */
+function hasReasoning(entry) {
+  return entry.levels.some((level) => level !== "off");
+}
+
+/** A null level follows the model default. Only an explicit Agent choice can replay Off. */
 export function createRecentModels(storage, backendId) {
   const memory = new Map();
   const key = () => `formicand.model.recent.${backendId()}`;
@@ -143,14 +147,21 @@ export function createRecentModels(storage, backendId) {
   return {
     list(sources, { allowOff = false } = {}) {
       return read().flatMap(({ source, model, level }) => {
-        if (level === "off" && !allowOff) return [];
         const entry = sources.find((item) => item.key === source)?.models.find((item) => item.id === model);
-        return entry && (!level || entry.levels.includes(level)) ? [{ entry, level }] : [];
+        if (!entry) return [];
+        // Older records stored Off even when the model had no reasoning control.
+        if (level === "off" && !hasReasoning(entry)) level = null;
+        if (level === "off" && !allowOff) return [];
+        return !level || entry.levels.includes(level) ? [{ entry, level }] : [];
       });
     },
     remember(entry, level) {
       if (!entry) return;
-      const item = { source: entry.source.key, model: entry.id, level: modelEffort(entry, level) };
+      const item = {
+        source: entry.source.key,
+        model: entry.id,
+        level: level && hasReasoning(entry) ? modelEffort(entry, level) : null
+      };
       const rows = [
         item,
         ...read().filter((row) => row.source !== item.source || row.model !== item.model)
