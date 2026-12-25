@@ -141,8 +141,9 @@ export function createRecentModels(storage, backendId) {
     return rows;
   }
   return {
-    list(sources) {
+    list(sources, { allowOff = false } = {}) {
       return read().flatMap(({ source, model, level }) => {
+        if (level === "off" && !allowOff) return [];
         const entry = sources.find((item) => item.key === source)?.models.find((item) => item.id === model);
         return entry && (!level || entry.levels.includes(level)) ? [{ entry, level }] : [];
       });

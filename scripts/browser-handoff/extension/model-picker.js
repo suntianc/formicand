@@ -22,11 +22,12 @@ export function nearestLevel(level, levels) {
 }
 
 /** Both layouts use the same notches, pointer capture, keyboard controls and glide. */
-export function effortRailMarkup({ levels, level, effort, levelLabel, esc }) {
+export function effortRailMarkup({ levels, level, effort, levelLabel, esc, unselected = false }) {
   if (!levels.length) return "";
-  const at = Math.max(0, levels.indexOf(level));
+  const min = unselected ? -1 : 0;
+  const at = Math.max(min, levels.indexOf(level));
   const label = levelLabel(level);
-  return `<div class="effort-rail" role="slider" tabindex="0" aria-label="${esc(effort)}" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-valuenow="${at}" aria-valuetext="${esc(label)}" style="--steps: ${levels.length}; --at: ${at}">
+  return `<div class="effort-rail" role="slider" tabindex="0" aria-label="${esc(effort)}" aria-valuemin="${min}" aria-valuemax="${levels.length - 1}" aria-valuenow="${at}" aria-valuetext="${esc(label)}" style="--steps: ${levels.length}; --at: ${Math.max(0, at)}">
         <span class="effort-fill" aria-hidden="true"></span>
         ${levels.map((value, index) => `<span class="effort-notch${index < at ? " is-passed" : ""}" data-thinking-level="${esc(value)}" style="--i: ${index}" aria-hidden="true"></span>`).join("")}
         <span class="effort-knob" aria-hidden="true"></span>
@@ -99,6 +100,7 @@ export function bindEffortRail(panel, { levels, levelLabel, chooseLevel }) {
     // items; on the rail they move the level, so the menu never sees them.
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (at < 0 && next < 0) return;
     commit(Math.min(count - 1, Math.max(0, next)));
   });
 }

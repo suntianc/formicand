@@ -382,6 +382,9 @@
   margin: 0;
   background: var(--picker-edge);
 }
+.model-effort .effort-rail[aria-valuenow="-1"]:not(:active, .is-dragging) :is(.effort-fill, .effort-knob) {
+  visibility: hidden;
+}
 .model-effort .effort-fill {
   background: linear-gradient(90deg, #ff65252e, #ff702e) right /
     calc(28px + var(--span) * var(--at) / var(--den)) 100% no-repeat;

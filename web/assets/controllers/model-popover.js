@@ -109,7 +109,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
           previous = group;
         }
       }
-    } else if (history) rows = recent.list(page.sources);
+    } else if (history) rows = recent.list(page.sources, { allowOff: page.allowOff });
     else if (source) rows = source.models.map((entry) => ({ entry }));
     const usage = !searching && !unavailable && source?.program ? quotaRows(source.limits) : "";
     quotas.hidden = !usage;
@@ -194,10 +194,10 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
   }
 
   function pick({ entry, level }) {
-    const previous = page.selection.thinkingLevel;
-    if (level !== undefined || !previous) return apply(entry, level ?? null);
     const stops = railLevels(entry);
-    apply(entry, stops.length ? nearestLevel(previous, stops) : modelEffort(entry, previous));
+    if (level && !stops.includes(level)) return;
+    if (level === undefined && !page.selection.inheritsEffort) level = page.selection.thinkingLevel;
+    apply(entry, level && stops.length ? nearestLevel(level, stops) : null);
   }
 
   function setLevel(value) {
@@ -292,7 +292,8 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
   function close(restore = true) {
     if (panel.hidden) return;
     panel.hidden = true;
-    closeEvents.abort();
+    closeEvents?.abort();
+    closeEvents = undefined;
     resize.disconnect();
     cancelAnimationFrame(positionFrame);
     cancelAnimationFrame(searchFrame);
@@ -305,7 +306,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
   function toggle(button, options) {
     const same = button === trigger && !panel.hidden;
     close();
-    if (same) return;
+    if (same || !button.getClientRects().length) return;
     trigger = button;
     placement = options;
     search.value = query = "";
@@ -314,7 +315,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", panel.id);
     render({ open: true });
-    search.focus({ preventScroll: true });
+    if (panel.hidden) return;
     closeEvents = new AbortController();
     const { signal } = closeEvents;
     resize.observe(trigger);
@@ -335,6 +336,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
       },
       { capture: true, signal }
     );
+    search.focus({ preventScroll: true });
   }
 
   return {

@@ -2,7 +2,13 @@ import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
-import { activeModelOf, leaveSettings, openModelParams, selectProvider } from "./model-provider-ui.js";
+import {
+  activeModelOf,
+  leaveSettings,
+  openBuiltinAgent,
+  openModelParams,
+  selectProvider
+} from "./model-provider-ui.js";
 
 const levels = ["off", "low", "medium", "high", "xhigh", "max"];
 const catalog = (models) => ({
@@ -135,9 +141,131 @@ test("one source offers a single mouse and keyboard path for the model and its n
       await expect(trigger.locator(".model-name")).toHaveText(model);
     }
     await expect(trigger.locator(".reasoning-label")).toBeHidden();
+    // A model with no selectable levels must not introduce an explicit Off for the next model.
+    await list.locator('[data-model="wide-model"]').click();
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
     await list.press("Escape");
     await expect(menu).toBeHidden();
     await expect(trigger).toBeFocused();
+  });
+});
+
+test("an off connection default starts before Low and is only restored by resetting the composer", async ({
+  page
+}) => {
+  const data = { ...catalog(["relay-model"]), reasoningEffort: "off" };
+  await withComposer(page, data, async ({ menu, trigger, rail }) => {
+    await trigger.click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "关闭");
+    await expect(rail.locator('[data-thinking-level="off"]')).toHaveCount(0);
+    await expect(rail).toHaveAttribute("aria-valuenow", "-1");
+    await expect(rail).toHaveAttribute("aria-valuemin", "-1");
+    await expect(rail.locator(".effort-knob")).toBeHidden();
+    await rail.press("ArrowLeft");
+    await rail.press("ArrowDown");
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await expect(rail).toHaveAttribute("aria-valuetext", "关闭");
+    await rail.press("ArrowRight");
+    await expect(rail).toHaveAttribute("aria-valuetext", "低");
+    await expect(rail).toHaveAttribute("aria-valuenow", "0");
+    await expect(rail).toHaveAttribute("aria-valuemin", "0");
+    await expect(rail.locator(".effort-knob")).toBeVisible();
+    await rail.press("ArrowLeft");
+    await expect(trigger.locator(".reasoning-name")).toHaveText("低");
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "关闭");
+    await expect(rail.locator(".effort-knob")).toBeHidden();
+    await rail.locator('[data-thinking-level="medium"]').click();
+    await expect(trigger.locator(".reasoning-name")).toHaveText("中");
+    await expect(rail.locator(".effort-knob")).toBeVisible();
+  });
+});
+
+test("the composer skips an Agent's off choice without deleting it from shared recents", async ({ page }) => {
+  const models = ["alpha", "beta"];
+  const data = { ...catalog(models), mainProviderId: "one", providers: [provider("one", "第一家", models)] };
+  await withComposer(page, data, async ({ trigger, sources, list }) => {
+    const panel = await openBuiltinAgent(page, "main");
+    const agent = page.locator("#agent-model-menu");
+    await panel.locator("[data-agent-model]").click();
+    await agent.locator('[data-model="alpha"]').click();
+    await agent.locator('[data-model="beta"]').click();
+    await agent.getByRole("slider").press("Home");
+    await agent.getByText("最近用过").click();
+    const off = agent.getByRole("option", { name: /beta.*关闭.*第一家/ });
+    await expect(off).toBeVisible();
+    await page.keyboard.press("Escape");
+    await leaveSettings(page);
+    await trigger.click();
+    await sources.getByText("最近用过").click();
+    await expect(list.getByRole("option")).toHaveCount(1);
+    await expect(list.getByRole("option")).toHaveAccessibleName(/alpha.*高.*第一家/);
+    await page.keyboard.press("Escape");
+    await openBuiltinAgent(page, "main");
+    await panel.locator("[data-agent-model]").click();
+    await agent.getByText("最近用过").click();
+    await off.click();
+    await expect(agent.getByRole("slider")).toHaveAttribute("aria-valuetext", "关闭");
+  });
+});
+
+test("a hidden or disappearing opener leaves no popover or outside-click focus handler behind", async ({
+  page
+}) => {
+  await withComposer(page, catalog(["relay-model"]), async ({ menu, trigger, search }) => {
+    await trigger.evaluate((button) => {
+      button.style.display = "none";
+      button.click();
+      button.style.removeProperty("display");
+    });
+    await expect(menu).toBeHidden();
+    const hiddenExpanded = await trigger.getAttribute("aria-expanded");
+    await trigger.click();
+    await search.press("Escape");
+    // The opener can also disappear during the first render, after the initial visibility check.
+    const hide = await page.addStyleTag({
+      content: '#model-select[aria-expanded="true"] { display: none !important }'
+    });
+    await trigger.evaluate((button) => button.click());
+    await expect(menu).toBeHidden();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await hide.evaluate((node) => node.remove());
+    const stoleFocus = await trigger.evaluate(async (button) => {
+      button.blur();
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      return document.activeElement === button;
+    });
+    expect({ hiddenExpanded, stoleFocus }).toEqual({ hiddenExpanded: "false", stoleFocus: false });
+    await trigger.click();
+    await expect(search).toBeFocused();
+  });
+});
+
+test("unbound Maestro follows the active provider, model and effort even when listed later", async ({
+  page
+}) => {
+  const data = {
+    ...catalog(["first", "active"]),
+    current: "active",
+    mainProviderId: "two",
+    reasoningEffort: "medium",
+    providers: [
+      provider("one", "第一家", ["first", "active"]),
+      provider("two", "第二家", ["other", "active"])
+    ]
+  };
+  await withComposer(page, data, async () => {
+    const panel = await openBuiltinAgent(page, "main");
+    const trigger = panel.locator("[data-agent-model]");
+    await expect(trigger).toHaveAccessibleName(/第一个可用模型.*active.*中/);
+    await trigger.click();
+    const menu = page.locator("#agent-model-menu");
+    await expect(menu.locator(".model-inherit")).toHaveAccessibleName(/第一个可用模型.*active.*中.*第二家/);
+    await expect(menu.locator(".model-sources [aria-selected=true]")).toHaveText("第二家");
+    await expect(menu.locator(".model-result.is-current")).toHaveAttribute("data-profile", "two#active");
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuetext", "中");
   });
 });
 

@@ -45,10 +45,12 @@ export function inheritRow(inherit, sources) {
 export function effortContent(levels, level, chosen) {
   const effort = ui("推理强度");
   const reset = ui("恢复默认");
+  // Off can be the composer's connection default without being a selectable stop.
+  const unselected = level === "off" && !levels.includes(level);
   return `<div class="model-effort-label">${effort}
     <span class="effort-level-name">${esc(levelLabel(level))}</span>
     ${chosen ? `<button type="button" data-effort-reset aria-label="${reset}" title="${reset}">${icon("rotate-ccw")}</button>` : `<small>${ui("默认")}</small>`}
-  </div>${effortRailMarkup({ levels, level, effort, levelLabel, esc })}`;
+  </div>${effortRailMarkup({ levels, level, effort, levelLabel, esc, unselected })}`;
 }
 
 function statusTitle(source) {

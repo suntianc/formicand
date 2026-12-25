@@ -4,7 +4,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { LEVEL_LABELS } from "./model-picker.js";
-import { apiSources, findModel, modelLabel, sourceLogo } from "./model-sources.js";
+import { apiSources, findModel, modelEffort, modelLabel, sourceLogo } from "./model-sources.js";
 import { createModelPopover } from "./model-popover.js";
 
 /** Inheritance is a reference, not a copy of the currently resolved profile. */
@@ -17,8 +17,25 @@ function inheritedChoice(view, draft, builtinOf) {
     : draft.builtin && draft.name === "main"
       ? ui("第一个可用模型")
       : ui`沿用 ${ROLE_NAMES[role]}`;
-  const selected = !draft.model && (!draft.profileId || (project && draft.profileId === parent?.profileId));
+  const selected =
+    !draft.model &&
+    (project
+      ? draft.profileId === parent?.profileId && draft.thinking === parent?.thinkingLevel
+      : !draft.profileId);
   if (!project && draft.builtin && draft.name === "main") {
+    // With no saved binding, the launch environment can select a later model.
+    // When clearing a binding, /api/models still describes the old bound model.
+    const current = !parent?.profileId && findModel(view.sources, view.main);
+    if (current) {
+      // The resolved level includes any saved role override until the draft is saved.
+      const reset = parent?.thinkingLevel && !draft.thinking;
+      return {
+        label,
+        selected,
+        ...view.main,
+        thinkingLevel: reset ? current.defaultEffort : view.main.thinkingLevel
+      };
+    }
     const first = view.sources[0]?.models[0];
     return { label, selected, profileId: first?.profileId, model: first?.id };
   }
@@ -69,17 +86,29 @@ export function createAgentModelField({ view, builtinOf, programs, recent, butto
   const sources = () => (local() ? [...programs.current(), ...view.sources] : view.sources);
   const entry = (profileId) => profileId && findModel(sources(), { profileId });
   const inherited = () => inheritedChoice(view, view.draft, builtinOf);
+
+  // The draft holds effective settings for the field-by-field comparison on save.
+  // A different model needs its own default in the draft to override a global effort.
+  function projectDefaultEffort() {
+    const draft = view.draft;
+    if (!draft.builtin || view.scope !== "project") return;
+    const global = builtinOf(draft.name)?.builtin.global;
+    if (!global?.thinkingLevel) return;
+    if (draft.profileId === global.profileId) return global.thinkingLevel;
+    return modelEffort(entry(draft.profileId)) ?? undefined;
+  }
+
   function state() {
     const draft = view.draft;
     const inherit = inherited();
+    // A project can override just the effort while still using the inherited model.
+    const model = draft.builtin && !draft.profileId ? inherit : draft;
     const selection = {
-      profileId: draft.profileId,
-      model: draft.model,
-      thinkingLevel: draft.thinking,
-      fallback:
-        draft.builtin && view.scope === "project"
-          ? builtinOf(draft.name)?.builtin.global?.thinkingLevel
-          : undefined
+      profileId: model.profileId,
+      providerId: model.providerId,
+      model: model.model,
+      inheritsEffort: draft.builtin && draft.inheritsEffort,
+      thinkingLevel: draft.thinking === projectDefaultEffort() ? undefined : draft.thinking
     };
     const catalog = sources();
     // Even with local programs available, keep the API's loading/error state
@@ -101,11 +130,7 @@ export function createAgentModelField({ view, builtinOf, programs, recent, butto
   function label() {
     const { inherit, selection, sources } = state();
     const effective = inherit.selected ? inherit : selection;
-    const { source, name, level } = modelLabel(
-      sources,
-      effective,
-      selection.thinkingLevel ?? effective.thinkingLevel ?? selection.fallback
-    );
+    const { source, name, level } = modelLabel(sources, effective, selection.thinkingLevel);
     const value = [name, LEVEL_LABELS[level]].filter(Boolean).join(" ");
     const mark = source ? sourceLogo(source, 16, name) : "";
     const text = inherit.selected
@@ -132,13 +157,11 @@ export function createAgentModelField({ view, builtinOf, programs, recent, butto
       if (!levelOnly) {
         draft.profileId = entry?.profileId;
         draft.model = draft.builtin || entry?.source.program ? undefined : entry?.id;
-        if (inherited && draft.builtin && view.scope === "project") {
-          const global = builtinOf(draft.name).builtin.global;
-          draft.profileId = global?.profileId;
-          thinkingLevel = global?.thinkingLevel;
-        }
+        if (inherited && draft.builtin && view.scope === "project")
+          draft.profileId = builtinOf(draft.name).builtin.global?.profileId;
       }
-      draft.thinking = thinkingLevel ?? undefined;
+      draft.thinking = thinkingLevel ?? projectDefaultEffort();
+      if (draft.builtin) draft.inheritsEffort = !thinkingLevel;
       paint();
     },
     onClose() {

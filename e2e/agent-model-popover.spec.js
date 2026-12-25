@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { test, expect, fixtureRequest } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { fakePrograms } from "../test/fixtures/local-programs.mjs";
+import { providerConfig } from "../test/model-provider-fixture.mjs";
 import { openBuiltinAgent, leaveSettings } from "./model-provider-ui.js";
 
 async function withPrograms(page, configure, check) {
@@ -36,6 +37,7 @@ async function withPrograms(page, configure, check) {
       menu,
       trigger,
       request,
+      projectId: dashboard.projectId,
       fake,
       sources: menu.locator(".model-sources"),
       models: menu.locator(".model-results"),
@@ -50,6 +52,143 @@ async function withPrograms(page, configure, check) {
 
 const reviewer = { profileId: "local:antigravity#pro", thinkingLevel: "high", runPermission: "full" };
 const withReviewer = () => ({ roleModels: { version: 1, host: { reviewer } } });
+
+const apiModels = () =>
+  providerConfig([
+    {
+      id: "relay",
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "synthetic-provider-key",
+      model: "original",
+      supportsReasoningEffort: true,
+      reasoningEffort: "low",
+      extraModels: [
+        { id: "balanced", supportsImages: false, supportsReasoningEffort: true, reasoningEffort: "medium" }
+      ]
+    }
+  ]);
+
+test("resetting Maestro effort previews the environment model's own default", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard({
+    config: { ...apiModels(), roleModels: { version: 1, host: { main: { thinkingLevel: "high" } } } },
+    env: { FORMICAND_MODEL: "balanced" }
+  });
+  try {
+    await page.goto(dashboard.base);
+    const panel = await openBuiltinAgent(page, "main");
+    const trigger = panel.locator("[data-agent-model]");
+    await expect(trigger).toHaveAccessibleName(/第一个可用模型.*balanced.*高/);
+    await trigger.click();
+    const menu = page.locator("#agent-model-menu");
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuetext", "中");
+    await expect(menu.locator(".model-inherit")).toHaveAccessibleName(/balanced.*中.*relay/);
+    await expect(trigger).toHaveAccessibleName(/第一个可用模型.*balanced.*中/);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+async function withProjectReviewer(page, check) {
+  const host = { reviewer: { profileId: "relay#original", thinkingLevel: "high" } };
+  await withPrograms(
+    page,
+    () => ({ ...apiModels(), roleModels: { version: 1, host } }),
+    async (ui) => {
+      const { panel, trigger, request } = ui;
+      await panel.locator('[data-agent-scope-value="project"]').click();
+      const row = panel.locator('[data-agent-select="builtin:reviewer"]');
+      await expect(row).toContainText("跟随全局");
+      await row.click();
+      await expect(trigger).toHaveAccessibleName(/跟随全局.*original.*高/);
+      await trigger.click();
+      async function save(settings) {
+        await page.keyboard.press("Escape");
+        const response = page.waitForResponse("**/api/agents/builtin");
+        await panel.locator("[data-agent-save]").click();
+        const saved = await response;
+        expect(saved.ok()).toBe(true);
+        const body = saved.request().postDataJSON();
+        expect(body.settings).toEqual(settings);
+        const { agents } = await request("agents?" + new URLSearchParams(body.target));
+        const { builtin } = agents.find((agent) => agent.name === "reviewer");
+        expect(builtin.settings).toEqual(settings);
+        expect(builtin.effective).toMatchObject({ ...host.reviewer, ...settings });
+        await expect(panel.locator("[data-agent-save]")).toBeEnabled();
+        await row.click();
+        await trigger.click();
+      }
+      await check({ ...ui, save });
+    }
+  );
+}
+
+test("changing only project effort clears the global check and resetting restores real inheritance", async ({
+  page
+}) => {
+  await withProjectReviewer(page, async ({ panel, menu, rail, trigger, save }) => {
+    const inherit = menu.locator(".model-inherit");
+    await rail.locator('[data-thinking-level="low"]').click();
+    await expect(inherit).toHaveAttribute("aria-pressed", "false");
+    await expect(trigger).not.toContainText("跟随全局");
+    await expect(panel.locator("[data-agent-model-hint]")).toHaveText("全局：original · 高");
+    await save({ thinkingLevel: "low" });
+    await expect(inherit).toHaveAttribute("aria-pressed", "false");
+    await expect(rail).toHaveAttribute("aria-valuetext", "低");
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
+    await expect(inherit).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.locator("[data-agent-model-hint]")).toHaveText("跟随全局");
+    await save({});
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+  });
+});
+
+test("a new project model uses its own default before and after resetting and saving over a global effort", async ({
+  page
+}) => {
+  await withProjectReviewer(page, async ({ menu, rail, models, trigger, save }) => {
+    await models.locator('[data-model="balanced"]').click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "中");
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await rail.locator('[data-thinking-level="low"]').click();
+    await expect(trigger).toHaveAccessibleName(/balanced.*低/);
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "中");
+    await save({ profileId: "relay#balanced", thinkingLevel: "medium" });
+    await expect(trigger).toHaveAccessibleName(/balanced.*中/);
+    await expect(rail).toHaveAttribute("aria-valuetext", "中");
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await menu.locator(".model-inherit").click();
+    await save({});
+    await expect(trigger).toHaveAccessibleName(/跟随全局.*original.*高/);
+  });
+});
+
+test("a saved project profile without its own effort shows the effective level but does not carry it to another model", async ({
+  page
+}) => {
+  await withPrograms(
+    page,
+    () => ({ ...apiModels(), roleModels: { version: 1, host: { reviewer: { thinkingLevel: "high" } } } }),
+    async ({ request, projectId, panel, trigger, rail, models }) => {
+      await request("agents/builtin", {
+        target: { scope: "project", projectId },
+        name: "reviewer",
+        settings: { profileId: "relay#original" }
+      });
+      await panel.locator('[data-agent-scope-value="project"]').click();
+      await panel.locator('[data-agent-select="builtin:reviewer"]').click();
+      await trigger.click();
+      await expect(rail).toHaveAttribute("aria-valuetext", "高");
+      await models.locator('[data-model="balanced"]').click();
+      await expect(rail).toHaveAttribute("aria-valuetext", "中");
+      await rail.locator('[data-thinking-level="high"]').click();
+      await models.locator('[data-model="original"]').click();
+      await expect(rail).toHaveAttribute("aria-valuetext", "高");
+    }
+  );
+});
 
 test("an Agent can retry a failed API catalog with local programs available and keep keyboard focus", async ({
   page

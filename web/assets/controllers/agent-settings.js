@@ -311,6 +311,8 @@ export function createAgentSettings({
         tools: undefined,
         profileId: effective.profileId,
         thinking: effective.thinkingLevel,
+        // A project can have its own profile and still run at the host's level.
+        inheritsEffort: view.scope === "project" && !agent.builtin.settings.thinkingLevel,
         skills: effective.skills === "all" ? undefined : [...effective.skills],
         mcp: effective.mcp === "all" ? "all" : [...effective.mcp],
         prompt: effective.prompt
