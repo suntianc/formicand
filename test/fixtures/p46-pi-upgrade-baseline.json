@@ -201,7 +201,7 @@
           },
           "tool": {
             "type": "string",
-            "description": "Exact tool name; restricts the search to its results."
+            "description": "Exact tool name. With role=assistant search its calls, otherwise its results."
           },
           "before": {
             "type": "string",
