@@ -163,6 +163,8 @@ export default async function brainExtension(pi: ExtensionAPI) {
   // Saving new instructions in settings starts the brain again too.
   const { instructions } = await readProfile(home);
   pi.on("before_agent_start", async (event) => {
+    // Pi names the model with its connection's internal ID, which the owner should never hear.
+    delete event.systemPromptOptions.model;
     const index = await (promptMemory ??= memoryText());
     const sections = [
       event.systemPrompt,

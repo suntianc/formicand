@@ -12,16 +12,16 @@ import { withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
  * A Main session written by one Pi runtime must stay usable after switching
- * between 1.5.2 and 1.6.x. Both directions run the real Pi CLI with the real
+ * between 1.6.1 and 1.11.x. Both directions run the real Pi CLI with the real
  * Formicand Main extension against a recorded local provider, so the session file
  * is written by Pi itself and the model request is inspected at the provider
- * seam. 1.5.2 is installed from the local npm cache into a temporary directory;
- * the project dependencies stay on 1.6.x. The install resolves as of the day
- * before 1.6.0 shipped, so cached npm metadata cannot pull newer transitive
+ * seam. 1.6.1 is installed from the local npm cache into a temporary directory;
+ * the project dependencies stay on 1.11.x. The install resolves as of the day
+ * after 1.6.1 shipped, so cached npm metadata cannot pull newer transitive
  * versions than the rollback runtime was published with.
  */
 
-const OLD_PI_VERSION = "1.5.2";
+const OLD_PI_VERSION = "1.6.1";
 const repositoryRoot = resolve(".");
 const currentPiVersion = JSON.parse(
   await readFile(
@@ -62,7 +62,7 @@ function installOldPi() {
     const install = npmCommand([
       "install",
       "--offline",
-      "--before=2026-11-20T00:00:00.000Z",
+      "--before=2026-11-26T00:00:00.000Z",
       "--no-audit",
       "--no-fund",
       "--no-package-lock",
@@ -312,7 +312,7 @@ function assertSessionContents(entries, { label }) {
 }
 
 test(
-  "a Main session written by Pi 1.5.2 continues under 1.6.x with its tool history intact",
+  "a Main session written by Pi 1.6.1 continues under 1.11.x with its tool history intact",
   { timeout: 180_000 },
   async (t) => {
     const oldPi = await installOldPi();
@@ -322,7 +322,7 @@ test(
     }
     assert.match(
       currentPiVersion,
-      /^1\.6\./,
+      /^1\.11\./,
       "the current runtime is the version the rollback target is measured against"
     );
     const h = await sessionHarness(t);
@@ -337,12 +337,12 @@ test(
     );
 
     const writeRequests = await runTurn(h, { bundleEntry: oldPi.entry, prompt: PROMPT });
-    assert.equal(writeRequests.length, 2, "1.5.2 answered the tool call in a second request");
-    assert.match(systemText(writeRequests[0]), /<current_workspace>/, "1.5.2 ran the real Main extension");
+    assert.equal(writeRequests.length, 2, "1.6.1 answered the tool call in a second request");
+    assert.match(systemText(writeRequests[0]), /<current_workspace>/, "1.6.1 ran the real Main extension");
     const [oldSession] = await sessionFiles(h.sessions);
-    assert.ok(oldSession, "1.5.2 wrote a session file");
+    assert.ok(oldSession, "1.6.1 wrote a session file");
     const written = await readSession(oldSession);
-    assertSessionContents(written, { label: "1.5.2 session" });
+    assertSessionContents(written, { label: "1.6.1 session" });
     const sessionId = written.find((entry) => entry.type === "session").id;
 
     const [continuation] = await runTurn(h, {
@@ -350,13 +350,13 @@ test(
       session: oldSession,
       prompt: FOLLOW_UP
     });
-    assertHistorySurvived(continuation, { label: "1.6.x reading 1.5.2" });
+    assertHistorySurvived(continuation, { label: "1.11.x reading 1.6.1" });
 
     const continued = await readSession(oldSession);
     assert.equal(
       continued.find((entry) => entry.type === "session").id,
       sessionId,
-      "1.6.x continued the same session file instead of starting another"
+      "1.11.x continued the same session file instead of starting another"
     );
     assert.ok(continued.length > written.length, "the continuation appended to that file");
     const appended = continued.slice(written.length).filter((entry) => entry.type === "message");
@@ -370,7 +370,7 @@ test(
 );
 
 test(
-  "a Main session written by 1.6.x is read back by Pi 1.5.2 and continues",
+  "a Main session written by 1.11.x is read back by Pi 1.6.1 and continues",
   { timeout: 180_000 },
   async (t) => {
     const oldPi = await installOldPi();
@@ -380,7 +380,7 @@ test(
     }
     assert.match(
       currentPiVersion,
-      /^1\.6\./,
+      /^1\.11\./,
       "the current runtime is the version the rollback target is measured against"
     );
     const h = await sessionHarness(t);
@@ -395,27 +395,27 @@ test(
     );
 
     const writeRequests = await runTurn(h, { bundleEntry: currentEntry, prompt: PROMPT });
-    assert.equal(writeRequests.length, 2, "1.6.x answered the tool call in a second request");
-    assert.match(systemText(writeRequests[0]), /<current_workspace>/, "1.6.x ran the real Main extension");
+    assert.equal(writeRequests.length, 2, "1.11.x answered the tool call in a second request");
+    assert.match(systemText(writeRequests[0]), /<current_workspace>/, "1.11.x ran the real Main extension");
     const [newSession] = await sessionFiles(h.sessions);
-    assert.ok(newSession, "1.6.x wrote a session file");
+    assert.ok(newSession, "1.11.x wrote a session file");
     const written = await readSession(newSession);
-    assertSessionContents(written, { label: "1.6.x session" });
+    assertSessionContents(written, { label: "1.11.x session" });
     const sessionId = written.find((entry) => entry.type === "session").id;
 
-    // The measured result: 1.5.2 reads the newer file and continues it.
+    // The measured result: 1.6.1 reads the newer file and continues it.
     const [continuation] = await runTurn(h, {
       bundleEntry: oldPi.entry,
       session: newSession,
       prompt: FOLLOW_UP
     });
-    assertHistorySurvived(continuation, { label: "1.5.2 reading 1.6.x" });
+    assertHistorySurvived(continuation, { label: "1.6.1 reading 1.11.x" });
 
     const continued = await readSession(newSession);
     assert.equal(
       continued.find((entry) => entry.type === "session").id,
       sessionId,
-      "1.5.2 continued the same session file instead of starting another"
+      "1.6.1 continued the same session file instead of starting another"
     );
     assert.ok(continued.length > written.length, "the rollback runtime appended to that file");
   }

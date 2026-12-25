@@ -94,6 +94,7 @@ test("the brain keeps one session for the owner's messages and continues it afte
     const first = model.requests[0].body;
     assert.match(first.messages[0].content, /owner's personal Agent/);
     assert.match(first.messages[0].content, /ui_reference/);
+    assert.doesNotMatch(first.messages[0].content, /<model>|provider: formicand-/);
     assert.doesNotMatch(first.messages[0].content, /### Charts|### Layouts|At most one view/);
     assert.deepEqual(
       first.tools.map((tool) => tool.function.name).sort(),

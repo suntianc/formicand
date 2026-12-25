@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "sdkVersion": "1.6.1",
+  "sdkVersion": "1.11.0",
   "entry": "dist/bundle/cli.js",
   "files": {
-    "dist/bundle/cli-runtime.js": "0a95531f552d2bed286a8731517bd05b4c3d0c85849b089f21bb7508e09d7c1d",
-    "dist/bundle/chunks/chunk-ORY5MLDF.js": "969756eea20f331cfde2aed70ecd1deb4c78df5ac678715180d0ce4a5d65093e"
+    "dist/bundle/cli-runtime.js": "b8aaabf05a04a1c3b2cc0d0d8233f37625761914163a90e033433514ab3b1dca",
+    "dist/bundle/chunks/chunk-MQWENWES.js": "95e8cbd2e2e44e9544f671331e5e98f44a6b62520bdaf419366a0061808be1ab"
   },
   "changes": [
     {
@@ -15,13 +15,13 @@
     },
     {
       "id": "agent-bash-output",
-      "file": "dist/bundle/chunks/chunk-ORY5MLDF.js",
+      "file": "dist/bundle/chunks/chunk-MQWENWES.js",
       "original": "tempFilePrefix:\"pi-bash\"",
       "replacement": "tempFilePrefix:\"formicand-bash\""
     },
     {
       "id": "manual-bash-output",
-      "file": "dist/bundle/chunks/chunk-ORY5MLDF.js",
+      "file": "dist/bundle/chunks/chunk-MQWENWES.js",
       "original": "createOutputFileStream(\"pi-bash\",\".log\")",
       "replacement": "createOutputFileStream(\"formicand-bash\",\".log\")"
     }
