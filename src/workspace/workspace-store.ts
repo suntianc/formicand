@@ -1,6 +1,7 @@
+import { removeTree } from "../kit/remove-tree.js";
 import { readTemporaryWorkspace } from "./temporary-workspaces.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
-import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import type { SqlTransaction } from "../storage/project-data/database.js";
 import { withExistingLocalIndex, withLocalIndex } from "../storage/local-index.js";
@@ -139,7 +140,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
       await prepareTaskDirectory(path);
       if (!(await this.insert(taskId, metadata))) throw new Error(`task already exists: ${taskId}`);
     } catch (error) {
-      await rm(path, { recursive: true, force: true });
+      await removeTree(path);
       throw error;
     }
   }
@@ -234,7 +235,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
     // The directory goes first, so a removal that fails part way leaves the
     // Task listed and the user can delete it again.
     // Its work files may be on their way out already, see dashboard/storage-space.ts.
-    await rm(this.taskPath(taskId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await removeTree(this.taskPath(taskId), { maxRetries: 10, retryDelay: 100 });
     await withLocalIndex(
       this.root,
       (index) => index.execute("DELETE FROM tasks WHERE task_id = ?", [taskId]),

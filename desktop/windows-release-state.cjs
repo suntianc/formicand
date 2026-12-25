@@ -72,12 +72,16 @@ function boot(app) {
   const base = baseRoot;
   const { desktopProfile, claimDesktop } = require("./profile.cjs");
   const profile = desktopProfile({ isPackaged: true, appRoot: base });
-  if (!claimDesktop(app, profile)) return app.quit();
+  // Its data is about to move or its disk is away: main.cjs shows that, and must find the data unopened.
+  const held = require("./data-move.cjs").dataHeld(profile.userData);
+  if (!held && !claimDesktop(app, profile)) return app.quit();
   const key = profileKey(profile.userData);
   const { version, formicandCode: release } = readManifest(base, key);
   if (!release) return require(path.join(base, "desktop/main.cjs"));
   const root = codeRoot(base, release.id);
   app.setVersion(version);
+  // Neither success nor failure of a new version shows there.
+  if (held) return require(path.join(root, "desktop/main.cjs"));
   const trial = root + ".trial";
   let rollingBack = false;
   const rollback = async () => {

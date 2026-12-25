@@ -1,8 +1,9 @@
+import { removeTree } from "../kit/remove-tree.js";
 import { directDirectory, directDrafts } from "./direct-draft-index.js";
 import { HttpError } from "./http.js";
 import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, join, dirname, resolve } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
 import { reviewChecks } from "../domain/development-review.js";
@@ -132,7 +133,7 @@ export async function closeDirect(
         // Without Git, a clean checkout and the last copy of someone's edits
         // cannot be told apart, so the user decides.
         requireDiscard(directory, deletion);
-        if (!preflight) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+        if (!preflight) await removeTree(directory, { maxRetries: 3 });
         return;
       }
       const branch = await git(directory, ["branch", "--show-current"]);
@@ -227,7 +228,7 @@ async function removeDirectCheckout(repository: string, directory: string, branc
     if (await directoryExists(directory)) {
       const current = await lstat(directory);
       if (original.dev !== current.dev || original.ino !== current.ino) throw stale();
-      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(directory, { maxRetries: 3 });
     }
     await git(repository, remove, "utility");
   }

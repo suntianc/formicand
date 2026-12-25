@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { realPlace } from "../kit/real-place.js";
 
 /** Structured ownership of the directories a replayed Main request may touch. */
 export interface MainRequestExecutionScope {
@@ -45,4 +46,20 @@ export function assertMainRequestExecutionScope(
     throw new Error(
       "原请求的工作目录已改变，不能重发到新目标。请恢复原目录后重试；原请求、历史和草稿已保留。"
     );
+}
+
+/** An archived request with its folders where they are today: they move along with the data folder. */
+export async function relocatedMainRequest<
+  T extends { environment: { projectDirectory: string }; executionScope: MainRequestExecutionScope }
+>(snapshot: T): Promise<T> {
+  const { environment, executionScope } = snapshot;
+  return {
+    ...snapshot,
+    environment: { ...environment, projectDirectory: await realPlace(environment.projectDirectory) },
+    executionScope: {
+      ...executionScope,
+      taskStorageRoot: await realPlace(executionScope.taskStorageRoot),
+      projectDirectory: await realPlace(executionScope.projectDirectory)
+    }
+  };
 }

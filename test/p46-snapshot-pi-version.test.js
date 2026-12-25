@@ -2,7 +2,7 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +44,7 @@ const archivedBody = JSON.stringify({
 });
 
 async function fixture(t, piVersion) {
-  const root = await mkdtemp(join(tmpdir(), "formicand-p46-snapshot-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "formicand-p46-snapshot-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new MainRequestStore(mainRequestPath(root, "task"), "task");
   const model = createFormicandModel({

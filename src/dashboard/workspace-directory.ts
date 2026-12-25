@@ -312,7 +312,7 @@ export function createWorkspaceDirectory(
         }
         let root: string;
         if (existingRoot !== undefined) {
-          if (typeof existingRoot !== "string" || !(await temporaryWorkspaces.roots()).includes(existingRoot))
+          if (typeof existingRoot !== "string" || !(await temporaryWorkspaces.owns(existingRoot)))
             throw new ProjectCatalogError("临时工作区不存在", 400);
           root = existingRoot;
         } else root = (await temporaryWorkspaces.create(workspaceRoot)).root;

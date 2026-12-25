@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -264,4 +264,13 @@ test("failed saves keep the previous file and native preference, and later saves
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("a window beside the data reads the look without writing one", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { nativeTheme, calls } = nativeAppearance();
+  await createAppearanceHost({ userData: root, nativeTheme }).load({ save: false });
+  assert.deepEqual(calls, ["light"]);
+  assert.deepEqual(await readdir(root), []);
 });

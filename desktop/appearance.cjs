@@ -44,7 +44,8 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async load() {
+    /** `save: false` for a window that must not write to the data. */
+    async load({ save = true } = {}) {
       try {
         const saved = JSON.parse(await fs.readFile(file, "utf8"));
         if (valid(saved?.preference)) preference = saved.preference;
@@ -56,7 +57,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
         // file but has a data version, which startup records right after this load.
         else if (!(await exists(path.join(userData, "data-version.json")))) {
           preference = "light";
-          await write(preference);
+          if (save) await write(preference);
         }
       }
       nativeTheme.themeSource = nativeSource(preference);

@@ -26,7 +26,10 @@ import {
   MainRequestSnapshotError,
   mainRequestPath
 } from "../storage/main-request-store.js";
-import { assertMainRequestExecutionScope } from "../runtime/main-request-execution-scope.js";
+import {
+  assertMainRequestExecutionScope,
+  relocatedMainRequest
+} from "../runtime/main-request-execution-scope.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { AgentProcessHost, type AgentProcessRecord } from "../runtime/agent-process.js";
 import { InboxStore } from "../runtime/scheduler.js";
@@ -105,7 +108,8 @@ export function createMainRunProcess({
       ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {})
     };
     const retryRequest = continuation
-      ? await requestStore.inspectPending(async (snapshot) => {
+      ? await requestStore.inspectPending(async (archived) => {
+          const snapshot = archived && (await relocatedMainRequest(archived));
           if (
             retryRequestId &&
             (["completed", "cancelled"].includes(task.status) || snapshot?.requestId !== retryRequestId)

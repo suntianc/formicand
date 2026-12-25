@@ -6,6 +6,7 @@ import {
 } from "./main-message-edit-transaction.js";
 import { stripReferencesBlock } from "./composer-references.js";
 import { createHash, randomUUID } from "node:crypto";
+import { realPlace } from "../kit/real-place.js";
 import { mkdir, readFile, readdir, rename, stat, writeFile, realpath } from "node:fs/promises";
 import { join, dirname, resolve, basename } from "node:path";
 import type { SessionManager, SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -192,7 +193,7 @@ export async function alignMessageVersionSession(
   const directory = join(root, taskId, "sessions/main/pi");
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const session = SessionManager.open(versions.sessionFile, directory);
-  if (resolve(session.getCwd()) === target) return versions;
+  if ((await realPlace(resolve(session.getCwd()))) === target) return versions;
   const fork = SessionManager.forkFrom(versions.sessionFile, target, directory);
   const sessionFile = fork.getSessionFile()!;
   // The SDK defers an empty branch until an assistant response; flush before spawn.

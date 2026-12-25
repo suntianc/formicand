@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathExists } from "../kit/path-exists.js";
+import { realPlace } from "../kit/real-place.js";
 import { git, gitCommit, gitProbe, GitCommandError } from "./development-workspace.js";
 
 /**
@@ -161,8 +162,9 @@ async function forgetWorktree(checkout: string, moved: string): Promise<void> {
   const [common, listed] = [await read("commondir"), await read("gitdir")];
   if (common === undefined || listed === undefined) return;
   const real = await realPlace(checkout);
+  const place = join(await realPlace(dirname(resolve(admin, listed))), ".git");
   // Only this folder's own entry, and never one that a new checkout took over.
-  if (resolve(admin, listed) !== join(real, ".git") || (await pathExists(checkout))) return;
+  if (place !== join(real, ".git") || (await pathExists(checkout))) return;
   try {
     // The second one is for a locked worktree: its folder is gone all the same.
     await git(resolve(admin, common), ["worktree", "remove", "--force", "--force", real]);
@@ -170,13 +172,6 @@ async function forgetWorktree(checkout: string, moved: string): Promise<void> {
     if (!(error instanceof GitCommandError)) throw error;
     console.warn(`[formicand] 未能注销已清理的工作树 ${checkout}`, error);
   }
-}
-
-/** The real path of a folder that was moved away: Git lists worktrees by it. */
-async function realPlace(path: string): Promise<string> {
-  let parent = dirname(path);
-  while (!(await pathExists(parent))) parent = dirname(parent);
-  return join(await realpath(parent), relative(parent, path));
 }
 
 /** A file in it is open, which Windows lets nobody move. */

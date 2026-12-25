@@ -13,6 +13,7 @@ import { needsResponsesForTools } from "../kit/model/openai-tools.js";
 import { isMainRuntimeContextText } from "./main-context.js";
 import {
   assertMainRequestExecutionScope,
+  relocatedMainRequest,
   mainRequestExecutionScope,
   type MainRequestExecutionScope
 } from "./main-request-execution-scope.js";
@@ -148,7 +149,7 @@ export class MainRequestRetry {
   async restore(): Promise<void> {
     if (!this.loaded) {
       this.archived = this.requestId
-        ? await this.store.inspectPending(async (snapshot) => snapshot)
+        ? await this.store.inspectPending(async (snapshot) => snapshot && relocatedMainRequest(snapshot))
         : undefined;
       if (this.requestId && this.archived?.requestId !== this.requestId)
         throw new MainRequestSnapshotError("要重试的原请求已变化，已有内容仍保留。请刷新后重试。");

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { mkdtemp, rm, mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
 import { join, basename, dirname, resolve, sep } from "node:path";
+import { realPlace } from "../kit/real-place.js";
 import { utilityCommand } from "../platform/utility-command.js";
 import { promisify } from "node:util";
 import { isDocument } from "../domain/project-documents.js";
@@ -259,7 +260,11 @@ function unquoteGitPath(path: string): string {
     );
 }
 
-/** NUL-separated records keep whitespace and quoted paths intact. */
+/**
+ * Each checkout by its real path today, which is not what Git recorded once
+ * the data folder has moved. NUL-separated records keep whitespace and quoted
+ * paths intact.
+ */
 export async function gitWorktrees(repository: string): Promise<GitWorktree[]> {
   const args = ["worktree", "list", "--porcelain"];
   let separator = "\0";
@@ -279,7 +284,7 @@ export async function gitWorktrees(repository: string): Promise<GitWorktree[]> {
     const branch = fields.find((field) => field.startsWith("branch "));
     const path = directory.slice("worktree ".length);
     worktrees.push({
-      directory: separator === "\n" ? unquoteGitPath(path) : path,
+      directory: await realPlace(resolve(separator === "\n" ? unquoteGitPath(path) : path)),
       ...(fields.some((field) => field === "locked" || field.startsWith("locked "))
         ? { locked: true as const }
         : {}),
@@ -291,15 +296,7 @@ export async function gitWorktrees(repository: string): Promise<GitWorktree[]> {
 
 export async function isRegisteredWorktree(repository: string, directory: string): Promise<boolean> {
   const target = await realpath(directory);
-  for (const worktree of await gitWorktrees(repository)) {
-    try {
-      if ((await realpath(worktree.directory)) === target) return true;
-      // eslint-disable-next-line no-restricted-syntax -- 旧注册可能已经失效，继续检查其余工作树以确认目标目录
-    } catch {
-      continue;
-    }
-  }
-  return false;
+  return (await gitWorktrees(repository)).some((worktree) => worktree.directory === target);
 }
 
 /**

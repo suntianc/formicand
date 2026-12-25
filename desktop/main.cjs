@@ -40,6 +40,7 @@ const {
   revealWindow
 } = require("./background-mode.cjs");
 const path = require("node:path");
+const { realpath } = require("node:fs/promises");
 const { createApplicationUpdateHost } = require("./update-host.cjs");
 const { prepareDesktopChange } = require("./update-lifecycle.cjs");
 const { selectApplicationIcon, refreshDockIcon } = require("./application-icon.cjs");
@@ -66,11 +67,16 @@ const { installBrowserHandoff } = require("./browser-handoff.cjs");
 const { connectBrowserSidebar } = require("./browser-sidebar.cjs");
 const { homedir: browserHostHome } = require("node:os");
 const { desktopProfile, claimDesktop } = require("./profile.cjs");
+const { checkMovable, dataHeld, finishMove, requestMove } = require("./data-move.cjs");
+const { openDataWindow, restart } = require("./data-move-window.cjs");
+const { UnsuitablePlace, dataTarget } = require("./data-place.cjs");
 
 const profile = desktopProfile({
   isPackaged: app.isPackaged,
   appRoot: app.isPackaged && process.platform === "win32" ? path.resolve(__dirname, "..") : app.getAppPath()
 });
+// Before anything opens the data: it is about to move, or its disk is not connected.
+if (dataHeld(profile.userData)) return openDataWindow(require("electron"), profile);
 const mainWindowPolicy = windowPolicy();
 const background = backgroundMode();
 if (background) prepareBackgroundApp(app);
@@ -113,6 +119,15 @@ let updateTrace;
 let rendererTrace;
 // “立即重启” handed the install over: the page is saved and the backend stopped, only quitting remains.
 let updateHandedOver = false;
+// A move is being prepared, and quitting waits for how that ends.
+let movePending = false;
+let quitWanted = false;
+// Where the data moves at the next start: the page is saved and the backend stopped, only quitting remains.
+let dataMoving;
+// What the last move left in the old place is still being deleted.
+let dataClearing;
+// The place the person chose for the data; the page can only confirm it.
+let dataPlace;
 // Windows put away once the install no longer needs the page; a failed install shows them again.
 let updateHidden = [];
 // The page talks to a backend left running by another build: it offers a restart.
@@ -573,6 +588,90 @@ ipcMain.handle("formicand:restart-backend", async (event) => {
     restarting = false;
   }
 });
+ipcMain.handle("formicand:data-place", async (event) => {
+  trust(event);
+  return realpath(paths.userData);
+});
+// Where the data would go in the folder the person picks, or why it cannot; `bytes` is what it takes.
+ipcMain.handle("formicand:choose-data-place", async (event, bytes) => {
+  trust(event);
+  if (!Number.isFinite(bytes) || bytes < 0) throw new Error("数据大小无效");
+  if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
+  const choice = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openDirectory", "createDirectory"]
+  });
+  trust(event);
+  dataPlace = undefined;
+  if (choice.canceled) return {};
+  try {
+    // An update on macOS replaces the whole bundle around the program.
+    const bundle = process.platform === "darwin" ? [path.resolve(process.execPath, "../../..")] : [];
+    const programs = [profile.appRoot, path.dirname(process.execPath), ...bundle];
+    dataPlace = {
+      target: await dataTarget(choice.filePaths[0], { home: paths.userData, programs, bytes }),
+      bytes
+    };
+    return { target: dataPlace.target };
+  } catch (error) {
+    if (error instanceof UnsuitablePlace) return { refused: error.reason, detail: error.detail };
+    throw error;
+  }
+});
+function clearOldData() {
+  if (dataClearing || dataMoving) return;
+  dataClearing = finishMove({ home: paths.userData, appRoot: paths.appRoot })
+    .catch((error) => console.warn("没能清掉旧位置的数据，下次打开时再试", error.message))
+    .finally(() => {
+      dataClearing = undefined;
+    });
+}
+// Like an update: idle and saved first, then the backend stops. The move itself is the next start's.
+ipcMain.handle("formicand:move-data", async (event, target) => {
+  trust(event);
+  if (closing || quitting || restarting || updates.status().applying)
+    throw new Error("应用正在关闭或重启，请稍后重试");
+  const chosen = dataPlace;
+  dataPlace = undefined;
+  if (!chosen || chosen.target !== target) throw new Error("请重新选择位置");
+  if (dataClearing) return { refused: "cleaning" };
+  restarting = true;
+  movePending = true;
+  let stopping = false;
+  try {
+    await computerTargets.beginSwitch();
+    try {
+      await checkMovable(paths.userData);
+      await prepareDesktopChange({ backend, documents, action: "移动数据" });
+    } catch (error) {
+      if (error.code === "tasks_running") return { refused: "working" };
+      if (error.reason === "cleaning") {
+        // It failed at the start, as over a file in use, and by now it may not.
+        clearOldData();
+        return { refused: "cleaning" };
+      }
+      throw error;
+    }
+    stopping = true;
+    await stopSelectedExecutionHost(backend);
+    dataMoving = chosen;
+    setImmediate(() => app.quit());
+    return {};
+  } catch (error) {
+    if (stopping) {
+      const window = mainWindow;
+      startupPromise = startupPromise
+        .then(() => launchWindowBackend(window))
+        .catch((failure) => dialog.showErrorBox("Formicand 无法连接本地服务", failure.message));
+    }
+    throw error;
+  } finally {
+    computerTargets.endSwitch();
+    restarting = Boolean(dataMoving);
+    movePending = false;
+    if (quitWanted && !dataMoving) setImmediate(() => app.quit());
+    quitWanted = false;
+  }
+});
 /** The backend of this window ended outside the App: load the page from the one its data directory has now. */
 async function replaceStoppedBackend() {
   if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
@@ -766,7 +865,7 @@ if (owner)
     .whenReady()
     .then(async () => {
       if (background) enterBackground(app);
-      const userData = process.env.FORMICAND_DESKTOP_DATA || app.getPath("userData");
+      const { userData } = profile;
       appearance = createAppearanceHost({
         userData,
         nativeTheme,
@@ -870,6 +969,9 @@ if (owner)
           }
         }).catch((error) => console.warn("浏览器侧栏连接启动失败", error.message));
       }
+      // The app runs on the moved data by now; what is left in the old place goes, however long that takes.
+      // Not while a move is being prepared, which works in the same folder.
+      if (selectedBackend && !movePending) clearOldData();
       // The page shows why when the pairing cannot be used; it never holds up the start.
       personalAgent.start().catch((error) => console.warn("没能连接 Queen", error.message));
     })
@@ -901,11 +1003,13 @@ app.on("activate", () => {
 app.on("before-quit", (event) => {
   if (quitting || !owner || !app.isReady()) return;
   event.preventDefault();
-  if (closing || updates?.status().applying) return;
+  // The move ends by quitting itself; when it does not come to that, this quit is made up for.
+  if (movePending) quitWanted = true;
+  if (closing || movePending || updates?.status().applying) return;
   closing = true;
   void (async () => {
     // “立即重启” saved the page and stopped the backend before handing over; nothing is left to save.
-    const saved = updateHandedOver || (await documents.request());
+    const saved = updateHandedOver || dataMoving || (await documents.request());
     if (!saved) {
       if (mainWindowPolicy.closeToTray && mainWindow && !mainWindow.isVisible())
         revealWindow(mainWindow, background);
@@ -926,7 +1030,7 @@ app.on("before-quit", (event) => {
     await startupPromise;
     // A prepared update the person put off installs now; a running task keeps it for the next quit.
     // Unsaved drafts the person chose to drop would only refuse it again, after waiting for the page.
-    if (saved) await installBeforeQuit();
+    if (saved && !dataMoving) await installBeforeQuit();
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.
     // Revoking the host approval cannot block quitting; the approval dies with this process.
@@ -942,8 +1046,16 @@ app.on("before-quit", (event) => {
     quitting = true;
     // Electron cancels app.quit() if an image preview still has Close disabled.
     if (mainWindowPolicy.titleBar === "overlay") mainWindow?.setClosable(true);
-    app.quit();
+    if (!dataMoving) return app.quit();
+    // Written last: until then nothing here has to be taken back, and no second start begins to move.
+    await requestMove(paths.userData, dataMoving);
+    restart(app);
   })().catch((error) => {
+    if (dataMoving) {
+      dialog.showErrorBox("没能移动数据", `${error.message}\n\n数据仍在原来的位置，Formicand 会重新打开。`);
+      quitting = true;
+      return restart(app);
+    }
     // An update installed for this quit has stopped the backend; staying open would leave nothing working.
     if (updates?.status().updated) {
       quitting = true;

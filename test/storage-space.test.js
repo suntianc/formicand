@@ -2,14 +2,14 @@ import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createStorageSpace } from "../dist/src/dashboard/storage-space.js";
 import { handleStorageSpaceRequest } from "../dist/src/dashboard/storage-space-routes.js";
-import { measureData, measureScratch } from "../dist/src/workspace/disk-usage.js";
+import { measureData, measureScratch, removeFolder } from "../dist/src/workspace/disk-usage.js";
 import { taskScratch } from "../dist/src/workspace/task-scratch.js";
 
 /**
@@ -343,3 +343,22 @@ test("an Agent may not look at or clear storage", async (t) => {
   await assert.rejects(ask("DELETE", "/api/storage-space/task_1", false), { status: 405 });
   assert.ok(existsSync(join(f.folder, "agents", "main", "work", "download.bin")));
 });
+
+test(
+  "deleting stops at a link that took the folder's place",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { root } = await fixture(t);
+    const data = join(root, "data");
+    await mkdir(join(data, "shared"), { recursive: true });
+    const parent = join(root, "locked");
+    await mkdir(parent);
+    await symlink(data, join(parent, "old"));
+    for (const folder of [data, join(data, "shared")]) await chmod(folder, 0o755);
+    await chmod(parent, 0o500);
+    await assert.rejects(removeFolder(join(parent, "old")));
+    await chmod(parent, 0o700);
+    for (const folder of [data, join(data, "shared")])
+      assert.equal((await stat(folder)).mode & 0o777, 0o755, folder);
+  }
+);

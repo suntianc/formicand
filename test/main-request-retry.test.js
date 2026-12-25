@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -29,7 +29,7 @@ const tool = {
   parameters: { type: "object", properties: {} }
 };
 async function storage(t) {
-  const root = await mkdtemp(join(tmpdir(), "formicand-request-retry-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "formicand-request-retry-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new MainRequestStore(mainRequestPath(root, "task"), "task");
   const model = createFormicandModel({

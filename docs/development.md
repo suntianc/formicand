@@ -71,6 +71,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **上传、引用与看图**　[附件卡片](../web/assets/ui/attachment-cards.js) → [输入存储](../src/workspace/input-store.ts) → [附件读取器](../src/kit/attachments/reader.ts)或[看图工具](../src/tools/read-image.ts) → [附件回归](../test/builtin-attachments.test.js)。
 - **项目文件和交付物预览**　[文件中心](../web/assets/controllers/artifact-catalog.js) → [只读面板](../web/assets/controllers/artifact-controller.js) → [文件路由](../src/dashboard/task-file-routes.ts) → [预览服务](../src/workspace/file-preview.ts) → [阅读器用例](../e2e/file-reader.spec.js)。
 - **存储空间**　[设置页](../web/assets/controllers/storage-settings.js) → [路由](../src/dashboard/storage-space-routes.ts) → [统计与清理服务](../src/dashboard/storage-space.ts) → [清理范围和代码副本检查](../src/workspace/task-scratch.ts) → [清理测试](../test/storage-space.test.js)。扫描和删除在[独立进程](../src/workspace/disk-usage-process.ts)中运行。
+- **更换数据位置**　[设置页](../web/assets/controllers/storage-settings.js) → [位置检查](../desktop/data-place.cjs) → [移动窗口](../desktop/data-move-window.cjs) → [分步移动与续做](../desktop/data-move.cjs) → [复制与核对](../src/workspace/folder-copy.ts) → [移动测试](../test/data-move.test.js)和[桌面用例](../e2e/data-move-desktop.spec.js)。
 
 ### Queen 与多台电脑
 
@@ -121,6 +122,13 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 ## 进程与生命周期
 
 **后端按数据目录复用。** 关闭桌面客户端后，后端和工作中的 Agent 可以继续运行。重新连接时，[宿主](../desktop/backend.cjs)核对实例身份与构建号。同一安装位置的旧后端空闲时可替换，有活在跑或安装位置不同时提示用户处理。后端在使用中崩溃（进程没了，实例记录还在）时，页面读取失败会请宿主自动重启它，5 分钟内最多一次。后端正常停止会删掉实例记录，宿主不会自动拉起，由用户在横幅点「重试」；停止超时被强制结束或收尾出错的会留下记录，按崩溃处理。设置页或对话框开着、Queen 的审批卡片里填了密钥时先不恢复，窗口隐藏时也要等它再次显示。启动问题见[定位故障](#定位故障)。
+
+**更换数据位置要重启两次。** 数据目录同时是桌面端 Chromium 的运行目录，开着时搬不了。应用只在旁边的 `<数据目录>.move/journal.json` 写下要去哪里，然后重启。记录在旧应用退出前最后一刻才写。下次启动在打开任何数据之前先进移动窗口，等旧应用的进程退出，拿住后台启动锁，按 `requested → copying → switching → opening → cleaning` 推进：
+
+- 同一块盘直接改名，跨盘先复制并逐个核对，再把原数据移到 `<数据目录>.move/original`。
+- 切换后原处是一个链接（Windows 用目录联接），它是数据位置的唯一记录。旧事件、Git 登记里的完整路径经它仍然有效，所以比较路径时要用 [realPlace](../src/kit/real-place.ts) 取真实位置，不能只比字符串。
+- 重启后先看原数据还在不在原处使用：还在就删掉复制的那份，数据不动；已经换过去就接着做完，打不开则停掉后台再换回原处。没有确认原数据回到原处之前，不删任何一份，记录也留着，供用户重试。应用在新位置正常启动后，才删除原数据。
+- 链接指向的位置不在时，启动停在「找不到数据所在的磁盘」，不会新建空数据。
 
 **一次 Run 的消息如何送达**
 
@@ -505,16 +513,17 @@ npm run server:package
 
 ## 定位故障
 
-| 现象                         | 先查                                                     | 下一步                                           |
-| ---------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
-| 启动慢或连接不上             | 该数据目录的 `logs/desktop-startup.jsonl`                | 用同一 `attempt` 对照 `logs/backend.log`         |
-| 切换电脑时提示离线或返回 502 | [直连状态与错误码](#直接操作另一台电脑)                  | 检查通讯录、直连端口和目标后端                   |
-| 异步结果覆盖了新会话         | [页面状态](#页面约定)与导航标识                          | 核对设备、任务、草稿归属和请求返回顺序           |
-| 重启后会话、草稿或附件不见了 | [实际数据目录](#数据布局)、当前设备和本机索引            | 核对任务、草稿、附件归属，保留原文件             |
-| 任务卡住或恢复后重复执行     | [Run 事件、收件箱和完成条件](#进程与生命周期)            | 逐项核对派单、提问、后台命令、已读回执和进程身份 |
-| 收不到更新或写入返回 409     | [游标、命令回执](#断线重试与冲突)和[目录绑定](#项目数据) | 区分订阅失效与写入冲突，再决定重取或重试         |
-| 模型连不上或模型切换不生效   | [配置来源](#数据布局)、供应商、协议、模型和地址          | 区分普通启动与原请求重试，核对密钥所属服务器     |
-| 文件能下载但读不了           | [副本、引用、格式和执行端依赖](#附件读取)                | 分别复现 Agent 读取、预览、下载                  |
-| 合入前可用，合入检查失败     | [临时工作树依赖](pitfalls/merge.md)和实际合并提交        | 核对锁文件、构建产物、检查命令和目标分支的变化   |
+| 现象                         | 先查                                                     | 下一步                                            |
+| ---------------------------- | -------------------------------------------------------- | ------------------------------------------------- |
+| 启动慢或连接不上             | 该数据目录的 `logs/desktop-startup.jsonl`                | 用同一 `attempt` 对照 `logs/backend.log`          |
+| 没能移动数据                 | `logs/data-move.jsonl` 和 `<数据目录>.move/journal.json` | 按 `failed`、`cause` 和停住的阶段定位，先别删文件 |
+| 切换电脑时提示离线或返回 502 | [直连状态与错误码](#直接操作另一台电脑)                  | 检查通讯录、直连端口和目标后端                    |
+| 异步结果覆盖了新会话         | [页面状态](#页面约定)与导航标识                          | 核对设备、任务、草稿归属和请求返回顺序            |
+| 重启后会话、草稿或附件不见了 | [实际数据目录](#数据布局)、当前设备和本机索引            | 核对任务、草稿、附件归属，保留原文件              |
+| 任务卡住或恢复后重复执行     | [Run 事件、收件箱和完成条件](#进程与生命周期)            | 逐项核对派单、提问、后台命令、已读回执和进程身份  |
+| 收不到更新或写入返回 409     | [游标、命令回执](#断线重试与冲突)和[目录绑定](#项目数据) | 区分订阅失效与写入冲突，再决定重取或重试          |
+| 模型连不上或模型切换不生效   | [配置来源](#数据布局)、供应商、协议、模型和地址          | 区分普通启动与原请求重试，核对密钥所属服务器      |
+| 文件能下载但读不了           | [副本、引用、格式和执行端依赖](#附件读取)                | 分别复现 Agent 读取、预览、下载                   |
+| 合入前可用，合入检查失败     | [临时工作树依赖](pitfalls/merge.md)和实际合并提交        | 核对锁文件、构建产物、检查命令和目标分支的变化    |
 
 **启动日志读法。** [宿主](../desktop/startup-feedback.cjs)的 `elapsedMs` 是本次连接的累计时间，`stageMs` 是距上一步的时间。依次核对 `window_ready`、`lock_acquired`、`backend_spawned`、`port_ready`、`renderer_loaded`。复用实例时查 `existing_port_ready`。新后端用 [`application_ready` 和 `port_listening`](../src/cli/backend-startup-trace.ts)区分服务装配和监听时间。升级重启从 `update_restart` 或 `update_at_quit` 追到下一次 `window_ready`，失败先看 `reason` 和 `update_failed`。

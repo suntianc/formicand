@@ -5,6 +5,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
+import { LOCAL } from "./computers.js";
 import { truncate } from "./work-title.js";
 
 /**
@@ -22,11 +23,28 @@ const PARTS = [
   ["other", "其他"]
 ];
 
-export function createStorageSettings({ panel, api, identity, onSection, showToast }) {
+/** Why the data cannot go to the folder that was picked, by the host's name for it. */
+const REFUSALS = {
+  same: "数据已经在这个位置了",
+  inside: "不能放进数据文件夹自己里面，请选别的位置",
+  program: "不能放进 Formicand 的安装文件夹，更新时会被清掉",
+  synchronized: "不能放进会自动同步的文件夹（如 iCloud、OneDrive），数据会损坏",
+  taken: "这里已经有叫 Formicand 的文件夹了，请选别的位置",
+  readonly: "没有权限在这里新建文件夹，请选别的位置",
+  network: "不能放到网络磁盘，断网时 Formicand 会打不开",
+  removable: "不能放到 U 盘，请选本机磁盘或移动硬盘",
+  working: "还有任务在进行，结束后再移动",
+  cleaning: "上次移动后，旧位置的数据还没删完，请稍后再试"
+};
+
+export function createStorageSettings({ panel, api, identity, computer, onSection, showToast }) {
+  /** Only the app on this computer can move this computer's data. */
+  const place = window.formicandDesktop?.dataPlace;
   const hint = ui("Agent 干活时下载、安装和生成的文件。清理后聊天和交付的文件都在，接着做时可能要重新下载。");
   panel.innerHTML = ui`<h1 class="settings-page-title">存储空间</h1>
     <div class="settings-panel-body">
-      <div class="settings-group"><div class="settings-rows"><div class="space-total" data-space-total></div></div></div>
+      <div class="settings-group"><div class="settings-rows"><div class="space-total" data-space-total></div>
+        <div class="settings-row space-place" data-space-place hidden><span class="settings-row-text"><span class="settings-row-name">数据位置</span><span class="settings-row-meta" data-space-path></span></span><button class="settings-outline-button" type="button" data-space-move aria-label="更改数据位置">更改</button></div></div></div>
       <div class="settings-group" data-space-work hidden>
         <div class="settings-group-head"><h2 class="settings-group-title space-head">工作文件<span class="model-info" role="img" aria-label="${esc(hint)}" title="${esc(hint)}">${icon("info")}</span></h2></div>
         <div class="settings-rows" data-space-list></div>
@@ -36,6 +54,9 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
   const $ = (selector) => panel.querySelector(selector);
   const confirm = createConfirm();
   let backend;
+  let shownComputer;
+  /** The data is about to move, from picking a folder until the app has closed. */
+  let moving = false;
   let data;
   let failure = "";
   let expanded = false;
@@ -50,10 +71,15 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
   const path = (taskId = "") => `/api/storage-space${taskId && `/${encodeURIComponent(taskId)}`}`;
   const poll = createVisiblePoll({ run: () => load(), intervalMs: 1000, active: false });
 
-  /** Another computer's figures never show here, and nothing is asked while none is connected. */
+  /**
+   * Another computer's figures never show here, and nothing is asked while
+   * none is connected. A connection that is only being made again keeps what
+   * is on the page, an open question included.
+   */
   function follow() {
     const owner = identity();
-    if (owner !== backend) {
+    if (computer() !== shownComputer || (owner && owner !== backend)) {
+      shownComputer = computer();
       backend = owner;
       data = undefined;
       failure = "";
@@ -62,6 +88,7 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
       agreedBytes.clear();
       confirm.close();
       poll.setActive(false);
+      renderMove();
     }
     return Boolean(owner);
   }
@@ -70,7 +97,7 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
     if (!follow() || !panel.checkVisibility()) return poll.setActive(false);
     const owner = backend;
     const request = ++latest;
-    const current = () => request === latest && owner === identity() && panel.checkVisibility();
+    const current = () => request === latest && owner === backend && panel.checkVisibility();
     try {
       const next = await api(`${path()}${count ? "?count=1" : ""}`);
       if (!current()) return;
@@ -134,7 +161,7 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
           ? ui("检查中…")
           : ui("清理");
     // One question at a time: a second one would take the place of the first under the pointer.
-    return `<button class="settings-outline-button" type="button" data-space-clear aria-label="${esc(`${label} ${titleOf(session)}`)}"${asking || session.state === "clearing" ? " disabled" : ""}>${esc(label)}</button>`;
+    return `<button class="settings-outline-button" type="button" data-space-clear aria-label="${esc(`${label} ${titleOf(session)}`)}"${asking || moving || session.state === "clearing" ? " disabled" : ""}>${esc(label)}</button>`;
   }
 
   function row(session, format) {
@@ -155,6 +182,7 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
 
   function render() {
     renderTotal();
+    renderMove();
     $("[data-space-work]").hidden = !data?.usage;
     if (!data?.usage) return;
     const format = window.formicandPreferences?.format() ?? "relative";
@@ -179,6 +207,62 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
     if (focused && document.activeElement === document.body) focusRow(focused);
   }
 
+  const movable = () => Boolean(place) && computer() === LOCAL;
+  /** The size decides which disks have room, so a first count comes before the choice. */
+  const renderMove = () => {
+    const counting = !failure && !data?.usage && (!data || data.measuring);
+    $("[data-space-place]").hidden = !movable();
+    $("[data-space-move]").disabled = moving || Boolean(asking) || counting;
+  };
+  async function showPlace() {
+    renderMove();
+    if (!movable()) return;
+    const text = $("[data-space-path]");
+    text.textContent = text.title = await place.current();
+  }
+
+  function refusal({ refused, detail }) {
+    if (refused === "space") return ui`这个磁盘只剩 ${size(detail)}，放不下`;
+    if (refused === "format") return ui`这个磁盘的格式（${detail || "—"}）存不了 Formicand 的数据`;
+    return ui(REFUSALS[refused]);
+  }
+
+  async function changePlace(button) {
+    if (moving || asking) return;
+    moving = true;
+    render();
+    let closing = false;
+    const here = () => panel.checkVisibility() && movable();
+    try {
+      const bytes = data?.usage ? Object.values(data.usage).reduce((sum, part) => sum + part, 0) : 0;
+      const choice = await place.choose(bytes);
+      if (choice.refused) return showToast(refusal(choice));
+      if (!choice.target || !here()) return;
+      const agreed = await confirm.ask({
+        title: ui`把数据移到「${choice.target}」？`,
+        copy: bytes
+          ? ui`共 ${size(bytes)}。Formicand 会先关闭再移动，移完自动打开。中途断电或出错，数据仍在原来的位置。`
+          : ui("Formicand 会先关闭再移动，移完自动打开。中途断电或出错，数据仍在原来的位置。"),
+        okLabel: ui("移动并重新打开"),
+        harmless: true
+      });
+      if (!agreed || !here()) return;
+      const answer = await place.move(choice.target);
+      // The app closes now; nothing here may be asked of it any more.
+      closing = !answer.refused;
+      if (!closing) showToast(refusal(answer));
+    } catch (error) {
+      showToast(error?.message || ui("没能移动数据"));
+    } finally {
+      if (!closing) {
+        moving = false;
+        render();
+        if (document.activeElement === document.body && panel.checkVisibility())
+          button.focus({ preventScroll: true });
+      }
+    }
+  }
+
   const focusRow = (taskId) =>
     (
       $(`[data-space-task="${CSS.escape(taskId)}"] button:enabled`) ?? $("[data-space-list] button:enabled")
@@ -186,11 +270,11 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
 
   async function clear(taskId) {
     const session = data?.sessions.find((entry) => entry.taskId === taskId);
-    if (!session || asking) return;
+    if (!session || asking || moving) return;
     const owner = backend;
     const mine = { taskId, agreed: false };
     asking = mine;
-    const current = () => asking === mine && owner === identity();
+    const current = () => asking === mine && owner === backend;
     render();
     try {
       const { bytes, unsaved, unchecked } = await api(path(taskId));
@@ -231,6 +315,8 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
       expanded = true;
       render();
       $("[data-space-list]").children[SHOWN].querySelector("button")?.focus({ preventScroll: true });
+    } else if (event.target.closest("[data-space-move]")) {
+      void changePlace(event.target.closest("[data-space-move]"));
     } else if (event.target.closest("[data-space-retry]")) {
       failure = "";
       render();
@@ -242,6 +328,7 @@ export function createStorageSettings({ panel, api, identity, onSection, showToa
     follow();
     expanded = false;
     render();
+    void showPlace().catch((error) => console.warn("Could not read where the data is", error));
     void load({ count: true });
   });
   return {

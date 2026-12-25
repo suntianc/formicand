@@ -1,8 +1,9 @@
 import { containsFilePath } from "../kit/file-path.js";
 import { callStrings, namedPaths } from "../kit/path-mentions.js";
+import { realPlaceNow } from "../kit/real-place.js";
 import { protectedInstallRoot } from "./protected-paths.js";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
 
 /**
@@ -74,12 +75,27 @@ export function privateDataRefusal(
   userHome: string = homedir()
 ): PrivateDataRefusal | undefined {
   const root = resolve(home);
-  for (const { spelled, target } of namedPaths(input, root, userHome))
-    if (!reachable(root, target)) return refusal(spelled);
+  // A moved data folder is reached through a link; the shell of an Agent shows the place itself.
+  const real = realPlaceNow(root);
+  for (const place of new Set([root, real]))
+    for (const { spelled, target } of namedPaths(input, place, userHome))
+      if (!reachable(place, target)) return refusal(spelled);
+  // A place it was in earlier leads there too, and only the link itself tells.
+  for (const path of filePaths(input)) {
+    const target = realPlaceNow(path);
+    if (containsFilePath(real, target) && !reachable(real, target)) return refusal(path);
+  }
   for (const text of callStrings(input))
     for (const name of PRIVATE_NAMES)
       if ((sep === "\\" ? text.toLowerCase() : text).includes(name)) return refusal(name);
   return undefined;
+}
+
+/** The full paths a file tool is asked to use. */
+function filePaths(input: unknown): string[] {
+  if (!input || typeof input !== "object") return [];
+  const { path, file_path } = input as { path?: unknown; file_path?: unknown };
+  return [path, file_path].filter((value): value is string => typeof value === "string" && isAbsolute(value));
 }
 
 function refusal(path: string): PrivateDataRefusal {
