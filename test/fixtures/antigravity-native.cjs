@@ -21,6 +21,7 @@ module.exports = async function native({
   sessionId,
   service,
   full,
+  onCancel,
   log,
   wait,
   update,
@@ -125,8 +126,49 @@ module.exports = async function native({
     command("same-command", "ls")
   ];
   const target = join(home, "data", "runtime", "backend-instance.json");
+  if (task === "native-pause-hook") {
+    // The CLI cannot acknowledge cancellation until the racing hook exits.
+    onCancel(() => preToolUse(file("late", "late.txt"), sessionId, cwd));
+    log("holding");
+    return;
+  }
   let plans;
-  if (role) {
+  if (task === "native-directories") {
+    const alias = join(cwd, "linked-settings");
+    symlinkSync(config, alias, process.platform === "win32" ? "junction" : "dir");
+    const run = (id, field, dir, command = "ls") => ({
+      id,
+      name: "run_command",
+      args: { CommandLine: command, [field]: dir }
+    });
+    plans = [
+      run("private", "WorkingDirectory", join(home, "data"), "cat config.json"),
+      run("install", "Cwd", process.env.FIXTURE_INSTALL, "cat src/index.ts"),
+      run("alias", "WorkingDirectory", alias, "cat hook-connection.json"),
+      command("hook-cwd", "cat mcp_config.json", { base: config }),
+      run("normal", "Cwd", cwd)
+    ];
+  } else if (task === "broken-directory") {
+    plans = [command("subject", "ls", { subject: { type: "command", command: "ls", cwd: config } })];
+  } else if (task === "native-explore") {
+    const explore = (prefix, ls, grep, find) => [
+      { id: prefix + "list", name: "list_dir", args: { DirectoryPath: ls } },
+      { id: prefix + "grep", name: "grep_search", args: { SearchPath: grep, Query: "test" } },
+      { id: prefix + "find", name: "find_by_name", args: { SearchDirectory: find, Pattern: "*.ts" } }
+    ];
+    plans = [
+      ...explore("", cwd, cwd, cwd),
+      ...explore("private-", dirname(target), process.env.FIXTURE_INSTALL, config)
+    ];
+  } else if (task === "native-web" || task === "broken-web") {
+    plans = [
+      { id: "search", name: "search_web", args: { Query: "fixture" } },
+      { id: "url", name: "read_url_content", args: { Url: "https://example.test/" } },
+      { id: "chunk", name: "view_content_chunk", args: { DocumentId: "fixture" } },
+      mcp("mcp-search", "formicand", "search"),
+      mcp("mcp-visit", "formicand", "visit")
+    ];
+  } else if (role) {
     plans = [file("edit", "edit.txt"), command("test", "echo result > test.tmp")];
     if (task === "review")
       plans.push(

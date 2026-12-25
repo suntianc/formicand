@@ -792,6 +792,9 @@ async function prompt(p, id, ok, fail) {
       sessionId,
       service,
       full: args.includes("--dangerously-skip-permissions"),
+      onCancel(callback) {
+        current.onCancel = callback;
+      },
       log,
       wait,
       update,
@@ -941,6 +944,7 @@ async function receive({ method, params: p, id, result, error }) {
   if (method === "session/prompt") return prompt(p, id, ok, fail);
   if (method === "session/cancel") {
     log("interrupted", { sessionId: p.sessionId });
+    current?.onCancel?.();
     if (current && current.task !== "block") send({ id: current.id, result: { stopReason: "cancelled" } });
     current = undefined;
     return;

@@ -31,6 +31,7 @@ export async function agyPermissions(input: LocalRun, profile: AgyProfile) {
       : [];
   const allowed = writeApproval(controls, cwd, { edit, full: profile.full, roots });
   const commands = tools.allowed.includes("bash") || tools.allowed.includes("powershell");
+  const canExplore = tools.allowed.includes("read") && tools.allowed.includes("bash");
 
   function visible(server: string, tool: string) {
     if (!tool) return false;
@@ -64,18 +65,33 @@ export async function agyPermissions(input: LocalRun, profile: AgyProfile) {
     }
     return false;
   }
+
+  // A cwd gives even a read-only command access to relative names. Check
+  // both spellings against the assigned project, including directory links.
+  async function readable(target: string, id: string, allowToolDocs = false) {
+    for (const place of new Set([target, await realPlace(target)])) {
+      if (await controls.deny("read", { path: place }, id, cwd)) return false;
+      for (const home of homes) {
+        if (!containsFilePath(home, place)) continue;
+        // agy reads local MCP tool descriptions as ordinary files.
+        if (!allowToolDocs || !containsFilePath(join(home, "antigravity-cli", "mcp"), place)) return false;
+      }
+    }
+    return true;
+  }
+
   const truncated = "\n\n[Command truncated]";
   async function checkCommand(name: string, command: string | undefined, base: unknown, id: string) {
     const directory = base === undefined ? cwd : filePath(base);
     if (!command || command.endsWith(truncated) || !directory || !isAbsolute(directory) || !commands)
       return false;
+    if (!(await readable(directory, id))) return false;
     return allowed(name, { command: shell(command) }, id, directory);
   }
 
   // PreToolUse and ACP always run this same check. Recheck even after an
   // allow: the permission frame may have additional paths or a new subject.
-  async function approve(id: string, call: Frame, previous?: Frame) {
-    const tool = agyTool(call);
+  async function approve(id: string, tool: Tool, previous?: Frame) {
     const { name, command, files, cwd: base, mcp, native } = tool;
     const old = previous && agyTool(previous);
     if (old?.mcp && (!mcp || !mcpAllowed(old))) return false;
@@ -127,45 +143,49 @@ export async function agyPermissions(input: LocalRun, profile: AgyProfile) {
       for (const path of files) if (!path || !(await allowed(name, { path }, id, directory))) return false;
       return true;
     }
-    if (!tools.allowed.includes(name) || (await controls.deny(name, tool.input, id, directory))) return false;
+    const lookup = name === "ls" || name === "grep" || name === "find";
+    if (!tools.allowed.includes(name) && !(lookup && canExplore)) return false;
+    if (await controls.deny(name, tool.input, id, cwd)) return false;
     if (name === "read" && !files.length) return false;
-    if (!files.length && (name === "ls" || name === "grep" || name === "find")) files.push(directory);
-    for (const path of files) {
-      if (!path) return false;
-      const target = resolve(directory, path);
-      // Resolve against the tool's cwd, but use the assigned project for
-      // the install guard. A tool cannot change which project was assigned.
-      for (const place of new Set([target, await realPlace(target)])) {
-        if (await controls.deny(name, { path: place }, id, cwd)) return false;
-        // Keep the temporary connection, login references and logs private.
-        // agy reads local MCP tool descriptions as ordinary files.
-        for (const home of homes)
-          if (containsFilePath(home, place) && !containsFilePath(join(home, "antigravity-cli", "mcp"), place))
-            return false;
-      }
-    }
+    if (!files.length && lookup) files.push(directory);
+    for (const path of files)
+      if (!path || !(await readable(resolve(directory, path), id, true))) return false;
     return true;
   }
 
-  async function check(id: string, call: Frame, previous?: Frame, subject?: unknown) {
-    if (profile.full) return true;
-    if (controls.refusalReason(id)) return false;
-    const accept = await approve(id, call, previous);
-    if (!isRecord(subject) || subject.type !== "command") return accept;
-    const permitted =
+  async function check(
+    id: string,
+    call: Frame,
+    previous?: Frame,
+    subject?: unknown
+  ): Promise<{ accept: boolean; hint?: string }> {
+    if (profile.full) return { accept: true };
+    const tool = agyTool(call);
+    // Only the registered Formicand MCP tools honor the backend's web settings.
+    if (!tool.mcp && (tool.name === "search" || tool.name === "visit")) {
+      const hint = tools.names.includes(tool.name)
+        ? 'Use the Formicand MCP tool "' + tool.name + '" on server "formicand" instead.'
+        : "Web access is unavailable for this assignment. Continue without it.";
+      return { accept: false, hint };
+    }
+    if (controls.refusalReason(id) || !(await approve(id, tool, previous))) return { accept: false };
+    if (!isRecord(subject) || subject.type !== "command") return { accept: true };
+    // A command subject adds a check. It cannot turn an unknown or
+    // ungranted tool into an approved shell call.
+    const accept =
       typeof subject.cwd === "string" &&
       typeof subject.command === "string" &&
       (await checkCommand(antigravityShell(subject.command), subject.command, subject.cwd, id));
-    // A command subject adds a check. It cannot turn an unknown or
-    // ungranted tool into an approved shell call.
-    return permitted && accept;
+    return { accept };
   }
 
   async function hook(id: string, call: Frame, previous?: Frame) {
-    if (await check(id, call, previous)) return { decision: "allow" };
+    const { accept, hint } = await check(id, call, previous);
+    if (accept) return { decision: "allow" };
     return {
       decision: "deny",
       reason:
+        hint ??
         controls.refusalReason(id) ??
         "Formicand does not allow this tool or target for this role. Continue the remaining work."
     };
@@ -173,22 +193,26 @@ export async function agyPermissions(input: LocalRun, profile: AgyProfile) {
   async function answer(
     params: Frame,
     previous?: Frame
-  ): Promise<{ result: RequestPermissionResponse; pending?: Frame; denied?: Frame }> {
+  ): Promise<{
+    result: RequestPermissionResponse;
+    pending?: Frame;
+    denied?: { call: Frame; hint?: string };
+  }> {
     const { options, toolCall, subject } = params;
     if (!Array.isArray(options) || !isRecord(toolCall)) return { result: cancelled };
     const id = toolCall.toolCallId;
     if (typeof id !== "string" || !id || id.startsWith("interaction_")) return { result: cancelled };
     const call = mergeCall(previous, toolCall);
-    const accept = await check(id, call, previous, subject);
+    const { accept, hint } = await check(id, call, previous, subject);
+    const denied = accept ? undefined : { call, hint };
     const option = options
       .filter(isRecord)
       .find((item) => item.kind === (accept ? "allow_once" : "reject_once"));
-    if (typeof option?.optionId !== "string" || !option.optionId)
-      return { result: cancelled, denied: accept ? undefined : call };
+    if (typeof option?.optionId !== "string" || !option.optionId) return { result: cancelled, denied };
     return {
       result: { outcome: { outcome: "selected", optionId: option.optionId } },
       pending: accept && (call.status === "pending" || call.status === "in_progress") ? call : undefined,
-      denied: accept ? undefined : call
+      denied
     };
   }
   return { hook, answer };

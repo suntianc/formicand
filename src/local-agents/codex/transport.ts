@@ -6,6 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isRecord } from "../../kit/is-record.js";
 import { localProgramCommand } from "../../platform/local-program-command.js";
 import { stopLocalCommands } from "../../platform/local-program-owner.js";
+import { usesProcessGroups } from "../../platform/process-group.js";
+import { stopWindowsJobTree } from "../../platform/windows-job-tree.js";
 import { LocalFailure } from "../launch.js";
 import { ProviderLineReader } from "../provider-line-reader.js";
 import { untilAborted } from "../probe.js";
@@ -17,6 +19,7 @@ type Pending = { method: string; resolve(value: Frame): void; reject(error: unkn
 export class CodexClient {
   private readonly pending = new Map<number, Pending>();
   private readonly child: ChildProcessWithoutNullStreams;
+  private readonly launchWindow: [number, number];
   private readonly failed = new AbortController();
   readonly signal: AbortSignal;
   private nextId = 1;
@@ -37,6 +40,7 @@ export class CodexClient {
     signal.throwIfAborted();
     this.signal = AbortSignal.any([signal, this.failed.signal]);
     const command = localProgramCommand(file, args, env);
+    const started = Date.now();
     const child = (this.child = spawn(command.file, command.args, {
       cwd,
       env,
@@ -44,6 +48,7 @@ export class CodexClient {
       windowsVerbatimArguments: command.batch,
       stdio: ["pipe", "pipe", "pipe"]
     }));
+    this.launchWindow = [started, Date.now()];
     const reader = new ProviderLineReader(protocolError);
     child.stdout.on("data", (chunk: Buffer) => {
       if (this.closing || this.failed.signal.aborted) return;
@@ -157,15 +162,31 @@ export class CodexClient {
     }
   }
 
-  async close(interrupt?: { threadId: string; turnId: string }) {
+  async close({
+    interrupt,
+    stopTree
+  }: {
+    interrupt?: { threadId: string; turnId: string };
+    stopTree?: boolean;
+  }) {
     if (interrupt) this.send({ id: this.nextId++, method: "turn/interrupt", params: interrupt });
     this.closing = true;
     this.failed.abort();
     this.pending.clear();
-    stopLocalCommands();
-    this.child.stdin.end();
     const child = this.child;
     const running = () => child.pid && child.exitCode === null && child.signalCode === null;
+    // After a trust lookup the runner stays alive, so its exit guard is too late.
+    const root = stopTree && running() ? child.pid : undefined;
+    if (usesProcessGroups) stopLocalCommands(root);
+    else if (root) {
+      await stopWindowsJobTree(root, ...this.launchWindow).catch((error: unknown) => {
+        console.error(
+          "[formicand] Codex trust lookup cleanup failed",
+          error instanceof Error ? error.name : "Error"
+        );
+      });
+    }
+    child.stdin.end();
     if (running()) await Promise.race([this.exited, delay(500, undefined, { ref: false })]);
     if (running()) {
       child.kill("SIGKILL");

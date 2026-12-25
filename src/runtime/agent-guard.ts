@@ -35,12 +35,13 @@ export function blockedToolCall(
   toolName: string,
   input: unknown,
   guard: ProtectedPaths,
-  projectDirectory: string
+  projectDirectory: string,
+  cwd = projectDirectory
 ): ProtectedCallRefusal | undefined {
   return (
     privateDataRefusal(input) ??
     installRefusal(input, formicandInstallRoot(), projectDirectory) ??
-    protectedCallRefusal(toolName, input, guard, projectDirectory)
+    protectedCallRefusal(toolName, input, guard, cwd)
   );
 }
 
