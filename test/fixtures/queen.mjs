@@ -83,6 +83,8 @@ export async function queenSide(t) {
     // First, so the devices leaving are not written down while the folder goes.
     links.close();
     for (const client of clients) client.close();
+    // Earlier disconnects may already have queued last-seen updates.
+    await devices.writing;
     await rm(home, { recursive: true, force: true });
   });
   return {
