@@ -72,7 +72,8 @@ async function userProjects(input: LocalRun, source: string) {
     // A broken personal config must not prevent a private session from starting.
     console.error(codexDiagnostic(error), "project trust unavailable");
   } finally {
-    await reader?.close({ stopTree: reader.signal.aborted });
+    // This process answers one question, so nothing it started may outlive it, however it ended.
+    await reader?.close({ stopTree: true });
   }
 }
 

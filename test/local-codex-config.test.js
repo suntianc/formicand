@@ -128,34 +128,42 @@ test("an unreadable config.toml does not block private Codex dispatch", async (t
   assert.equal((await calls(f, "init")).filter((row) => row.agent).length, 1);
 });
 
-test("a stalled Codex trust lookup is stopped before an isolated assignment finishes", async (t) => {
-  const f = await fixture(t, { settings: { inheritUserConfig: false } });
-  if (!(await privateHomeAvailable())) return t.skip("File links are required for a private CODEX_HOME");
-  await appendFile(
-    configFile(),
-    "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrusted"\n'
+for (const [name, flag] of [
+  ["stalls", "stall-trust"],
+  ["replies incompletely", "omit-trust"]
+])
+  test(
+    "a Codex trust lookup that " + name + " is stopped before an isolated assignment finishes",
+    async (t) => {
+      const f = await fixture(t, { settings: { inheritUserConfig: false } });
+      if (!(await privateHomeAvailable())) return t.skip("File links are required for a private CODEX_HOME");
+      await appendFile(
+        configFile(),
+        "\n[projects." + JSON.stringify(await realpath(f.project)) + ']\ntrust_level = "untrusted"\n'
+      );
+      await f.release(flag);
+      const call = await f.dispatch("hold");
+      const stuck = await f.wait("stuck");
+      const processes = ["pid", "child", "detached"];
+      // An incomplete reply is cleaned up at once, so only a stalled lookup is sure to be seen alive.
+      if (flag === "stall-trust") for (const key of processes) assert.ok(processIsAlive(stuck[key]), key);
+      // Keep the runner alive so its exit guard cannot mask a leaked lookup process.
+      await f.wait("waiting");
+      const run = await f.wait("run");
+      assert.equal(run.trust, "trusted");
+      assert.match(
+        await readFile(join(f.directory(call), "agent-stderr.log"), "utf8"),
+        /project trust unavailable/
+      );
+      assert.ok(processIsAlive(run.pid));
+      assert.deepEqual(
+        processes.filter((key) => processIsAlive(stuck[key])),
+        []
+      );
+      await f.release("finish");
+      await success(f, call);
+    }
   );
-  await f.release("stall-trust");
-  const call = await f.dispatch("hold");
-  const stuck = await f.wait("stuck");
-  const processes = ["pid", "child", "detached"];
-  for (const key of processes) assert.ok(processIsAlive(stuck[key]), key);
-  // Keep the runner alive so its exit guard cannot mask a leaked lookup process.
-  await f.wait("waiting");
-  const run = await f.wait("run");
-  assert.equal(run.trust, "trusted");
-  assert.match(
-    await readFile(join(f.directory(call), "agent-stderr.log"), "utf8"),
-    /project trust unavailable/
-  );
-  assert.ok(processIsAlive(run.pid));
-  assert.deepEqual(
-    processes.filter((key) => processIsAlive(stuck[key])),
-    []
-  );
-  await f.release("finish");
-  await success(f, call);
-});
 
 for (const [name, invalid] of [
   ["startup", "[mcp_servers.broken\n"],

@@ -515,10 +515,11 @@ async function handle(msg) {
       stuck();
       return;
     }
-    if (agent && flag("omit-init")) stuck();
+    const incomplete = agent && (flag("omit-init") || (flag("omit-trust") && existsSync(configFile)));
+    if (incomplete) stuck();
     await delay(15);
     return ok(
-      agent && flag("omit-init")
+      incomplete
         ? {}
         : { userAgent: "formicand/" + version + " (fixture)", codexHome: process.env.CODEX_HOME }
     );
