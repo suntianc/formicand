@@ -13,6 +13,8 @@ on:
       - "scripts/*packag*"
       - "scripts/windows-*"
       - "scripts/windows-nsis/**"
+      - "scripts/windows-setup/**"
+      - "scripts/build-setup-window.mjs"
       - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
@@ -36,6 +38,8 @@ on:
       - "scripts/*packag*"
       - "scripts/windows-*"
       - "scripts/windows-nsis/**"
+      - "scripts/windows-setup/**"
+      - "scripts/build-setup-window.mjs"
       - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
@@ -102,6 +106,22 @@ jobs:
             ForEach-Object { $_.FullName.Length - $payload.Length } | Measure-Object -Maximum).Maximum
           $destination = $destination.PadRight([Math]::Max($destination.Length, 248 - $longest), 'x')
           ./scripts/windows-installed-smoke.ps1 -Installer $installer.FullName -Destination $destination
+      - if: runner.os == 'Windows'
+        name: Install from the setup window
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $shots = New-Item -ItemType Directory -Force .tmp/setup-window
+          Start-Process -Wait build/formicand-setup-window.exe "--render=$($shots.FullName)\states"
+          if (!(Test-Path "$shots/states/queen-failed-en-dark.png")) { throw "The setup window did not draw its states" }
+          ./scripts/windows-setup-window-smoke.ps1 -Installer ".tmp/release/Formicand-$version-win-x64.exe" -Products formicand -Shots $shots
+      - if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-window
+          path: .tmp/setup-window
+          if-no-files-found: ignore
+          retention-days: 7
       - if: runner.os == 'Windows'
         name: Update across versions and recover a failed launch
         shell: pwsh

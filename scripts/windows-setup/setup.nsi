@@ -13,6 +13,12 @@
 ;   AGENT_ARCHIVE    compressed ZIP with component hashes in the adjacent .json
 ;   ICON             Formicand for the combined setup, Queen for its own setup
 ;   AGENT_ICON       both setups write the same Queen uninstaller
+;   WINDOW           the window shown to someone who starts the setup by hand
+;   WINDOW_PRODUCTS  its options for what this setup installs, with the sizes
+;
+; The window runs this program again for each product: /S, and in the setup
+; with a choice also --only=formicand or --only=queen. The pages below are for
+; a computer where the window does not open.
 
 Unicode true
 ; Each component can be read independently, even when only the Agent is selected.
@@ -23,6 +29,8 @@ ManifestDPIAware true
 !include MUI2.nsh
 !include LogicLib.nsh
 !include Sections.nsh
+!include FileFunc.nsh
+!include window.nsh
 
 !define AGENT_NAME "Formicand Agent"
 !define AGENT_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FormicandAgent"
@@ -74,16 +82,13 @@ LangString hostFailed ${LANG_ENGLISH} "The browser extension's host was not regi
 LangString nothingChosen ${LANG_SIMPCHINESE} "请至少选择一项。"
 LangString nothingChosen ${LANG_ENGLISH} "Choose at least one item."
 
-Function .onInit
-  SetShellVarContext current
-FunctionEnd
-
 !macro runAgentSetup arguments
   ; Hold the mutex through the folder swap, registration and launch (or uninstall).
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\FormicandAgentSetup") p.r0 ?e'
   Pop $1
   ${If} $0 == 0
   ${OrIf} $1 == 183
+    !insertmacro formicandSetupLog "$(agentBusy)"
     MessageBox MB_OK|MB_ICONSTOP "$(agentBusy)" /SD IDOK
     SetErrorLevel 1
     Quit
@@ -108,8 +113,9 @@ Section "Formicand" SecFormicand
   DetailPrint "$(formicandRunning)"
   ExecWait '"$PLUGINSDIR\formicand-setup.exe" /S' $0
   ${If} $0 != 0
+    !insertmacro formicandSetupLog "$(formicandFailed)"
     MessageBox MB_OK|MB_ICONSTOP "$(formicandFailed)" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel $0
     Quit
   ${EndIf}
   Delete "$PLUGINSDIR\formicand-setup.exe"
@@ -127,10 +133,13 @@ Section "Formicand Agent" SecAgent
   !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip"'
   SetDetailsPrint both
   ${If} $0 == 11
+    !insertmacro formicandSetupLog "$(agentStopFailed)"
     MessageBox MB_OK|MB_ICONSTOP "$(agentStopFailed)" /SD IDOK
-    SetErrorLevel 1
+    ; The window tells this apart from other failures.
+    SetErrorLevel 11
     Quit
   ${ElseIf} $0 != "0"
+    !insertmacro formicandSetupLog "$(agentFailed)"
     MessageBox MB_OK|MB_ICONSTOP "$(agentFailed)" /SD IDOK
     SetErrorLevel 1
     Quit
@@ -163,6 +172,7 @@ Section "Formicand Agent" SecAgent
     Pop $1
     ${If} $0 != "0"
       DetailPrint "browser host: ($0) $1"
+      !insertmacro formicandSetupLog "$(hostFailed) $1"
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(hostFailed)" /SD IDOK
     ${EndIf}
   ${EndIf}
@@ -172,6 +182,20 @@ Section "Formicand Agent" SecAgent
     Exec '"${MENU_EXE}"'
   ${EndIf}
 SectionEnd
+
+Function .onInit
+  SetShellVarContext current
+  !insertmacro formicandSetupWindow "${WINDOW}" "${WINDOW_PRODUCTS}"
+  !ifdef FORMICAND_SETUP
+    ${GetParameters} $0
+    ${GetOptions} $0 "--only=" $1
+    ${If} $1 == "formicand"
+      !insertmacro UnselectSection ${SecAgent}
+    ${ElseIf} $1 == "queen"
+      !insertmacro UnselectSection ${SecFormicand}
+    ${EndIf}
+  !endif
+FunctionEnd
 
 !ifdef FORMICAND_SETUP
 Function ComponentsLeave

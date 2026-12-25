@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import JSZip from "jszip";
+import { buildSetupWindow } from "./build-setup-window.mjs";
 import { stageAgent } from "./stage-agent.mjs";
 
 const exec = promisify(execFile);
@@ -17,15 +19,51 @@ async function makensis() {
 }
 
 /** The command line that builds a setup program; without `formicandSetup`, Formicand Agent's own. Exported for its test. */
-export function setupDefines({ version, output, formicandSetup, agentArchive, icon, agentIcon }) {
+export function setupDefines({
+  version,
+  output,
+  formicandSetup,
+  agentArchive,
+  icon,
+  agentIcon,
+  window,
+  windowProducts
+}) {
   return [
     `-DVERSION=${version}`,
     `-DOUTFILE=${output}`,
     ...(formicandSetup ? [`-DFORMICAND_SETUP=${formicandSetup}`] : []),
     `-DAGENT_ARCHIVE=${agentArchive}`,
     `-DICON=${formicandSetup ? icon : agentIcon}`,
-    `-DAGENT_ICON=${agentIcon}`
+    `-DAGENT_ICON=${agentIcon}`,
+    `-DWINDOW=${window}`,
+    `-DWINDOW_PRODUCTS=${windowProducts}`
   ];
+}
+
+const kilobytes = (bytes) => Math.ceil(bytes / 1024);
+
+async function folderSize(folder) {
+  let bytes = 0;
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true }))
+    if (entry.isFile()) bytes += (await stat(join(entry.parentPath, entry.name))).size;
+  return bytes;
+}
+
+/**
+ * The window's options for the products in a setup program: how much each
+ * takes once installed and how much its setup writes to the temporary folder
+ * before that, in KB. Exported for its test.
+ */
+export function windowProducts({ formicand, agent }) {
+  const { nsis } = createRequire(import.meta.url)("../electron-builder.win.cjs");
+  return [
+    // Its installer is unpacked first, and then unpacks its own archives beside it.
+    ...(formicand
+      ? [`--formicand=${nsis.guid},${kilobytes(formicand.installed)},${kilobytes(formicand.setup * 2)}`]
+      : []),
+    `--queen=${kilobytes(agent.installed)},${kilobytes(agent.archive)}`
+  ].join(" ");
 }
 
 // Bind each replaceable tree to its member names and contents. ZIP timestamps,
@@ -99,10 +137,18 @@ export async function packageWindowsSetup(root = process.cwd()) {
     throw new Error("Windows 安装程序只能在 Windows x64 上打包");
   const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   const formicandSetup = resolve(root, `.tmp/release/Formicand-${version}-win-x64.exe`);
-  await access(formicandSetup);
+  const formicand = {
+    setup: (await stat(formicandSetup)).size,
+    installed: await folderSize(resolve(root, ".tmp/release/win-unpacked"))
+  };
   const stage = await stageAgent({ output: resolve(root, ".tmp/agent-stage/win32-x64"), root });
   const agentArchive = resolve(root, ".tmp/agent-stage/win32-x64.zip");
   await archiveWindowsAgent(join(stage.app, ".."), agentArchive);
+  const agent = {
+    archive: (await stat(agentArchive)).size,
+    installed: await folderSize(join(stage.app, ".."))
+  };
+  const window = await buildSetupWindow(root);
   const names = windowsSetupNames(version);
   await mkdir(resolve(root, ".tmp/release"), { recursive: true });
   const nsis = await makensis();
@@ -121,7 +167,9 @@ export async function packageWindowsSetup(root = process.cwd()) {
           ...(kind === "choice" ? { formicandSetup } : {}),
           agentArchive,
           icon: resolve(root, "build/formicand.ico"),
-          agentIcon: resolve(root, "build/queen.ico")
+          agentIcon: resolve(root, "build/queen.ico"),
+          window,
+          windowProducts: windowProducts({ agent, ...(kind === "choice" ? { formicand } : {}) })
         }),
         resolve(root, "scripts/windows-setup/setup.nsi")
       ],

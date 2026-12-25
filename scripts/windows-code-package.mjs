@@ -60,6 +60,7 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
   // Include setup behavior which can change without changing the installed binaries.
   // installSection.nsh only decides which processes the setup program stops before
   // it writes files. It changes no installed file, host registration or update step.
+  // Nor does the setup window (scripts/windows-setup/), which an update never opens.
   for (const file of [
     "electron-builder.base.cjs",
     "electron-builder.win.cjs",

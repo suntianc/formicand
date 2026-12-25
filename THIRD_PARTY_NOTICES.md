@@ -10,9 +10,9 @@ License links below point to versioned upstream files or npm source archives con
 
 ## 界面、阅读和代码字体 / UI, reading and code fonts
 
-主应用与 Queen 配对窗口在本地加载 [Formicand Fonts 0.1.2 核心字库](web/assets/fonts/)（WOFF2，400、600）。本版更新 Sans、Text 和 Mono 的带圈符号，将 ㉑–㊿ 和 ㊀–㊉ 纳入简繁中文核心字库。字库沿用 **SIL Open Font License 1.1**，随字体保留以下原始许可和版权声明。Formicand 的修改包括字形绘制、字宽和重心调整、字符集裁剪与分区。
+主应用与 Queen 配对窗口在本地加载 [Formicand Fonts 0.1.2 核心字库](web/assets/fonts/)（WOFF2，400、600）。本版更新 Sans、Text 和 Mono 的带圈符号，将 ㉑–㊿ 和 ㊀–㊉ 纳入简繁中文核心字库。Windows 安装窗口内嵌由 Formicand Sans 和 Formicand UI SC 裁剪出的 TrueType 子集，许可相同。字库沿用 **SIL Open Font License 1.1**，随字体保留以下原始许可和版权声明。Formicand 的修改包括字形绘制、字宽和重心调整、字符集裁剪与分区。
 
-The application and Queen pairing window load Formicand Fonts 0.1.2 locally. This release updates circled symbols in Sans, Text and Mono and adds ㉑–㊿ and ㊀–㊉ to the Simplified and Traditional Chinese core subsets. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. Both bundles retain the following upstream licenses and copyright notices.
+The application and Queen pairing window load Formicand Fonts 0.1.2 locally. This release updates circled symbols in Sans, Text and Mono and adds ㉑–㊿ and ㊀–㊉ to the Simplified and Traditional Chinese core subsets. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. The Windows setup window embeds TrueType subsets of Formicand Sans and Formicand UI SC under the same license. Both bundles retain the following upstream licenses and copyright notices.
 
 主应用与 Queen 的 PDF 阅读器使用 [Formicand Sans SC Regular](src/kit/attachments/fonts/FormicandSansSC-Regular.ttf) 替代未嵌入的中文字体。桌面字库来自 [Formicand Fonts 0.1.2](https://github.com/suntianc/formicand-fonts/tree/0e1b8361cbe12b0ebfe63c005625ab2dc0c6db6a)，包含基于 Inter 和 Noto Sans SC 调整的字形，按 [SIL Open Font License 1.1](src/kit/attachments/fonts/OFL.txt) 分发。
 

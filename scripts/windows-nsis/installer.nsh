@@ -1,6 +1,7 @@
 ; Import the upstream install/upgrade macros and specialize only offline 7z extraction.
 !cd "${PROJECT_DIR}\node_modules\app-builder-lib\templates\nsis"
 !include "${PROJECT_DIR}\node_modules\app-builder-lib\templates\nsis\include\installer.nsh"
+!include "${PROJECT_DIR}\scripts\windows-setup\window.nsh"
 !define FORMICAND_INSTALL_SECTION
 
 !ifdef ZIP_COMPRESSION | APP_PACKAGE_URL | APP_BUILD_DIR | APP_32 | APP_ARM64
@@ -55,6 +56,7 @@
         ; The previous version may already be gone. Retry both embedded
         ; archives without depending on PowerShell or the system tar.
         DetailPrint "Retrying Formicand extraction with the bundled 7z plugin."
+        !insertmacro formicandSetupLog "Retrying Formicand extraction with the bundled 7z plugin."
         StrCpy $2 "retry"
         ClearErrors
       ${EndIf}
@@ -75,6 +77,7 @@
       IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 formicandInstallFailed
       IfFileExists "$INSTDIR\resources\app\desktop\main.cjs" formicandInstalled 0
       formicandInstallFailed:
+        !insertmacro formicandSetupLog "Formicand's files are incomplete in $INSTDIR"
         MessageBox MB_OK|MB_ICONSTOP "$(decompressionFailed)$\r$\n$INSTDIR" /SD IDOK
         SetErrorLevel 1
         Quit
@@ -97,6 +100,7 @@
     Pop $1
     ${If} $0 != "0"
       DetailPrint "Formicand extraction failed ($0): $1"
+      !insertmacro formicandSetupLog "Formicand extraction failed ($0): $1"
       Goto formicandCleanStage
     ${EndIf}
     IfFileExists "$R2\${APP_EXECUTABLE_FILENAME}" 0 formicandCleanStage

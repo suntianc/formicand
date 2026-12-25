@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { FileMatcher } from "app-builder-lib/out/fileMatcher.js";
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit";
+import { UUID } from "builder-util-runtime";
+import { windowResources, writeWindowResources } from "../scripts/build-setup-window.mjs";
 import { AGENT_APP_NAME, AGENT_BUNDLE_ID, agentInfoPlist } from "../scripts/package-agent-mac.mjs";
 import { AGENT_PACKAGES } from "../scripts/stage-agent.mjs";
 import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
@@ -322,7 +324,9 @@ test("the Windows setup program receives every value its script reads", async ()
     output: "o",
     agentArchive: "s",
     icon: "formicand.ico",
-    agentIcon: "queen.ico"
+    agentIcon: "queen.ico",
+    window: "window.exe",
+    windowProducts: "--queen=1,1"
   };
   const choice = setupDefines({ ...shared, formicandSetup: "f" });
   const agent = setupDefines(shared);
@@ -346,4 +350,54 @@ test("the Windows setup program receives every value its script reads", async ()
     script.slice(script.indexOf('Section "Uninstall"')),
     /RMDir \/r "\$INSTDIR\\node"[\s\S]*\$\(agentFilesInUse\)[\s\S]*Quit[\s\S]*DeleteRegKey HKCU "\$\{AGENT_KEY\}"/
   );
+});
+
+test("the setup window finds installed copies and gets the size of each product", async () => {
+  const { windowProducts } = await import("../scripts/package-windows-setup.mjs");
+  const config = createRequire(import.meta.url)("../electron-builder.win.cjs");
+  // What electron-builder registered the released versions under.
+  const namespace = UUID.parse("50e065bc-3134-11e6-9bab-38c9862bdaf3");
+  assert.equal(config.nsis.guid, UUID.v5(config.appId, namespace));
+  const agent = { installed: 5000 * 1024, archive: 2000 * 1024 };
+  const formicand = { installed: 9000 * 1024, setup: 3000 * 1024 };
+  assert.equal(windowProducts({ agent }), "--queen=5000,2000");
+  assert.equal(
+    windowProducts({ agent, formicand }),
+    `--formicand=${config.nsis.guid},9000,6000 --queen=5000,2000`
+  );
+});
+
+test("the setup window, its resources and the setup programs agree on their names", async (t) => {
+  const code = await readFile("scripts/windows-setup/window.cs", "utf8");
+  const layout = await readFile("scripts/windows-setup/window.xaml", "utf8");
+  const setup = await readFile("scripts/windows-setup/setup.nsi", "utf8");
+  const installer = await readFile("scripts/windows-browser-handoff.nsh", "utf8");
+  for (const [, name] of code.matchAll(/FindName\("(\w+)"\)/g))
+    assert.ok(layout.includes(`x:Name="${name}"`), name);
+  for (const [, name] of code.matchAll(/FindResource\("(\w+)"\)/g))
+    assert.ok(layout.includes(`x:Key="${name}"`), name);
+  for (const [, name] of code.matchAll(/"(\w[\w-]*\.(?:png|xaml))"/g)) assert.ok(windowResources[name], name);
+  for (const key of ["formicand", "queen"]) {
+    assert.ok(code.includes(`Key = "${key}"`) && setup.includes(`$1 == "${key}"`), key);
+    assert.ok(windowResources[`${key}-icon.png`], key);
+  }
+  // A product that did not stop has its own exit code, which the window explains.
+  assert.match(code, /const int StillRunning = 11;/);
+  for (const script of [setup, installer]) assert.match(script, /SetErrorLevel 11\b/);
+  // The window opens before electron-builder takes the lock that the install in the background needs.
+  assert.match(installer, /!macro preInit\s+!insertmacro formicandSetupWindow/);
+
+  const output = await mkdtemp(join(tmpdir(), "setup-window-"));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const compiler = await writeWindowResources(resolve("."), output);
+  for (const name of Object.keys(windowResources)) {
+    assert.ok(compiler.includes(`/resource:${join(output, name)},${name}`), name);
+    const bytes = await readFile(join(output, name));
+    if (name.endsWith(".png")) assert.equal(bytes.toString("latin1", 1, 4), "PNG", name);
+    if (!name.endsWith(".ttf")) continue;
+    const [, face, weight] = /^(\w+)(-\w+\.ttf)$/.exec(name);
+    assert.ok(code.includes(`"${face}"`) && code.includes(`"${weight}"`), name);
+    assert.equal(bytes.readUInt32BE(0), 0x00010000, name);
+    assert.ok(bytes.length < 128 * 1024, `${name} still has characters that the window never shows`);
+  }
 });

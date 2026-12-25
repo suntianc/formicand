@@ -33,7 +33,14 @@ module.exports = {
     }
   ],
   win: { icon: "build/formicand.ico", target: [{ target: "nsis", arch: ["x64"] }] },
-  nsis: { oneClick: true, perMachine: false, include: "scripts/windows-browser-handoff.nsh" },
+  nsis: {
+    oneClick: true,
+    perMachine: false,
+    include: "scripts/windows-browser-handoff.nsh",
+    // The value electron-builder derives from appId. Installed copies are registered under it,
+    // and the setup window looks them up there, so it never changes.
+    guid: "e88ba375-94c2-5647-b445-ab06e801cd19"
+  },
   // Owner and repo come from package.json. The build writes app-update.yml into the App and
   // latest*.yml beside the installer, which the release workflow uploads with it.
   publish: { provider: "github" },

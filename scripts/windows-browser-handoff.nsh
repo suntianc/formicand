@@ -1,3 +1,5 @@
+!include "${PROJECT_DIR}\scripts\windows-setup\window.nsh"
+
 !define FORMICAND_HANDOFF_DIR "$INSTDIR\resources\browser-handoff"
 
 ; Processes started from this installation's files, never the running setup
@@ -39,8 +41,10 @@
         ${Break}
       ${EndIf}
       DetailPrint "Formicand processes did not stop ($R0)"
+      !insertmacro formicandSetupLog "Formicand processes did not stop ($R0)"
       ${IfNot} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY`
-        SetErrorLevel 1
+        ; The setup window tells this apart from other failures.
+        SetErrorLevel 11
         Quit
       ${EndIf}
     ${Loop}
@@ -54,6 +58,11 @@
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+  ; electron-builder inserts preInit before it looks for another running setup.
+  !macro preInit
+    !insertmacro formicandSetupWindow "${PROJECT_DIR}\build\${FORMICAND_SETUP_WINDOW}" "--formicand=${APP_GUID},${APP_64_UNPACKED_SIZE}"
+  !macroend
+
   Var formicandFreshInstall
   !macro customInit
     ; Check before electron-builder removes a previous installation.
@@ -86,6 +95,7 @@
   Pop $1 ; diagnostic output
   ${If} $0 != "0"
     DetailPrint "Formicand browser host registration failed ($0): $1"
+    !insertmacro formicandSetupLog "Formicand browser host registration failed ($0): $1"
     ; Silent installs show nothing, so leave the reason where support and CI can read it.
     FileOpen $2 "$TEMP\Formicand-browser-host-error.log" w
     FileWrite $2 "($0) $1"

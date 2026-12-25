@@ -1,0 +1,149 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="760" Height="452" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        FontSize="13"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="40" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1"
+                  CornerRadius="0" UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+  <Window.TaskbarItemInfo>
+    <TaskbarItemInfo />
+  </Window.TaskbarItemInfo>
+  <Window.Resources>
+    <Style x:Key="focus">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Border Margin="-3" BorderThickness="2" CornerRadius="12" BorderBrush="{DynamicResource ink}" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="caption" TargetType="Button">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="back" Background="Transparent">
+              <Viewbox Width="12" Height="12">
+                <Canvas Width="24" Height="24">
+                  <Path x:Name="glyph" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{DynamicResource sub}" StrokeThickness="2.6"
+                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Canvas>
+              </Viewbox>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="back" Property="Background" Value="{DynamicResource control}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="glyph" Property="Opacity" Value="0.3" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="side" TargetType="Button">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Padding" Value="22,0" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Background" Value="{DynamicResource control}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource edge}" />
+      <Setter Property="Foreground" Value="{DynamicResource ink}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource focus}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="back" CornerRadius="9" BorderThickness="1" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="back" Property="Opacity" Value="0.86" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="back" Property="Opacity" Value="0.72" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="back" Property="Opacity" Value="0.32" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="main" TargetType="Button" BasedOn="{StaticResource side}">
+      <Setter Property="Background" Value="{DynamicResource ink}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource inverse}" />
+    </Style>
+    <Style x:Key="link" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource muted}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource focus}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <TextBlock x:Name="text" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                       Background="Transparent" />
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="text" Property="Foreground" Value="{DynamicResource ink}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="tile" TargetType="ToggleButton">
+      <Setter Property="Height" Value="340" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource focus}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="back" CornerRadius="12" BorderThickness="1" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}">
+              <ContentPresenter Margin="-1" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="back" Property="BorderBrush" Value="{DynamicResource edge}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="root" Background="{DynamicResource canvas}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40" />
+      <RowDefinition Height="340" />
+      <RowDefinition />
+    </Grid.RowDefinitions>
+    <TextBlock x:Name="title" Margin="20,0,0,0" FontSize="12" VerticalAlignment="Center"
+               Foreground="{DynamicResource muted}" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="minimize" Style="{StaticResource caption}" Tag="M4,12 L20,12" />
+      <Button x:Name="close" Style="{StaticResource caption}" Tag="M5.5,5.5 L18.5,18.5 M18.5,5.5 L5.5,18.5" />
+    </StackPanel>
+    <StackPanel x:Name="tiles" Grid.Row="1" Orientation="Horizontal" Margin="20,0" />
+    <DockPanel Grid.Row="2" Margin="20,0" LastChildFill="True">
+      <StackPanel x:Name="actions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+      <DockPanel x:Name="note" VerticalAlignment="Center" />
+    </DockPanel>
+  </Grid>
+</Window>
