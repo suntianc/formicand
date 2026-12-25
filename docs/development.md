@@ -151,7 +151,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 - **派活。** 大脑通过[派活工具](../agent/brain/node-tools.ts)调用[派活记录](../agent/node-jobs.ts)，由[目标后端](../src/dashboard/node-jobs.ts)按同一任务编号去重。Queen 只能跟进自己派出的活，不能代答 `ownerOnly` 提案。结果和提问通过原连接回传。
 - **执行名额。** 新活和后续回答、补充分别使用[常驻与接续名额](../src/domain/main-capacity.ts)，默认 3 和 2。接续设为 0 时共用常驻名额。本机主动开的会话不计入。只剩提问待答时释放名额。复用会话时，未合入的工作树和提问仍归原任务，见[常驻会话测试](../test/node-job-residents.test.js)。
-- **Queen 对话。** [命令与设置](../agent/commands/)和[大脑进程](../agent/brain/)各有入口。回复中的产出由[产出记录](../agent/outputs.ts)登记。交互卡片的显示、提交与恢复见[页面约定](#页面约定)。配对、撤销授权和切换设备的操作见 [Queen 使用说明](guide.md#formicand-queen)。
+- **Queen 对话。** [命令与设置](../agent/commands/)和[大脑进程](../agent/brain/)各有入口。主动重载时，旧进程退出即报告 `starting`，新进程完成 Pi 初始化后才报告 `ready`。见[重载回归](../test/agent-brain.test.js)。回复中的产出由[产出记录](../agent/outputs.ts)登记。交互卡片的显示、提交与恢复见[页面约定](#页面约定)。配对、撤销授权和切换设备的操作见 [Queen 使用说明](guide.md#formicand-queen)。
 
 ## 需求交付流程
 
