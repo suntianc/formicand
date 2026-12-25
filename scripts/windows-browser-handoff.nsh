@@ -64,7 +64,27 @@
   !macroend
 
   Var formicandFreshInstall
+  ; The folder Formicand moves out of, or empty. Then the old files go after the new ones are in place.
+  Var formicandPrevious
   !macro customInit
+    ; With /D= the folder can differ from the one Formicand is installed in. A folder that holds
+    ; something, or lies inside the old one, is installed into as in an update: the old files first.
+    ${If} $perUserInstallationFolder != ""
+      StrCpy $0 $perUserInstallationFolder
+      StrCpy $1 $0 1 -1
+      ${If} $1 == "\"
+        StrCpy $0 $0 -1
+      ${EndIf}
+      StrLen $2 "$0\"
+      StrCpy $2 "$INSTDIR\" $2
+      ${DirState} "$INSTDIR" $3
+      ${If} $2 != "$0\"
+      ${AndIf} $3 != 1
+      ${AndIf} ${FileExists} "$0\${APP_EXECUTABLE_FILENAME}"
+        StrCpy $formicandPrevious $0
+        StrCpy $formicandFreshInstall 1
+      ${EndIf}
+    ${EndIf}
     ; Check before electron-builder removes a previous installation.
     ReadRegStr $0 HKCU "${UNINSTALL_REGISTRY_KEY}" UninstallString
     ${IfNot} ${isUpdated}
@@ -103,6 +123,22 @@
     MessageBox MB_OK|MB_ICONSTOP "Formicand browser host registration failed ($0).$\r$\n$1" /SD IDOK
     SetErrorLevel 1
     Quit
+  ${EndIf}
+  ${If} $formicandPrevious != ""
+    !insertmacro formicandRedirectShortcut "$newStartMenuLink"
+    !insertmacro formicandRedirectShortcut "$newDesktopLink"
+    !insertmacro formicandRedirectShortcut "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${SHORTCUT_NAME}.lnk"
+    System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+  ${EndIf}
+!macroend
+
+; Points a shortcut at the folder Formicand moved to. One the owner deleted stays away, and the
+; one on the taskbar keeps its place there.
+!macro formicandRedirectShortcut link
+  ${If} ${FileExists} "${link}"
+    CreateShortCut "${link}" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "${link}" "${APP_ID}"
   ${EndIf}
 !macroend
 
@@ -156,6 +192,16 @@
       !insertmacro formicandProcessEnvironment $1
       nsExec::Exec `${FORMICAND_STOP_OWNED}`
       Pop $R0
+      ; Renaming the whole folder succeeds only when nothing in it is in use, and takes no copy
+      ; when the temporary folder is on another drive.
+      SetOutPath $TEMP
+      RMDir /r "$INSTDIR.removing"
+      ClearErrors
+      Rename "$INSTDIR" "$INSTDIR.removing"
+      ${IfNot} ${Errors}
+        RMDir /r "$INSTDIR.removing"
+        ${Break}
+      ${EndIf}
       ${If} ${isUpdated}
         CreateDirectory "$PLUGINSDIR\old-install"
         Push ""

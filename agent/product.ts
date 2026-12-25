@@ -12,6 +12,9 @@ export const QUEEN: Product = {
   app: {
     label: "带窗口的 Queen",
     mac: "Formicand Queen.app",
-    windows: "Programs\\Formicand Agent\\Uninstall Formicand Agent.exe"
+    windows: {
+      file: "Uninstall Formicand Agent.exe",
+      key: "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FormicandAgent"
+    }
   }
 };

@@ -105,6 +105,13 @@
       </Setter>
     </Style>
 
+    <Style x:Key="change" TargetType="Button" BasedOn="{StaticResource link}">
+      <Setter Property="Foreground" Value="{DynamicResource ink}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="10,0,0,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
     <Style x:Key="tile" TargetType="ToggleButton">
       <Setter Property="Height" Value="340" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource focus}" />
@@ -143,7 +150,10 @@
     <StackPanel x:Name="tiles" Grid.Row="1" Orientation="Horizontal" Margin="20,0" />
     <DockPanel Grid.Row="2" Margin="20,0" LastChildFill="True">
       <StackPanel x:Name="actions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
-      <DockPanel x:Name="note" VerticalAlignment="Center" />
+      <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+        <DockPanel x:Name="place" HorizontalAlignment="Left" Margin="0,0,0,6" />
+        <DockPanel x:Name="note" />
+      </StackPanel>
     </DockPanel>
   </Grid>
 </Window>

@@ -1,5 +1,5 @@
 import { rm, writeFile } from "node:fs/promises";
-import { dirname, join, win32 } from "node:path";
+import { dirname, join } from "node:path";
 import { findExecutable } from "../executable.js";
 import { RequestInputError } from "../request-input-error.js";
 import { endProgramsIn, supervisorFor, type Supervisor, type SupervisorOptions } from "./supervisor.js";
@@ -26,7 +26,7 @@ import {
   writeCommand
 } from "./versions.js";
 import { beginTrialRun, clearTrial, formatBeforeTrial } from "./trial.js";
-import { pathScript, powershell, removeAfterExit } from "./windows.js";
+import { pathScript, powershell, registeredFolder, removeAfterExit } from "./windows.js";
 import { pathExists } from "../path-exists.js";
 
 /** Where and how a product is installed for a user of this system. */
@@ -54,14 +54,23 @@ export function installOf(target: InstallTarget, appRoot: string) {
   return { paths, supervisor: supervisorFor(platform, { paths, env, home, exec, cgroup, launch, end }) };
 }
 
-/** Where this product's edition with a window is installed on this system. */
-function appPlaces({ product: { app }, env, home, platform = process.platform }: InstallTarget): string[] {
-  if (platform === "darwin") return [join("/Applications", app.mac), join(home, "Applications", app.mac)];
-  return platform === "win32" && env.LOCALAPPDATA ? [win32.join(env.LOCALAPPDATA, app.windows)] : [];
-}
+/** Where Apps belong on a Mac, for this product's edition with a window. */
+const macPlaces = ({ product: { app }, home }: InstallTarget) => [
+  join("/Applications", app.mac),
+  join(home, "Applications", app.mac)
+];
 
+/** Where this product's edition with a window is installed on this system. */
 async function installedApp(target: InstallTarget): Promise<string | undefined> {
-  for (const place of appPlaces(target)) if (await pathExists(place)) return place;
+  const { product, platform = process.platform, exec = runCommand } = target;
+  if (platform === "darwin") {
+    for (const place of macPlaces(target)) if (await pathExists(place)) return place;
+  } else if (platform === "win32") {
+    // Its owner chose the folder.
+    const { file, key } = product.app.windows;
+    const folder = await registeredFolder(exec, key);
+    if (folder !== undefined && (await pathExists(join(folder, file)))) return folder;
+  }
   return undefined;
 }
 
@@ -78,7 +87,7 @@ export async function writeAppCommand(
   const { product, env, home, appRoot, platform = process.platform, exec = runCommand } = target;
   if (platform === "win32") {
     const root = dirname(appRoot);
-    if (!(await pathExists(join(root, win32.basename(product.app.windows))))) return undefined;
+    if (!(await pathExists(join(root, product.app.windows.file)))) return undefined;
     const file = join(root, "bin", `${product.command}.cmd`);
     const script = commandScript(product, "..");
     if ((await readOptional(file)) === script) return undefined;
@@ -87,7 +96,8 @@ export async function writeAppCommand(
     await replaceFile(file, script, 0o755);
     return file;
   }
-  const app = appPlaces(target).find((place) => appRoot === join(place, "Contents/Resources/app"));
+  if (platform !== "darwin") return undefined;
+  const app = macPlaces(target).find((place) => appRoot === join(place, "Contents/Resources/app"));
   if (app === undefined) return undefined;
   const paths = installPaths(product, env, home);
   if ((await commandFile(paths)) !== paths.command) return undefined;

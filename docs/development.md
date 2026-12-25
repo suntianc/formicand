@@ -430,10 +430,13 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 三个安装包共用一个[安装窗口](../scripts/windows-setup/window.cs)，设计稿在 `design/formicand.pen` 的「Windows 安装界面」页。双击安装包（不带任何参数）时，[接入脚本](../scripts/windows-setup/window.nsh)释放并打开窗口，窗口再用 `/S` 重新运行同一个安装包，二合一另加 `--only=formicand` 或 `--only=queen`，一次装一个。自动更新、`/S` 和 `/D=` 带参数，不经过窗口，窗口打不开时退回 NSIS 自己的页面。改动时注意以下几点。
 
+- **安装位置**由窗口用 `/D=` 传给安装包，放在最后且不加引号。二合一传两个应用的上级文件夹，单独包传应用自己的文件夹。不带 `/D=` 的安装和更新沿用注册表里 `InstallLocation` 记的位置。
+- **移动位置**先在新位置装好并核对，再删旧的，中途失败就留在原处。快捷方式、任务栏固定、登录启动、PATH 和浏览器登记都要跟着改。其他代码要找已安装的应用时，读注册表，不要假定默认位置。
+
 - **进度**取安装进程及其子进程实际写入的字节数，与打包时记下的解压后大小和临时文件大小相比。空间检查用同一组数字。
 - **失败原因**由退出码和日志说明。11 表示程序没停下来，其余提示查看 `%TEMP%\Formicand-setup.log`。安装脚本新增失败分支时，用 `formicandSetupLog` 写明原因。
 - **编译**由[构建脚本](../scripts/build-setup-window.mjs)调用系统自带的 C# 5 编译器完成。界面字体从桌面端的字库转成 TrueType，只保留窗口源码里出现的字。
-- **看界面**时运行 `build\formicand-setup-window.exe --render=<目录>`，把中英文、深浅色的每个状态画成 PNG。[点击验收](../scripts/windows-setup-window-smoke.ps1)在干净的 Windows 上真实安装并截图，CI 会对主应用单独包运行一次。
+- **看界面**时运行 `build\formicand-setup-window.exe --render=<目录>`，把中英文、深浅色的每个状态画成 PNG。[点击验收](../scripts/windows-setup-window-smoke.ps1)在干净的 Windows 上选位置安装、移动、更新再卸载，逐步截图，CI 会对主应用单独包运行一次。加 `-Previous <旧版安装包>` 改为从旧版移动。
 
 **依赖与许可。** 主应用按[依赖清单](../scripts/package-dependencies.mjs)归档 JS 包。Pi、原生组件和外部工具需要保留可访问的真实路径。依赖里运行时用不到的文件统一写在[裁剪清单](../scripts/unused-files.cjs)，桌面、Queen 和服务器版共用。往清单里加规则前，先确认没有代码引用这些文件。随包浏览器的语言包全部保留，网站靠它得知系统语言。检查桌面与 Queen 各自的运行时依赖、随包浏览器及[第三方声明](../THIRD_PARTY_NOTICES.md)。
 

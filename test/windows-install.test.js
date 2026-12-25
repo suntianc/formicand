@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, readlink, rm, utimes, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,12 +25,15 @@ async function windows(t, product) {
   const root = join(env.LOCALAPPDATA, product.id);
   const ran = [];
   const scripts = [];
-  const system = { atLogin: false, task: false, admin: false };
+  const system = { atLogin: false, task: false, admin: false, app: "" };
   const fail = () => {
     throw Object.assign(new Error("not found"), { code: 1 });
   };
   const exec = async (command, args) => {
-    if (command === "powershell.exe") scripts.push(args.at(-1));
+    if (command === "powershell.exe" && args.at(-1).includes("InstallLocation")) {
+      assert.ok(args.at(-1).includes(`'${product.app.windows.key}'`));
+      return { stdout: `${Buffer.from(system.app).toString("base64")}\r\n`, stderr: "" };
+    } else if (command === "powershell.exe") scripts.push(args.at(-1));
     else if (args[0] === "query" && !system.atLogin) fail();
     else if (args[0] === "/query" && !system.task) fail();
     else if (args[0] === "/delete" && !system.admin) fail();
@@ -253,8 +257,7 @@ test("the Windows edition with a window keeps the command beside itself, and its
   const folder = join(host.root, "app");
   await mkdir(folder);
   assert.equal(await writeAppCommand({ ...host.target, appRoot: folder }), undefined);
-  const uninstaller = QUEEN.app.windows.split("\\").at(-1);
-  await writeFile(join(host.root, uninstaller), "");
+  await writeFile(join(host.root, QUEEN.app.windows.file), "");
   const command = join(host.root, "bin", "queen.cmd");
   // PATH could not be changed: the next start tries both again.
   const blocked = { ...host.target, appRoot: folder, exec: () => Promise.reject(new Error("blocked")) };
@@ -267,6 +270,26 @@ test("the Windows edition with a window keeps the command beside itself, and its
   );
   assert.equal(host.scripts.length, 1);
   assert.equal(await writeAppCommand({ ...host.target, appRoot: folder }), undefined);
+});
+
+test("the edition with a window keeps its place in whichever folder its owner chose", async (t) => {
+  const { nsis } = createRequire(import.meta.url)("../electron-builder.win.cjs");
+  assert.equal(SERVER.app.windows.key, `Software\\${nsis.guid}`);
+  const setup = await readFile("scripts/windows-setup/setup.nsi", "utf8");
+  assert.ok(setup.includes(`!define AGENT_KEY "${QUEEN.app.windows.key}"`));
+  assert.ok(setup.includes(`WriteUninstaller "$INSTDIR\\${QUEEN.app.windows.file}"`));
+  for (const product of [SERVER, QUEEN]) {
+    const host = await windows(t, product);
+    const appRoot = await host.unpacked("0.2.0");
+    host.system.app = join(host.home, "我的 Apps", "Formicand");
+    // Registered, but removed without its uninstaller.
+    assert.equal((await setupInstall({ ...host.target, appRoot })).version, "0.2.0");
+    await mkdir(host.system.app, { recursive: true });
+    await writeFile(join(host.system.app, product.app.windows.file), "");
+    await assert.rejects(setupInstall({ ...host.target, appRoot }), (error) =>
+      error.message.includes(`已经装了${product.app.label}（${host.system.app}）`)
+    );
+  }
 });
 
 test("a folder's name reaches PowerShell whole, and the tar Windows brings gets none", async (t) => {
