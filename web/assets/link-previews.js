@@ -34,14 +34,17 @@ export function linkPreview(url) {
 const SAMPLE = 32;
 
 /**
- * Whether an icon would sink into a dark page: much of it is dark and nothing of its own lies
- * behind it. A mark on its own tile stays as drawn; a light plate would only frame it.
+ * How an icon sits on the page, read from its pixels:
+ * - "plate": much of it is dark with nothing of its own behind, so a dark page needs a light plate.
+ * - "fill": it brings a background that covers a whole round mark, which a plate would only frame.
+ * - "inlay": a dark background with its drawing cut out, so light belongs in the holes alone.
+ * - "": anything else, such as a bright mark without a background.
  */
-function sinksIntoDark(image) {
+function iconFit(image) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SAMPLE;
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  // An SVG may change with the theme. Chips show its version for light pages, but outside the
+  // An SVG may change with the theme. Marks show its version for light pages, but outside the
   // document a canvas gets the one for the system's theme, so it is in the page while drawn.
   if (image.src.startsWith("data:image/svg")) {
     image.style.cssText = "color-scheme: light; position: fixed; visibility: hidden";
@@ -52,27 +55,37 @@ function sinksIntoDark(image) {
   image.remove();
   const { data } = context.getImageData(0, 0, SAMPLE, SAMPLE);
   const linear = (value) => (value / 255) ** 2.2;
-  let [left, top, right, bottom] = [SAMPLE, SAMPLE, -1, -1];
-  let visible = 0;
+  const seen = [];
   let dark = 0;
   for (let index = 0; index < data.length; index += 4) {
     if (data[index + 3] < 128) continue;
-    const x = (index / 4) % SAMPLE;
-    const y = Math.floor(index / 4 / SAMPLE);
-    left = Math.min(left, x);
-    right = Math.max(right, x);
-    top = Math.min(top, y);
-    bottom = Math.max(bottom, y);
-    visible += 1;
+    seen.push([(index / 4) % SAMPLE, Math.floor(index / 4 / SAMPLE)]);
     const light =
       0.2126 * linear(data[index]) + 0.7152 * linear(data[index + 1]) + 0.0722 * linear(data[index + 2]);
     // Less than twice the contrast of the dark page itself.
     if (light < 0.07) dark += 1;
   }
-  if (dark < visible * 0.25) return false;
-  // Rounded tiles fill about 95% of their own box, a full circle 79%.
-  const tiled = visible > (right - left + 1) * (bottom - top + 1) * 0.88;
-  return !tiled || visible - dark < visible * 0.05;
+  if (!seen.length) return "";
+  const span = (axis) => {
+    const values = seen.map((point) => point[axis]);
+    const start = Math.min(...values);
+    return { start, size: Math.max(...values) - start + 1 };
+  };
+  const [x, y] = [span(0), span(1)];
+  // A background, square or round, covers the circle its own box holds, at least along the rim.
+  const inner = 0.8;
+  const reach = ([left, top]) =>
+    Math.hypot(((left + 0.5 - x.start) / x.size) * 2 - 1, ((top + 0.5 - y.start) / y.size) * 2 - 1);
+  const area = (Math.PI / 4) * x.size * y.size;
+  const reached = seen.map(reach).filter((distance) => distance <= 1);
+  const covered = reached.length / area;
+  const rim = reached.filter((distance) => distance > inner).length / (area * (1 - inner ** 2));
+  const whole = Math.min(x.size, y.size) >= SAMPLE * 0.9;
+  const drawn = seen.length - dark >= seen.length * 0.05;
+  // GitHub's mark covers 54% of its circle and 85% of the rim. A thin ring covers far less.
+  if (dark >= seen.length * 0.25 && !(covered >= 0.95 && drawn))
+    return whole && rim >= 0.8 && covered >= 0.45 && covered < 0.95 ? "inlay" : "plate";
+  return whole && covered >= 0.95 ? "fill" : "";
 }
 
 /** Installs the function that reads one preview: `(url) => Promise<{ title, icon }>`. */
@@ -92,7 +105,7 @@ function apply(chip, preview) {
       image.height = 14;
       image.decoding = "async";
       image.src = preview.icon;
-      image.toggleAttribute("data-plate", preview.plate === true);
+      image.dataset.fit = preview.fit;
       mark.replaceChildren(image);
     }
   }
@@ -123,7 +136,7 @@ async function readPreview(url) {
     if (error.name !== "EncodingError") throw error;
     return { title, icon: "" };
   }
-  return { title, icon, plate: sinksIntoDark(image) };
+  return { title, icon, fit: iconFit(image) };
 }
 
 function requestPreview(url, fallback) {
@@ -154,7 +167,7 @@ function pump() {
           preview.title ||= fallback.title;
           if (!preview.icon) {
             preview.icon = fallback.icon;
-            preview.plate = fallback.plate;
+            preview.fit = fallback.fit;
           }
         }
         remember(url, preview);
@@ -173,8 +186,8 @@ export function prefetchSourceIcon(url, title) {
   // Inline links arriving while the answer streams share the request as well.
   pending.set(
     url,
-    site.then(({ icon, plate }) => {
-      const preview = { title, icon, plate, fromSite: true };
+    site.then(({ icon, fit }) => {
+      const preview = { title, icon, fit, fromSite: true };
       remember(url, preview);
       pending.delete(url);
       return preview;
@@ -182,20 +195,21 @@ export function prefetchSourceIcon(url, title) {
   );
 }
 
+/** The preview whose icon stands for this source, if one was read already. */
 export function cachedSourceIcon(url) {
-  return linkPreview(url)?.icon || linkPreview(new URL(url).origin + "/")?.icon;
+  return [linkPreview(url), linkPreview(new URL(url).origin + "/")].find((preview) => preview?.icon);
 }
 
 /** Reuse an inline link when available. A source alone only requests the site root. */
 export async function sourceIcon(url) {
-  if (!reader) return "";
+  if (!reader) return;
   const page = await (linkPreview(url) ?? pending.get(url));
-  if (page?.icon) return page.icon;
+  if (page?.icon) return page;
   const site = await requestPreview(new URL(url).origin + "/");
-  if (site.icon) return site.icon;
+  if (site.icon) return site;
   // An inline chip may have started a page request while we waited for the site.
   const inline = await (pending.get(url) ?? linkPreview(url));
-  return inline?.icon || "";
+  return inline?.icon ? inline : undefined;
 }
 
 async function queueChip(chip) {

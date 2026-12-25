@@ -12,10 +12,11 @@ const SOURCES_SHOWN = 3;
 const SOURCES_FADING = 2;
 const STACK_SIZE = SOURCES_SHOWN + SOURCES_FADING;
 
-function showIcon(mark, src) {
+function showIcon(mark, { icon, fit }) {
   const image = new Image();
   image.alt = "";
-  image.src = src;
+  image.src = icon;
+  image.dataset.fit = fit;
   mark.replaceChildren(image);
 }
 
@@ -26,13 +27,13 @@ if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting || !target.isConnected) continue;
       const url = target.dataset.url;
-      sourceIcon(url).then((icon) => {
-        if (!icon || !target.isConnected || target.dataset.url !== url) return;
+      sourceIcon(url).then((preview) => {
+        if (!preview || !target.isConnected || target.dataset.url !== url) return;
         // A menu row that retried a failed icon also updates its stack mark.
         const sources = target.closest(".reply-sources");
         for (const mark of sources.querySelectorAll(`.reply-source-mark[data-url="${CSS.escape(url)}"]`)) {
           viewport.unobserve(mark);
-          showIcon(mark, icon);
+          showIcon(mark, preview);
         }
       });
     }
@@ -41,8 +42,8 @@ if (globalThis.customElements && !customElements.get("formicand-source-mark")) {
     "formicand-source-mark",
     class extends HTMLElement {
       connectedCallback() {
-        const icon = cachedSourceIcon(this.dataset.url);
-        if (icon) showIcon(this, icon);
+        const preview = cachedSourceIcon(this.dataset.url);
+        if (preview) showIcon(this, preview);
         else viewport.observe(this);
       }
       disconnectedCallback() {

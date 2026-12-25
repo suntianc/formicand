@@ -500,7 +500,7 @@ export function linkChip(url, labelHtml, { siteOnly = false } = {}) {
   const address = `${host}${parsed.pathname === "/" ? "" : parsed.pathname}${parsed.search}`;
   const title = labelHtml ?? (!siteOnly && preview?.title ? esc(preview.title) : undefined);
   const mark = preview?.icon
-    ? `<img class="link-chip-favicon" src="${esc(preview.icon)}" alt="" width="14" height="14" decoding="async"${preview.plate ? " data-plate" : ""} />`
+    ? `<img class="link-chip-favicon" src="${esc(preview.icon)}" alt="" width="14" height="14" decoding="async" data-fit="${preview.fit}" />`
     : icon("globe", "link-chip-globe");
   return `<a class="link-chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-link-preview="${esc(previewUrl)}"${
     labelHtml === undefined && !siteOnly ? " data-link-bare" : ""

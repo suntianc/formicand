@@ -259,7 +259,24 @@ test("five sources fade at the end of the stack and stay clear in the menu", asy
   });
   let dashboard;
   try {
-    const requests = await mockSourcePreviews(page);
+    // What each site draws, and what lies behind it in the dark theme.
+    const star = '<path fill="#d97757" d="M16 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>';
+    const drawings = {
+      one: ['<rect width="32" height="32" rx="8" fill="#30302e"/>' + star, "itself"],
+      two: ['<path fill="#24292f" d="M16 2l14 28H2z"/>', "light"],
+      three: [star, "dark"],
+      four: [
+        '<rect width="32" height="32" fill="#fff"/><path stroke="#c00" stroke-width="4" d="M8 8l16 16"/>',
+        "itself"
+      ],
+      five: ['<circle cx="16" cy="16" r="16"/><path fill="#fff" d="M16 8l8 14H8z"/>', "itself"]
+    };
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "dark"));
+    const requests = await mockSourcePreviews(page, (url) => {
+      const [body] = drawings[new URL(url).hostname.split(".")[0]];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`;
+      return "data:image/svg+xml," + encodeURIComponent(svg);
+    });
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, webSearchEndpoint: exa.endpoint });
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("看这五份资料");
@@ -276,6 +293,15 @@ test("five sources fade at the end of the stack and stay clear in the menu", asy
     const menu = page.getByRole("group", { name: "5 个来源" });
     await expect(menu.locator("img")).toHaveCount(5);
     await expect(menu.locator(".reply-source-mark").last()).toHaveCSS("filter", "none");
+    const behind = (images) =>
+      images.map((image) => {
+        const style = getComputedStyle(image);
+        if (style.padding === "0px") return "itself";
+        return style.backgroundImage === "none" ? "light" : "dark";
+      });
+    const expected = Object.values(drawings).map(([, surface]) => surface);
+    expect(await menu.locator("img").evaluateAll(behind)).toEqual(expected);
+    expect((await stack.locator("img").evaluateAll(behind)).reverse()).toEqual(expected);
     expect(await menu.getByRole("link").evaluateAll((items) => items.map((item) => item.href))).toEqual(urls);
     expect(requests).toHaveLength(5);
   } finally {

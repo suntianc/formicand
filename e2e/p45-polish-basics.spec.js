@@ -186,23 +186,30 @@ test("mixed prose keeps inline references together and standalone files in rows"
   }
 });
 
-test("in the dark theme only dark site icons without their own tile get a light plate", async ({ page }) => {
+test("in the dark theme site icons get light only where they would be lost", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   const svg = (body, size = 32) =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">${body}</svg>`)}`;
   const star = '<path fill="#d97757" d="M16 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>';
   const icons = {
-    tile: [svg(`<rect width="32" height="32" rx="8" fill="#30302e"/>${star}`), false],
-    inset: [svg(`<rect x="3" y="3" width="26" height="26" rx="6" fill="#111"/>${star}`), false],
-    colour: [svg(star), false],
-    mark: [svg('<circle cx="16" cy="16" r="15" fill="#24292f"/>'), true],
-    bar: [svg('<rect x="12" y="2" width="8" height="28" fill="#000"/>'), true],
+    tile: [svg(`<rect width="32" height="32" rx="8" fill="#30302e"/>${star}`), "none"],
+    inset: [svg(`<rect x="3" y="3" width="26" height="26" rx="6" fill="#111"/>${star}`), "none"],
+    colour: [svg(star), "none"],
+    disc: [svg('<circle cx="16" cy="16" r="16"/><path fill="#fff" d="M16 8l8 14H8z"/>'), "none"],
+    ring: [svg('<circle cx="16" cy="16" r="14" fill="none" stroke="#000" stroke-width="4"/>'), "plate"],
+    mark: [svg('<circle cx="16" cy="16" r="15" fill="#24292f"/>'), "plate"],
+    bar: [svg('<rect x="12" y="2" width="8" height="28" fill="#000"/>'), "plate"],
+    // A dark disc with its drawing cut out down to the edge, like GitHub's.
+    cutout: [
+      svg('<path fill="#24292f" d="M16 0a16 16 0 0 0-4 31.5V25a9 9 0 1 1 8 0v6.5A16 16 0 0 0 16 0z"/>'),
+      "holes"
+    ],
     // Shown as on a light page, so it needs the plate however bright its dark version is.
     adaptive: [
       svg(
         '<style>path{fill:#000}@media(prefers-color-scheme:dark){path{fill:#fff}}</style><path d="M16 3l13 26H3z"/>'
       ),
-      true
+      "plate"
     ]
   };
   try {
@@ -219,23 +226,24 @@ test("in the dark theme only dark site icons without their own tile get a light 
     await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
     const body = page.locator('[data-answer-kind="final"] .markdown-body');
     await expect(body.locator(".link-chip-favicon")).toHaveCount(links.length);
-    const plates = () =>
+    const lights = () =>
       body.locator(".link-chip").evaluateAll((chips) =>
         Object.fromEntries(
           chips.map((chip) => {
             const style = getComputedStyle(chip.querySelector("img"));
-            const plate = style.backgroundColor !== "rgba(0, 0, 0, 0)";
-            return [new URL(chip.href).hostname.split(".")[0], plate && style.padding !== "0px"];
+            const plate = style.backgroundColor === "rgba(0, 0, 0, 0)" ? "none" : "plate";
+            const light = style.backgroundImage.startsWith("radial-gradient") ? "holes" : plate;
+            return [new URL(chip.href).hostname.split(".")[0], light];
           })
         )
       );
-    const expected = Object.fromEntries(Object.entries(icons).map(([name, [, plate]]) => [name, plate]));
-    expect(await plates()).toEqual(expected);
+    const expected = Object.fromEntries(Object.entries(icons).map(([name, [, light]]) => [name, light]));
+    expect(await lights()).toEqual(expected);
     // Drawn again from what was read before.
     await page.locator("#new-conversation").click();
     await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
     await expect(body.locator(".link-chip-favicon")).toHaveCount(links.length);
-    expect(await plates()).toEqual(expected);
+    expect(await lights()).toEqual(expected);
   } finally {
     await dashboard.stop();
   }

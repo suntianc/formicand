@@ -206,9 +206,27 @@ button.is-copy-error .ui-icon {
   box-shadow: inset 0 0 0 1px var(--color-line);
   color-scheme: light;
 }
+/* What an icon needs behind it is read from its pixels, see link-previews.js. */
 html[data-theme="dark"] .reply-source-mark > img {
-  background: var(--reply-ink);
+  /* Opaque, as the marks overlap. */
+  background: linear-gradient(var(--color-surface-3), var(--color-surface-3)), var(--side-fill-solid);
   box-shadow: none;
+}
+html[data-theme="dark"] .reply-source-mark > img[data-fit="plate"] {
+  background: var(--reply-ink);
+}
+.reply-source-mark > img:is([data-fit="fill"], [data-fit="inlay"]) {
+  padding: 0;
+  object-fit: cover;
+}
+html[data-theme="dark"] :is(.link-chip-favicon, .reply-source-mark > img)[data-fit="inlay"] {
+  /* Short of the edge, where it would show as a ring. */
+  background: radial-gradient(circle closest-side, var(--reply-ink) 90%, transparent 92%);
+}
+html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
+  /* Gives a white background an edge and disappears on a dark one. */
+  outline: 1px solid #00000014;
+  outline-offset: -1px;
 }
 .reply-source-stack .reply-source-mark {
   /* Paint the sharp leading marks on top of the blurred tail. */
@@ -958,7 +976,7 @@ html[data-theme="dark"] .link-chip-favicon {
   color-scheme: light;
 }
 /* Only dark marks without a tile of their own get a light surface, see link-previews.js. */
-html[data-theme="dark"] .link-chip-favicon[data-plate] {
+html[data-theme="dark"] .link-chip-favicon[data-fit="plate"] {
   padding: 1px;
   background: var(--reply-ink);
   border-radius: 4px;
