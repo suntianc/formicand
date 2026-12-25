@@ -2,6 +2,7 @@ import {
   browserHandoffDirectory,
   supportsWindowsBrowserHandoff
 } from "../../../dist/src/kit/browser/handoff-locations.js";
+import { hasBrowserSnapshots } from "../../../dist/src/runtime/browser-snapshots.js";
 import { runBackendUrl } from "../../../dist/src/runtime/run-backend-endpoint.js";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -109,6 +110,7 @@ export function registerCapabilityTools(
   const requested = new Set<string>();
   const optional = new Set<string>(Object.values(groups).flatMap((group) => [...group.tools]));
   optional.add("project_ledger");
+  optional.add("read_browser_page");
   // Older requests always carried the ledger, delivery, Agent and image
   // tools. Replaying those defaults must not make them current selections.
   let legacyGroups: Set<string> | undefined;
@@ -299,6 +301,7 @@ export function registerCapabilityTools(
       };
     }
     if (legacyGroups) desired.push("project_ledger");
+    if (await hasBrowserSnapshots(taskDirectory)) desired.push("read_browser_page");
     // Pi keeps surviving declarations in place and appends newly activated tools.
     pi.setActiveTools([
       ...new Set([...pi.getActiveTools().filter((name) => !optional.has(name)), ...CORE_TOOLS, ...desired])

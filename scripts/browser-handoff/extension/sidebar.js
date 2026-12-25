@@ -4,10 +4,13 @@ import { renderFiles } from "./sidebar-files.js";
 import { dismiss, show } from "./sidebar-menu.js";
 import { modelPicker } from "./sidebar-model.js";
 import { renderLive, renderTranscript } from "./sidebar-messages.js";
+import { paintProgress, setupProgress } from "./sidebar-progress.js";
+import { preparePages } from "./sidebar-pages.js";
 import { loadConversation, saveConversation } from "./sidebar-session.js";
 import { $, button, icon, label, node, notify, report, savedIcon, setup, t, when } from "./sidebar-ui.js";
 
 setup();
+setupProgress();
 const { id: windowId } = await chrome.windows.getCurrent();
 // A standalone sidebar.html tab has its own identity. Chrome's side panel follows the active page.
 const ownTab = await chrome.tabs.getCurrent();
@@ -110,11 +113,6 @@ function clearStream() {
 function nearBottom() {
   return main.scrollHeight - main.clientHeight - main.scrollTop < 55;
 }
-function paintProgress(phase, tools = []) {
-  const progress = $("progress");
-  progress.replaceChildren(...tools.map(({ name, state }) => node("div", "tool", t("tool_" + state, name))));
-  if (phase) progress.append(node("span", "phase", t(phase)));
-}
 function appendDelta(data) {
   cursor = data.cursor;
   partial = (partial + data.delta).slice(0, 60000);
@@ -124,7 +122,8 @@ function appendDelta(data) {
     const bottom = nearBottom();
     renderLive($("messages"), messages, partial, checks);
     const phase = $("progress").querySelector(".phase");
-    if (phase && data.phase && phase.textContent !== t(data.phase)) phase.textContent = t(data.phase);
+    if (phase && data.phase && phase.textContent !== t(data.phase))
+      phase.title = phase.textContent = t(data.phase);
     if (bottom) main.scrollTop = main.scrollHeight;
   });
 }
@@ -163,7 +162,7 @@ function paintDetail(data, prepend) {
   if (transcriptChanged || partial !== next || frame) renderLive($("messages"), messages, next, checks);
   frame = undefined;
   partial = next;
-  if (active && !data.pendingQuestion) paintProgress(data.phase || "working", data.tools);
+  if (active && !data.pendingQuestion) paintProgress($("progress"), data);
   else
     $("progress").textContent = queued
       ? t("queued", data.queuePosition)
@@ -395,6 +394,7 @@ async function submit() {
       return;
     }
     const submittedFiles = files;
+    const modelChoice = model.values();
     const [pages, uploads] = await Promise.all([
       context.capture(),
       Promise.all(submittedFiles.map(readFile))
@@ -425,14 +425,21 @@ async function submit() {
         showMain("conversation");
       }
     }
+    const prepared = await preparePages(pages, async (text) => {
+      try {
+        return await send(endpoint, { action: "pagePart", taskId: sendingTask, text });
+      } catch (error) {
+        throw Error(t("page_transfer_failed", error.message), { cause: error });
+      }
+    });
     const result = await send(endpoint, {
       action: "send",
       taskId: sendingTask,
       question,
-      pages,
+      pages: prepared,
       files: uploads,
       operationId: crypto.randomUUID(),
-      ...model.values()
+      ...modelChoice
     });
     if (result.status === "failed") throw Error(t("launch_failed"));
     if (result.status === "duplicate") throw Error(t("duplicate"));
@@ -447,9 +454,9 @@ async function submit() {
     files = files.filter((file) => !submittedFiles.includes(file));
     paintFiles();
     $("messages").append(node("div", "user", question));
-    $("progress").textContent = queued ? t("queued", result.queuePosition ?? 1) : t("working");
+    if (queued) $("progress").textContent = t("queued", result.queuePosition ?? 1);
+    else paintProgress($("progress"), {});
     main.scrollTop = main.scrollHeight;
-    if (pages.some((p) => p.truncated)) notify(t("shortened"));
   } catch (error) {
     if (generation === epoch) report(error);
   } finally {

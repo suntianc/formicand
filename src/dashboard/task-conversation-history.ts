@@ -139,7 +139,12 @@ export async function readConversationWindow(
   const visible = page.messages.map(viewConversationMessage);
   const runtime = settledRuntimeEvents(page.records).map(viewRuntimeEvent);
   const { messages: projected, events } = task.browserSession
-    ? projectBrowserHistory(visible, runtime, messages.slice(0, messages.length - visible.length))
+    ? await projectBrowserHistory(
+        visible,
+        runtime,
+        messages.slice(0, messages.length - visible.length),
+        join(taskWorkspace, taskId)
+      )
     : { messages: visible, events: runtime };
   const windows = conversationWindows(sessionEntries);
   if (!window || !sources)

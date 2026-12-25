@@ -60,6 +60,11 @@
   padding: 3px 0;
   width: fit-content;
 }
+.page-coverage {
+  color: var(--sub);
+  flex: none;
+  font-size: 12px;
+}
 .read-page:hover,
 .source-title a:hover {
   color: var(--ink);
@@ -255,8 +260,4 @@
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   min-width: 5em;
-}
-#progress .tool {
-  line-height: 1.7;
-  font-size: 12px;
 }

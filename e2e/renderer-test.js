@@ -9,6 +9,15 @@ export { expect } from "@playwright/test";
 const webRoot = fileURLToPath(new URL("../web/", import.meta.url));
 const preload = fileURLToPath(new URL("./renderer-preload.js", import.meta.url));
 
+// Isolated renderer tests import source modules directly. The shipped shell
+// bundles these same dependencies into app.js and its chunks at build time.
+const sharedModules = new Map(
+  ["tool-labels", "thinking-motion", "gravity", "local-day"].map((name) => {
+    const path = `/scripts/browser-handoff/extension/${name}.js`;
+    return [path, fileURLToPath(new URL(".." + path, import.meta.url))];
+  })
+);
+
 const authorizationGates = new WeakMap();
 
 /** Pause the next host authorization for this page before a session is minted. */
@@ -44,6 +53,9 @@ export async function attachTestRenderer(context) {
     if (!fixtureBackend(url.origin) || url.pathname.startsWith("/api/")) return route.fallback();
     if (url.pathname === "/renderer-preload.js")
       return route.fulfill({ path: preload, contentType: "text/javascript" });
+    const shared = sharedModules.get(url.pathname);
+    if (shared && request.resourceType() === "script")
+      return route.fulfill({ path: shared, contentType: "text/javascript" });
     const serve = bundledWeb.createBundledWebHandler({
       root: webRoot,
       getOrigin: () => url.origin,

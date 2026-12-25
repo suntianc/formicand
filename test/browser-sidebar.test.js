@@ -85,14 +85,14 @@ test("sidebar follows only the current run's text and tool state, resetting at a
   assert.doesNotMatch(JSON.stringify(snapshot), /secret/);
 });
 
-test("browser references are scoped to existing captured passages and leave Pi history intact", () => {
-  const prompt = browserPrompt([captured], question);
+test("browser references are scoped to existing captured passages and leave Pi history intact", async () => {
+  const prompt = await browserPrompt("", [captured], question, 8192);
   const citation = "[[web:" + marker(prompt) + "]]";
   const answer = {
     role: "assistant",
     content: [{ type: "text", text: "注意斜杠。" + citation + " " + citation + "[[web:forged]]" }]
   };
-  const { messages: rows, events } = projectBrowserHistory(
+  const { messages: rows, events } = await projectBrowserHistory(
     [answer, { role: "user", content: [{ type: "text", text: prompt }] }, answer],
     [{ payload: { type: "message_end", message: answer } }]
   );
@@ -103,7 +103,7 @@ test("browser references are scoped to existing captured passages and leave Pi h
   assert.deepEqual(rows[2].browserSources, [{ ...page, quote }]);
   assert.ok(answer.content[0].text.includes(citation));
   const focus = referencesBlock(undefined, [], { browserReference: marker(prompt) }) + "继续讨论接入";
-  const later = projectBrowserHistory(
+  const later = await projectBrowserHistory(
     [{ role: "user", content: focus }, answer],
     [],
     [{ role: "user", content: prompt }]
@@ -237,5 +237,153 @@ test(
     const next = await settled("继续成功");
     assert.equal(next.messages.filter((m) => m.role === "user").length, 2);
     assert.equal(next.messages[1].sources[0].quote, quote);
+  }
+);
+
+test("progress counts every distinct call in this turn, keeping errors and active work without arguments", async () => {
+  const profile = randomUUID();
+  const runtimeEvents = [];
+  const record = (payload) =>
+    runtimeEvents.push({
+      eventId: "runtime-r-" + runtimeEvents.length,
+      runId: "r",
+      payload
+    });
+  record({ type: "tool_execution_end", toolCallId: "old", toolName: "bash", isError: true });
+  record({ type: "message_end", message: { role: "user", timestamp: 1234 } });
+  for (let i = 0; i < 43; i++) {
+    const tool = { toolCallId: String(i), toolName: "visit", args: { token: "private-args" } };
+    record({ ...tool, type: "tool_execution_start" });
+    if (i < 42) record({ ...tool, type: "tool_execution_end", isError: i < 3, result: "private-result" });
+  }
+  const ports = {
+    locateTask: async () => ({ task: { browserSession: { profile }, activeRunId: "r" } }),
+    taskDetails: async () => ({
+      runtime: { active: true },
+      task: { status: "running" },
+      historyPage: { mode: "replace" },
+      messages: [{ role: "user", content: "请调查", timestamp: 1234 }],
+      runtimeEvents
+    })
+  };
+  const result = await browserSidebar(ports, { action: "detail", taskId: "task_" + randomUUID(), profile });
+  assert.equal(result.activity.total, 43);
+  assert.equal(result.activity.failed, 3);
+  assert.equal(result.activity.running, "visit");
+  assert.doesNotMatch(JSON.stringify(result), /private-args|private-result/);
+});
+
+test(
+  "a resident Main reads every saved range, then a fork can search and cite it on the desktop",
+  { timeout: 90000 },
+  async (t) => {
+    const ranges = [];
+    // A full 40-passage read would trigger Pi's large-result preview, even
+    // sooner with escaped characters. Every batch must still carry its cursor.
+    const sample = "Introduction. " + '"'.repeat(17300) + "needle is lime." + "B".repeat(17300) + "End.";
+    const provider = await modelProtocolFixture(
+      "openai-completions",
+      (body) => {
+        const recent = body.messages.slice(body.messages.findLastIndex((m) => m.role === "user"));
+        const first = JSON.stringify(recent[0]);
+        if (first.includes("建立会话")) return { text: "会话已有内容" };
+        const id = first.match(/[a-f0-9]{24}(?=-1\b)/)?.[0];
+        if (!id) return { text: "缺少快照编号" };
+        const query = first.includes("检索旧资料") ? "needle is lime" : undefined;
+        const tools = recent.filter((m) => m.role === "tool");
+        const call = (start) => ({
+          name: "read_browser_page",
+          arguments: { id, start, query, limit: 40 },
+          callId: "call_" + (query ? "search" : "range") + tools.length
+        });
+        if (!tools.length) return call(1);
+        const payload = tools.at(-1).content;
+        const raw = typeof payload === "string" ? payload : payload.map((part) => part.text).join("");
+        if (!raw.startsWith("{")) return { text: "工具未返回段落 " + raw.split("\n", 1)[0] };
+        // Pi can append a reminder after the tool result on a separate line.
+        const result = JSON.parse(raw.split("\n", 1)[0]);
+        if (!result.passages?.length) return { text: "未读取到段落" };
+        if (!query) {
+          ranges.push(result);
+          if (result.nextStart && tools.length < 10) return call(result.nextStart);
+        }
+        const citations = query ? result.passages : result.passages.slice(-1);
+        return {
+          text:
+            (query ? "找到旧资料" : "读到最后一段") + citations.map((p) => "[[web:" + p.id + "]]").join("")
+        };
+      },
+      { signal: t.signal }
+    );
+    t.after(() => provider.close());
+    const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, model: "fixture" });
+    t.after(() => dashboard.stop());
+    const profile = randomUUID();
+    async function post(body, path = "/api/browser-sidebar") {
+      const res = await fixtureFetch(dashboard.base + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      assert.ok(res.ok, JSON.stringify(data).slice(0, 500));
+      return data;
+    }
+    const { taskId } = await post({
+      action: "create",
+      profile,
+      operationId: randomUUID(),
+      question: "建立会话",
+      page
+    });
+    const send = async (question, pages) =>
+      post({ action: "send", profile, taskId, operationId: randomUUID(), question, pages });
+    async function settled(id, answers) {
+      let result;
+      for (let i = 0; i < 160; i++) {
+        result = await post({ action: "detail", profile, taskId: id });
+        if (result.status === "failed") break;
+        if (!result.active && result.messages.filter((m) => m.role === "assistant").length >= answers)
+          return result.messages;
+        await delay(150);
+      }
+      assert.fail(JSON.stringify(result).slice(0, 500));
+    }
+    await send("建立会话", []);
+    await settled(taskId, 1);
+    assert.ok(!provider.requests[0].body.tools.some((t) => t.function.name === "read_browser_page"));
+    const { chunk } = await post({ action: "pagePart", profile, taskId, text: sample });
+    await send("请总结全文", [{ ...page, chunks: [chunk] }]);
+    const messages = await settled(taskId, 2);
+    assert.equal(messages.at(-1).text, "读到最后一段〔1〕");
+    assert.ok(ranges.length > 1);
+    assert.equal(
+      ranges
+        .flatMap((r) => r.passages)
+        .map((p) => p.text)
+        .join(""),
+      sample
+    );
+    assert.equal(ranges.at(-1).range.end, ranges[0].count);
+    assert.equal(messages.at(-2).activity.total, ranges.length);
+    assert.equal(messages.at(-2).sources[0].saved, true);
+    const reference = messages.at(-2).sources[0].reference;
+    const history = await (await fixtureFetch(dashboard.base + "/api/tasks/" + taskId)).json();
+    const messageId = history.messages.findLast((m) => m.role === "assistant").id;
+    const fork = await post({ messageId }, "/api/tasks/" + taskId + "/fork");
+    await post(
+      { prompt: "检索旧资料", body: "检索旧资料", browserReference: reference },
+      "/api/tasks/" + fork.taskId + "/run"
+    );
+    const follow = await settled(fork.taskId, 3);
+    assert.equal(follow.at(-1).text, "找到旧资料〔1〕〔2〕");
+    assert.match(
+      follow
+        .at(-1)
+        .sources.map((source) => source.quote)
+        .join(""),
+      /needle is lime/
+    );
+    assert.equal(follow.at(-2).sources[0].reference, reference);
   }
 );

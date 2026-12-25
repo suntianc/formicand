@@ -75,9 +75,15 @@ export function pageLinks(pages) {
     .map((page) => {
       const url = esc(page.url);
       const title = esc(page.title || URL.parse(page.url).hostname);
-      const action = esc(page.reused ? ui("已引用") : ui("已阅读"));
-      return `<a class="browser-read" target="_blank" rel="noopener noreferrer" href="${url}" title="${url}">
-      ${icon("book-open")}<span>${action}「${title}」${page.truncated ? "…" : ""}</span>${icon("chevron-right")}
+      const coverage =
+        page.incomplete === "loading"
+          ? ui("页面仍在加载")
+          : page.incomplete === "virtualized"
+            ? ui("仅含已加载的行")
+            : "";
+      const action = esc(page.reused ? ui("已引用") : page.saved ? ui("已附上") : ui("已阅读"));
+      return `<a class="browser-read" target="_blank" rel="noopener noreferrer" href="${url}" title="${coverage ? esc(coverage) + " · " : ""}${url}">
+      ${icon("book-open")}<span>${coverage ? esc(coverage) + " · " : ""}${action}「${title}」${page.truncated ? "…" : ""}</span>${icon("chevron-right")}
     </a>`;
     })
     .join("");

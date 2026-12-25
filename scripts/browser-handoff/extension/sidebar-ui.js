@@ -1,3 +1,5 @@
+import { activityLabels } from "./tool-labels.js";
+
 export const $ = (id) => document.getElementById(id);
 export const t = (key, ...args) => chrome.i18n.getMessage(key, args.map(String)) || key;
 export function node(tag, className = "", text = "") {
@@ -8,6 +10,8 @@ export function node(tag, className = "", text = "") {
 }
 // Used both at runtime and to collect the standalone extension sprite.
 export const sidebarIcons = {
+  ...Object.fromEntries(Object.values(activityLabels("en")).map(({ icon }) => [icon, icon])),
+  activity: "activity",
   down: "chevron-down",
   next: "chevron-right",
   back: "chevron-left",

@@ -1,4 +1,5 @@
 import { button, icon, label, node, notify, report, t, when } from "./sidebar-ui.js";
+import { pastActivity } from "./sidebar-progress.js";
 import { readable } from "./sidebar-pages.js";
 
 function link(url, text) {
@@ -194,13 +195,21 @@ function answer(message, locate, checks, key, showAuthor, pages) {
     for (const page of pages) {
       const read = link(
         page.url,
-        t(page.reused ? "referenced" : "read", page.title || new URL(page.url).hostname)
+        t(
+          page.reused ? "referenced" : page.saved ? "saved_page" : "read",
+          page.title || new URL(page.url).hostname
+        )
       );
       if (read.nodeType !== Node.ELEMENT_NODE) continue;
       read.className = "read-page";
       read.replaceChildren(icon("book"), node("span", "truncate", read.textContent), icon("next"));
       read.title = page.truncated ? t("shortened") : page.url;
       if (page.truncated) read.append("…");
+      if (page.incomplete) {
+        const note = t("page_" + page.incomplete);
+        read.append(node("small", "page-coverage", note));
+        read.title = note + " · " + page.url;
+      }
       article.append(read);
     }
   }
@@ -278,6 +287,11 @@ export function renderLive(parent, messages, partial, checks) {
 }
 
 export function renderTranscript(parent, messages, locate, checks) {
+  const open = new Set(
+    [...(parent.closest("#conversation") ?? parent).querySelectorAll("details[open][data-turn]")].map(
+      (item) => item.dataset.turn
+    )
+  );
   const output = document.createDocumentFragment();
   let pages = [],
     author = true;
@@ -292,6 +306,10 @@ export function renderTranscript(parent, messages, locate, checks) {
       output.append(bubble);
       pages = message.sources || [];
       for (const page of pages) if (page.quote) output.append(sourceView(page, 0, locate));
+      if (message.activity?.total) {
+        const key = String(message.timestamp ?? i);
+        output.append(pastActivity(message.activity, key, open.has(key)));
+      }
       author = true;
     } else {
       output.append(answer(message, locate, checks, message.timestamp ?? i, author, pages));

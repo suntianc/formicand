@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { browserSnapshotIds } from "./browser-pages.js";
+import { conversationMessages } from "./conversation-view.js";
+import { copyBrowserSnapshot } from "./browser-snapshots.js";
 import { currentMainSession } from "./main-message-edit.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
 import { copyToolResultArchives, sessionDataDirectory } from "../kit/session/tool-results.js";
@@ -38,6 +41,10 @@ export async function copyMainConversation(
   const sessionFile = fork.createBranchedSession(reply.id)!;
   if (note) fork.appendCustomMessageEntry("formicand-copied-conversation", note, false);
   await copyToolResultArchives(sessionDataDirectory(session), directory, fork.getEntries());
+  // Follow-ups in a resident session can be custom or queued user turns.
+  const snapshots = browserSnapshotIds(conversationMessages(fork.getBranch()));
+  for (const id of snapshots)
+    await copyBrowserSnapshot(join(source.root, source.taskId), join(target.root, target.taskId), id);
   // The SDK writes a branch lazily; flush it so the first Run there resumes it.
   const temporary = `${sessionFile}.${randomUUID()}.tmp`;
   await writeFile(

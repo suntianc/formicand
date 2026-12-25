@@ -24,13 +24,15 @@ If the icon still opens a popup, disable the older extension. In the browser’s
 - macOS — `Formicand.app/Contents/Resources/app/browser-extension`
 - Windows — `%LOCALAPPDATA%\Formicand\BrowserHandoff\extension`
 
-The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To discuss just a passage, highlight text on the page and click **Select**.
+The page above the composer is included with the next message. Click its title to choose up to five tabs in this window or click × to remove it. To share just a passage, highlight text on the page and click **Select**.
+
+Formicand saves all readable text loaded in the main document when you send the message. If you see **Still loading** or **Loaded rows only**, wait for loading to finish or scroll to the rows you need before sending them again. Long pages are stored in parts with the conversation on your computer. Maestro can search them by keyword and read any section, including the end of each page.
 
 Click **+** to attach up to five files totaling 2 MiB. The composer shows file names and sizes. If there are more than two files, click **Show more** to see the rest. Click × beside a file to remove it. Page contents and attachments go to the model used for the conversation.
 
 Click the model name at the bottom of the composer to adjust reasoning effort with the slider or arrow keys. Click the model name inside the popover to browse models by provider. Longer lists let you search by model or provider. If you switch to a model that lacks your chosen effort level, the slider moves to the nearest supported level.
 
-The panel remembers the selected chat for each tab during the browser session. Reopening the panel in that tab brings the chat back. The desktop app keeps its own selection. Replies appear as they arrive, with formatted text and tool progress. Scroll up to pause automatic scrolling and return to the bottom to resume it.
+The panel remembers the selected chat for each tab during the browser session. Reopening the panel in that tab brings the chat back. The desktop app keeps its own selection. Replies appear as they arrive. The progress line shows the current action, the number of calls and any failures. Expand it during or after the reply to see the steps. Consecutive identical actions with the same status show a count. Scroll up to pause automatic scrolling and return to the bottom to resume it.
 
 Choose **Open in desktop app** to open the same chat. In the desktop sidebar, click **Browser** to expand or collapse the group. The arrow appears when you hover over the heading or focus it with the keyboard. You can move an idle chat into a project from its menu.
 

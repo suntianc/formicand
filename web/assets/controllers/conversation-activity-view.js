@@ -1,6 +1,7 @@
 import { mainAuthor } from "../ui/reply-author.js";
 import { prefetchSourceIcons } from "../ui/reply-sources.js";
-import { ui } from "../ui/language.js";
+import { activityLabels, toolCategory } from "../../../scripts/browser-handoff/extension/tool-labels.js";
+import { language, ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
 import { questionActivity } from "../human-question-view.js";
 import { diffBlock } from "../rich-blocks.js";
@@ -19,77 +20,10 @@ import { thinkingMark } from "../ui/thinking-mark.js";
 import { completeMarkdown, hasOpenFence } from "../ui/stream-reveal.js";
 import { agentAvatar } from "../agent-names.js";
 
-const readTools = new Set(["read", "read_file", "read_attachment"]);
-const searchTools = new Set(["search", "grep", "find", "web_search", "fetch_url"]);
-const editTools = new Set(["write", "write_file", "edit", "apply_patch"]);
-const commandTools = new Set(["bash", "exec_command", "run_tests"]);
-const windowTools = new Set(["computer_status", "computer_observe", "computer_act"]);
-const collabTools = new Set([
-  "wait_for_subagents",
-  "get_subagent_status",
-  "send_subagent_message",
-  "cancel_subagent",
-  "sleep_until"
-]);
-
 /** Tools in which Main only waits for its Subagents. */
 const waitingTools = new Set(["wait_for_subagents"]);
 
-const categoryMeta = {
-  read: {
-    icon: "book-open",
-    live: () => ui("读取文件中"),
-    done: (n) => ui`读取了 ${n} 个文件`
-  },
-  search: {
-    icon: "search",
-    live: () => ui("搜索信息中"),
-    done: (n) => ui`执行了 ${n} 次搜索`
-  },
-  edit: {
-    icon: "pencil",
-    live: () => ui("编辑文件中"),
-    done: (n) => ui`编辑了 ${n} 个文件`
-  },
-  command: {
-    icon: "terminal",
-    live: () => ui("运行命令中"),
-    done: (n) => ui`运行了 ${n} 条命令`
-  },
-  window: {
-    icon: "laptop",
-    live: () => ui("操作窗口中"),
-    done: (n) => ui`操作了 ${n} 次窗口`
-  },
-  collab: {
-    icon: "team",
-    live: () => ui("等待协作结果中"),
-    done: (n) => ui`协调了 ${n} 次任务`
-  },
-  question: {
-    icon: "help",
-    live: () => ui("等待你的回复"),
-    done: (n) => ui`发起了 ${n} 次提问`
-  },
-  other: {
-    icon: "wrench",
-    live: () => ui("执行操作中"),
-    done: (n) => ui`执行了 ${n} 项操作`
-  }
-};
-
-function toolCategory(call) {
-  const name = call?.name || "";
-  if (name === "browse_workspace") return call?.arguments?.mode === "search" ? "search" : "read";
-  if (readTools.has(name)) return "read";
-  if (searchTools.has(name)) return "search";
-  if (editTools.has(name)) return "edit";
-  if (commandTools.has(name)) return "command";
-  if (windowTools.has(name)) return "window";
-  if (collabTools.has(name)) return "collab";
-  if (name === "askhuman") return "question";
-  return "other";
-}
+const categoryMeta = activityLabels(language);
 
 function subagentRunState(presentation, detail) {
   const status = presentation.status;
@@ -418,7 +352,7 @@ export function createConversationActivityView({
               isLastSegment && retry
                 ? ui("正在恢复模型连接…")
                 : runningToolItem
-                  ? categoryMeta[toolCategory(runningToolItem.call)].live()
+                  ? categoryMeta[toolCategory(runningToolItem.call)].live
                   : ui("思考中");
             const countText = segmentCalls.length ? ui`${segmentCalls.length} 项操作` : "";
             const label = [stateText, countText].filter(Boolean).join(" · ");

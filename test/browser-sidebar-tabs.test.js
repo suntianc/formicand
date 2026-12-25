@@ -399,3 +399,21 @@ test("a browser without side panels opens the page's chat in a standalone sideba
   assert.equal(standalone.state().taskId, "task_handoff");
   assert.deepEqual(standalone.storageData.get("sidebarConversation:tab:104"), conversation);
 });
+
+test("a failed page transfer keeps the draft and never submits a partial page", async (t) => {
+  const h = await launchPanel(t);
+  await h.activateTab(101);
+  h.switchChat("task_page");
+  await settle();
+  h.chrome.scripting.executeScript = async () => [{ result: { text: "正文".repeat(100000) } }];
+  await h.setPrompt("请阅读全部");
+  await h.clickSubmit();
+  const part = h.sent.find((msg) => msg.payload?.action === "pagePart");
+  assert.equal(part.payload.taskId, "task_page");
+  h.port_message({ type: "response", requestId: part.requestId, error: "disconnected" });
+  await settle();
+  assert.equal(h.state().text, "请阅读全部");
+  assert.ok(!h.sent.some((msg) => msg.payload?.action === "send"));
+  assert.equal(h.document.getElementById("notice").textContent, "page_transfer_failed");
+  assert.equal(sendDisabled(h), false);
+});

@@ -71,7 +71,7 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
     "build/formicand.ico",
     "scripts/build-computer-use.mjs",
     "scripts/build-desktop-motion.mjs",
-    "web/assets/ui/gravity.js",
+    "scripts/browser-handoff/extension/gravity.js",
     "desktop/backend.cjs",
     "desktop/profile.cjs",
     "desktop/product-name.cjs",
