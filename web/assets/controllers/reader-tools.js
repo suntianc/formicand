@@ -1,5 +1,4 @@
-import { atConversationEnd } from "./conversation-layout.js";
-import { historyScrollAnchor } from "./conversation-pages.js";
+import { captureConversationAnchor } from "./conversation-layout.js";
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { animateLayout, playMotion, reducedMotion } from "../ui/motion.js";
@@ -88,31 +87,8 @@ export function createReaderTools({
     for (const node of nodes) node.setAttribute("aria-current", "true");
     marked = { id: tab.id, nodes };
   }
-  // Reflowing a long transcript must preserve its visible turn or the latest reply.
   let resumeConversation;
-  function anchorConversation() {
-    const scroll = $("#conversation");
-    if (!scroll?.clientHeight) return;
-    if (atConversationEnd(scroll))
-      return () => {
-        scroll.scrollTop = scroll.scrollHeight;
-      };
-    const restoreTurn = historyScrollAnchor(scroll);
-    // One streamed answer can span many screens. Anchor a line within it.
-    const rect = scroll.getBoundingClientRect();
-    const caret = document.caretPositionFromPoint?.(rect.left + scroll.clientWidth / 2, rect.top + 10);
-    if (!caret || !scroll.contains(caret.offsetNode) || caret.offsetNode.nodeType !== Node.TEXT_NODE)
-      return restoreTurn;
-    const range = document.createRange();
-    range.setStart(caret.offsetNode, caret.offset);
-    range.collapse(true);
-    const before = range.getBoundingClientRect();
-    if (!before.height) return restoreTurn;
-    return () => {
-      if (!scroll.contains(caret.offsetNode)) return restoreTurn();
-      scroll.scrollTop += range.getBoundingClientRect().top - before.top;
-    };
-  }
+  const anchorConversation = () => captureConversationAnchor($("#conversation"));
   let flight;
   function stopMotion() {
     flight?.animation.cancel();

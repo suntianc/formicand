@@ -394,8 +394,12 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     width: 232px;
   }
 
-  /* The panels' content keeps clear of the rail and the settings pill. */
-  html[data-theme] body.sidebar-collapsed .app-layout > :is(#work-entry, #observe-entry, #observe-detail) {
+  /* The file preview shares this inset with the conversation. Both need the
+     rail's space from the first frame to avoid reflow when the fold ends. */
+  html[data-theme]
+    body:is(.sidebar-collapsed, [data-layout-animating="fold-in"])
+    .app-layout
+    > :is(#work-entry, #observe-entry, #observe-detail) {
     --rail-inset: 72px;
     padding-left: var(--rail-inset);
   }

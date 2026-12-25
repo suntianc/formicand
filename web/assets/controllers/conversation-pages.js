@@ -144,6 +144,14 @@ export function bindConversationScrollback(scroll, button, state, loadEarlier) {
   return update;
 }
 
+// Round the displacement symmetrically in device pixels. Rounding the absolute
+// scrollTop instead loses a pixel on each round trip through a half-pixel change.
+export function restoreAnchorTop(scroll, anchor, top) {
+  const scale = globalThis.devicePixelRatio || 1;
+  const delta = (anchor.getBoundingClientRect().top - top) * scale;
+  scroll.scrollTop += (Math.sign(delta) * Math.round(Math.abs(delta))) / scale;
+}
+
 /** Capture immediately before painting, so scrolling during the network request is respected. */
 export function historyScrollAnchor(scroll) {
   const top = scroll.getBoundingClientRect().top;
@@ -156,7 +164,7 @@ export function historyScrollAnchor(scroll) {
     offset = marker?.getBoundingClientRect().top;
   return () => {
     const node = key && Array.from(scroll.children).find((el) => el.dataset.historyMessage === key);
-    if (node) scroll.scrollTop += node.getBoundingClientRect().top - offset;
+    if (node) restoreAnchorTop(scroll, node, offset);
     else scroll.scrollTop = position + scroll.scrollHeight - height;
   };
 }

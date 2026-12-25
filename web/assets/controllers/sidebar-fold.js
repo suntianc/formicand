@@ -6,6 +6,7 @@ import {
   untilLayoutChanges
 } from "../ui/motion.js";
 import { createFoldShape, mix, soft, win } from "../ui/sidebar-fold-shape.js";
+import { captureConversationAnchor } from "./conversation-layout.js";
 
 /** Icons the open sidebar and the rail share: they travel from one to the other. */
 const TRAVELLERS =
@@ -503,8 +504,12 @@ export function createSidebarFold({ sidebar, layout, settleRail, body = document
 
   return {
     fold(collapsed) {
+      // Each press lays out the target width immediately, including a reversal.
+      // Restore before paint so a scroll during the motion remains the reader's.
+      const restore = captureConversationAnchor(layout.querySelector("#conversation"));
       if (run) run.turn(collapsed);
       else start(collapsed);
+      restore?.();
     }
   };
 }

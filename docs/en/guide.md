@@ -44,6 +44,7 @@ In **Settings → General → Appearance**, follow the system or choose Light, D
 <summary>Polish a draft, check sources or undo an answer</summary>
 
 - Select the little ant at the top right of the message box. **Polish prompt** puts the revision back in the draft for you to send. Choose **Undo polish** before editing again to restore the original.
+- Scroll up to read earlier messages. Collapsing or expanding the left sidebar keeps your place in the conversation. Scroll back to the bottom to follow Maestro’s reply as it arrives.
 - Long messages you send to Maestro or Queen show the first five lines. Code blocks longer than 15 lines in replies also fold. Select **Expand** to see the rest. Copying includes the full text.
 - Select the source count at the bottom right of a reply to see page titles and open the originals. Each page the agent successfully read counts once per reply.
 - You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an agent have separate approval and rejection buttons.

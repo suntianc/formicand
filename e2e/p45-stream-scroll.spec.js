@@ -2,6 +2,42 @@ import { test, expect } from "./renderer-test.js";
 import { createTask } from "./p45-work-helpers.js";
 import { cloneRounds, longReply, startPerfDashboard } from "./perf/fixture.js";
 
+test("opening the sidebar keeps following the next part of a streaming reply", async ({ page }) => {
+  const local = await startPerfDashboard();
+  const next = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  try {
+    await createTask(page, local, { taskId: "fold", goal: "侧栏开合", projectId: local.projectId });
+    await page.goto(local.base);
+    await page.locator('.conversation-item[data-task="fold"]').click();
+    const text = "这份报告的正文会随着侧栏的开合重新换行。".repeat(240);
+    local.queue.push({ stream: [text, next.promise, finish.promise] });
+    await page.locator("#composer-input").fill("请生成报告");
+    await page.locator("#send-button").click();
+    const scroll = page.locator("#conversation");
+    const height = () => scroll.evaluate((node) => node.scrollHeight);
+    const gap = () => scroll.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
+    await expect(scroll.locator('.chat-message.main[aria-busy="true"]')).toContainText(text);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    const initial = await height();
+    for (const expanded of [false, true]) {
+      await page.locator("#sidebar-toggle").click();
+      await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
+      if (!expanded) expect(await height()).toBeLessThan(initial);
+      expect(await gap()).toBeLessThanOrEqual(1);
+    }
+    next.resolve("\n\n" + text.slice(0, 900));
+    await expect.poll(height).toBeGreaterThan(initial + 100);
+    expect(await gap()).toBeLessThanOrEqual(1);
+    finish.resolve("\n\n完成。");
+    await expect(scroll.locator('[data-answer-kind="final"]')).toContainText("完成。");
+  } finally {
+    next.resolve("");
+    finish.resolve("");
+    await local.stop();
+  }
+});
+
 /**
  * Scrolling while a reply streams (#24): sending shows the new message once,
  * then the reader's position decides. Scrolling up is not pulled back to the

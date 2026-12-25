@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { OFFICE, pairComputers } from "./computers-fixture.js";
+import { seedAssistantMessage } from "./p45-requirement-fixture.js";
 import { createProject, createTask } from "./p45-work-helpers.js";
 
 /**
@@ -84,6 +85,87 @@ function expectSamePlace(after, before, parts = ["column", "create", "queen", "s
       expect(Math.abs(after[part][axis] - before[part][axis]), `${part}.${axis}`).toBeLessThan(1.5);
 }
 const between = (value, a, b) => value > Math.min(a, b) + 1 && value < Math.max(a, b) - 1;
+
+async function openLongReply(page, dashboard, width) {
+  const taskId = "fold-reading";
+  await createTask(page, dashboard, { taskId, goal: "阅读长回复" });
+  const text = "各组逐一核对交付日期和验收标准。".repeat(200);
+  await seedAssistantMessage(page, dashboard, taskId, `${text}\n\n正在阅读的段落。\n\n${text}`);
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(`${dashboard.base}/?task=${taskId}`);
+  const marker = page.getByText("正在阅读的段落。", { exact: true });
+  await expect(marker).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return marker;
+}
+
+test("folding the sidebar keeps the reader's place within a long reply, even on reversal", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const marker = await openLongReply(page, dashboard, 1024);
+    await marker.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    const before = (await marker.boundingBox()).y;
+    const toggle = page.locator("#sidebar-toggle");
+    const body = page.locator("body");
+    const height = () => page.locator("#conversation").evaluate((node) => node.scrollHeight);
+    const original = await height();
+    const check = async () => expect(Math.abs((await marker.boundingBox()).y - before)).toBeLessThan(2);
+
+    // Reverse the fold before the first animation finishes. Reflow happens on the first frame.
+    await page.addStyleTag({ content: ":root { --motion-fold: 20000ms !important; }" });
+    await toggle.click();
+    await expect(body).toHaveAttribute("data-layout-animating", "fold-in");
+    expect(await height()).toBeLessThan(original - 100);
+    await check();
+    await toggle.click();
+    await expect(body).toHaveAttribute("data-layout-animating", "fold-out");
+    await check();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(body).not.toHaveAttribute("data-layout-animating");
+    // Reflow above the reader can add half a pixel with fractional line heights.
+    await page.addStyleTag({
+      content: "body.sidebar-collapsed .user-message-bubble .markdown-body { padding-top: .5px; }"
+    });
+    for (let i = 0; i < 3; i++) {
+      await toggle.click();
+      await expect(body).toHaveClass(/sidebar-collapsed/);
+      await check();
+      await toggle.click();
+      await check();
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a sidebar fold beside the file preview keeps the final width and respects a scroll in flight", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const marker = await openLongReply(page, dashboard, 1440);
+    const body = page.locator("body");
+    const scroll = page.locator("#conversation");
+    await page.locator("#files-pane-toggle").click();
+    await expect(page.locator("#artifact-drawer")).toBeVisible();
+    await expect(body).not.toHaveAttribute("data-layout-animating");
+    await scroll.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await page.addStyleTag({ content: ":root { --motion-fold: 20000ms !important; }" });
+    await page.locator("#sidebar-toggle").click();
+    await expect(body).toHaveAttribute("data-layout-animating", "fold-in");
+    const width = await scroll.evaluate((node) => node.clientWidth);
+    await marker.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    const before = (await marker.boundingBox()).y;
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    await expect(body).toHaveClass(/sidebar-collapsed/);
+    expect(Math.abs((await marker.boundingBox()).y - before)).toBeLessThan(2);
+    expect(await scroll.evaluate((node) => node.clientWidth)).toBe(width);
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test("the sidebar folds into the rail and opens again from where everything is", async ({ page }) => {
   const app = await openPage(page);
