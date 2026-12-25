@@ -51,7 +51,7 @@ export function createMcpRegistration(
       const signature = JSON.stringify(config);
       if (registered.get(name) === signature) continue;
       try {
-        pi.registerMcpServer(name, config as Parameters<ExtensionAPI["registerMcpServer"]>[1]);
+        pi.registerMcpServer(name, config);
         registered.set(name, signature);
       } catch (error) {
         problems.push(`${name}：${error instanceof Error ? error.message : String(error)}`);

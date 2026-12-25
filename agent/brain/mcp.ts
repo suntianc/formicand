@@ -20,12 +20,7 @@ export async function registerBrainMcp(
   const secrets = parseMcpSecrets(secretsText);
   for (const { name, config } of enabledMcpServers(records)) {
     try {
-      pi.registerMcpServer(
-        name,
-        piMcpServerConfig(fillMcpSecrets(config, secrets[name] ?? {})) as Parameters<
-          ExtensionAPI["registerMcpServer"]
-        >[1]
-      );
+      pi.registerMcpServer(name, piMcpServerConfig(fillMcpSecrets(config, secrets[name] ?? {})));
     } catch (error) {
       problems.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
     }
