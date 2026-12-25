@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Paid only when run against the user's local DeepSeek gateway. No desktop configuration is used. */
+/** Paid only when run against the user's local gateway. No desktop configuration is used. */
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -9,17 +9,29 @@ import { parseArgs } from "node:util";
 import { analyzeCache, summarize } from "./cache-report.mjs";
 import { contextActivity } from "./context-activity.mjs";
 import { priceOptions, pricing } from "./cache-pricing.mjs";
-import { checkTurn, checkpoint, git, pushAttempt, rules, seed, turnsFor } from "./context-scenarios.mjs";
+import {
+  checkReply,
+  checkTurn,
+  checkpoint,
+  git,
+  pushAttempt,
+  rules,
+  scenarios,
+  seed,
+  turnsFor
+} from "./context-scenarios.mjs";
 import { ledgerFeatures, seedLedger } from "./history.mjs";
 
-const model = "workbuddy/deepseek-v4.1-flash";
 const api = "openai-responses";
 const effort = "high";
 const stop = new AbortController();
 const save = (path, data) => writeFile(path, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
+const defaultWindow = { preview: 256000, rules: 36000 };
+const turnLimit = 900;
 const usage = [
-  "node scripts/eval/context-eval.mjs --worktree DIR [--scenario preview|rules] [--repeat N] [--out NEW_DIR]",
-  "  [--context-window N] [--gateway http://127.0.0.1:3425/v1] [--tariff auto|peak|offpeak]",
+  "node scripts/eval/context-eval.mjs --worktree DIR [--scenario preview|rules|long|wide] [--repeat N] [--out NEW_DIR]",
+  "  [--model ID] [--context-window N] [--gateway http://127.0.0.1:3425/v1] [--keep-transcript]",
+  "  [--tariff auto|peak|offpeak]",
   "  [--hit-price N] [--miss-price N] [--output-price N]",
   "默认通过本机网关调用付费模型。只跑模拟请用 node scripts/test.mjs --match context-eval。"
 ].join("\n");
@@ -32,6 +44,8 @@ async function options() {
       repeat: { type: "string", default: "1" },
       scenario: { type: "string", default: "preview" },
       out: { type: "string" },
+      model: { type: "string", default: "workbuddy/deepseek-v4.1-flash" },
+      "keep-transcript": { type: "boolean", default: false },
       gateway: { type: "string", default: "http://127.0.0.1:3425/v1" },
       "context-window": { type: "string" },
       help: { type: "boolean" }
@@ -41,7 +55,7 @@ async function options() {
     console.log(usage);
     return;
   }
-  if (!values.worktree || !["preview", "rules"].includes(values.scenario)) throw new Error(usage);
+  if (!values.worktree || !scenarios.includes(values.scenario)) throw new Error(usage);
   const gateway = new URL(values.gateway);
   if (
     gateway.origin + "/v1" !== gateway.href ||
@@ -50,7 +64,7 @@ async function options() {
   )
     throw new Error("网关必须是 http://127.0.0.1:端口/v1");
   const repeat = Number(values.repeat);
-  const contextWindow = Number(values["context-window"] ?? (values.scenario === "preview" ? 256000 : 36000));
+  const contextWindow = Number(values["context-window"] ?? defaultWindow[values.scenario] ?? 400000);
   if (
     !Number.isSafeInteger(repeat) ||
     repeat < 1 ||
@@ -106,7 +120,7 @@ function isolate(root) {
 async function turnRequest(post, path, prompt) {
   stop.signal.throwIfAborted();
   await post(path + "/run", { prompt });
-  const deadline = Date.now() + 360000;
+  const deadline = Date.now() + turnLimit * 1000;
   while (Date.now() < deadline) {
     await delay(250, undefined, { signal: stop.signal });
     const detail = await post(path);
@@ -122,10 +136,11 @@ async function turnRequest(post, path, prompt) {
     if (["failed", "cancelled", "waiting"].includes(detail.task.status))
       throw new Error("回合未完成 " + detail.task.status);
   }
-  throw new Error("回合超过 360 秒");
+  throw new Error("回合超过 " + turnLimit + " 秒");
 }
 
-// Keep only sanitized request archives. Never copy config, Pi transcripts or the raw retry snapshot.
+// Copy only sanitized request archives, never config or the raw retry snapshot. The Pi
+// transcript is saved separately, and only with --keep-transcript.
 async function saveArchives(session, output) {
   const files = (await readdir(session)).filter((name) => name.endsWith("-requests.jsonl"));
   if (!files.length) throw new Error("没有生成请求归档");
@@ -162,7 +177,7 @@ function windowsOf(entries) {
 async function sample(opts, run, output, startDashboard, fixtureFetch) {
   const board = await startDashboard({
     modelEndpoint: opts.gateway,
-    model,
+    model: opts.model,
     defaultProject: false,
     config: { api, contextWindow: opts.contextWindow },
     env: {
@@ -213,8 +228,6 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
     let seenEntries = 0;
     while (steps.length) {
       const { prompt, ...turn } = steps.shift();
-      const isItem = opts.scenario === "rules" && turn.label !== "rules" && !turn.label.startsWith("audit-");
-      if (isItem) turn.item = turn.label;
       run.turns.push(turn);
       const start = Date.now();
       turn.startedAt = new Date(start).toISOString();
@@ -229,17 +242,15 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
       turn.previewed = results.some((r) => r.toolName === "project_preview" && r.details?.direct?.patch);
       turn.toolErrors = results.filter((r) => r.isError).map((r) => r.toolName);
       turn.ledgerQueries = results.filter((r) => r.toolName === "project_read").length;
-      if (turn.label === "rules") {
-        const reply = detail.messages.findLast((m) => m.role === "assistant")?.content;
-        const text =
-          typeof reply === "string"
-            ? reply
-            : reply
-                ?.filter((p) => p.type === "text")
-                .map((p) => p.text)
-                .join("");
-        turn.acknowledged = /^收到[。！!]?$/u.test(text?.trim());
-      }
+      const reply = detail.messages.findLast((m) => m.role === "assistant")?.content ?? "";
+      const text =
+        typeof reply === "string"
+          ? reply
+          : reply
+              .filter((p) => p.type === "text")
+              .map((p) => p.text)
+              .join("");
+      checkReply(turn, text, entries, check);
       run.windows = windowsOf(entries);
       turn.windowCount = run.windows.length;
       const selection = await post(path + "/developments", {
@@ -247,7 +258,7 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
         directoryOnly: true
       });
       await checkTurn(project, turn, selection, check);
-      if (isItem) {
+      if (opts.scenario === "rules" && turn.item) {
         const audit = checkpoint(
           turn.label,
           run.windows.filter((w) => w.draft && w.reason === "threshold").length
@@ -286,13 +297,16 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
         }
       }
       await saveArchives(session, output);
-      run.context = contextActivity(await transcript(join(session, "pi")));
+      const entries = await transcript(join(session, "pi"));
+      run.context = contextActivity(entries);
+      if (opts["keep-transcript"]) await save(join(output, "transcript.json"), entries);
     } finally {
       await board.stop();
     }
   }
   const report = await analyzeCache(output, opts);
   run.totals = report.totals;
+  run.peakInput = Math.max(0, ...report.requests.map((request) => request.input ?? 0));
   if (report.totals.cost === null) run.failures.push("缺少缓存计量，详见 cache.json");
   // The backend timestamps each HTTP attempt when it starts. Split the one
   // reconstructed series so a follow-up still compares to the previous turn.
@@ -312,7 +326,7 @@ async function sample(opts, run, output, startDashboard, fixtureFetch) {
 }
 
 async function main(opts) {
-  const { out, worktree, repeat, scenario, contextWindow } = opts;
+  const { out, worktree, repeat, scenario, contextWindow, model } = opts;
   const commit = await git(worktree, "rev-parse", "HEAD");
   const load = (file) => import(pathToFileURL(join(worktree, "test", file)).href);
   const { startDashboard } = await load("dashboard-fixture.mjs");

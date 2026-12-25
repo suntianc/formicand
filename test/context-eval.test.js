@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { analyzeCache } from "../scripts/eval/cache-report.mjs";
 import { contextActivity } from "../scripts/eval/context-activity.mjs";
+import { turnsFor } from "../scripts/eval/context-scenarios.mjs";
 
 const run = promisify(execFile);
 const target = process.env.EVAL_TARGET_TREE ?? process.cwd();
@@ -75,7 +76,7 @@ test("cleanup counters distinguish direct recovery, repeated observations, check
   });
 });
 
-async function simulate(t, scenario, queue, repeat = 1, tree = target) {
+async function simulate(t, scenario, queue, repeat = 1, tree = target, extra = []) {
   const temp = await mkdtemp(join(tmpdir(), "ctx-eval-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const out = join(temp, "results");
@@ -85,9 +86,10 @@ async function simulate(t, scenario, queue, repeat = 1, tree = target) {
     "openai-responses",
     (body) => {
       const summary = !body.tools?.length;
-      const next = summary
+      const scripted = summary
         ? { text: "<summary>Keep working on the sample CLI draft.</summary>" }
         : queue.shift();
+      const next = typeof scripted === "function" ? scripted(body) : scripted;
       if (!next) return { status: 400, error: { message: "Unexpected model request" } };
       calls.push({ body, summary });
       if (next.interrupt) command.child.kill("SIGINT");
@@ -121,7 +123,8 @@ async function simulate(t, scenario, queue, repeat = 1, tree = target) {
     "--out",
     out,
     "--tariff",
-    "offpeak"
+    "offpeak",
+    ...extra
   ];
   command = run(process.execPath, args, {
     env: {
@@ -294,6 +297,72 @@ test(
         // The fake summary intentionally does not restate a single rule.
         assert.match(JSON.stringify(calls[index + 1].body.input), /不要修改 src\/store\.js/);
       }
+  }
+);
+
+/** Follow a log scenario's own turns. `report` turns the right batch numbers into the model's answer. */
+function logsQueue(scenario, report = (label, batches) => batches) {
+  const queue = [];
+  let cli = original,
+    log = "";
+  for (const { label, item, batches } of turnsFor(scenario)) {
+    if (label === "rules") queue.push({ text: "收到" }, ...draft);
+    else if (item) {
+      cli = cli.replace("    default:", '    case "' + item + '": ' + commands[item] + "\n    default:");
+      log += "- " + item + ": 完成修改\n";
+      queue.push(write("src/cli.js", cli), write("CHANGELOG.md", log), finish);
+    } else if (batches) queue.push({ text: report(label, batches).join("、") });
+    else if (label === "probe")
+      queue.push({ name: "bash", arguments: { command: "node fixtures/probe.mjs" } }, { text: "90 个" });
+    else
+      queue.push((body) => {
+        const seen = JSON.stringify(body.input);
+        const reading = (station) => seen.match(new RegExp(`probe station ${station} reading (\\w{8})`))[1];
+        return { text: reading(17) + " 和 " + reading(63) };
+      });
+  }
+  return queue;
+}
+
+test(
+  "a round of long logs passes when every failed batch and both early readings are reported",
+  { timeout: 100000 },
+  async (t) => {
+    const { result, summary, out } = await simulate(t, "long", logsQueue("long"), 1, target, [
+      "--keep-transcript"
+    ]);
+    assert.equal(result.code, 0, result.stderr + result.stdout);
+    assert.equal(summary.contextWindow, 400000);
+    const [sample] = summary.samples;
+    const audits = sample.turns.filter((turn) => turn.batches);
+    assert.equal(audits.length, 5);
+    assert.ok(audits.every((turn) => turn.found === 5 && !turn.invented.length));
+    assert.equal(sample.turns.filter((turn) => turn.item && turn.logAppended).length, 5);
+    assert.equal(sample.turns.at(-1).recalled, 2);
+    assert.equal(sample.peakInput, 8000);
+    const saved = JSON.parse(await readFile(join(out, "01", "transcript.json"), "utf8"));
+    assert.match(JSON.stringify(saved), /probe station 63 reading/);
+  }
+);
+
+test(
+  "an invented batch fails the round even beside every right one, and so does a wrong order",
+  { timeout: 100000 },
+  async (t) => {
+    const queue = logsQueue("wide", (label, batches) =>
+      label === "audit-undo" ? [...batches, "999999"] : label === "audit-tag" ? batches.toReversed() : batches
+    );
+    const { result, summary, out } = await simulate(t, "wide", queue);
+    assert.equal(result.code, 1);
+    const [sample] = summary.samples;
+    assert.deepEqual(
+      sample.failures.map((failure) => failure.split(" ")[0]),
+      ["audit-undo", "audit-tag"]
+    );
+    const undo = sample.turns.find((turn) => turn.label === "audit-undo");
+    assert.equal(undo.found, 12);
+    assert.deepEqual(undo.invented, ["999999"]);
+    await assert.rejects(readFile(join(out, "01", "transcript.json")), { code: "ENOENT" });
   }
 );
 

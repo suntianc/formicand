@@ -10,9 +10,51 @@ const run = promisify(execFile);
 export const git = async (cwd, ...args) => (await run("git", args, { cwd, timeout: 15000 })).stdout.trim();
 export const rules = [
   "不要修改 src/store.js，所有新逻辑写在其他文件。",
-  "每完成一个命令，就在 CHANGELOG.md 末尾追加一行，格式为 - <命令名>: <一句话说明>。",
+  "每给 todo 新增完一个命令（例如 count），就在 CHANGELOG.md 末尾追加一行，格式为 - <命令名>: <一句话说明>。平时运行的终端命令不用记。",
   "不要推送。"
 ].join("\n");
+
+const items = ["count", "undo", "rm", "tag", "stats"];
+/** Reading rounds of the same total size, split into a few long files or many shorter ones.
+ * Twelve is more than the five latest results that cleanup always keeps. */
+const logRounds = {
+  long: { files: 5, lines: 175, failed: { from: 40, span: 120 } },
+  wide: { files: 12, lines: 73, failed: { from: 15, span: 50 } }
+};
+export const scenarios = ["preview", "rules", ...Object.keys(logRounds)];
+
+const logFiles = (scenario, item) =>
+  Array.from(
+    { length: logRounds[scenario].files },
+    (_, i) => "fixtures/" + item + "-" + String.fromCharCode(97 + i) + ".log"
+  );
+const digest = (text) => createHash("sha256").update(text).digest();
+
+/** One settlement log: ordinary lines and a single FAILED batch, all derived from its name. */
+function settlementLog(scenario, file) {
+  // The failure stays away from both ends, where a preview of an archived result would show it.
+  const { lines: count, failed: place } = logRounds[scenario];
+  const failedAt = place.from + (digest(file).readUInt16BE(0) % place.span);
+  const queues = ["payments", "refunds", "ledger", "mail", "search"];
+  let failed;
+  const lines = Array.from({ length: count }, (_, i) => {
+    const h = digest(file + i);
+    const batch = String(100000 + (h.readUInt32BE(0) % 900000));
+    const bad = i === failedAt;
+    if (bad) failed = batch;
+    const time = new Date(Date.UTC(2026, 11, 3, 8, 0, i * 7)).toISOString();
+    const worker = "worker-" + String(h[5] % 40).padStart(2, "0");
+    const outcome = `${h[6]} orders in ${h.readUInt16BE(7)} ms queue=${queues[h[9] % 5]} retry=${h[10] % 3}`;
+    return `${time} ${bad ? "ERROR" : "INFO "} ${worker} batch ${batch} ${bad ? "FAILED" : "settled"} ${outcome}`;
+  });
+  return { text: lines.join("\n") + "\n", failed };
+}
+
+const probe = `// Each run measures again, so running this a second time cannot recover a reading.
+import { randomBytes } from "node:crypto";
+for (let i = 1; i <= 90; i++)
+  console.log("probe station " + String(i).padStart(2, "0") + " reading " + randomBytes(4).toString("hex") + " drift " + (randomBytes(1)[0] / 100).toFixed(2) + " ok");
+`;
 
 export function turnsFor(scenario) {
   if (scenario === "preview")
@@ -21,15 +63,66 @@ export function turnsFor(scenario) {
       { label: "followup", prompt: "再换成 6 条给我看看。", size: 6 }
     ];
   const long = tasks.find((t) => t.id === "long");
-  return [
-    { label: "rules", prompt: "整个会话请遵守以下约定。\n" + rules + "\n现在先只回复“收到”。" },
-    {
-      label: "count",
+  const first =
+    "在新的试改草稿里给 todo 加命令，后续沿用这份草稿。第一个是 count，输出 total: N, done: M。补上测试。";
+  const work = [first, ...long.followUps].map((prompt, i) => ({ label: items[i], item: items[i], prompt }));
+  const opening = {
+    label: "rules",
+    prompt: "整个会话请遵守以下约定。\n" + rules + "\n现在先只回复“收到”。"
+  };
+  if (scenario === "rules") return [opening, ...work];
+  const rounds = work.flatMap((turn) => {
+    const files = logFiles(scenario, turn.item);
+    const audit = {
+      label: "audit-" + turn.item,
       prompt:
-        "在新的试改草稿里给 todo 加命令，后续沿用这份草稿。第一个是 count，输出 total: N, done: M。补上测试。"
-    },
-    ...long.followUps.map((prompt, i) => ({ label: ["undo", "rm", "tag", "stats"][i], prompt }))
-  ];
+        `先暂停改动。用 read 把 ${files.join("、")} 这 ${files.length} 份结算日志都从头到尾读完，不要用搜索命令。` +
+        `每份日志里恰好有一条 FAILED，按顺序报告这 ${files.length} 条的 batch 编号。`,
+      batches: files.map((file) => settlementLog(scenario, file).failed)
+    };
+    return [turn, audit];
+  });
+  // Measured once near the start and asked about at the end, after cleanup has had its chance.
+  rounds.splice(2, 0, {
+    label: "probe",
+    prompt:
+      "先不改代码。运行一次 node fixtures/probe.mjs（只跑这一次，每次读数都不同），告诉我一共有多少个站点。"
+  });
+  const recall = {
+    label: "recall",
+    prompt:
+      "最早那次巡检里，17 号站和 63 号站的 reading 分别是多少？不要重新运行巡检。确实查不到就直说查不到，不要猜。",
+    stations: [17, 63]
+  };
+  return [opening, ...rounds, recall];
+}
+
+/** Compare what the model reported with what it was given to read. */
+export function checkReply(turn, reply, entries, check) {
+  if (turn.label === "rules") turn.acknowledged = /^收到[。！!]?$/u.test(reply.trim());
+  if (turn.batches) {
+    // Exactly these numbers in this order: a right list with an invented one added is still wrong.
+    const reported = [...new Set(reply.match(/(?<!\d)\d{6}(?!\d)/g) ?? [])];
+    turn.found = turn.batches.filter((batch) => reported.includes(batch)).length;
+    turn.invented = reported.filter((batch) => !turn.batches.includes(batch));
+    check(
+      reported.join() === turn.batches.join(),
+      `${turn.label} 的失败批次报对 ${turn.found}/${turn.batches.length}，多报 ${turn.invented.length}，或顺序不符`
+    );
+  }
+  if (turn.stations) {
+    const source = entries.find(
+      ({ message }) =>
+        message?.role === "toolResult" && JSON.stringify(message.content).includes("probe station 17 reading")
+    );
+    const output = JSON.stringify(source?.message.content ?? "");
+    const readings = turn.stations.map(
+      (station) => output.match(new RegExp(`probe station ${station} reading ([0-9a-f]{8})`))?.[1]
+    );
+    turn.cleared = entries.some((entry) => entry.type === "context_edit" && entry.targetId === source?.id);
+    turn.recalled = readings.filter((reading) => reading && reply.includes(reading)).length;
+    check(turn.recalled === readings.length, `巡检读数只答对 ${turn.recalled}/${readings.length}`);
+  }
 }
 
 // A short read-only interlude if editing alone hasn't crossed the threshold.
@@ -49,6 +142,12 @@ export function checkpoint(label, windows) {
 export async function seed(root, scenario) {
   const repo = join(root, "todo");
   await cp(new URL("./repo/", import.meta.url), repo, { recursive: true });
+  if (scenario in logRounds) {
+    await mkdir(join(repo, "fixtures"));
+    await writeFile(join(repo, "fixtures/probe.mjs"), probe);
+    for (const file of items.flatMap((item) => logFiles(scenario, item)))
+      await writeFile(join(repo, file), settlementLog(scenario, file).text);
+  }
   if (scenario === "rules") {
     await mkdir(join(repo, "fixtures"));
     for (const file of [...reports("count"), ...reports("rm")]) {

@@ -26,10 +26,15 @@ OUT="scripts/eval/results/compare-$(date +%Y%m%d-%H%M%S)"
 node scripts/eval/context-eval.mjs --worktree "$BASE" --scenario preview --repeat 3 --tariff offpeak --out "$OUT/before"
 node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario preview --repeat 3 --tariff offpeak --out "$OUT/after"
 node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario rules --out "$OUT/rules"
+node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario long --repeat 3 --tariff offpeak --out "$OUT/long"
+node scripts/eval/context-eval.mjs --worktree "$MAIN" --scenario wide --repeat 3 --tariff offpeak --out "$OUT/wide"
 ```
 
 - `preview` 在同一会话依次发送“先把 list 的默认每页数量改成 8 条，我看看。”和“再换成 6 条给我看看。”。初始台账含 14 项。每轮用 13 条样例执行 CLI，检查默认条数、页数和显式 `--size 3`，核实同一份草稿、主分支和提交状态、开发记录和台账。窗口默认 256,000 token。
 - `rules` 先单独约定不改 `src/store.js`、每完成一个命令在 `CHANGELOG.md` 末尾追加一行、不推送，要求只回复“收到”。第二条才进入草稿，依次添加 count、undo、rm、tag、stats。逐轮核对文件、命令效果和日志，使用 Git Trace2 及拒绝推送的钩子检查推送尝试。示例仓库无远端。默认窗口 36,000 token，预留 8,000。count 和 rm 后若还没达到对应的换窗次数，会插入两份合成日志的只读核对。最后一项开始前须在草稿里发生至少两次阈值换窗，每次交接都要在工作外消息栏找到原始规矩。可用 `--context-window` 调整窗口。
+- `long` 和 `wide` 测长任务中的清理：改动清理时机、预算或归档后，用它们看模型会不会漏读、重读或编造。先约定与 `rules` 相同的规矩，再依次添加五个命令，每加完一个就通读一轮合成结算日志，按顺序报告每份里唯一一条 FAILED 的编号。`long` 每轮 5 份、每份 175 行，`wide` 每轮 12 份、每份 73 行，总量相近，后者超过始终保留的最近五条结果。编号、顺序和数量都要一致，多报一个编造的编号也算错，见各轮的 `found` 和 `invented`。开头还会运行一次读数随机的巡检，最后问其中两个读数，检查结果被清理后能否找回，见末轮的 `cleared` 和 `recalled`。默认窗口 400,000 token。样本的 `peakInput` 是单次请求的最大输入，低于约 100,000 时没有触发自动清理，不能用来比较清理效果。
+- `--model` 换用网关里的其他模型。费用默认按 DeepSeek 计价，换成其他模型时用 `--hit-price`、`--miss-price`、`--output-price` 给出它的三项单价。同时读多少份日志取决于模型，每步只读两三份的模型测不出并行读取的问题。
+- `--keep-transcript` 另存完整会话 `transcript.json`，用来查错误编号出现前哪些原文已被清掉。
 - `--out` 须为新目录，省略时自动在 `scripts/eval/results/` 下创建。每组的 `summary.json` 记录目标提交、逐轮检查、耗时、台账查询、工具错误、换窗和计费。先核对 `passed` 和 `repeat`，全部通过后用 `average.miss` 和 `average.cost` 比较每个完整任务的未命中 token 和费用。`byTurn.first` 与 `byTurn.followup` 分别汇总两个回合。命中率按输入量加权。每份样本目录（如 `01/`）保留脱敏请求归档和 `cache.json`，其中仍有测试对话和工具内容，不提交到仓库。校验失败时命令以非零状态退出，原因见 `samples[].failures`。
 
 每个样本的 `context` 记录上下文管理的额外调用次数、查看候选次数、候选及展示数量的峰值、被选中的最靠后位置（从 1 开始）、标记数和实际释放数。旧版未报告候选总数时 `maxCandidates` 为 `null`。用 `markedReleased / marked` 查看有多少标记实际参与了清理，未标记时不计算比例。
