@@ -298,6 +298,17 @@ If you reach a spend limit, the error tells you whether it applies to the API ke
 | Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%. |
 
 <details>
+<summary>Switch models and reasoning effort</summary>
+
+Click the model at the lower right of the composer. The picker opens at your current model. Choose an API provider on the left and a model on the right, or search by model name, ID or provider. Each search result shows its source. **Recently used** stores up to eight choices on this device for each connected computer. Pick one to restore its source, model and effort together. Each source and model pair keeps its latest choice. Unavailable choices are hidden.
+
+Click or drag the slider to change reasoning effort. When switching models, a manual choice moves to the nearest supported level. The slider is hidden when the model has one level or no adjustable effort. Changes take effect immediately and the picker stays open. Use Tab to move between controls, the arrow keys to navigate, Enter to select and Esc to close.
+
+In **Settings → Agent**, click **Model** to see which model an inherited setting uses. Executor, Reviewer and custom agents can also use **Local programs**. The usage bar changes color above 80% when a quota is available. Choose **Sign in via terminal** or **Installation guide** as needed, then **Check again**. Click **Save** to keep the changes.
+
+</details>
+
+<details>
 <summary>Role defaults, skills and MCP</summary>
 
 Without a model assignment, Maestro uses the first model of the first enabled provider. Executor and Reviewer follow Maestro. New sessions prefer the most recent manual selection if it is still available.

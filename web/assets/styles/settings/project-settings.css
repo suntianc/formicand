@@ -148,67 +148,16 @@
 .agent-form .mcp-field > .agent-hint,
 .agent-form .mcp-field > .agent-pick,
 .agent-form .mcp-field > .agent-model-picker,
-.agent-form .mcp-field > .agent-effort,
 .agent-form .mcp-field > .agent-tools-text {
   grid-column: 1 / -1;
 }
-/* Model and effort share one row: the model picker grows, effort keeps its width. */
-.agent-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px;
-  gap: 12px;
-  min-width: 0;
-}
-.agent-model-picker.role-picker {
-  width: auto;
-  flex: 1 1 auto;
-  min-width: 0;
+/* The model field is the first control under the Agent header. */
+.agent-settings.is-browsing .agent-model-row {
+  margin: -6px 0 0 -2px;
 }
 .agent-model-picker.role-picker:disabled {
   cursor: default;
   opacity: 0.7;
-}
-.agent-effort {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 38px;
-  box-sizing: border-box;
-  padding: 0 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
-  color: var(--color-text);
-  font: 400 13px/1.4 var(--ui-font);
-  cursor: pointer;
-}
-.agent-effort:hover:not(.is-disabled) {
-  border-color: var(--color-text-3);
-}
-.agent-effort:focus-within {
-  border-color: var(--field-focus-edge);
-  box-shadow: 0 0 0 3px var(--field-focus-ring);
-}
-.agent-effort.is-disabled {
-  cursor: default;
-  opacity: 0.7;
-}
-.agent-effort > span {
-  flex: 1 1 auto;
-}
-.agent-effort .ui-icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--color-text-3);
-}
-.agent-effort select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: inherit;
 }
 .agent-tools-text {
   margin: 0;
@@ -557,7 +506,6 @@
   .skill-detail {
     padding: 20px 16px;
   }
-  .agent-model-row,
   .mcp-row,
   .mcp-row.is-command {
     grid-template-columns: minmax(0, 1fr);
@@ -698,16 +646,12 @@
   display: block;
   margin: 0 0 20px;
 }
-.agent-settings:not(.is-browsing) .is-existing :is(.mcp-field, .agent-model-row):not(.agent-instruction) {
+.agent-settings:not(.is-browsing) .is-existing .mcp-field:not(.agent-instruction) {
   min-height: 68px;
   align-items: center;
 }
-.agent-settings:not(.is-browsing) .is-existing > :is(.mcp-field, .agent-model-row):not(.agent-instruction) {
+.agent-settings:not(.is-browsing) .is-existing > .mcp-field:not(.agent-instruction) {
   border-top: 1px solid var(--color-line);
-}
-.agent-settings:not(.is-browsing) .agent-model-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
 }
 .agent-settings:not(.is-browsing) .agent-form.is-existing .mcp-field:not(.agent-instruction) {
   display: flex;
@@ -728,18 +672,10 @@
 }
 .agent-settings:not(.is-browsing) .agent-model-picker {
   flex: 0 1 auto;
+  width: auto;
   background: transparent;
   border: 0;
   color: var(--color-text-2);
-}
-.agent-settings:not(.is-browsing) .agent-effort {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-text-2);
-}
-.agent-settings:not(.is-browsing) .agent-effort-field .mcp-field-label {
-  font-size: 12px;
-  color: var(--color-text-3);
 }
 .agent-settings:not(.is-browsing) .agent-form .agent-instruction {
   padding-top: clamp(23px, 9dvh - 41px, 40px);
@@ -788,18 +724,8 @@
     width: 34px;
     padding: 0;
   }
-  .agent-settings.is-browsing .agent-model-row {
-    grid-template-columns: minmax(0, 1fr) 102px;
-  }
 }
 @media (max-width: 860px) {
-  .agent-settings:not(.is-browsing) .agent-model-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .agent-settings:not(.is-browsing) .agent-effort {
-    margin-left: auto;
-  }
   .agent-settings.is-browsing .skill-head {
     gap: 6px;
   }
@@ -827,11 +753,6 @@
   /* The group heading already identifies built-in agents. */
   [data-agent-select] .skill-tag.has-icon {
     display: none;
-  }
-}
-@media (max-width: 760px) {
-  .agent-settings.is-browsing .agent-model-row {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

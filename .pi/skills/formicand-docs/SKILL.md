@@ -19,7 +19,7 @@ metadata:
 | 下载安装、首次连接模型、添加本地项目、克隆 Git 仓库、运行第一个任务、检查更新                                  | [安装与上手](references/getting-started.md)                     |
 | 找回侧栏或会话、换窗、回读、编辑重发、Fork、暂停插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测  | [工作区与会话](references/workspace-ui.md)                      |
 | 先试改再交付、看差异、找 Direct 草稿、按文件查需求、读懂五阶段进度、独立审查、合入、暂停或撤回开发             | [项目工作流与需求交付](references/workflow.md)                  |
-| 添加供应商、检查失败、选择默认模型、切换推理强度、设置辅助模型、配置角色或自定义 Agent、排查子助手本机程序     | [模型与 Agent](references/models-and-agents.md)                 |
+| 供应商与连接排查、默认模型、搜索模型、最近用过、推理强度、辅助模型、角色、自定义 Agent 和本机程序              | [模型与 Agent](references/models-and-agents.md)                 |
 | 项目信任、安装 ZIP 技能、技能找不到、MCP 登录或工具不可用、记忆、联网搜索、`/reload`                           | [技能、MCP 与记忆](references/skills-mcp-memory.md)             |
 | 接入 Queen、跨设备配对、远端模型列表、Queen 会话与附件、设备管理、`queen` 命令、升级或断线                     | [Queen](references/queen.md)                                    |
 | 让 Queen 往某台电脑派活、看派出去的活、调整名额、在侧栏切换并操作另一台电脑                                    | [派活与操作其他电脑](references/other-computers.md)             |

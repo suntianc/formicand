@@ -43,9 +43,7 @@ export function agentEditorMarkup({
   options: availableOptions,
   saving,
   inheritHint,
-  levels,
-  modelLabel,
-  levelLabel
+  modelLabel
 }) {
   // A built-in's name, description, permission and tools are fixed.
   const fixed = locked || Boolean(draft.builtin);
@@ -63,7 +61,6 @@ export function agentEditorMarkup({
     const text = inheritHint(field);
     return text ? `<small>${esc(text)}</small>` : "<span></span>";
   };
-  const effortShown = draft.thinking ? levelLabel(draft.thinking) : draft.builtin ? ui("默认") : ui("沿用");
   const skillField = ui`<div class="mcp-field">
           <span class="mcp-field-label">技能</span>${hint("skills")}
           <div class="agent-pick">
@@ -112,6 +109,10 @@ export function agentEditorMarkup({
         </div>`;
   return ui`<form class="agent-form${agent ? " is-existing" : ""}" data-agent-form>
         <h3 class="settings-group-title agent-resources">权限与资源</h3>
+        <div class="mcp-field agent-model-row">
+          <span class="mcp-field-label">模型</span><small data-agent-model-hint>${esc(inheritHint("model"))}</small>
+          <button type="button" class="role-picker agent-model-picker" data-agent-model aria-haspopup="dialog" aria-expanded="false"${disabled}>${modelLabel}</button>
+        </div>
         <div class="agent-definition">
         <div class="mcp-field">
           <label for="agent-name">名称</label><span></span>
@@ -137,24 +138,6 @@ export function agentEditorMarkup({
         </div>`
         }
         ${toolField}
-        </div>
-        <div class="agent-model-row">
-          <div class="mcp-field">
-            <span class="mcp-field-label">模型</span>${draft.builtin ? hint("model") : "<span></span>"}
-            <button type="button" class="role-picker agent-model-picker" data-agent-model aria-haspopup="listbox" aria-label="${esc(ui("模型"))}"${disabled}>${modelLabel}${icon("chevrons-up-down")}</button>
-          </div>
-          <div class="mcp-field agent-effort-field">
-            <span class="mcp-field-label">推理强度</span><span></span>
-            <label class="agent-effort${locked ? " is-disabled" : ""}"><span>${esc(effortShown)}</span>${icon("chevron-down")}<select data-agent-effort aria-label="${esc(ui("推理强度"))}"${disabled}>
-              <option value=""${draft.thinking ? "" : " selected"}>${esc(draft.builtin ? ui("默认") : ui("沿用"))}</option>
-              ${[...new Set([...levels, ...(draft.thinking ? [draft.thinking] : [])])]
-                .map(
-                  (level) =>
-                    `<option value="${esc(level)}"${level === draft.thinking ? " selected" : ""}>${esc(levelLabel(level))}</option>`
-                )
-                .join("")}
-            </select></label>
-          </div>
         </div>
         ${skillField}
         ${mcpField}

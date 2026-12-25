@@ -157,12 +157,15 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
     await list.locator('[data-agent-select="builtin:executor"]').click();
     await expect(detail.locator('[data-agent-mcp-mode-value="all"]')).toHaveCount(0);
     await detail.getByLabel("添加 MCP 服务").selectOption("postgres");
-    await detail.locator("[data-agent-effort]").selectOption("high");
+    await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
+    await detail.locator("[data-agent-model]").click();
+    await page.locator('#agent-model-menu [data-thinking-level="high"]').click();
+    await page.keyboard.press("Escape");
     await detail.getByRole("button", { name: "保存" }).click();
     await expect(page.locator("#toast")).toContainText("已保存");
     // The previous "saved" toast can still be visible while this request is in flight.
     await expect.poll(() => host("executor")).toEqual({ thinkingLevel: "high", mcp: ["postgres"] });
-    await expect(detail.locator(".agent-effort")).toContainText("高");
+    await expect(detail.locator("[data-agent-model]")).toContainText("高");
 
     // A project starts out following the global settings and overrides one field at a time.
     await settings.locator('[data-agent-scope-value="project"]').click();
@@ -171,6 +174,15 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
     await executor.click();
     await expect(detail.locator(".agent-chip", { hasText: "postgres" })).toBeVisible();
     await expect(detail.getByRole("button", { name: "全部跟随全局" })).toBeDisabled();
+    await detail.locator("[data-agent-model]").click();
+    const menu = page.locator("#agent-model-menu");
+    const inherit = menu.getByRole("button", { name: /跟随全局.*browser-fixture.*高/ });
+    await expect(inherit).toBeVisible();
+    await menu.getByRole("slider").press("Home");
+    await expect(detail.locator("[data-agent-model-hint]")).toHaveText("全局：browser-fixture · 高");
+    await inherit.click();
+    await expect(detail.locator("[data-agent-model-hint]")).toHaveText("跟随全局");
+    await page.keyboard.press("Escape");
     await detail.getByLabel("附加提示词").fill("这个项目先跑 npm test。");
     await detail.getByRole("button", { name: "保存" }).click();
     await expect(executor).toContainText("本项目单独设置了附加提示词");

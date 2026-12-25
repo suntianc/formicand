@@ -164,6 +164,19 @@ html[data-theme] .composer .model-select {
   flex: 0 1 auto;
   max-width: 280px;
 }
+html[data-theme] .composer #model-select {
+  gap: 8px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  margin-right: 2px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+html[data-theme] .composer #model-select[aria-expanded="true"] {
+  background: light-dark(#e9e9e9, var(--color-surface-2));
+  color: var(--color-text-2);
+}
 html[data-theme] .composer .model-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -204,10 +217,6 @@ html[data-theme] .composer .send-button:not(:disabled) {
   border-color: transparent;
   background: var(--color-text);
   color: var(--color-on-accent);
-}
-html[data-theme] .composer .model-picker {
-  right: 0;
-  left: auto;
 }
 
 /* Queued messages wait as dashed rows above the text. */
@@ -897,15 +906,12 @@ html[data-theme] .turn-stopped .turn-stopped-note {
   display: none;
 }
 
-/* Model picker: the models list under its provider's name and mark. */
-.model-picker .picker-group {
+/* Queen lists its models below the provider name. */
+.pa-model-menu .picker-group {
   padding: 6px 8px 4px;
   color: var(--color-text-3);
   font-size: 11px;
   letter-spacing: 0.04em;
-}
-.model-picker .model-option .provider-logo {
-  flex: none;
 }
 
 /* Requirement panel without a requirement: why the phases are missing. */

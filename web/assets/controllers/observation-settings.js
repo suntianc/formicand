@@ -16,6 +16,8 @@ import { createObserveSidebar } from "./observe-sidebar.js";
 import { createObserveRequirements } from "./observe-requirements.js";
 
 export function createObservationSettings({
+  programs,
+  recent,
   $,
   api,
   management,
@@ -74,6 +76,8 @@ export function createObservationSettings({
   });
   const identity = () => management.state().backendId;
   const agentSettings = createAgentSettings({
+    programs,
+    recent,
     panel: $('[data-settings-panel="agents"]'),
     identity,
     api,

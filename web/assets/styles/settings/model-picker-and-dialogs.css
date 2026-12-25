@@ -1,14 +1,14 @@
 /* Model picker (the Agent page's model field) */
 .role-picker {
   display: flex;
-  width: 300px;
-  height: 38px;
+  min-width: 0;
+  height: 42px;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
+  background: var(--color-card);
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
@@ -16,7 +16,11 @@
 .role-picker:hover:not(:disabled) {
   border-color: var(--color-text-3);
 }
+.role-picker[aria-expanded="true"]:not(:disabled) {
+  border-color: var(--color-hot);
+}
 .role-picker > .ui-icon {
+  flex: none;
   width: 14px;
   height: 14px;
   color: var(--color-text-3);
@@ -25,11 +29,11 @@
 .role-picker-text {
   display: flex;
   flex: 1 1 auto;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
-.role-picker-text span {
+.role-picker-text > span:not(.provider-logo) {
   overflow: hidden;
   font: 500 13px/1.35 var(--ui-font);
   text-overflow: ellipsis;
@@ -43,9 +47,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.role-picker-text.is-empty span {
-  color: var(--color-text-2);
-  font-weight: 400;
+.role-picker-text .model-reference {
+  margin-right: auto;
+}
+.role-picker-text .agent-model-source {
+  margin-left: auto;
 }
 .role-menu {
   position: fixed;
@@ -600,9 +606,6 @@
   }
   .preset-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-  }
-  .role-picker {
-    width: 100%;
   }
 }
 /* The key field draws its own edge. */

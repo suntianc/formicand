@@ -71,11 +71,7 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
   });
   window.addEventListener("resize", closeMenu);
   document.addEventListener("pointerdown", (event) => {
-    if (
-      !menu.hidden &&
-      !menu.contains(event.target) &&
-      !event.target.closest("[data-agent-model], [data-role-model]")
-    )
+    if (!menu.hidden && !menu.contains(event.target) && !event.target.closest("[data-role-model]"))
       closeMenu();
   });
   document.addEventListener("keydown", (event) => {

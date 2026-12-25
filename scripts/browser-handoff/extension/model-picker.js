@@ -21,6 +21,88 @@ export function nearestLevel(level, levels) {
   );
 }
 
+/** Both layouts use the same notches, pointer capture, keyboard controls and glide. */
+export function effortRailMarkup({ levels, level, effort, levelLabel, esc }) {
+  if (!levels.length) return "";
+  const at = Math.max(0, levels.indexOf(level));
+  const label = levelLabel(level);
+  return `<div class="effort-rail" role="slider" tabindex="0" aria-label="${esc(effort)}" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-valuenow="${at}" aria-valuetext="${esc(label)}" style="--steps: ${levels.length}; --at: ${at}">
+        <span class="effort-fill" aria-hidden="true"></span>
+        ${levels.map((value, index) => `<span class="effort-notch${index < at ? " is-passed" : ""}" data-thinking-level="${esc(value)}" style="--i: ${index}" aria-hidden="true"></span>`).join("")}
+        <span class="effort-knob" aria-hidden="true"></span>
+      </div>`;
+}
+
+export function bindEffortRail(panel, { levels, levelLabel, chooseLevel }) {
+  /** Where the pointer sits on the rail, in levels: 0 to the last, unrounded. */
+  const positionAt = (box, count, clientX) => {
+    // Both hosts inset the first and last stops by 15px, even on a thinner track.
+    const share = (clientX - box.left - 15) / Math.max(1, box.width - 30);
+    return Math.min(1, Math.max(0, share)) * (count - 1);
+  };
+  // While dragging the knob stays under the pointer; the choice is made when
+  // the pointer lets go, at the nearest notch. The heading names that notch as it moves.
+  const preview = (rail, choices, position) => {
+    const index = Math.round(position);
+    rail.style.setProperty("--at", String(Number(position.toFixed(4))));
+    const name = panel.querySelector(".effort-level-name");
+    if (name) name.textContent = levelLabel(choices[index]);
+    rail
+      .querySelectorAll(".effort-notch")
+      .forEach((notch, at) => notch.classList.toggle("is-passed", at < index));
+  };
+  const commit = (index) => {
+    const level = levels()[index];
+    if (level) chooseLevel(level);
+  };
+
+  panel.addEventListener("pointerdown", (event) => {
+    const rail = event.target.closest(".effort-rail");
+    if (!rail || event.button !== 0) return;
+    event.preventDefault();
+    rail.focus();
+    rail.setPointerCapture(event.pointerId);
+    // A press glides to the notch under it; moving after that drags.
+    const box = rail.getBoundingClientRect();
+    const choices = levels();
+    let position = positionAt(box, choices.length, event.clientX);
+    preview(rail, choices, Math.round(position));
+    const move = (next) => {
+      rail.classList.add("is-dragging");
+      position = positionAt(box, choices.length, next.clientX);
+      preview(rail, choices, position);
+    };
+    const done = () => {
+      rail.removeEventListener("pointermove", move);
+      rail.classList.remove("is-dragging");
+      commit(Math.round(position));
+    };
+    rail.addEventListener("pointermove", move);
+    rail.addEventListener("lostpointercapture", done, { once: true });
+  });
+
+  panel.addEventListener("keydown", (event) => {
+    const rail = event.target.closest(".effort-rail");
+    if (!rail) return;
+    const count = levels().length;
+    const at = Number(rail.getAttribute("aria-valuenow"));
+    const next = {
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      Home: 0,
+      End: count - 1
+    }[event.key];
+    if (next === undefined) return;
+    // The menu's own keys (on this same panel, added after this one) move between
+    // items; on the rail they move the level, so the menu never sees them.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    commit(Math.min(count - 1, Math.max(0, next)));
+  });
+}
+
 /**
  * `view()` returns what to draw: { model, defaultModel, models, levels,
  * chosen (a level or null for the connection's default), fallback (the level
@@ -39,16 +121,9 @@ export function createPicker({ panel, view, chooseModel, chooseLevel, esc, icon,
     const { model, chosen, fallback, notice } = view();
     const levels = railLevels();
     const level = chosen || fallback;
-    const at = Math.max(0, levels.indexOf(level));
     const label = levelLabel(level);
     const reset = labels.reset;
-    const rail = levels.length
-      ? `<div class="effort-rail" role="slider" tabindex="0" aria-label="${esc(labels.effort)}" aria-valuemin="0" aria-valuemax="${levels.length - 1}" aria-valuenow="${at}" aria-valuetext="${esc(label)}" style="--steps: ${levels.length}; --at: ${at}">
-        <span class="effort-fill" aria-hidden="true"></span>
-        ${levels.map((value, index) => `<span class="effort-notch${index < at ? " is-passed" : ""}" data-thinking-level="${esc(value)}" style="--i: ${index}" aria-hidden="true"></span>`).join("")}
-        <span class="effort-knob" aria-hidden="true"></span>
-      </div>`
-      : "";
+    const rail = effortRailMarkup({ levels, level, effort: labels.effort, levelLabel, esc });
     return `<div class="effort-head">
         <span class="effort-level"><span class="effort-level-name">${esc(label)}</span>${chosen ? "" : `<small>${esc(labels.default)}</small>`}</span>
         <button type="button" class="effort-reset" data-effort-reset aria-label="${esc(reset)}" title="${esc(reset)}"${chosen ? "" : " hidden"}>${icon("rotate-ccw")}</button>
@@ -144,28 +219,7 @@ export function createPicker({ panel, view, chooseModel, chooseLevel, esc, icon,
     target?.focus();
   }
 
-  const levels = railLevels;
-  /** Where the pointer sits on the rail, in levels: 0 to the last, unrounded. */
-  const positionAt = (box, count, clientX) => {
-    const knob = box.height;
-    const share = (clientX - box.left - knob / 2) / Math.max(1, box.width - knob);
-    return Math.min(1, Math.max(0, share)) * (count - 1);
-  };
-  // While dragging the knob stays under the pointer; the choice is made when
-  // the pointer lets go, at the nearest notch. The heading names that notch as it moves.
-  const preview = (rail, choices, position) => {
-    const index = Math.round(position);
-    rail.style.setProperty("--at", String(Number(position.toFixed(4))));
-    const name = panel.querySelector(".effort-level-name");
-    if (name) name.textContent = levelLabel(choices[index]);
-    rail
-      .querySelectorAll(".effort-notch")
-      .forEach((notch, at) => notch.classList.toggle("is-passed", at < index));
-  };
-  const commit = (index) => {
-    const level = levels()[index];
-    if (level) chooseLevel(level);
-  };
+  bindEffortRail(panel, { levels: railLevels, levelLabel, chooseLevel });
 
   panel.addEventListener("input", (event) => {
     if (!event.target.matches(".picker-search input")) return;
@@ -184,31 +238,6 @@ export function createPicker({ panel, view, chooseModel, chooseLevel, esc, icon,
       page = "effort";
       render({ focus: true });
     } else if (target.hasAttribute("data-effort-reset")) chooseLevel(null);
-  });
-
-  panel.addEventListener("pointerdown", (event) => {
-    const rail = event.target.closest(".effort-rail");
-    if (!rail || event.button !== 0) return;
-    event.preventDefault();
-    rail.focus();
-    rail.setPointerCapture(event.pointerId);
-    // A press glides to the notch under it; moving after that drags.
-    const box = rail.getBoundingClientRect();
-    const choices = levels();
-    let position = positionAt(box, choices.length, event.clientX);
-    preview(rail, choices, Math.round(position));
-    const move = (next) => {
-      rail.classList.add("is-dragging");
-      position = positionAt(box, choices.length, next.clientX);
-      preview(rail, choices, position);
-    };
-    const done = () => {
-      rail.removeEventListener("pointermove", move);
-      rail.classList.remove("is-dragging");
-      commit(Math.round(position));
-    };
-    rail.addEventListener("pointermove", move);
-    rail.addEventListener("lostpointercapture", done, { once: true });
   });
 
   panel.addEventListener("keydown", (event) => {
@@ -234,24 +263,6 @@ export function createPicker({ panel, view, chooseModel, chooseLevel, esc, icon,
       render({ focus: true });
       return;
     }
-    const rail = event.target.closest(".effort-rail");
-    if (!rail) return;
-    const count = levels().length;
-    const at = Number(rail.getAttribute("aria-valuenow"));
-    const next = {
-      ArrowLeft: at - 1,
-      ArrowDown: at - 1,
-      ArrowRight: at + 1,
-      ArrowUp: at + 1,
-      Home: 0,
-      End: count - 1
-    }[event.key];
-    if (next === undefined) return;
-    // The menu's own keys (on this same panel, added after this one) move between
-    // items; on the rail they move the level, so the menu never sees them.
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    commit(Math.min(count - 1, Math.max(0, next)));
   });
 
   return {

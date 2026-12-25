@@ -217,10 +217,9 @@ for (const native of [false, true]) {
       await agents.locator('[data-agent-scope-value="project"]').click();
       await agents.locator('[data-agent-select="builtin:main"]').click();
       await agents.locator("[data-agent-model]").click();
-      await page
-        .locator(".role-menu:not([hidden]) .role-menu-item", { hasText: "second-model" })
-        .first()
-        .click();
+      await page.locator("#agent-model-menu").getByRole("searchbox").fill("second-model");
+      await page.locator('#agent-model-menu [data-model="second-model"]').click();
+      await page.keyboard.press("Escape");
       await agents.locator("[data-agent-save]").click();
       await expect(page.locator("#toast")).toContainText("已保存");
       await leaveSettings(page);
@@ -498,8 +497,12 @@ test("the composer switches one conversation to another provider's model and bac
 
     // The picker lists both providers; a model of the other one pins its connection.
     await page.locator("#model-select").click();
-    await page.locator('#model-menu [data-picker-page="models"]').click();
-    await expect(page.locator("#model-menu .picker-group")).toHaveText(["甲供应商", "乙供应商"]);
+    await expect(page.locator("#model-menu .model-source-name")).toHaveText([
+      "最近用过",
+      "甲供应商",
+      "乙供应商"
+    ]);
+    await page.locator("#model-menu").getByRole("option", { name: "乙供应商", exact: true }).click();
     await page.locator(`#model-menu [data-profile="${other.profileId}"]`).click();
     await expect(page.locator("#model-select .model-name")).toHaveText("deepseek-beta");
     await expect(page.locator("#model-select .model-logo .provider-logo")).toHaveAttribute(
@@ -515,8 +518,8 @@ test("the composer switches one conversation to another provider's model and bac
 
     // Back on the Main connection's model, the next turn returns to it.
     await page.locator("#model-select").click();
-    await page.locator('#model-menu [data-picker-page="models"]').click();
-    await page.locator('#model-menu .model-option[data-model="alpha-model"]').click();
+    await page.locator("#model-menu").getByRole("option", { name: "甲供应商", exact: true }).click();
+    await page.locator('#model-menu [data-model="alpha-model"]').click();
     await page.keyboard.press("Escape");
     const alphaBefore = alpha.requests.length;
     await page.locator("#composer-input").fill("第三轮回到甲");
@@ -555,8 +558,7 @@ test("a conversation restores its model and level, then shows the new capacity d
   const usage = page.locator("#context-usage");
   const pick = async (id) => {
     await page.locator("#model-select").click();
-    await page.locator('#model-menu [data-picker-page="models"]').click();
-    await page.locator(`#model-menu .model-option[data-model="${id}"]`).click();
+    await page.locator(`#model-menu [data-model="${id}"]`).click();
   };
   try {
     const short = await saveTestConnection(request, {

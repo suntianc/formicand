@@ -86,7 +86,10 @@ export async function openBuiltinAgent(page, role) {
 export async function chooseRoleModel(page, role, label) {
   const panel = await openBuiltinAgent(page, role);
   await panel.locator("[data-agent-model]").click();
-  await page.locator(".role-menu:not([hidden]) .role-menu-item", { hasText: label }).first().click();
+  const menu = page.locator("#agent-model-menu");
+  await menu.getByRole("searchbox").fill(label);
+  await menu.locator(".model-result", { hasText: label }).first().click();
+  await page.keyboard.press("Escape");
   await expect(panel.locator("[data-agent-model]")).toContainText(label);
   await panel.locator("[data-agent-save]").click();
   await expect(page.locator("#toast")).toContainText("已保存");

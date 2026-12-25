@@ -1,9 +1,7 @@
 @import "../../../../scripts/browser-handoff/extension/model-picker.css";
 
-/* Model and reasoning popover (#27): the effort page is a rail of the levels
-   this model accepts, a white knob set into a capsule whose fill brightens
-   toward the chosen level; the model page lists the connection's models. */
-html[data-theme] .composer .model-picker {
+/* Queen keeps the same two pages as the browser side panel. */
+html[data-theme] .composer .pa-model-menu {
   width: 288px;
   max-height: none;
   gap: 12px;

@@ -57,6 +57,8 @@ import { createComposerMenu } from "./assets/controllers/composer-menu.js";
 
 import { showToast } from "./assets/ui/toast.js";
 import { createBackendFiles } from "./assets/controllers/backend-files.js";
+import { createRecentModels } from "./assets/controllers/model-sources.js";
+import { createProgramCatalog } from "./assets/controllers/local-programs.js";
 import { createComposerModel } from "./assets/controllers/composer-model.js";
 import { createComposerAttachments } from "./assets/controllers/composer-attachments.js";
 import { createConversationDelivery } from "./assets/controllers/conversation-delivery.js";
@@ -598,7 +600,11 @@ async function humanAction(taskId, action, body) {
   return result;
 }
 
+const backendId = () => management.state().backendId;
+const recent = createRecentModels(draftStorage, backendId);
+const programs = createProgramCatalog({ api, identity: backendId, showToast });
 const composerModel = createComposerModel({
+  recent,
   $,
   api,
   storage: draftStorage,
@@ -721,6 +727,8 @@ window.addEventListener("popstate", () => {
   if (state.tasks.some((task) => task.taskId === taskId)) selectConversation(taskId);
 });
 observation = createObservationSettings({
+  programs,
+  recent,
   $,
   api,
   management,
@@ -847,7 +855,8 @@ const catalog = createSessionCatalog({
   connection,
   taskNotifications,
   initialConversationTaskId,
-  connectedBackend: () => management.state().backendId,
+  connectedBackend: backendId,
+  onLocalProgramChanged: programs.changed,
   adoptArtifactTask: artifacts.adoptTask,
   resetBackendFiles: () => {
     computerUse.reset();

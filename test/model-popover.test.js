@@ -1,0 +1,150 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createProgramCatalog } from "../web/assets/controllers/local-programs.js";
+import {
+  apiSources,
+  createRecentModels,
+  findModel,
+  modelEffort,
+  programSources
+} from "../web/assets/controllers/model-sources.js";
+
+const localModel = {
+  id: "shared",
+  name: "Same",
+  profileId: "local:codex#shared",
+  levels: ["low", "high"],
+  defaultEffort: "low"
+};
+const ready = { program: "codex", status: "ready", models: [localModel], limits: [{ usedPercent: 85 }] };
+const api = apiSources({
+  providers: [
+    {
+      id: "relay",
+      name: "Relay",
+      models: [{ id: "shared", profileId: "relay#shared", levels: ["medium", "high"] }]
+    }
+  ]
+});
+
+test("recent selections follow the connected computer, reject corrupt entries and never substitute an identically named API model", () => {
+  let backend = "first";
+  const saved = new Map();
+  const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  const recent = createRecentModels(storage, () => backend);
+  const local = programSources([ready]);
+  recent.remember(local[0].models[0], "medium");
+  assert.equal(recent.list(local)[0].level, "low");
+  assert.deepEqual(recent.list(api), []);
+  backend = "second";
+  assert.deepEqual(recent.list(local), []);
+  recent.remember(api[0].models[0], "medium");
+  backend = "first";
+  const key = [...saved.keys()][0];
+  const [item] = JSON.parse(saved.get(key));
+  assert.deepEqual(item, { source: "local:codex", model: "shared", level: "low" });
+  saved.set(
+    key,
+    JSON.stringify([
+      null,
+      { level: "high" },
+      { ...item, level: "bogus" },
+      item,
+      item,
+      { ...item, level: "high" }
+    ])
+  );
+  assert.deepEqual(
+    recent.list(local).map((row) => row.level),
+    ["low"]
+  );
+  for (const unavailable of [
+    { ...ready, status: "not_logged_in" },
+    { ...ready, settings: { enabled: false } },
+    { ...ready, models: [{ ...localModel, hidden: true }] },
+    { ...ready, models: [{ ...localModel, levels: ["high"] }] }
+  ])
+    assert.deepEqual(recent.list([...programSources([unavailable]), ...api]), []);
+  saved.set(key, "{invalid");
+  assert.deepEqual(recent.list(local), []);
+  storage.setItem = () => {
+    throw new Error("full");
+  };
+  recent.remember(local[0].models[0], "high");
+  assert.equal(recent.list(local)[0].level, "high");
+});
+
+test("search retains aliases and stable ids even if two models on a provider have the same display name", () => {
+  const group = apiSources({
+    providers: [
+      {
+        id: "relay",
+        name: "Vendor",
+        models: [
+          { id: "one", name: "Alias", profileId: "relay#one", levels: ["low", "high"] },
+          { id: "two", name: "Alias", profileId: "relay#two", levels: [] }
+        ]
+      }
+    ]
+  });
+  assert.deepEqual(
+    group[0].models.map((item) => item.name),
+    ["one", "two"]
+  );
+  const match = findModel(group, { profileId: "relay#two" });
+  assert.ok(match.terms.includes("alias"));
+  assert.equal(modelEffort(match, "medium"), null);
+  assert.equal(findModel(group, { profileId: "missing", model: "one" }), undefined);
+});
+
+test("a redetection keeps the last result and quota, ignores a stale response and only listens while needed", async () => {
+  let backend = "first";
+  const requests = [],
+    failures = [];
+  const catalog = createProgramCatalog({
+    api: (url, options) => {
+      const request = Promise.withResolvers();
+      requests.push({ url, options, ...request });
+      return request.promise;
+    },
+    identity: () => backend,
+    showToast: (message) => failures.push(message)
+  });
+  let reads = 0;
+  const close = catalog.watch(() => {
+    reads++;
+  });
+  requests[0].resolve({ programs: [ready] });
+  await requests[0].promise;
+  assert.equal(reads, 1);
+  const original = catalog.current()[0];
+  const refresh = catalog.refresh("codex");
+  assert.deepEqual(requests[1].options.json, { program: "codex" });
+  assert.equal(catalog.current()[0].models, original.models);
+  requests[1].resolve({ programs: [{ program: "codex", status: "unknown", refreshing: true, models: [] }] });
+  await refresh;
+  assert.equal(catalog.current()[0].models, original.models);
+  assert.deepEqual(catalog.current()[0].limits, ready.limits);
+  assert.equal(catalog.current()[0].refreshing, true);
+  catalog.changed();
+  catalog.changed();
+  requests[3].resolve({ programs: [{ ...ready, models: [{ ...localModel, name: "Updated" }] }] });
+  await requests[3].promise;
+  requests[2].resolve({ programs: [ready] });
+  await requests[2].promise;
+  assert.equal(catalog.current()[0].models[0].name, "Updated");
+  const retry = catalog.refresh("codex");
+  requests[4].reject(new Error("disconnected"));
+  await retry;
+  assert.equal(catalog.current()[0].models[0].name, "Updated");
+  assert.equal(catalog.current()[0].refreshing, false);
+  assert.deepEqual(failures, ["disconnected"]);
+  catalog.changed();
+  backend = "second";
+  requests[5].resolve({ programs: [ready] });
+  await requests[5].promise;
+  assert.ok(catalog.current().every((s) => s.status === "unknown"));
+  close();
+  catalog.changed();
+  assert.equal(requests.length, 6);
+});

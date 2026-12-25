@@ -53,7 +53,7 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
     // own choice even after the role default changes. Switch the actual conversation.
     const switchProfile = async (from, to) => {
       await page.locator("#model-select").click();
-      await page.locator('#model-menu [data-picker-page="models"]').click();
+      await page.locator("#model-menu").getByRole("searchbox").fill("same-model-name");
       const option = (id) => page.locator(`#model-menu [data-profile="${id}"]`);
       await expect(option(from)).toHaveAttribute("aria-selected", "true");
       await option(to).click();

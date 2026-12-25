@@ -4,57 +4,86 @@ import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { activeModelOf, leaveSettings, openModelParams, selectProvider } from "./model-provider-ui.js";
 
-/**
- * The composer's model and reasoning popover (#27). The rail shows only the
- * levels the current model accepts; switching to a model that does not take
- * the picked level moves it to the nearest one and says so once.
- */
+const levels = ["off", "low", "medium", "high", "xhigh", "max"];
+const catalog = (models) => ({
+  configured: true,
+  current: models[0],
+  reasoningEffort: "high",
+  models,
+  levels: Object.fromEntries(models.map((id) => [id, { levels }]))
+});
+const provider = (id, name, models) => ({
+  id,
+  name,
+  models: models.map((model) => ({ id: model, profileId: id + "#" + model, levels, reasoningEffort: "high" }))
+});
 
-test("the reasoning rail follows each model's levels, keys move it, and a model switch keeps the nearest level", async ({
+async function withComposer(page, data, check) {
+  const dashboard = await startConfiguredDashboard();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  let probes = 0;
+  try {
+    await page.route("**/api/local-programs**", (route) => {
+      probes++;
+      return route.fulfill({ json: { programs: [] } });
+    });
+    await page.route(/\/api\/models(\?.*)?$/, (route) => route.fulfill({ json: data }));
+    await page.goto(dashboard.base);
+    const trigger = page.locator("#model-select");
+    await expect(trigger.locator(".model-name")).toHaveText(data.current);
+    const menu = page.locator("#model-menu");
+    await check({
+      menu,
+      trigger,
+      rail: menu.getByRole("slider", { name: "推理强度" }),
+      search: menu.getByRole("searchbox", { name: "搜索模型" }),
+      list: menu.getByRole("listbox", { name: "选择模型" }),
+      sources: menu.getByRole("listbox", { name: "模型来源" })
+    });
+    expect(probes).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await dashboard.stop();
+  }
+}
+
+test("one source offers a single mouse and keyboard path for the model and its nearest supported effort", async ({
   page
 }) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await page.route(/\/api\/models(\?.*)?$/, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          configured: true,
-          current: "wide-model",
-          models: ["wide-model", "narrow-model"],
-          levels: {
-            "wide-model": { levels: ["off", "low", "medium", "high", "xhigh", "max"], source: "manual" },
-            "narrow-model": { levels: ["off", "high", "max"], source: "endpoint" }
-          }
-        }
-      });
-    });
-    await page.goto(dashboard.base);
-    await expect(page.locator("#model-select .model-name")).toHaveText("wide-model");
-
-    await page.locator("#model-select").click();
-    const menu = page.locator("#model-menu");
-    const rail = menu.locator(".effort-rail");
-    await expect(rail).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(menu.locator(".effort-model")).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(rail).toBeFocused();
-    // "Off" is not on the rail, and the rail carries no names under it.
-    await expect(menu.locator(".effort-notch")).toHaveCount(5);
-    await expect(menu.locator(".effort-labels")).toHaveCount(0);
-    await expect(menu.locator(".effort-foot")).toHaveCount(0);
-    await expect(menu.locator(".effort-level small")).toHaveText("默认");
-
-    // Keys move the level and the choice applies at once.
+  const data = catalog(["wide-model", "narrow-model", "fixed-level", "no-effort"]);
+  data.levels["narrow-model"].levels = ["off", "high", "max"];
+  data.levels["fixed-level"].levels = ["high"];
+  data.levels["no-effort"].levels = ["off"];
+  await withComposer(page, data, async ({ menu, trigger, search, rail, list, sources }) => {
+    await trigger.press("ArrowDown");
+    await expect(menu).toHaveAccessibleName("模型与推理强度");
+    await expect(search).toBeFocused();
+    await expect(sources.getByRole("option")).toHaveText(["最近用过", "当前连接"]);
+    await expect(sources.getByRole("option", { selected: true })).toHaveText("当前连接");
+    await expect(list.getByRole("option", { selected: true })).toHaveAccessibleName(/wide-model.*默认/);
+    await search.press("Tab");
+    await expect(sources.getByRole("option", { selected: true })).toBeFocused();
     await page.keyboard.press("Home");
-    await expect(rail).toHaveAttribute("aria-valuetext", "低");
+    await expect(menu.getByText("还没有最近用过的模型")).toBeVisible();
+    await page.keyboard.press("End");
     await page.keyboard.press("ArrowRight");
+    await expect(list).toBeFocused();
+    await list.press("ArrowLeft");
+    await expect(sources.getByRole("option", { selected: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await list.press("Tab");
+    await expect(rail).toBeFocused();
+    await rail.press("Tab");
+    await expect(search).toBeFocused();
+    await search.press("Shift+Tab");
+    await expect(rail).toBeFocused();
+    await expect(menu.locator(".effort-notch")).toHaveCount(5);
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await rail.press("Home");
+    await expect(rail).toHaveAttribute("aria-valuetext", "低");
+    await rail.press("ArrowRight");
     await expect(rail).toHaveAttribute("aria-valuetext", "中");
-    // The new level re-renders the rail, and the knob glides over instead of jumping.
     expect(
       await rail
         .locator(".effort-knob")
@@ -62,96 +91,215 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
           node.getAnimations().some((animation) => animation.transitionProperty === "transform")
         )
     ).toBe(true);
-    await expect(page.locator("#model-select .reasoning-name")).toHaveText("中");
-    await expect(menu.locator("[data-effort-reset]")).toBeVisible();
-    await expect(menu.locator("[data-effort-reset]")).toHaveText("");
-    await expect(menu.locator("[data-effort-reset]")).toHaveAttribute("aria-label", "恢复默认");
-    await expect(menu.locator(".effort-level small")).toHaveCount(0);
-
-    // The model list is the second page; ArrowLeft returns to the rail.
-    await menu.locator(".effort-model").click();
-    await expect(menu.locator('[data-model="wide-model"]')).toHaveAttribute("aria-selected", "true");
-    await page.keyboard.press("ArrowLeft");
-    await expect(rail).toBeFocused();
-
-    // 中 is not offered by the narrow model: the nearest level (高) is kept and noted.
-    await menu.locator(".effort-model").click();
-    await menu.locator('[data-model="narrow-model"]').click();
+    await expect(trigger.locator(".reasoning-name")).toHaveText("中");
+    await expect(menu.getByRole("button", { name: "恢复默认" })).toBeVisible();
+    await list.focus();
+    await list.press("ArrowDown");
+    await expect(trigger.locator(".model-name")).toHaveText("wide-model");
+    await list.press("Enter");
     await expect(menu).toBeVisible();
     await expect(menu.locator(".effort-notch")).toHaveCount(2);
     await expect(rail).toHaveAttribute("aria-valuetext", "高");
-    await expect(menu.locator(".effort-foot")).toHaveText("此模型不支持「中」，已改为「高」。");
-    await expect(page.locator("#model-select .model-name")).toHaveText("narrow-model");
-    await expect(page.locator("#model-select .reasoning-name")).toHaveText("高");
-
-    await page.keyboard.press("End");
+    await expect(trigger).toHaveAccessibleName(/narrow-model.*高/);
+    await rail.press("End");
     await expect(rail).toHaveAttribute("aria-valuetext", "最大");
-    await expect(menu.locator(".effort-foot")).toHaveCount(0);
 
-    // While the knob is held the heading names the level under it; letting go picks it.
+    // Preview is continuous during a drag. Only releasing commits the level.
     const box = await rail.boundingBox();
-    await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width - 8, y);
     await page.mouse.down();
-    // Between two notches the knob stays under the pointer instead of snapping or lagging.
-    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width * 0.4, y);
     const between = Number(await rail.evaluate((node) => node.style.getPropertyValue("--at")));
-    expect(between).toBeCloseTo((box.width * 0.4 - box.height / 2) / (box.width - box.height), 2);
-    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    expect(between).toBeCloseTo((box.width * 0.4 - 15) / (box.width - 30), 2);
+    await page.mouse.move(box.x + 8, y);
     await expect(menu.locator(".effort-level-name")).toHaveText("高");
-    await expect(page.locator("#model-select .reasoning-name")).toHaveText("最大");
+    await expect(trigger.locator(".reasoning-name")).toHaveText("最大");
     await page.mouse.up();
-    await expect(page.locator("#model-select .reasoning-name")).toHaveText("高");
+    await expect(trigger.locator(".reasoning-name")).toHaveText("高");
+    await rail.click({ position: { x: box.width - 9, y: 12 } });
+    await expect(trigger.locator(".reasoning-name")).toHaveText("最大");
+    await menu.getByRole("button", { name: "恢复默认" }).click();
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
 
-    // The reset key returns to the connection's level.
-    await menu.locator("[data-effort-reset]").click();
-    await expect(menu.locator(".effort-level small")).toHaveText("默认");
+    // The composer's "off" is not a stop. Low and High are the first visible
+    // steps on these two models, even though Off is just as close to Low.
+    await list.locator('[data-model="wide-model"]').click();
+    await rail.press("Home");
+    await list.locator('[data-model="narrow-model"]').click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
 
-    await page.keyboard.press("Escape");
+    for (const model of ["fixed-level", "no-effort"]) {
+      await list.locator('[data-model="' + model + '"]').click();
+      await expect(rail).toHaveCount(0);
+      await expect(trigger.locator(".model-name")).toHaveText(model);
+    }
+    await expect(trigger.locator(".reasoning-label")).toBeHidden();
+    await list.press("Escape");
     await expect(menu).toBeHidden();
-    await expect(page.locator("#model-select")).toBeFocused();
-  } finally {
-    await dashboard.stop();
-  }
+    await expect(trigger).toBeFocused();
+  });
 });
 
-test("a long model catalog scrolls to the selected model and searches without committing early", async ({
+test("searching hundreds of models keeps the active model visible, disambiguates sources and respects composition", async ({
+  page
+}) => {
+  const models = Array.from({ length: 672 }, (_, i) => "provider-model-" + i);
+  const data = {
+    ...catalog(models),
+    current: models.at(-1),
+    mainProviderId: "one",
+    providers: [provider("one", "第一家", models), provider("two", "第二家", [models[96], "other"])]
+  };
+  await withComposer(page, data, async ({ menu, trigger, search, list, sources }) => {
+    await trigger.click();
+    const selected = list.getByRole("option", { selected: true });
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(selected).toHaveAttribute("aria-posinset", "672");
+    expect(await list.getByRole("option").count()).toBeLessThan(25);
+    await search.press("ArrowDown");
+    await list.press("Home");
+    await expect(list.locator(".is-current")).toHaveAttribute("data-model", models[0]);
+    await list.press("PageDown");
+    await expect(list.locator(".is-current")).toBeInViewport({ ratio: 1 });
+    await list.press("PageUp");
+    await list.press("End");
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await list.press("ArrowLeft");
+    await page.keyboard.press("ArrowDown");
+    await expect(sources.getByRole("option", { selected: true })).toHaveText("第二家");
+    await expect(trigger.locator(".model-name")).toHaveText(data.current);
+    await search.fill("missing");
+    await expect(menu.getByText("没有匹配的模型")).toBeVisible();
+    await search.fill("MODEL-");
+    await expect(list.getByRole("option").first()).toHaveAttribute("aria-setsize", "673");
+    expect(await list.getByRole("option").count()).toBeLessThan(25);
+    await search.fill("MODEL-96");
+    await expect(menu.locator(".model-result-group")).toHaveText("API 供应商");
+    await expect(menu.locator(".model-result-source")).toHaveText(["第一家", "第二家"]);
+    await expect(sources).toBeHidden();
+    await search.dispatchEvent("keydown", { key: "Enter", isComposing: true, bubbles: true });
+    await expect(trigger.locator(".model-name")).toHaveText(data.current);
+    await search.press("ArrowDown");
+    await list.press("ArrowDown");
+    await list.press("Space");
+    await expect(trigger.locator(".model-name")).toHaveText(models[96]);
+    await expect(selected).toHaveAttribute("data-profile", "two#" + models[96]);
+    await list.press("ArrowLeft");
+    await expect(search).toBeFocused();
+    await search.press("Enter");
+    await expect(selected).toHaveAttribute("data-profile", "one#" + models[96]);
+    await menu.getByRole("button", { name: "清除搜索" }).click();
+    await expect(search).toBeFocused();
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await trigger.click();
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await page.mouse.click(400, 55);
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+});
+
+test("recent choices survive reload and reapply the exact profile and level, bounded and deduplicated", async ({
+  page
+}) => {
+  const models = Array.from({ length: 9 }, (_, i) => "fixture-" + i);
+  const data = {
+    ...catalog(models),
+    mainProviderId: "one",
+    providers: [provider("one", "第一家", models), provider("two", "第二家", [models[8]])]
+  };
+  await withComposer(page, data, async ({ menu, trigger, rail, sources, list }) => {
+    await trigger.click();
+    for (const id of models) await list.locator('[data-model="' + id + '"]').click();
+    await rail.press("Home");
+    await sources.getByText("第二家").click();
+    await list.getByRole("option").click();
+    await rail.press("End");
+    await rail.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await expect(trigger.locator(".model-name")).toHaveText(data.current);
+    await trigger.click();
+    const recent = sources.getByText("最近用过");
+    await recent.click();
+    const rows = list.getByRole("option");
+    await expect(rows).toHaveCount(8);
+    await expect(rows.nth(0)).toHaveAccessibleName(/fixture-8.*极高.*第二家/);
+    await expect(rows.nth(1)).toHaveAccessibleName(/fixture-8.*低.*第一家/);
+    await expect(rows.nth(7)).toHaveAccessibleName(/fixture-2/);
+    await rows.nth(1).click();
+    await expect(trigger).toHaveAccessibleName(/fixture-8.*低/);
+    await rows.nth(1).click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "极高");
+    await expect(list.getByRole("option", { selected: true })).toHaveAttribute(
+      "data-profile",
+      "two#fixture-8"
+    );
+    await page.keyboard.press("Escape");
+    data.providers.pop();
+    data.providers[0].models.pop();
+    data.providers[0].models[7].levels = ["low"];
+    await page.reload();
+    await expect(trigger.locator(".model-name")).toHaveText(data.current);
+    await trigger.click();
+    await recent.click();
+    await expect(rows).toHaveCount(5);
+    await expect(rows.first()).toHaveAccessibleName(/fixture-6/);
+  });
+});
+
+test("a cold catalog can fail, retry and recover in place, keeping the current item visible through a later silent refresh", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
+  const first = Promise.withResolvers();
+  const update = Promise.withResolvers();
+  let state = "cold";
   try {
-    const models = Array.from({ length: 97 }, (_, i) => `provider-model-${i}`);
+    const models = Array.from({ length: 240 }, (_, i) => "provider-" + i);
+    const full = { ...catalog(models), current: models.at(-1) };
     await page.route(/\/api\/models(\?.*)?$/, async (route) => {
-      const res = await route.fetch();
-      await route.fulfill({
-        response: res,
-        json: { ...(await res.json()), configured: true, current: models[0], models }
-      });
+      if (state === "cold") {
+        await first.promise;
+        return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      }
+      if (state === "updating") await update.promise;
+      return route.fulfill({ json: full });
     });
     await page.goto(dashboard.base);
-    await expect(page.locator("#model-select .model-name")).toHaveText(models[0]);
-    await page.locator("#model-select").click();
+    const trigger = page.locator("#model-select");
     const menu = page.locator("#model-menu");
-    await menu.locator(".effort-model").click();
+    await trigger.click();
+    await expect(menu.getByText("正在读取模型列表…")).toBeVisible();
+    state = "ready";
+    first.resolve();
+    await expect(menu.getByText("模型列表读取失败")).toBeVisible();
+    await menu.getByRole("button", { name: "重试" }).click();
+    const selection = menu.locator('.model-result[aria-selected="true"]');
+    await expect(selection).toHaveAttribute("data-model", "provider-239");
+    await expect(selection).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    state = "updating";
+    const pending = page.waitForRequest(/\/api\/models(\?.*)?$/);
+    await trigger.click();
+    await pending;
+    await expect(selection).toBeInViewport({ ratio: 1 });
     const search = menu.getByRole("searchbox");
+    await search.fill("provider-14");
+    await expect(menu.getByRole("option").first()).toHaveAttribute("aria-setsize", "11");
+    const refreshed = page.waitForResponse(/\/api\/models(\?.*)?$/);
+    update.resolve();
+    await refreshed;
     await expect(search).toBeFocused();
-    const list = menu.getByRole("listbox");
-    await expect(list.getByRole("option")).toHaveCount(97);
-    await list.getByRole("option").last().scrollIntoViewIfNeeded();
-    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-    await search.fill("missing");
-    await expect(menu.getByText("没有匹配的模型")).toBeVisible();
-    await search.fill("MODEL-96");
-    await search.press("ArrowLeft");
-    await expect(search).toBeFocused();
-    await expect(menu.getByRole("option")).toHaveCount(1);
-    await expect(page.locator("#model-select .model-name")).toHaveText(models[0]);
+    await expect(search).toHaveValue("provider-14");
     await search.press("Enter");
-    await expect(menu.locator(".effort-model")).toContainText(models[96]);
-    await menu.locator(".effort-model").click();
-    await expect(search).toBeFocused();
-    await expect(list.getByRole("option", { selected: true })).toBeInViewport();
-    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await expect(trigger.locator(".model-name")).toHaveText("provider-14");
   } finally {
+    first.resolve();
+    update.resolve();
     await dashboard.stop();
   }
 });

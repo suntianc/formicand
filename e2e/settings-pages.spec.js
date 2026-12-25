@@ -184,6 +184,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
 
     // The model page has no role section; Main, Executor and Reviewer pick on the Agent page.
     await expect(section(page, "models").locator("[data-model-tab]")).toHaveCount(0);
+    await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
     await chooseRoleModel(page, "executor", "acceptance-model");
     for (const role of ["main", "executor", "reviewer"])
       await expect(page.locator(`[data-agent-select="builtin:${role}"]`)).toBeVisible();
@@ -199,9 +200,12 @@ test("providers are edited on the model page and the built-in Agents pick from t
 
     // Effort is the Agent's own and offers what the model accepts: a model models.dev does
     // not list is not known to lack reasoning, so it offers every level.
-    const effort = agents.locator("[data-agent-effort] option");
-    await expect(effort).toHaveText(["默认", "关闭", "低", "中", "高", "极高", "最大"]);
-    await agents.locator("[data-agent-effort]").selectOption("off");
+    await agents.locator("[data-agent-model]").click();
+    const menu = page.locator("#agent-model-menu");
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuemax", "5");
+    await menu.locator('[data-thinking-level="off"]').click();
+    await expect(menu.getByRole("slider")).toHaveAttribute("aria-valuetext", "关闭");
+    await page.keyboard.press("Escape");
     const saving = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/api/agents/builtin" && response.request().method() === "POST"
@@ -254,6 +258,7 @@ test("a refused role change reports the reason and keeps the saved model", async
     await expect(page.locator("#composer-input")).toBeVisible();
 
     // Save one choice so the refused change has a persisted value to return to.
+    await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
     await chooseRoleModel(page, "executor", model.id);
     const agents = page.locator('[data-settings-panel="agents"]');
     const picker = agents.locator("[data-agent-model]");
@@ -266,7 +271,8 @@ test("a refused role change reports the reason and keeps the saved model", async
       })
     );
     await picker.click();
-    await page.locator(".role-menu:not([hidden]) .role-menu-item").first().click();
+    await page.locator("#agent-model-menu .model-inherit").click();
+    await page.keyboard.press("Escape");
     await agents.locator("[data-agent-save]").click();
     await expect(page.locator("#toast")).toContainText("保存被拒绝");
     // The unsaved choice stays in the form so it can be retried.

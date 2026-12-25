@@ -1,13 +1,11 @@
 import { searchField, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
-import { escapeHtml as esc } from "../ui/html.js";
 import { createConfirm } from "../ui/confirm-dialog.js";
 import { agentDetailHeader, agentEditorMarkup, agentLabel } from "./agent-settings-editor.js";
 import { agentListMarkup } from "./agent-settings-list.js";
 import { LEVEL_LABELS } from "./model-picker.js";
-import { providerLogo } from "./model-provider-display.js";
-import { createAgentModelMenu } from "./agent-model-menu.js";
+import { createAgentModelField } from "./agent-model-field.js";
 import {
   createSettingsDirectory,
   pagerMarkup,
@@ -33,7 +31,6 @@ import {
  */
 const PAGE_SIZE = 10;
 const NEW = "\0new";
-const LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
 const ROLE_SUMMARY = { main: "统筹与交付", executor: "执行与验证", reviewer: "独立审查" };
 
 function agentDescription(agent) {
@@ -44,6 +41,7 @@ function agentDescription(agent) {
 /** What each built-in setting is called in "本项目单独设置了…". */
 const FIELD_LABEL = {
   profileId: "模型",
+  runPermission: "运行权限",
   thinkingLevel: "推理强度",
   skills: "技能",
   mcp: "MCP",
@@ -52,6 +50,8 @@ const FIELD_LABEL = {
 export function createAgentSettings({
   panel,
   api,
+  programs,
+  recent,
   identity = () => "",
   projects = () => [],
   onSection,
@@ -69,7 +69,8 @@ export function createAgentSettings({
     error: "",
     data: { agents: [] },
     options: undefined,
-    models: [],
+    sources: [],
+    main: {},
     /** The definition being edited: a copy of the selected one, or a new draft. */
     draft: undefined,
     /** A definition handed over from a proposal in the conversation, opened once the list loads. */
@@ -127,7 +128,7 @@ export function createAgentSettings({
     backend = now;
     confirm.close();
     Object.assign(view, { scope: "global", projectId: "", query: "", page: 1, selected: "" });
-    Object.assign(view, { data: { agents: [] }, options: undefined, models: [] });
+    Object.assign(view, { data: { agents: [] }, options: undefined, sources: [], main: {} });
     view.pending = undefined;
     dropDraft();
     $("[data-agent-search]").value = "";
@@ -149,20 +150,12 @@ export function createAgentSettings({
         api(`/api/agents?${scopeQuery(view)}`),
         api(`/api/agents/options?${scopeQuery(view)}`),
         // eslint-disable-next-line no-restricted-syntax -- 模型列表读不到时只少了可选模型，编辑页仍可用「沿用」
-        api("/api/models").catch(() => ({ providers: [] }))
+        api("/api/models").catch(() => null)
       ]);
       if (seq !== requestSeq) return;
       view.data = data;
       view.options = options;
-      view.models = (models.providers || []).flatMap((provider) =>
-        provider.models.map((model) => ({
-          provider,
-          profile: model.profileId,
-          model: model.id,
-          name: model.name || model.id,
-          levels: model.levels
-        }))
-      );
+      modelField.acceptModels(models);
       view.error = "";
       if (view.pending) {
         view.selected = view.pending.key;
@@ -191,7 +184,16 @@ export function createAgentSettings({
   const selectedAgent = () => view.data.agents.find((agent) => keyOf(agent) === view.selected);
   const builtinOf = (role) =>
     view.data.agents.find((agent) => agent.source === "builtin" && agent.name === role);
-  const modelEntry = (profileId) => view.models.find((entry) => entry.profile === profileId);
+  const modelField = createAgentModelField({
+    view,
+    builtinOf,
+    programs,
+    recent,
+    button: () => $("[data-agent-model]"),
+    edit: editDraft,
+    api,
+    hint: () => inheritHint(selectedAgent(), "model")
+  });
   const levelLabel = (level) => (level ? ui(LEVEL_LABELS[level] || level) : "");
 
   /** A built-in's global settings with defaults applied, to compare a project draft against. */
@@ -327,33 +329,6 @@ export function createAgentSettings({
       : { name: "", description: "", permission: "write", prompt: "", mcp: [] };
   }
 
-  /** The model field's button: the chosen model with its provider's mark, or what applies without one. */
-  function modelButtonLabel(draft) {
-    const entry = draft.profileId && modelEntry(draft.profileId);
-    if (entry)
-      return `${providerLogo(entry.provider, 22, entry.model)}<span class="role-picker-text"><span>${esc(entry.name)}</span><small>${esc(entry.provider.name)}</small></span>`;
-    if (draft.model) return `<span class="role-picker-text"><span>${esc(draft.model)}</span></span>`;
-    return `<span class="role-picker-text is-empty"><span>${esc(modelFallback(draft))}</span></span>`;
-  }
-
-  /** What runs when no model is chosen. */
-  function modelFallback(draft) {
-    if (draft.builtin) {
-      if (view.scope === "project") return ui("跟随全局");
-      return draft.name === "main" ? ui("第一个可用模型") : ui("沿用 Maestro 的模型");
-    }
-    const role = draft.permission === "read" ? "reviewer" : "executor";
-    const name = modelEntry(builtinOf(role)?.builtin?.effective.profileId)?.name;
-    return name ? ui`沿用 ${role} 的模型（${name}）` : ui`沿用 ${role} 的模型`;
-  }
-
-  /** The levels the chosen model accepts; without one, every level. */
-  function effortLevels(draft) {
-    const role = draft.builtin ? undefined : draft.permission === "read" ? "reviewer" : "executor";
-    const profileId = draft.profileId ?? (role && builtinOf(role)?.builtin?.effective.profileId);
-    return modelEntry(profileId)?.levels ?? LEVELS;
-  }
-
   /** On the project page, where a built-in field's value comes from. */
   function inheritHint(agent, field) {
     if (!agent?.builtin || view.scope !== "project") return "";
@@ -361,12 +336,15 @@ export function createAgentSettings({
     const value = draftValue(view.draft);
     const keys = field === "model" ? ["profileId", "thinking"] : [field];
     if (keys.every((key) => same(value[key], global[key]))) return ui("跟随全局");
-    if (field === "model")
-      return ui`全局：${[modelEntry(global.profileId)?.name ?? ui("未选择"), levelLabel(global.thinking)].filter(Boolean).join(" · ")}`;
+    if (field === "model") {
+      const { name, level } = modelField.inheritedModel();
+      return ui`全局：${[name || ui("未选择"), levelLabel(level)].filter(Boolean).join(" · ")}`;
+    }
     return "";
   }
 
   function renderDetail() {
+    modelField.close();
     const detail = $("[data-agent-detail]");
     const agent = view.selected === NEW ? undefined : selectedAgent();
     if (!agent && view.selected !== NEW) {
@@ -388,9 +366,7 @@ export function createAgentSettings({
             options: view.options,
             saving: view.saving,
             inheritHint: (field) => inheritHint(agent, field),
-            levels: effortLevels(draft),
-            modelLabel: modelButtonLabel(draft),
-            levelLabel
+            modelLabel: modelField.label()
           })
         : "");
   }
@@ -421,9 +397,6 @@ export function createAgentSettings({
     if (permission) view.draft.permission = permission.value;
     if (!view.draft.builtin)
       view.draft.tools = [...form.querySelectorAll("[data-agent-tool]:checked")].map((box) => box.value);
-    const effort = form.querySelector("[data-agent-effort]")?.value;
-    if (effort) view.draft.thinking = effort;
-    else delete view.draft.thinking;
   }
 
   /** What a built-in's draft saves: on the project page, only the fields that differ from the global value. */
@@ -440,6 +413,7 @@ export function createAgentSettings({
             prompt: ""
           };
     const settings = {};
+    if (agent.builtin.settings.runPermission) settings.runPermission = agent.builtin.settings.runPermission;
     if (value.profileId && value.profileId !== base.profileId) settings.profileId = value.profileId;
     if (value.thinking && value.thinking !== base.thinking) settings.thinkingLevel = value.thinking;
     if (!same(value.skills, base.skills)) settings.skills = value.skills;
@@ -487,6 +461,7 @@ export function createAgentSettings({
       description: draft.description.trim(),
       permission: draft.permission,
       ...(draft.profileId ? { profile: draft.profileId } : {}),
+      ...(draft.runPermission ? { runPermission: draft.runPermission } : {}),
       ...(draft.model ? { model: draft.model } : {}),
       ...(draft.thinking ? { thinking: draft.thinking } : {}),
       tools: (draft.tools ?? []).filter((tool) => allowed.has(tool)),
@@ -528,31 +503,6 @@ export function createAgentSettings({
       showToast(error?.message || ui("操作未完成"));
     }
   }
-
-  /* ---------------------------------------------------------------- model menu */
-
-  const modelMenu = createAgentModelMenu({
-    currentDraft: () => view.draft,
-    models: () => view.models,
-    modelFallback,
-    focusTrigger: () => $("[data-agent-model]")?.focus(),
-    onPick: (profile) => {
-      editDraft();
-      const entry = modelEntry(profile);
-      if (entry) {
-        view.draft.profileId = entry.profile;
-        if (view.draft.builtin) delete view.draft.model;
-        else view.draft.model = entry.model;
-      } else {
-        delete view.draft.profileId;
-        delete view.draft.model;
-      }
-      // A level the new model does not take falls back to the default.
-      if (view.draft.thinking && !effortLevels(view.draft).includes(view.draft.thinking))
-        delete view.draft.thinking;
-      render();
-    }
-  });
 
   /* ---------------------------------------------------------------- wiring */
 
@@ -606,9 +556,8 @@ export function createAgentSettings({
         view.draft.tools = undefined;
         if (view.draft.mcp === "all") view.draft.mcp = [];
         // A copy names the model the built-in used, so it keeps running there.
-        const entry = modelEntry(view.draft.profileId);
-        if (entry) view.draft.model = entry.model;
-        else delete view.draft.profileId;
+        const entry = modelField.entry(view.draft.profileId);
+        if (entry && !entry.source.program) view.draft.model = entry.id;
       }
       view.selected = NEW;
       render();
@@ -644,7 +593,7 @@ export function createAgentSettings({
     }
     const picker = event.target.closest("[data-agent-model]");
     if (picker && !picker.disabled) {
-      modelMenu.toggle(picker);
+      modelField.toggle(picker);
       return;
     }
     const mcpMode = event.target.closest("[data-agent-mcp-mode-value]");
@@ -675,6 +624,16 @@ export function createAgentSettings({
       }
     }
   });
+  detail.addEventListener("keydown", (event) => {
+    if (
+      event.target.matches("[data-agent-model]") &&
+      !event.isComposing &&
+      ["ArrowDown", "ArrowUp"].includes(event.key)
+    ) {
+      event.preventDefault();
+      modelField.toggle(event.target);
+    }
+  });
   detail.addEventListener("input", editDraft);
   detail.addEventListener("change", (event) => {
     if (!view.draft) return;
@@ -684,11 +643,6 @@ export function createAgentSettings({
       const key = add.matches("[data-agent-add-skill]") ? "skills" : "mcp";
       const list = view.draft[key] === "all" ? [] : (view.draft[key] ?? []);
       view.draft[key] = [...list, add.value];
-      render();
-      return;
-    }
-    if (event.target.matches("[data-agent-effort]")) {
-      editDraft();
       render();
       return;
     }

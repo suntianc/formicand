@@ -9,20 +9,27 @@ const LEAST = 120;
  * more room there. What is taller than its side scrolls, in the panel or in a
  * list inside it. The panel must already show, so its size can be read.
  */
-export function placePopover(panel, anchor, maxHeight) {
+export function placePopover(
+  panel,
+  anchor,
+  maxHeight,
+  { gap = GAP, align = "start", verticalBounds, preferAbove = false } = {}
+) {
   const { innerWidth, innerHeight } = panel.ownerDocument.defaultView;
-  const box = anchor.getBoundingClientRect();
+  const control = anchor.getBoundingClientRect();
+  const box = verticalBounds?.() ?? control;
   panel.style.maxHeight = `${maxHeight}px`;
   const natural = panel.offsetHeight;
-  const below = innerHeight - box.bottom - GAP - EDGE;
-  const above = box.top - GAP - EDGE;
-  const up = natural > below && above > below;
+  const below = innerHeight - box.bottom - gap - EDGE;
+  const above = box.top - gap - EDGE;
+  const up = (preferAbove && natural <= above) || (natural > below && above > below);
   const room = Math.min(maxHeight, Math.max(LEAST, up ? above : below));
   panel.style.maxHeight = `${Math.round(room)}px`;
   // Its width once it scrolls, bar and all.
-  const left = Math.min(Math.max(EDGE, box.left), innerWidth - EDGE - panel.offsetWidth);
+  const x = align === "end" ? control.right - panel.offsetWidth : control.left;
+  const left = Math.min(Math.max(EDGE, x), innerWidth - EDGE - panel.offsetWidth);
   panel.style.left = `${Math.round(Math.max(EDGE, left))}px`;
-  panel.style.top = `${Math.round(up ? box.top - GAP - Math.min(natural, room) : box.bottom + GAP)}px`;
+  panel.style.top = `${Math.round(up ? box.top - gap - Math.min(natural, room) : box.bottom + gap)}px`;
 }
 
 /** Between a menu that scrolls with the page and the end of the area it scrolls in. */

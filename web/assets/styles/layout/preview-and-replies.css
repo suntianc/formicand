@@ -282,17 +282,6 @@
 .conversation-pane[hidden] {
   display: none;
 }
-.model-menu-divider {
-  margin: 5px 8px;
-  border-top: 1px solid light-dark(var(--ui-border), #3a3a3a);
-}
-
-.model-menu-group {
-  padding: 7px 12px 3px;
-  color: light-dark(var(--ui-secondary), #7f7f7f);
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
-}
 /* Settled human replies stay compact; their full question and answer are one disclosure away. */
 .chat-message.human-answer {
   max-width: 800px;
