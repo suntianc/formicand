@@ -1,17 +1,22 @@
 name: Prepare desktop release draft
+# Started by hand only. A tag without a published release breaks in-place updates, so the draft
+# remembers its commit and publishing it creates the tag.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing version tag to build, for example v0.1.2-beta.7
+      version:
+        description: Version to draft, the same as in package.json, for example 0.1.2-beta.7
         required: true
+        type: string
+      commit:
+        description: Full SHA of the commit to build; empty builds the latest commit of the chosen branch
+        required: false
+        default: ""
         type: string
       all_desktop:
         description: Include Windows x64 NSIS (unsigned only for a prerelease without a certificate) and Linux x64 AppImage
         required: false
-        default: false
+        default: true
         type: boolean
       replace_notes:
         description: Replace maintainer-reviewed notes in an existing draft with the version document/template
@@ -21,11 +26,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-mac-${{ inputs.tag || github.ref_name }}
+  group: release-mac-${{ inputs.version }}
   cancel-in-progress: false
 jobs:
   native-installers:
-    if: github.event_name == 'push' || inputs.all_desktop
+    if: inputs.all_desktop
     strategy:
       fail-fast: false
       matrix:
@@ -37,11 +42,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: v${{ inputs.version }}
+      RELEASE_COMMIT: ${{ inputs.commit || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -49,7 +55,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: node scripts/release-metadata.mjs
-      - name: Stop before building installers for a published release
+      - name: Stop before building installers for a published or already tagged version
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-draft.mjs check
@@ -83,7 +89,7 @@ jobs:
           if-no-files-found: error
   # What the install commands download: the server edition and Queen, each built on the system it is for.
   command-packages:
-    if: github.event_name == 'push' || inputs.all_desktop
+    if: inputs.all_desktop
     strategy:
       fail-fast: false
       matrix:
@@ -91,11 +97,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: v${{ inputs.version }}
+      RELEASE_COMMIT: ${{ inputs.commit || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -103,7 +110,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: node scripts/release-metadata.mjs
-      - name: Stop before building packages for a published release
+      - name: Stop before building packages for a published or already tagged version
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-draft.mjs check
@@ -124,30 +131,31 @@ jobs:
     if: >-
       always() && !cancelled() &&
       ((needs.native-installers.result == 'success' && needs.command-packages.result == 'success') ||
-       (needs.native-installers.result == 'skipped' && github.event_name == 'workflow_dispatch' && !inputs.all_desktop))
+       (needs.native-installers.result == 'skipped' && !inputs.all_desktop))
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: write
     env:
-      RELEASE_ALL_DESKTOP: ${{ (github.event_name == 'push' || inputs.all_desktop) && '1' || '0' }}
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_ALL_DESKTOP: ${{ inputs.all_desktop && '1' || '0' }}
+      RELEASE_TAG: v${{ inputs.version }}
+      RELEASE_COMMIT: ${{ inputs.commit || github.sha }}
       # The fixed self-signed release certificate keeps Mac permissions and in-place updates across versions.
       MAC_SIGNING_CONFIGURED: ${{ secrets.MAC_SIGNING_P12 != '' && vars.CSC_NAME == '' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
-      - name: Validate tag, package version and source commit
+      - name: Validate package version and source commit
         id: release
         run: node scripts/release-metadata.mjs
-      - name: Check release is still a draft
+      - name: Check the version is neither published nor tagged
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-draft.mjs check

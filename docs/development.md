@@ -464,18 +464,18 @@ npm run server:package
 
 [主应用](../web/assets/brand/formicand-icon.png)与 [Queen](../web/assets/brand/queen-icon.png)各用一张透明背景的 1024 × 1024 PNG 母版。应用图标的验收对象是最终分发文件。界面内的 SVG 见[自绘图标](#自绘图标)。
 
-- [Mac 校验](../scripts/mac-release-icons.mjs)从母版重建 ICNS，读取最终 DMG 和两份更新 ZIP，核对应用标识、`Info.plist` 与实际图标。构建记录保存母版和 ICNS 的 SHA-256。上传前与发版 tag 再次核对。
+- [Mac 校验](../scripts/mac-release-icons.mjs)从母版重建 ICNS，读取最终 DMG 和两份更新 ZIP，核对应用标识、`Info.plist` 与实际图标。构建记录保存母版和 ICNS 的 SHA-256。上传前与发版提交再次核对。
 - [Windows 和 Linux 校验](../scripts/desktop-release-icons.mjs)读取安装程序的全部图标尺寸及 AppImage 的桌面入口、图标链接与 PNG。Windows 组合包使用主应用图标，Agent 独立包使用 Queen 图标。
 
 ### 发版步骤
 
 1. **定范围。** 按[贡献约定](../CONTRIBUTING.md#pr审阅与发布)和[发版验收](testing.md#发版验收)核对支持平台、通过项、失败项及待验收项。已公开的 tag 和附件保持不变，任何分发内容变化都用更高版本。
 2. **更新文档和版本。** 对照上一公开版本到当前候选的变化，按[交付约定](../AGENTS.md#本地验证与交付)更新[产品说明技能](../.pi/skills/formicand-docs/SKILL.md)。将 `VERSION` 设为本次版本号（不带 `v`），用 `npm version "$VERSION" --no-git-tag-version` 同步清单和锁文件，连同代码、文档提交。
-3. **核对标签。** 在通过检查的提交上创建 `v<新版本>`。推送版本标签会触发[发版工作流](../.github/workflows/release-mac.yml)。[元数据校验](../scripts/release-metadata.mjs)要求包版本、锁文件、标签与检出提交一致。`0.x` 和含预发布后缀的版本标为 Pre-release。
-4. **构建草稿。** 版本标签触发全平台构建。手动选择已有标签时默认构建 Mac，启用 `all_desktop` 才加入 Windows 和 Linux 等产物。工作流核对各平台构建记录和校验值，再由[草稿脚本](../scripts/release-draft.mjs)上传。内部 Mac 测试另用 [Internal Mac package](../.github/workflows/internal-mac.yml)。
-5. **复核后发布。** 检查草稿的版本、Pre-release 标记、附件、签名与校验文件、升级步骤和已知限制。发布前从草稿 Assets 取包验收，确认后手动发布。公开版本不可覆盖。
+3. **启动构建。** 把通过检查的提交推送到 `main`，再手动运行[发版工作流](../.github/workflows/release-mac.yml)：`gh workflow run release-mac.yml --ref main -f version="$VERSION"`。默认构建所选分支的最新提交，指定其他提交时加 `-f commit=<完整提交号>`。[元数据校验](../scripts/release-metadata.mjs)要求填写的版本、包版本、锁文件与检出提交一致。`0.x` 和含预发布后缀的版本标为 Pre-release。
+4. **生成草稿。** 草稿只记录提交号，[不打标签](../AGENTS.md#持续集成与发布)。GitHub 上已有这个版本的标签但没有公开版本时，工作流会停下并提示删除。默认构建全部平台，加 `-f all_desktop=false` 只构建 Mac。工作流核对各平台构建记录和校验值，再由[草稿脚本](../scripts/release-draft.mjs)上传。内部 Mac 测试另用 [Internal Mac package](../.github/workflows/internal-mac.yml)。
+5. **复核后发布。** 检查草稿的版本、Pre-release 标记、附件、签名与校验文件、升级步骤和已知限制。发布前从草稿 Assets 取包验收，确认后手动发布，GitHub 会在草稿记录的提交上创建 `v<新版本>` 标签。公开版本不可覆盖。
 
-**本地发版与草稿上传。** [release:local](../scripts/release-local.mjs) 要求干净的标签检出。`npm run release:local -- "v$VERSION"` 在 Windows / Linux 上准备当前平台的桌面附件，在 macOS arm64 上会检查并上传 GitHub 草稿。仅生成本地分发文件时用 `npm run desktop:dist`。
+**本地发版与草稿上传。** [release:local](../scripts/release-local.mjs) 要求工作区干净，并以当前提交构建。上传草稿前，先把该提交推送到 GitHub。`npm run release:local -- "v$VERSION"` 在 Windows / Linux 上准备当前平台的桌面附件，在 macOS arm64 上会检查并上传 GitHub 草稿。仅生成本地分发文件时用 `npm run desktop:dist`。
 
 **签名。** Mac 测试可用 ad-hoc，公开构建要符合[签名策略](../scripts/mac-signing.mjs)。固定证书模式检查 [Formicand Release 的指纹](../scripts/mac-release-certificate.json)，使用 `FORMICAND_MAC_SIGNING_IDENTITY`，必要时指定 `FORMICAND_MAC_SIGNING_KEYCHAIN`。更换证书会影响现有安装的升级和系统授权。固定自签名、未公证的版本要明确说明。Windows 正式版校验 Authenticode 和时间戳，无证书的预发布版注明未签名。
 

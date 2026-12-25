@@ -88,7 +88,9 @@ async function gitFixture(callback) {
     await mkdir(join(root, "empty-template"));
     const env = {
       ...Object.fromEntries(
-        Object.entries(process.env).filter(([key]) => !/^GIT_|^GITHUB_OUTPUT$|^RELEASE_TAG$/.test(key))
+        Object.entries(process.env).filter(
+          ([key]) => !/^GIT_|^GITHUB_OUTPUT$|^RELEASE_(TAG|COMMIT)$/.test(key)
+        )
       ),
       GIT_CONFIG_GLOBAL: config,
       GIT_CONFIG_NOSYSTEM: "1",
@@ -134,19 +136,20 @@ async function gitFixture(callback) {
     git(["init", `--template=${join(root, "empty-template")}`]);
     git(["add", "package.json", "package-lock.json", ".gitignore"]);
     git(["commit", "-m", "Fixture release"]);
-    git(["tag", "--no-sign", "v1.2.3"]);
     await callback({ root, env, git });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-test("release validation resolves lightweight/annotated tags and rejects a checkout at another commit", async () => {
+test("a release needs no tag, but an existing one must name the checked-out commit", async () => {
   await gitFixture(async ({ root, git }) => {
     const commit = git(["rev-parse", "HEAD"]);
     const metadata = await validateRelease(root, "v1.2.3");
     assert.equal(metadata.commit, commit);
     assert.equal(metadata.tag, "v1.2.3");
+    git(["tag", "--no-sign", "v1.2.3"]);
+    assert.equal((await validateRelease(root, "v1.2.3")).commit, commit);
     git(["tag", "--delete", "v1.2.3"]);
     git(["tag", "--no-sign", "--annotate", "--message", "Annotated fixture release", "v1.2.3"]);
     assert.equal((await validateRelease(root, "v1.2.3")).commit, commit);
@@ -154,7 +157,12 @@ test("release validation resolves lightweight/annotated tags and rejects a check
     git(["add", "different-revision.txt"]);
     git(["commit", "-m", "Another fixture revision"]);
     assert.notEqual(git(["rev-parse", "HEAD"]), commit);
-    await assert.rejects(validateRelease(root, "v1.2.3"), /Checked-out commit differs/);
+    await assert.rejects(validateRelease(root, "v1.2.3"), /differs from the release tag/);
+    git(["tag", "--delete", "v1.2.3"]);
+    const next = git(["rev-parse", "HEAD"]);
+    assert.equal((await validateRelease(root, "v1.2.3", next)).commit, next);
+    for (const other of [commit, next.slice(0, 8), "main"])
+      await assert.rejects(validateRelease(root, "v1.2.3", other), /differs from the requested one/);
   });
 });
 
@@ -210,6 +218,10 @@ test("release CLI appends action metadata only after validation and also works w
       checksum: "release/Formicand-1.2.3-mac-arm64.dmg.sha256",
       commit
     });
+    assert.equal(run({ RELEASE_COMMIT: commit }).status, 0);
+    const elsewhere = run({ RELEASE_COMMIT: "a".repeat(40), GITHUB_OUTPUT: output });
+    assert.equal(elsewhere.status, 1);
+    assert.match(elsewhere.stderr, /differs from the requested one/);
     const rejected = run({ RELEASE_TAG: "v1.2.4", GITHUB_OUTPUT: output });
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /Release tag must be v1\.2\.3/);
@@ -219,4 +231,13 @@ test("release CLI appends action metadata only after validation and also works w
     assert.match(withoutOutput.stdout, /Release v1\.2\.3/);
     assert.equal(await readFile(output, "utf8"), contents);
   });
+});
+
+test("the draft workflow is started by hand only, so neither a pushed tag nor publishing builds again", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/release-mac.yml", import.meta.url), "utf8");
+  const triggers = /^on:\n((?:[ \t]+.*\n)+)/m.exec(workflow)[1];
+  assert.deepEqual(
+    [...triggers.matchAll(/^ {2}(\w+):/gm)].map(([, name]) => name),
+    ["workflow_dispatch"]
+  );
 });

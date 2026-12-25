@@ -48,23 +48,32 @@ export function releaseMetadata(version, lockVersion, tag) {
   };
 }
 
-export async function validateRelease(root, tag) {
+/**
+ * The release `tag` will name, built from the checked-out commit. A draft has no tag yet: publishing
+ * it creates the tag. One that does exist here must already point at this commit.
+ */
+export async function validateRelease(root, tag, expectedCommit) {
   const source = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
   const lock = JSON.parse(await readFile(resolve(root, "package-lock.json"), "utf8"));
   const metadata = releaseMetadata(source.version, lock.version, tag);
   if (lock.packages?.[""]?.version !== source.version)
     throw new Error("package-lock.json root package version differs; update it with package.json");
   const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-  const target = git(["rev-parse", "--verify", `refs/tags/${metadata.tag}^{commit}`]);
-  if (target !== git(["rev-parse", "HEAD"]))
+  const commit = git(["rev-parse", "HEAD"]);
+  if (expectedCommit && expectedCommit !== commit)
+    throw new Error("Checked-out commit differs from the requested one; name it by its full SHA");
+  if (
+    git(["tag", "--list", metadata.tag]) &&
+    git(["rev-parse", "--verify", `refs/tags/${metadata.tag}^{commit}`]) !== commit
+  )
     throw new Error("Checked-out commit differs from the release tag; refusing to package another revision");
   if (git(["status", "--porcelain", "--untracked-files=normal"]))
     throw new Error("Release source has uncommitted changes; commit and validate it before packaging");
-  return { ...metadata, commit: target };
+  return { ...metadata, commit };
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const metadata = await validateRelease(process.cwd(), process.env.RELEASE_TAG);
+  const metadata = await validateRelease(process.cwd(), process.env.RELEASE_TAG, process.env.RELEASE_COMMIT);
   if (process.env.GITHUB_OUTPUT)
     await appendFile(
       process.env.GITHUB_OUTPUT,

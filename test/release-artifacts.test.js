@@ -16,7 +16,7 @@ import {
   verifyReleaseArtifacts,
   writeReleaseArtifacts
 } from "../scripts/release-artifacts.mjs";
-import { readReleaseDraft, uploadReleaseDraft } from "../scripts/release-draft.mjs";
+import { readReleaseDraft, refuseBareTag, uploadReleaseDraft } from "../scripts/release-draft.mjs";
 
 const repository = "fixture-owner/formicand";
 const version = "0.1.2-beta.1";
@@ -35,7 +35,7 @@ async function fixture(t, { notes, stable = false } = {}) {
   const env = {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
-        ([key]) => !/^(GIT_|GH_|GITHUB_|RELEASE_TAG|FORMICAND_UPDATE)/.test(key)
+        ([key]) => !/^(GIT_|GH_|GITHUB_|RELEASE_(TAG|COMMIT)|FORMICAND_UPDATE)/.test(key)
       )
     ),
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -76,7 +76,6 @@ async function fixture(t, { notes, stable = false } = {}) {
   git(["init", "--template=" + join(root, "scratch", "empty-template")]);
   git(["add", "."]);
   git(["commit", "-m", "Fixture release"]);
-  git(["tag", "--no-sign", releaseTag]);
   const commit = git(["rev-parse", "HEAD"]);
   const dmg = "Formicand-" + release + "-mac-arm64.dmg";
   const archive = "Formicand-" + release + "-mac-arm64.zip";
@@ -546,26 +545,36 @@ test("manifest verification detects replaced payloads or edited provenance befor
   await assert.rejects(verifyReleaseArtifacts(f.options), /DMG provenance|manifest differs/);
 });
 
-function githubFixture({ initial, publishBeforeUpload = false, readError } = {}) {
+function githubFixture({ initial, publishBeforeUpload = false, readError, tags = [] } = {}) {
   const calls = [];
   let current = initial;
   let views = 0;
   const commandRunner = async (command, args) => {
     assert.equal(command, "gh");
     calls.push(args);
+    if (args[0] === "api") return { stdout: tags.map((name) => `refs/tags/${name}\n`).join("") };
     const operation = args[1];
     if (operation === "view") {
       views++;
       if (readError) throw readError;
       if (!current) throw Object.assign(new Error("not found"), { code: 1, stderr: "release not found\n" });
       if (publishBeforeUpload && views > 1) current = { ...current, isDraft: false };
-      return { stdout: JSON.stringify({ assets: [], ...current }) };
+      return { stdout: JSON.stringify({ assets: [], targetCommitish: "main", ...current }) };
     }
     if (operation === "create" || operation === "edit")
-      current = { tagName: tag, isDraft: true, isPrerelease: args.includes("--prerelease=true") };
+      current = {
+        tagName: tag,
+        isDraft: true,
+        isPrerelease: args.includes("--prerelease=true"),
+        targetCommitish: args[args.indexOf("--target") + 1]
+      };
     return { stdout: "" };
   };
-  return { calls, commandRunner };
+  return {
+    calls,
+    commandRunner,
+    operations: () => calls.map(([group, name]) => (group === "api" ? "tags" : name))
+  };
 }
 
 async function draftFixture(t) {
@@ -581,15 +590,14 @@ test("new beta upload creates only a prerelease draft with reviewed notes and al
   const result = await uploadReleaseDraft({ ...f.options, ...github });
   assert.equal(result.draft, true);
   assert.equal(result.uploaded, 11);
-  assert.deepEqual(
-    github.calls.map((args) => args[1]),
-    ["view", "create", "view", "upload"]
-  );
-  assert.ok(github.calls[1].includes("--draft"));
-  assert.ok(github.calls[1].includes("--verify-tag"));
-  assert.ok(github.calls[1].includes("--prerelease=true"));
-  assert.ok(github.calls[1].includes("--notes-file"));
-  assert.ok(github.calls[1].includes("--latest=false"));
+  assert.deepEqual(github.operations(), ["view", "tags", "create", "view", "upload"]);
+  const create = github.calls[2];
+  assert.ok(create.includes("--draft"));
+  assert.ok(!create.includes("--verify-tag"));
+  assert.equal(create[create.indexOf("--target") + 1], f.commit);
+  assert.ok(create.includes("--prerelease=true"));
+  assert.ok(create.includes("--notes-file"));
+  assert.ok(create.includes("--latest=false"));
   assert.ok(github.calls.at(-1).some((arg) => arg.endsWith(releaseFiles(version).manifest)));
 });
 
@@ -598,7 +606,9 @@ for (const replaceNotes of [false, true]) {
     "draft retries " + (replaceNotes ? "explicitly replace" : "preserve") + " maintainer notes",
     async (t) => {
       const f = await draftFixture(t);
-      const github = githubFixture({ initial: { tagName: tag, isDraft: true, isPrerelease: true } });
+      const github = githubFixture({
+        initial: { tagName: tag, isDraft: true, isPrerelease: true, targetCommitish: f.commit }
+      });
       await uploadReleaseDraft({ ...f.options, ...github, replaceNotes });
       const edit = github.calls.find((args) => args[1] === "edit");
       assert.equal(Boolean(edit), replaceNotes);
@@ -622,10 +632,7 @@ test("Mac-only retries preserve a draft that already contains another native ins
     uploadReleaseDraft({ ...f.options, ...github, replaceNotes: true }),
     /would omit an existing/
   );
-  assert.deepEqual(
-    github.calls.map((args) => args[1]),
-    ["view"]
-  );
+  assert.deepEqual(github.operations(), ["view", "tags"]);
 });
 
 test("an existing beta draft with the wrong channel is corrected without replacing its reviewed notes", async (t) => {
@@ -637,17 +644,43 @@ test("an existing beta draft with the wrong channel is corrected without replaci
   assert.ok(!edit.includes("--notes-file"));
 });
 
+test("a draft rebuilt from a newer commit is moved to it, so publishing tags what was built", async (t) => {
+  const f = await draftFixture(t);
+  const github = githubFixture({
+    initial: { tagName: tag, isDraft: true, isPrerelease: true, targetCommitish: "a".repeat(40) }
+  });
+  await uploadReleaseDraft({ ...f.options, ...github });
+  assert.deepEqual(github.operations(), ["view", "tags", "edit", "view", "upload"]);
+  const edit = github.calls[2];
+  assert.equal(edit[edit.indexOf("--target") + 1], f.commit);
+  assert.ok(!edit.includes("--notes-file"));
+});
+
+test("a version tag without a published release stops the draft; other versions' tags do not", async (t) => {
+  const f = await draftFixture(t);
+  for (const initial of [undefined, { tagName: tag, isDraft: true, isPrerelease: true }]) {
+    const github = githubFixture({ initial, tags: [tag, tag + "1"] });
+    await assert.rejects(uploadReleaseDraft({ ...f.options, ...github }), /without a published release/);
+    assert.deepEqual(github.operations(), ["view", "tags"]);
+  }
+  await refuseBareTag({ repository, tag, ...githubFixture({ tags: [tag + "1"] }) });
+  await assert.rejects(
+    refuseBareTag({ repository, tag, commandRunner: () => Promise.reject(new Error("HTTP 403")) }),
+    /Unable to verify the remote tags/
+  );
+});
+
 for (const late of [false, true]) {
   test(
     "published releases cannot be overwritten " + (late ? "after preparation" : "before preparation"),
     async (t) => {
       const f = await draftFixture(t);
       const github = githubFixture({
-        initial: { tagName: tag, isDraft: late, isPrerelease: true },
+        initial: { tagName: tag, isDraft: late, isPrerelease: true, targetCommitish: f.commit },
         publishBeforeUpload: late
       });
       await assert.rejects(uploadReleaseDraft({ ...f.options, ...github }), /already published/);
-      assert.ok(github.calls.every((args) => args[1] === "view"));
+      assert.deepEqual(github.operations(), late ? ["view", "tags", "view"] : ["view"]);
     }
   );
 }

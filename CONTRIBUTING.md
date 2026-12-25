@@ -44,7 +44,7 @@ npm run test:desktop
 
 只保留 main 一条长期分支；feat/fix 临时分支从 main 分出，经 PR 回 main，合并后删除。main 代表通过评审的集成代码，用户版本由固定 tag 和 Release 标识。打包与发布流程见 [打包和发布](docs/development.md#打包和发布)。
 
-**公开版本不可覆盖。** 公开发布后（含 Pre-release），保留原 tag 和全部安装、更新附件。只要分发内容有变化，即使只改 Formicand 或 Queen 的图标，也要递增版本号、创建新 tag 并重新构建。只有未发布的草稿可以在同一 tag、同一提交上重试构建。上传前须通过[品牌图标校验](docs/development.md#品牌图标校验)。
+**公开版本不可覆盖。** 公开发布后（含 Pre-release），保留原 tag 和全部安装、更新附件。只要分发内容有变化，即使只改 Formicand 或 Queen 的图标，也要递增版本号并重新构建。只有未发布的草稿可以用同一版本号重新构建，草稿阶段[不打标签](AGENTS.md#持续集成与发布)。上传前须通过[品牌图标校验](docs/development.md#品牌图标校验)。
 
 一个 PR 完成一项职责明确的修改。使用 [PR 模板](.github/pull_request_template.md)，描述最终问题/结果、接口消费者、数据影响、实际验证及未覆盖范围；说明最终实现，省去讨论过程。按 [各层职责](docs/development.md#各层职责) 和 [代码地图](docs/development.md#代码地图) 找到负责的模块与消费者；跨接口两端协同，真实人员未分配时维护者负责审核。工作流不代表 CODEOWNERS/分支保护已经启用。
 
