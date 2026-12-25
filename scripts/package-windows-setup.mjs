@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import JSZip from "jszip";
@@ -88,18 +88,21 @@ async function componentHashes(bytes) {
 // Windows tar can inflate the ZIP directly. NSIS only copies the compressed bytes.
 export async function archiveWindowsAgent(stage, archive) {
   const tar = join(process.env.WINDIR ?? "C:\\Windows", "System32", "tar.exe");
-  await exec(tar, [
-    "-cf",
-    archive,
-    "--format",
-    "zip",
-    "--options",
-    "zip:compression=deflate",
-    "-C",
-    stage,
-    "node",
-    "app"
-  ]);
+  // System tar loses arguments that the system's language cannot write, so give it none of the folders.
+  await exec(
+    tar,
+    [
+      "-cf",
+      relative(stage, archive),
+      "--format",
+      "zip",
+      "--options",
+      "zip:compression=deflate",
+      "node",
+      "app"
+    ],
+    { cwd: stage }
+  );
   const bytes = await readFile(archive);
   const manifest = {
     format: 1,

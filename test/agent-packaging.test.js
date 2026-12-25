@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -177,9 +177,12 @@ test("Queen only reports a busy installation if a final scan finds survivors", w
   assert.throws(() => stop("error"), { status: 1 });
 });
 
-test("the Windows tray executable carries Queen's actual small and large icons", windowsOnly, async () => {
+test("the Windows tray executable carries Queen's name and actual icons", windowsOnly, async () => {
   const exe = NtExecutable.from(await readFile("dist/agent/native/formicand-agent-menu.exe"));
   const { entries } = NtExecutableResource.from(exe);
+  const [version] = Resource.VersionInfo.fromEntries(entries);
+  const [language] = version.getAllLanguagesForStringValues();
+  assert.equal(version.getStringValues(language).FileDescription, "Queen");
   const [group] = Resource.IconGroupEntry.fromEntries(entries);
   assert.ok(group, "ExtractAssociatedIcon needs a compiled icon resource");
   const expected = Data.IconFile.from(await windowsIcon("web/assets/brand/queen-icon.png"));
@@ -193,13 +196,15 @@ test("the Windows tray executable carries Queen's actual small and large icons",
 
 async function windowsSetup(t) {
   const { archiveWindowsAgent } = await import("../scripts/package-windows-setup.mjs");
-  const root = await mkdtemp(join(tmpdir(), "queen 安装 "));
+  // Setup passes the full path of the installation, never a short one such as RUNNER~1.
+  const root = await mkdtemp(join(await realpath(tmpdir()), "queen 安装 "));
   t.after(() => rm(root, { recursive: true, force: true }));
   const stage = join(root, "stage");
   const archive = join(root, "agent.zip");
   const destination = join(root, "installed");
   const menu = "app/dist/agent/native/formicand-agent-menu.exe";
-  const dependency = "app/node_modules/示例/index.js";
+  // A name that the system tar can write on both English and Chinese Windows.
+  const dependency = "app/node_modules/é/index.js";
   const driver = "app/dist/src/gui/driver.exe";
   const cli = "app/dist/agent/cli.js";
   const node = "node/node.exe";
@@ -223,7 +228,8 @@ async function windowsSetup(t) {
         "-Archive",
         archive
       ],
-      { windowsHide: true, stdio: "pipe" }
+      // As in the setup program: PowerShell 7's module path hides cmdlets of Windows PowerShell.
+      { windowsHide: true, stdio: "pipe", env: { ...process.env, PSModulePath: undefined } }
     );
   const pack = () => archiveWindowsAgent(stage, archive);
   return { stage, destination, archive, menu, dependency, cli, node, driver, files, pack, install };

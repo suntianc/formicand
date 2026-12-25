@@ -426,7 +426,7 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 `npm run desktop:install` 会替换并启动本机主应用，保留正式标识，默认目标为 `/Applications/Formicand.app`。指定其他位置可追加 `-- --destination "$HOME/Applications/Formicand.app"`，父目录须已存在。[安装器](../scripts/install-mac.mjs)在同卷暂存，检查签名、版本和[进程归属](../scripts/mac-install-runtime.mjs)，等工作空闲再切换。新窗口及后端就绪后才清理旧包，启动失败时尝试恢复。该命令不打包 Queen。
 
-**Windows。** 在 `npm run desktop:dist` 后运行 `npm run agent:package:windows`。[组装脚本](../scripts/package-windows-setup.mjs)生成主应用与 Agent 二合一的 `Formicand-<版本>-win-x64-setup.exe` 和 Agent 独立安装包 `formicand-agent-<版本>-win-x64-setup.exe`。主应用的 `-win-x64.exe` 供单独安装和完整更新使用。发布页的下载表同时列出三者。改动安装流程时同步检查 [NSIS](../scripts/windows-nsis/)、[Agent 安装](../scripts/windows-setup/install-agent.ps1)与[浏览器宿主注册](../scripts/windows-browser-handoff.nsh)。
+**Windows。** 在 `npm run desktop:dist` 后运行 `npm run agent:package:windows`。[组装脚本](../scripts/package-windows-setup.mjs)生成主应用与 Agent 二合一的 `Formicand-<版本>-win-x64-setup.exe` 和 Agent 独立安装包 `formicand-agent-<版本>-win-x64-setup.exe`。主应用的 `-win-x64.exe` 供单独安装和完整更新使用。发布页的下载表同时列出三者。主应用优先用系统自带的 `tar` 解压。系统的 `tar` 不支持 LZMA 时改用 NSIS 插件，目标目录为空就直接解压到位，非空才先解压到临时目录再复制。改动安装流程时同步检查 [NSIS](../scripts/windows-nsis/)、[Agent 安装](../scripts/windows-setup/install-agent.ps1)与[浏览器宿主注册](../scripts/windows-browser-handoff.nsh)。
 
 三个安装包共用一个[安装窗口](../scripts/windows-setup/window.cs)，设计稿在 `design/formicand.pen` 的「Windows 安装界面」页。双击安装包（不带任何参数）时，[接入脚本](../scripts/windows-setup/window.nsh)释放并打开窗口，窗口再用 `/S` 重新运行同一个安装包，二合一另加 `--only=formicand` 或 `--only=queen`，一次装一个。自动更新、`/S` 和 `/D=` 带参数，不经过窗口，窗口打不开时退回 NSIS 自己的页面。改动时注意以下几点。
 

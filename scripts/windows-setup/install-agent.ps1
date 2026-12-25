@@ -137,8 +137,17 @@ try {
     foreach ($name in $reuse) { $exclude += "--exclude=$name" }
   }
   if ($hasTar) {
-    & $tar -xf $Archive -C $stage @exclude @folders
+    # System tar loses arguments that the system's language cannot write, such as
+    # the user's name in a path. Give it only names inside its working directory then.
+    $local = $Archive
+    if ($Archive -match '[^\x00-\x7F]') {
+      $local = 'agent.zip'
+      [IO.File]::Copy($Archive, "$stage\$local")
+    }
+    Push-Location -LiteralPath $stage
+    try { & $tar -xf $local @exclude @folders } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
+    if ($local -ne $Archive) { [IO.File]::Delete("$stage\$local") }
   } else {
     # Windows 10 before 1803 does not ship tar.
     Add-Type -AssemblyName System.IO.Compression.FileSystem

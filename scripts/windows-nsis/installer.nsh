@@ -62,12 +62,21 @@
       ${EndIf}
     ${EndIf}
     ${If} $2 != "0"
-      ; Upstream uses fixed labels and one temporary output directory. Reuse
-      ; the macro in a loop, clearing its output before copying the next part.
+      ; With nothing in the way, as on a first install, unpack in place. Upstream
+      ; unpacks to the temporary folder and copies every file from there, which
+      ; writes the app twice. A failed attempt above may have left files behind.
+      ${DirState} "$INSTDIR" $R3
       StrCpy $R2 "runtime"
       ${Do}
-        !insertmacro extractUsing7za "$PLUGINSDIR\$R2.7z"
-        RMDir /r "$PLUGINSDIR\7z-out"
+        ${If} $R3 == 0
+          SetOutPath "$INSTDIR"
+          Nsis7z::Extract "$PLUGINSDIR\$R2.7z"
+        ${Else}
+          ; Upstream uses fixed labels and one temporary output directory. Reuse
+          ; the macro in a loop, clearing its output before copying the next part.
+          !insertmacro extractUsing7za "$PLUGINSDIR\$R2.7z"
+          RMDir /r "$PLUGINSDIR\7z-out"
+        ${EndIf}
         ${If} $R2 == "resources"
           ${Break}
         ${EndIf}

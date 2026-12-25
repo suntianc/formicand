@@ -107,7 +107,10 @@ foreach ($key in $keys) {
 if ($Products -ne 'formicand') {
   if ($Products -eq 'queen') { Click $window $done } else { Click $window @('Close', '关闭') }
   Wait-Exit $window
-  Start-Sleep -Seconds 4
+  Start-Sleep -Seconds 3
+  Save-Screen 'queen-opening'
+  # The first start of WebView2 on a machine takes up to ten seconds.
+  Start-Sleep -Seconds 12
   Save-Screen 'queen'
   $trays = @(Get-Process formicand-agent-menu -ErrorAction SilentlyContinue)
   if ($trays.Count -ne 1) { throw "Expected one Queen tray program, found $($trays.Count)" }

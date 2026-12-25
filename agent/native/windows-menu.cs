@@ -26,6 +26,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,6 +37,9 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+// The name Windows gives this program in its startup notice, Settings and Task Manager.
+[assembly: AssemblyTitle("Queen")]
 
 sealed class Reply
 {
@@ -372,11 +376,53 @@ sealed class Keeper
     }
 }
 
+/// What the pairing window shows until its page is there: Queen's icon on the page's own background.
+/// The first start after an install takes WebView2 several seconds.
+sealed class Cover : Control
+{
+    readonly Bitmap mark;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint PrivateExtractIcons(
+        string file, int index, int width, int height, IntPtr[] icons, IntPtr ids, uint count, uint flags);
+    [DllImport("user32.dll")]
+    static extern bool DestroyIcon(IntPtr icon);
+
+    public Cover()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        Dock = DockStyle.Fill;
+        int size;
+        using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) size = (int)(64 * graphics.DpiX / 96f);
+        var icons = new IntPtr[1];
+        if (PrivateExtractIcons(Application.ExecutablePath, 0, size, size, icons, IntPtr.Zero, 1, 0) != 1) return;
+        using (var icon = Icon.FromHandle(icons[0])) mark = icon.ToBitmap();
+        DestroyIcon(icons[0]);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (mark == null) return;
+        // With its size, or the bitmap's own 96 DPI would enlarge it again on a scaled display.
+        e.Graphics.DrawImage(mark, (Width - mark.Width) / 2, (Height - mark.Height) / 2, mark.Width, mark.Height);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && mark != null) mark.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
 sealed class PopupForm : Form
 {
     public Keeper Keeper;
     const string Origin = "https://formicand-agent.invalid";
     readonly WebView2 view = new WebView2();
+    readonly Cover cover = new Cover();
     readonly string pages;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     bool ready;
@@ -394,10 +440,22 @@ sealed class PopupForm : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         Text = "Formicand Agent";
+        // The page's --color-bg, dark and light.
+        BackColor = DarkTheme() ? Color.FromArgb(0x10, 0x11, 0x13) : Color.FromArgb(0xf3, 0xf2, 0xee);
+        view.DefaultBackgroundColor = BackColor;
         view.Dock = DockStyle.Fill;
         Controls.Add(view);
+        Controls.Add(cover);
+        cover.BringToFront();
         Deactivate += delegate { HidePopup(); };
         Start();
+    }
+
+    static bool DarkTheme()
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(
+            @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+            return key != null && 0.Equals(key.GetValue("AppsUseLightTheme"));
     }
 
     protected override CreateParams CreateParams
@@ -446,6 +504,7 @@ sealed class PopupForm : Form
         core.NavigationCompleted += delegate
         {
             ready = true;
+            cover.Dispose();
             if (Visible) Script("window.agentShown && window.agentShown()");
         };
         core.Navigate(Origin + "/index.html");
