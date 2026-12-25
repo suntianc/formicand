@@ -59,6 +59,24 @@ export const pathScript = (folder: string, present: boolean) =>
     "}"
   ].join("\n");
 
+/**
+ * The folder a setup program noted in the user's registry, or undefined. The path comes
+ * back as Base64, as what PowerShell prints is in the code page of the system's language.
+ */
+export async function registeredFolder(exec: Exec, key: string): Promise<string | undefined> {
+  const { stdout } = await powershell(
+    exec,
+    [
+      `$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(${literal(key)})`,
+      "if ($key) {",
+      "  $bytes = [Text.Encoding]::UTF8.GetBytes([string]$key.GetValue('InstallLocation'))",
+      "  [Convert]::ToBase64String($bytes)",
+      "}"
+    ].join("\n")
+  );
+  return Buffer.from(stdout.trim(), "base64").toString("utf8") || undefined;
+}
+
 /** Ends what runs from an install, but for this command itself; `only` narrows it down by a further condition. */
 export const endAllScript = (root: string, only = "$true") =>
   [

@@ -354,7 +354,7 @@ test("the Windows setup program receives every value its script reads", async ()
   // Uninstall forgets the Agent only after its files are gone, so a locked file can be retried.
   assert.match(
     script.slice(script.indexOf('Section "Uninstall"')),
-    /RMDir \/r "\$INSTDIR\\node"[\s\S]*\$\(agentFilesInUse\)[\s\S]*Quit[\s\S]*DeleteRegKey HKCU "\$\{AGENT_KEY\}"/
+    /!insertmacro removeAgentFiles "\$INSTDIR"[\s\S]*\$\(agentFilesInUse\)[\s\S]*Quit[\s\S]*DeleteRegKey HKCU "\$\{AGENT_KEY\}"/
   );
 });
 
@@ -371,6 +371,37 @@ test("the setup window finds installed copies and gets the size of each product"
     windowProducts({ agent, formicand }),
     `--formicand=${config.nsis.guid},9000,6000 --queen=5000,2000`
   );
+});
+
+test("each setup program puts a product where the window says", async () => {
+  const code = await readFile("scripts/windows-setup/window.cs", "utf8");
+  const setup = await readFile("scripts/windows-setup/setup.nsi", "utf8");
+  const installer = await readFile("scripts/windows-browser-handoff.nsh", "utf8");
+  const extraction = await readFile("scripts/windows-nsis/installer.nsh", "utf8");
+  // In the setup with both products the window names the place, and the script adds the same folders.
+  assert.match(code, /" \/D=" \+ \(alone \? product\.Target : Place\.Around\(product\.Target\)\)/);
+  for (const [name, use] of [
+    ["Formicand", 'StrCpy $formicandFolder " /D=$INSTDIR\\Formicand"'],
+    ["Formicand Agent", 'StrCpy $INSTDIR "$INSTDIR\\Formicand Agent"']
+  ]) {
+    assert.ok(code.includes(`OwnFolder = "${name}"`), name);
+    assert.ok(setup.includes(use), use);
+  }
+  assert.ok(setup.includes(`formicand-setup.exe" /S$formicandFolder'`));
+  // A drive itself is a place too.
+  assert.match(setup, /^AllowRootDirInstall true$/m);
+  // An update names no folder: it stays in the one that is registered.
+  assert.match(
+    setup,
+    /ReadRegStr \$agentPrevious HKCU "\$\{AGENT_KEY\}" "InstallLocation"\s+\$\{If\} \$INSTDIR == ""/
+  );
+  // The old files go after the new ones are complete, and before the registry names the new folder,
+  // which is where Formicand's uninstaller looks for what it removes.
+  assert.match(installer, /StrCpy \$formicandPrevious \$0/);
+  const unpack = extraction.slice(extraction.indexOf("!macro decompress"));
+  assert.ok(unpack.indexOf("formicandInstalled:") < unpack.indexOf("!insertmacro formicandRemovePrevious"));
+  const agent = setup.slice(setup.indexOf('Section "Formicand Agent"'));
+  assert.ok(agent.indexOf('"InstallLocation" "$INSTDIR"') < agent.indexOf("Call removePreviousAgent"));
 });
 
 test("the setup window, its resources and the setup programs agree on their names", async (t) => {

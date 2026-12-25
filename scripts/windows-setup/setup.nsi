@@ -19,6 +19,12 @@
 ; The window runs this program again for each product: /S, and in the setup
 ; with a choice also --only=formicand or --only=queen. The pages below are for
 ; a computer where the window does not open.
+;
+; /D=<folder>, last and without quotes, chooses where to install. In the setup
+; with a choice each product gets its own folder inside it; in Formicand
+; Agent's own setup it is that program's folder. Without it a product stays
+; where it is installed. One that is installed elsewhere moves: its old files
+; go once the new ones are in place.
 
 Unicode true
 ; Each component can be read independently, even when only the Agent is selected.
@@ -36,7 +42,7 @@ ManifestDPIAware true
 !define AGENT_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FormicandAgent"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define MENU_EXE "$INSTDIR\app\dist\agent\native\formicand-agent-menu.exe"
-!define HOST_MANIFEST "$INSTDIR\app\browser-handoff\native-host.json"
+!define HOST_MANIFEST "app\browser-handoff\native-host.json"
 !define POWERSHELL `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass`
 
 !ifdef FORMICAND_SETUP
@@ -45,8 +51,17 @@ ManifestDPIAware true
   Name "Formicand Agent ${VERSION}"
 !endif
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\Formicand Agent"
+; Empty unless /D= names a folder; .onInit fills it in.
+InstallDir ""
+; Without this NSIS drops /D=D:\ and nothing tells. The products get their own folders there.
+AllowRootDirInstall true
 BrandingText "Formicand ${VERSION}"
+; The folder the Agent moves out of, or empty.
+Var agentPrevious
+!ifdef FORMICAND_SETUP
+  ; What Formicand's installer is told about the folder, or empty.
+  Var formicandFolder
+!endif
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${AGENT_ICON}"
@@ -82,6 +97,16 @@ LangString hostFailed ${LANG_ENGLISH} "The browser extension's host was not regi
 LangString nothingChosen ${LANG_SIMPCHINESE} "请至少选择一项。"
 LangString nothingChosen ${LANG_ENGLISH} "Choose at least one item."
 
+!macro agentScript arguments
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\install-agent.ps1" "install-agent.ps1"
+  ; An installer started from PowerShell 7 passes on its module path, which hides Windows PowerShell's cmdlets.
+  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
+  nsExec::ExecToStack '${POWERSHELL} -File "$PLUGINSDIR\install-agent.ps1" ${arguments}'
+  Pop $0
+  Pop $1
+!macroend
+
 !macro runAgentSetup arguments
   ; Hold the mutex through the folder swap, registration and launch (or uninstall).
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\FormicandAgentSetup") p.r0 ?e'
@@ -93,13 +118,22 @@ LangString nothingChosen ${LANG_ENGLISH} "Choose at least one item."
     SetErrorLevel 1
     Quit
   ${EndIf}
-  InitPluginsDir
-  File "/oname=$PLUGINSDIR\install-agent.ps1" "install-agent.ps1"
-  ; An installer started from PowerShell 7 passes on its module path, which hides Windows PowerShell's cmdlets.
-  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
-  nsExec::ExecToStack '${POWERSHELL} -File "$PLUGINSDIR\install-agent.ps1" -Destination "$INSTDIR" ${arguments}'
-  Pop $0
-  Pop $1
+  !insertmacro agentScript '-Destination "$INSTDIR" ${arguments}'
+!macroend
+
+; The browser's registration of the extension's host, when it is the one in this folder.
+!macro removeHost vendor folder
+  ReadRegStr $0 HKCU "Software\${vendor}\NativeMessagingHosts\com.formicand.browser_handoff" ""
+  ${If} $0 == "${folder}\${HOST_MANIFEST}"
+    DeleteRegKey HKCU "Software\${vendor}\NativeMessagingHosts\com.formicand.browser_handoff"
+  ${EndIf}
+!macroend
+
+!macro removeAgentFiles folder
+  RMDir /r "${folder}\app"
+  RMDir /r "${folder}\node"
+  ; The queen command its service put there and added to PATH.
+  RMDir /r "${folder}\bin"
 !macroend
 
 !ifdef FORMICAND_SETUP
@@ -111,7 +145,7 @@ Section "Formicand" SecFormicand
   File "/oname=formicand-setup.exe" "${FORMICAND_SETUP}"
   SetCompress auto
   DetailPrint "$(formicandRunning)"
-  ExecWait '"$PLUGINSDIR\formicand-setup.exe" /S' $0
+  ExecWait '"$PLUGINSDIR\formicand-setup.exe" /S$formicandFolder' $0
   ${If} $0 != 0
     !insertmacro formicandSetupLog "$(formicandFailed)"
     MessageBox MB_OK|MB_ICONSTOP "$(formicandFailed)" /SD IDOK
@@ -130,7 +164,16 @@ Section "Formicand Agent" SecAgent
   File "/oname=$PLUGINSDIR\agent.zip" "${AGENT_ARCHIVE}"
   SetCompress auto
   File "/oname=$PLUGINSDIR\agent.zip.json" "${AGENT_ARCHIVE}.json"
-  !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip"'
+  ${If} $agentPrevious == ""
+    !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip"'
+  ${Else}
+    !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip" -Previous "$agentPrevious"'
+    ${If} $0 != "0"
+      ; It stays where it was. The new folder goes unless something is in it.
+      SetOutPath "$TEMP"
+      RMDir "$INSTDIR"
+    ${EndIf}
+  ${EndIf}
   SetDetailsPrint both
   ${If} $0 == 11
     !insertmacro formicandSetupLog "$(agentStopFailed)"
@@ -163,6 +206,9 @@ Section "Formicand Agent" SecAgent
   ${If} $2 == ""
     WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
   ${EndIf}
+  ${If} $agentPrevious != ""
+    Call removePreviousAgent
+  ${EndIf}
   ; The extension's host is shared with Formicand: register it only when no working one is in place.
   ReadRegStr $0 HKCU "Software\Google\Chrome\NativeMessagingHosts\com.formicand.browser_handoff" ""
   ${If} $0 == ""
@@ -183,8 +229,54 @@ Section "Formicand Agent" SecAgent
   ${EndIf}
 SectionEnd
 
+; The Agent is registered in its new folder; take the old one and what points to it away.
+Function removePreviousAgent
+  ReadRegStr $0 HKCU "${RUN_KEY}" "${AGENT_NAME}"
+  ${If} $0 != ""
+    WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
+  ${EndIf}
+  ; Before the programs are stopped, or the browser starts its host again. The section registers the new one.
+  !insertmacro removeHost "Google\Chrome" "$agentPrevious"
+  !insertmacro removeHost "Microsoft\Edge" "$agentPrevious"
+  ; Also takes the old folder with the queen command off PATH; the new service adds its own.
+  !insertmacro agentScript '-Destination "$agentPrevious" -StopOnly'
+  !insertmacro removeAgentFiles "$agentPrevious"
+  Delete "$agentPrevious\Uninstall Formicand Agent.exe"
+  RMDir "$agentPrevious"
+  ${If} ${FileExists} "$agentPrevious\*.*"
+    !insertmacro formicandSetupLog "Files left in $agentPrevious"
+  ${EndIf}
+FunctionEnd
+
+; Where the Agent goes: a folder given with /D=, or where it is installed, or the standard one.
+Function agentFolder
+  ReadRegStr $agentPrevious HKCU "${AGENT_KEY}" "InstallLocation"
+  ${If} $INSTDIR == ""
+    StrCpy $INSTDIR $agentPrevious
+    ${If} $INSTDIR == ""
+      StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Formicand Agent"
+    ${EndIf}
+  ${Else}
+    ; NSIS keeps the backslash of a drive's root.
+    StrCpy $0 $INSTDIR 1 -1
+    ${If} $0 == "\"
+      StrCpy $INSTDIR $INSTDIR -1
+    ${EndIf}
+    !ifdef FORMICAND_SETUP
+      StrCpy $formicandFolder " /D=$INSTDIR\Formicand"
+      StrCpy $INSTDIR "$INSTDIR\Formicand Agent"
+    !endif
+  ${EndIf}
+  ; Stays in its place, or was removed without its uninstaller.
+  ${If} $agentPrevious == $INSTDIR
+  ${OrIfNot} ${FileExists} "$agentPrevious\app\*.*"
+    StrCpy $agentPrevious ""
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   SetShellVarContext current
+  Call agentFolder
   !insertmacro formicandSetupWindow "${WINDOW}" "${WINDOW_PRODUCTS}"
   !ifdef FORMICAND_SETUP
     ${GetParameters} $0
@@ -211,13 +303,6 @@ Function un.onInit
   SetShellVarContext current
 FunctionEnd
 
-!macro removeHost vendor
-  ReadRegStr $0 HKCU "Software\${vendor}\NativeMessagingHosts\com.formicand.browser_handoff" ""
-  ${If} $0 == "${HOST_MANIFEST}"
-    DeleteRegKey HKCU "Software\${vendor}\NativeMessagingHosts\com.formicand.browser_handoff"
-  ${EndIf}
-!macroend
-
 Section "Uninstall"
   !insertmacro runAgentSetup "-StopOnly"
   ${If} $0 == "11"
@@ -228,13 +313,10 @@ Section "Uninstall"
     DetailPrint "Could not check Formicand Agent processes ($0): $1"
   ${EndIf}
   DeleteRegValue HKCU "${RUN_KEY}" "${AGENT_NAME}"
-  !insertmacro removeHost "Google\Chrome"
-  !insertmacro removeHost "Microsoft\Edge"
+  !insertmacro removeHost "Google\Chrome" "$INSTDIR"
+  !insertmacro removeHost "Microsoft\Edge" "$INSTDIR"
   Delete "$SMPROGRAMS\${AGENT_NAME}.lnk"
-  RMDir /r "$INSTDIR\app"
-  RMDir /r "$INSTDIR\node"
-  ; The queen command its service put there and added to PATH.
-  RMDir /r "$INSTDIR\bin"
+  !insertmacro removeAgentFiles "$INSTDIR"
   ; Files still in use stay behind. Keep the uninstaller and its entry so it can run again.
   ${If} ${FileExists} "$INSTDIR\app\*.*"
   ${OrIf} ${FileExists} "$INSTDIR\node\*.*"

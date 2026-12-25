@@ -328,6 +328,12 @@ New work sent by Queen takes this computer's resident slots, three at a time by 
 
 Go to **Settings → General → About** to check for updates or adjust automatic checks and downloads. macOS release builds, installed Windows builds and Linux AppImages can update from GitHub Releases, including prereleases. On macOS, run the copy in Applications. Wait for tasks to finish before restarting. Update Queen separately in **Settings → Queen → Version**.
 
+### Change where Windows installs it
+
+When installing for the first time, click **Change** in the lower left of the setup window and pick a folder. If it is already installed, run the installer again, click **Change**, pick the new folder, then click **Move**. Settings, conversations and projects are not affected. Shortcuts point to the new place, and later updates install there. The combined installer moves Formicand and Queen together if both are installed.
+
+Pick a folder on a local hard drive that does not need an administrator. Network locations, USB drives, `Program Files` and folders synced by OneDrive cannot be used, and the window says why. If a move does not finish, the app stays where it was. This moves only the program: your [data](#data-and-backup) stays in place.
+
 ### Data and backup
 
 Installing over an existing copy normally reuses its data. Before upgrading or moving computers, finish active tasks, stop processes writing to the data and back up each location. Include any custom directories and external databases.

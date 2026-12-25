@@ -45,7 +45,12 @@ export interface Product {
   /** What it started goes on when it exits, for the next start to take over. */
   leavesWork?: true;
   /** Its edition with a window, which keeps the same data and so is not installed beside it. */
-  app: { label: string; mac: string; windows: string };
+  app: {
+    label: string;
+    mac: string;
+    /** A file in the folder its Windows setup program installs it in, and the user's registry key with that folder. */
+    windows: { file: string; key: string };
+  };
 }
 
 export interface InstallPaths {

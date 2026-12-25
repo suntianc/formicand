@@ -1,13 +1,24 @@
 # Installs from a setup program's window as its owner would: starts it without
-# arguments and clicks its buttons. Run on the Windows CI runner's clean profile,
-# with PowerShell 7. Screenshots of every step go to -Shots.
+# arguments, picks folders in Windows' own dialog and clicks its buttons. Installs
+# in one folder, moves to another, and updates there. Run on the Windows CI
+# runner's clean profile, with PowerShell 7. Screenshots of every step go to -Shots.
+#
+# -Previous names the setup program of an earlier release for the same products. It
+# is installed first, where it puts itself, and moved from there.
 param(
   [Parameter(Mandatory)][string]$Installer,
   [Parameter(Mandatory)][ValidateSet('formicand', 'queen', 'both')][string]$Products,
-  [Parameter(Mandatory)][string]$Shots
+  [Parameter(Mandatory)][string]$Shots,
+  [string]$Previous
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type -Namespace SetupSmoke -Name Native -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, string text);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr extra);
+'@
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $guid = 'e88ba375-94c2-5647-b445-ab06e801cd19'
 $keys = @(
@@ -91,38 +102,177 @@ function Wait-Exit($Window) {
   if ($Window.setup.ExitCode -ne 0) { throw "The setup program exited $($Window.setup.ExitCode)" }
 }
 
-$done = if ($Products -eq 'queen') { @('Pair a device', '开始配对') } else { @('Open Formicand', '打开 Formicand') }
-$window = Open-Window
-if ($Products -eq 'both') {
-  Save-Screen 'choose'
-  Click $window @('Install', '安装')
-}
-$seen = @(Wait-Installed $window $done)
-# The ring must move with the work, not jump from empty to full.
-if (@($seen | Where-Object { $_ -gt 5 -and $_ -lt 95 }).Count -lt 3) { throw "The progress did not move: $($seen -join ' ')" }
-foreach ($key in $keys) {
-  if (!(Test-Path -LiteralPath $key)) { throw "Missing uninstall entry $key" }
+# Picks a folder in the dialog that the window's Change button opens.
+function Select-Place($Window, [string]$Place) {
+  if (!(Test-Path -LiteralPath $Place)) { [void](New-Item -ItemType Directory -Path $Place) }
+  Click $Window @('Change where to install', '更改安装位置')
+  $ours = [Windows.Automation.AndCondition]::new(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $Window.process.Id),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, '#32770'))
+  $named = { param($id) [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id) }
+  for ($i = 0; $i -lt 100; $i++) {
+    $dialog = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Descendants', $ours)
+    $field = if ($dialog) { $dialog.FindFirst('Descendants', (& $named '1152')) }
+    if ($field) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (!$field) { Save-Screen 'no-dialog'; throw 'The folder dialog did not open' }
+  # PowerShell 7's automation reads the dialog's own controls but cannot operate them.
+  [void][SetupSmoke.Native]::SendMessage($field.Current.NativeWindowHandle, 0x000C, 0, $Place) # WM_SETTEXT
+  Start-Sleep -Milliseconds 400
+  Save-Screen 'dialog'
+  $select = $dialog.FindFirst('Children', (& $named '1'))
+  [void][SetupSmoke.Native]::PostMessage($select.Current.NativeWindowHandle, 0x00F5, 0, 0) # BM_CLICK
+  for ($i = 0; $i -lt 50; $i++) {
+    if (![Windows.Automation.AutomationElement]::RootElement.FindFirst('Descendants', $ours)) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if ($i -eq 50) { Save-Screen 'dialog-stays'; throw "The folder dialog did not take $Place" }
+  Start-Sleep -Milliseconds 700
 }
 
-if ($Products -ne 'formicand') {
+$own = @{ formicand = 'Formicand'; queen = 'Formicand Agent' }
+$chosen = @(if ($Products -eq 'both') { 'formicand', 'queen' } else { $Products })
+$main = @{ formicand = 'Formicand.exe'; queen = 'app\dist\agent\cli.js' }
+function Get-Registered([string]$Product) {
+  $key = if ($Product -eq 'queen') { "$uninstall\FormicandAgent" } else { "HKCU:\Software\$guid" }
+  return (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallLocation
+}
+
+# WScript.Shell, the usual way, gives letters beyond the system's language back as question marks.
+function Get-LinkTarget([string]$Link) {
+  $item = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Link)).ParseName((Split-Path $Link -Leaf))
+  if (!$item) { throw "There is no $Link" }
+  return $item.GetLink.Path
+}
+
+# Everything that names the folder has to name this one, and nothing may be left in the old one.
+function Assert-Place([string]$Place, [string[]]$Left = @()) {
+  foreach ($product in $chosen) {
+    $folder = Join-Path $Place $own[$product]
+    if (!(Test-Path -LiteralPath (Join-Path $folder $main[$product]))) { throw "$product is not in $folder" }
+    if ((Get-Registered $product) -ne $folder) { throw "$product is registered in $(Get-Registered $product), not $folder" }
+    $name = if ($product -eq 'queen') { 'Formicand Agent' } else { 'Formicand' }
+    $target = Get-LinkTarget (Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk")
+    if (!$target.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase)) { throw "The Start menu opens $target" }
+  }
+  if ('queen' -in $chosen) {
+    $folder = Join-Path $Place $own.queen
+    $login = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'Formicand Agent'
+    if (!$login.StartsWith("`"$folder\")) { throw "Queen opens at login from $login" }
+    # The service adds its command once it runs.
+    for ($i = 0; $i -lt 120 -and !(Test-Path -LiteralPath "$folder\bin\queen.cmd"); $i++) { Start-Sleep -Milliseconds 500 }
+    $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+    if ("$folder\bin" -notin $path) { throw "PATH misses $folder\bin: $path" }
+    if ($stale = $path | Where-Object { $_ -like '*\Formicand Agent\bin' -and $_ -ne "$folder\bin" }) { throw "PATH still has $stale" }
+  }
+  $manifest = (Get-Item 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.formicand.browser_handoff').GetValue('')
+  if (!(Test-Path -LiteralPath $manifest) -or !$manifest.StartsWith("$Place\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw "The browser's host is registered at $manifest"
+  }
+  if (!(Test-Path -LiteralPath (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).path)) { throw 'The registered browser host is missing' }
+  foreach ($folder in $Left) {
+    if (Test-Path -LiteralPath $folder) { throw "Left in ${folder}: $((Get-ChildItem -LiteralPath $folder -Recurse -Force | Select-Object -First 5).FullName)" }
+  }
+}
+
+$done = if ($Products -eq 'queen') { @('Pair a device', '开始配对') } else { @('Open Formicand', '打开 Formicand') }
+# Another drive when there is one. First a name that needs care, with a space and letters beyond the
+# system's language, then the drive itself.
+$drive = Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' |
+  Where-Object { $_.DeviceID -ne $env:SystemDrive -and $_.FreeSpace -gt 4GB } | Select-Object -First 1
+$second = if ($drive) { $drive.DeviceID } else { $env:SystemDrive }
+$first = "$second\我的 Apps"
+Write-Host "Places: $first, $second\"
+
+if ($Previous) {
+  $install = Start-Process -FilePath $Previous -ArgumentList '/S' -PassThru
+  $null = $install.Handle
+  if (!$install.WaitForExit(300000) -or $install.ExitCode -ne 0) { throw "The previous release did not install ($($install.ExitCode))" }
+  $before = @($chosen | ForEach-Object { Get-Registered $_ })
+  Write-Host "Previous release in: $($before -join ', ')"
+  $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Formicand.lnk'
+  $taskbar = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+  if ('formicand' -in $chosen) {
+    # As pinned to the taskbar; the one on the desktop was deleted by its owner.
+    [void](New-Item -ItemType Directory -Force -Path $taskbar)
+    Move-Item -LiteralPath $link -Destination $taskbar
+  }
+  if ('queen' -in $chosen) { Start-Sleep -Seconds 8 }
+} else {
+  $window = Open-Window
+  Save-Screen 'choose'
+  # A place that needs an administrator cannot be used.
+  Select-Place $window $env:ProgramFiles
+  Save-Screen 'refused'
+  if (Find-Button $window @('Install', '安装')) { throw 'The window would install in Program Files' }
+  Select-Place $window $first
+  Save-Screen 'place'
+  Click $window @('Install', '安装')
+  $seen = @(Wait-Installed $window $done)
+  # The ring must move with the work, not jump from empty to full.
+  if (@($seen | Where-Object { $_ -gt 5 -and $_ -lt 95 }).Count -lt 3) { throw "The progress did not move: $($seen -join ' ')" }
   if ($Products -eq 'queen') { Click $window $done } else { Click $window @('Close', '关闭') }
   Wait-Exit $window
-  Start-Sleep -Seconds 3
-  Save-Screen 'queen-opening'
-  # The first start of WebView2 on a machine takes up to ten seconds.
-  Start-Sleep -Seconds 12
-  Save-Screen 'queen'
-  $trays = @(Get-Process formicand-agent-menu -ErrorAction SilentlyContinue)
-  if ($trays.Count -ne 1) { throw "Expected one Queen tray program, found $($trays.Count)" }
-  # Queen runs now, so the window asks before it closes it.
-  $window = Open-Window
-  Save-Screen 'running'
-  if (!(Find-Button $window @('Cancel', '取消'))) { throw 'The setup window did not ask before closing Queen' }
-  Click $window @('Close and reinstall', '关闭并重新安装')
-  [void](Wait-Installed $window $done)
+  if ('queen' -in $chosen) {
+    Start-Sleep -Seconds 3
+    Save-Screen 'queen-opening'
+    # The first start of WebView2 on a machine takes up to ten seconds.
+    Start-Sleep -Seconds 12
+    Save-Screen 'queen'
+    $trays = @(Get-Process formicand-agent-menu -ErrorAction SilentlyContinue)
+    if ($trays.Count -ne 1) { throw "Expected one Queen tray program, found $($trays.Count)" }
+  }
+  Assert-Place $first
+  $before = @($chosen | ForEach-Object { Join-Path $first $own[$_] })
 }
+
+# A file in use keeps Formicand where it is, whole, and leaves nothing in the other folder.
+if (!$Previous -and $Products -eq 'formicand') {
+  $files = { @(Get-ChildItem -LiteralPath $before[0] -Recurse -File -Force).Count }
+  $whole = & $files
+  $lock = [IO.File]::Open("$($before[0])\resources\app\package.json", 'Open', 'Read', 'None')
+  try {
+    $move = Start-Process -FilePath $Installer -ArgumentList "/S /D=$second\Formicand" -PassThru
+    $null = $move.Handle
+    if (!$move.WaitForExit(240000)) { Save-Screen 'locked'; throw 'The move did not give up on a file in use' }
+  } finally { $lock.Dispose() }
+  if ($move.ExitCode -eq 0) { throw 'The move succeeded with a file in use' }
+  Assert-Place $first "$second\Formicand"
+  if ((& $files) -ne $whole) { throw "The move that gave up left $(& $files) of $whole files" }
+  Write-Host "A file in use: exit $($move.ExitCode), all $whole files are still there"
+}
+
+# Move it. Queen runs now, so the window says that it closes it.
+$window = Open-Window
+Save-Screen 'installed-here'
+Select-Place $window "$second\"
+Save-Screen 'move'
+# An earlier release may not have started Queen after installing in the background.
+$move = if ('queen' -in $chosen) { @('Close and move', '关闭并移动') } else { @('Move', '移动') }
+if ($Previous) { $move += 'Move', '移动' }
+Click $window $move
+[void](Wait-Installed $window $done)
 Click $window @('Close', '关闭')
 Wait-Exit $window
+Assert-Place $second $before
+if ($Previous -and 'formicand' -in $chosen) {
+  $target = Get-LinkTarget (Join-Path $taskbar 'Formicand.lnk')
+  if ($target -ne "$second\Formicand\Formicand.exe") { throw "The taskbar still opens $target" }
+  if (Test-Path -LiteralPath $link) { throw 'The deleted desktop shortcut came back' }
+}
+
+# An update in the background names no folder and stays in this one.
+$stale = "$second\Formicand\before-update.txt"
+if ('formicand' -in $chosen) { Set-Content -LiteralPath $stale -Value 'x' }
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$update = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
+$null = $update.Handle
+if (!$update.WaitForExit(300000) -or $update.ExitCode -ne 0) { throw "The update did not finish ($($update.ExitCode))" }
+Write-Host ('{0}: updated in place in {1:N1}s' -f $Products, $timer.Elapsed.TotalSeconds)
+Assert-Place $second $before
+if (Test-Path -LiteralPath $stale) { throw 'The update did not replace the files' }
+if (Get-ChildItem -LiteralPath "$second\" -Filter '*.removing') { throw 'The update left the renamed old folder' }
 
 foreach ($key in $keys) {
   $command = (Get-Item -LiteralPath $key).GetValue('QuietUninstallString')
@@ -132,4 +282,9 @@ foreach ($key in $keys) {
   # NSIS copies its uninstaller to the temporary folder and goes on from there.
   for ($i = 0; $i -lt 120 -and (Test-Path -LiteralPath $key); $i++) { Start-Sleep -Milliseconds 500 }
   if (Test-Path -LiteralPath $key) { throw "Uninstall left $key" }
+}
+foreach ($product in $chosen) {
+  $folder = Join-Path $second $own[$product]
+  for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $folder); $i++) { Start-Sleep -Milliseconds 500 }
+  if (Test-Path -LiteralPath $folder) { throw "Uninstall left $folder" }
 }

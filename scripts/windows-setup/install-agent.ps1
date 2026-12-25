@@ -2,13 +2,15 @@
 param(
   [Parameter(Mandatory)][string]$Destination,
   [Parameter(Mandatory, ParameterSetName='Install')][string]$Archive,
+  # The folder the Agent moves out of. Its programs keep running until the new files are checked.
+  [Parameter(ParameterSetName='Install')][string]$Previous,
   [Parameter(Mandatory, ParameterSetName='Uninstall')][switch]$StopOnly
 )
 
 $ErrorActionPreference = 'Stop'
 
-function Stop-AgentPrograms {
-  $prefix = $Destination.TrimEnd('\') + '\'
+function Stop-AgentPrograms([string]$Folder = $Destination) {
+  $prefix = $Folder.TrimEnd('\') + '\'
   for ($remaining = 40; ; $remaining--) {
     $running = @(Get-CimInstance Win32_Process | Where-Object {
       $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
@@ -119,6 +121,7 @@ function Move-Component([string]$Source, [string]$Target) {
 if (!$changed.Count) {
   # Setup starts the tray again after refreshing its shortcuts and registration.
   Stop-AgentPrograms
+  if ($Previous) { Stop-AgentPrograms $Previous }
   exit 0
 }
 
@@ -173,6 +176,7 @@ try {
   if ([IO.Directory]::Exists("$Destination\app") -or [IO.Directory]::Exists("$Destination\node")) {
     Stop-AgentPrograms
   }
+  if ($Previous) { Stop-AgentPrograms $Previous }
   try {
     foreach ($name in $reuse) {
       Move-Component "$Destination\$name" "$stage\$name"

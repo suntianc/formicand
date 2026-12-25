@@ -12,8 +12,11 @@
 // Left out, it is the size of the setup program, whose archives are copied to
 // the temporary folder as they are.
 //
-// With both products the owner chooses; with one, installing starts at once
-// unless that product is running or the disk is full.
+// The owner chooses what to install and where. One place serves both products:
+// each gets its own folder inside it, because uninstalling removes that whole
+// folder. A product that is already installed moves when the place changes.
+// The setup program then runs with /D= as well, which in the setup with both
+// products names the place and in a product's own setup that product's folder.
 //
 // Exits 0 when the owner is done and 1 when something did not install. After
 // any other code the window did not open, and window.nsh goes on with the
@@ -78,13 +81,18 @@ namespace FormicandSetup
         public long Bytes, Temporary;
         public string[] Programs;
         public string Opens;
-        string uninstallKey, locationKey, defaultFolder;
+        string uninstallKey, locationKey;
+        /// <summary>The name of the product's own folder inside the place the owner chose.</summary>
+        public string OwnFolder;
 
         public bool Chosen = true;
         public State State;
         public double Progress;
         public int ExitCode;
-        public string Installed, Folder;
+        /// <summary>Where the product is, or would go when nothing else is chosen; and where it goes now.</summary>
+        public string Installed, Folder, Target;
+        /// <summary>The folder it was moved out of in this window.</summary>
+        public string Left;
         public bool Running;
 
         public static Product Formicand(string[] values, long temporary)
@@ -97,7 +105,7 @@ namespace FormicandSetup
                 Kept = Say.It("会话、台账和设置会保留", "Keeps your sessions, requirements and settings"),
                 uninstallKey = Uninstall + values[0],
                 locationKey = @"Software\" + values[0],
-                defaultFolder = "Formicand",
+                OwnFolder = "Formicand",
                 Programs = new[] { "Formicand.exe" },
                 Opens = "Formicand.exe",
                 Bytes = Kilobytes(values[1]),
@@ -115,7 +123,7 @@ namespace FormicandSetup
                 Kept = Say.It("对话、记忆和配对会保留", "Keeps your conversation, memory and devices"),
                 uninstallKey = Uninstall + "FormicandAgent",
                 locationKey = Uninstall + "FormicandAgent",
-                defaultFolder = "Formicand Agent",
+                OwnFolder = "Formicand Agent",
                 Programs = new[] { "node.exe", "formicand-agent-menu.exe" },
                 Opens = @"app\dist\agent\native\formicand-agent-menu.exe",
                 Bytes = Kilobytes(values[0]),
@@ -138,9 +146,8 @@ namespace FormicandSetup
         {
             Installed = Read(uninstallKey, "DisplayVersion");
             Folder = Read(locationKey, "InstallLocation");
-            if (string.IsNullOrEmpty(Folder))
-                Folder = IOPath.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", defaultFolder);
+            Folder = string.IsNullOrEmpty(Folder) ? IOPath.Combine(Place.Standard, OwnFolder) : Place.Clean(Folder);
+            Target = Folder;
             Running = Native.ProgramsUnder(Folder).Any(name => Programs.Contains(name, StringComparer.OrdinalIgnoreCase));
         }
 
@@ -153,10 +160,133 @@ namespace FormicandSetup
             }
         }
 
-        /// <summary>An update of Formicand removes the old files first; Queen's old files stay until the new ones are in place.</summary>
+        public bool Moves
+        {
+            get { return Installed != null && !Place.Same(Folder, Target); }
+        }
+
+        /// <summary>
+        /// An update of Formicand in its place removes the old files first. Queen's old files, and
+        /// those of a product that moves, stay until the new ones are in place.
+        /// </summary>
         public long Adds
         {
-            get { return Installed != null && Key == "formicand" ? 0 : Bytes; }
+            get { return Installed != null && Key == "formicand" && !Moves ? 0 : Bytes; }
+        }
+    }
+
+    /// <summary>Folders to install in.</summary>
+    static class Place
+    {
+        /// <summary>
+        /// The longest folder a product can go in: its files' names inside it are up to 160 characters
+        /// long, and parts of Windows and of the setup programs stop at 260.
+        /// </summary>
+        const int Longest = 96;
+
+        public static string Standard
+        {
+            get
+            {
+                return IOPath.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+            }
+        }
+
+        /// <summary>The full path without a backslash at the end, which only a drive's root keeps.</summary>
+        public static string Clean(string path)
+        {
+            var full = IOPath.GetFullPath(path);
+            return full.Length > IOPath.GetPathRoot(full).Length ? full.TrimEnd('\\') : full;
+        }
+
+        public static bool Same(string one, string other)
+        {
+            return string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool Inside(string path, string folder)
+        {
+            return !string.IsNullOrEmpty(folder) &&
+                (path + "\\").StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The folder around a product's own; a product installed in a drive's root has none.</summary>
+        public static string Around(string folder)
+        {
+            return IOPath.GetDirectoryName(folder) ?? folder;
+        }
+
+        /// <summary>Whether a drive with this root is there.</summary>
+        public static Func<string, bool> Connected = Directory.Exists;
+
+        public static string DriveName(string root)
+        {
+            return root.Substring(0, 1).ToUpperInvariant();
+        }
+
+        /// <summary>Why nothing can be read or written there now, or null.</summary>
+        public static string Away(string folder)
+        {
+            var root = IOPath.GetPathRoot(folder);
+            if (Connected(root)) return null;
+            return string.Format(
+                Say.It("{0} 盘没有接上，请换一个位置", "Drive {0}: is not connected. Choose another folder"), DriveName(root));
+        }
+
+        /// <summary>Why a product cannot go in this folder, or null. `installed`: the folders products are in now.</summary>
+        public static string Refuses(string folder, IEnumerable<string> installed)
+        {
+            // Where updates can write without an administrator, and nothing else changes the files.
+            if (folder.StartsWith("\\\\", StringComparison.Ordinal))
+                return Say.It("不能装到网络位置，请换一个位置", "This is a network location. Choose another folder");
+            var away = Away(folder);
+            if (away != null) return away;
+            var kind = new DriveInfo(IOPath.GetPathRoot(folder)).DriveType;
+            if (kind == DriveType.Network)
+                return Say.It("不能装到网络位置，请换一个位置", "This is a network location. Choose another folder");
+            if (kind != DriveType.Fixed)
+                return Say.It("不能装到可移动磁盘，请换一个位置", "This is a removable drive. Choose another folder");
+            if (folder.Length > Longest)
+                return Say.It("路径太长，请换一个位置", "This path is too long. Choose another folder");
+            // PATH splits at the first and replaces what is between two of the second.
+            if (folder.IndexOfAny(new[] { ';', '%' }) >= 0)
+                return Say.It("路径里不能有 ; 或 %，请换一个位置", "The path contains ; or %. Choose another folder");
+            if (new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Any(
+                name => Inside(folder, Environment.GetEnvironmentVariable(name))))
+                return Say.It("这里会被 OneDrive 同步，请换一个位置", "OneDrive syncs this folder. Choose another one");
+            if (installed.Any(other => Inside(folder, other)))
+                return Say.It("不能放进现在的安装文件夹里，请换一个位置", "This is inside the installed program. Choose another folder");
+            var system = new[] { "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "windir" };
+            if (system.Any(name => Inside(folder, Environment.GetEnvironmentVariable(name))) || !Writable(folder))
+                return Say.It("这里需要管理员权限，请换一个位置", "This needs administrator rights. Choose another folder");
+            // Uninstalling removes the whole folder, so it must hold nothing of the owner's.
+            if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+                return string.Format(
+                    Say.It("这里已经有「{0}」文件夹，请换一个位置", "There is already a folder {0} here. Choose another place"),
+                    IOPath.GetFileName(folder));
+            return null;
+        }
+
+        static bool Writable(string folder)
+        {
+            while (!Directory.Exists(folder)) folder = IOPath.GetDirectoryName(folder);
+            var probe = IOPath.Combine(folder, ".formicand-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(probe);
+                Directory.Delete(probe);
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch (IOException)
+            {
+                // A write-protected drive.
+                return false;
+            }
         }
     }
 
@@ -483,7 +613,7 @@ namespace FormicandSetup
                 case State.Failed: Status(Failure(), "red", Solid(Alert, 14, "red")); break;
                 default:
                     if (problem != null) Status(problem, problemColor, Solid(Alert, 14, problemColor));
-                    else Status(updates ? product.Kept : product.About, "muted", null);
+                    else Status(updates || product.Moves ? product.Kept : product.About, "muted", null);
                     Right(updates ? product.Installed + " → " + version : Say.Size(product.Bytes), false);
                     break;
             }
@@ -499,7 +629,9 @@ namespace FormicandSetup
         string Failure()
         {
             if (Product.ExitCode != Setup.StillRunning)
-                return Say.It("没装上，原因见日志", "Did not install. See the log");
+                return Product.Moves
+                    ? Say.It("没移成，还在原来的位置，原因见日志", "Did not move. See the log")
+                    : Say.It("没装上，原因见日志", "Did not install. See the log");
             return Product.Key == "queen"
                 ? Say.It("没装上，请先从托盘退出 Queen", "Did not install. Quit Queen from its tray icon first")
                 : Say.It("没装上，请先退出 Formicand", "Did not install. Quit Formicand first");
@@ -530,10 +662,14 @@ namespace FormicandSetup
         readonly TextBlock title;
         readonly Button minimize, close;
         readonly Panel actions;
-        readonly DockPanel note;
+        readonly DockPanel place, note;
         readonly bool alone;
         bool choosing = true;
         string shown;
+        /// <summary>The folder the owner chose, or null while every product stays where it is.</summary>
+        string chosenPlace;
+        /// <summary>Why something cannot go where it should, or null.</summary>
+        string refusal;
 
         public readonly Window Window;
         public readonly FrameworkElement Root;
@@ -553,6 +689,7 @@ namespace FormicandSetup
             minimize = (Button)Window.FindName("minimize");
             close = (Button)Window.FindName("close");
             actions = (Panel)Window.FindName("actions");
+            place = (DockPanel)Window.FindName("place");
             note = (DockPanel)Window.FindName("note");
             AutomationProperties.SetName(minimize, Say.It("最小化", "Minimize"));
             AutomationProperties.SetName(close, Say.It("关闭", "Close"));
@@ -565,7 +702,11 @@ namespace FormicandSetup
             {
                 var tile = new Tile(product, alone, (Style)Window.FindResource("tile"));
                 if (tiles.Count > 0) tile.Button.Margin = new Thickness(12, 0, 0, 0);
-                tile.Button.Click += delegate { Refresh(); };
+                tile.Button.Click += delegate
+                {
+                    Aim();
+                    Refresh();
+                };
                 tiles.Add(tile);
                 row.Children.Add(tile.Button);
             }
@@ -613,7 +754,6 @@ namespace FormicandSetup
             };
             SystemEvents.UserPreferenceChanged += changed;
             Refresh();
-            if (alone && Problem() == null) Window.Loaded += delegate { Install(); };
             new Application().Run(Window);
             SystemEvents.UserPreferenceChanged -= changed;
             return !products.Any(product => product.State == State.Failed);
@@ -622,6 +762,50 @@ namespace FormicandSetup
         void Inspect()
         {
             foreach (var product in products) product.Inspect();
+            Aim();
+        }
+
+        /// <summary>Where each product goes: the chosen place, or where it is. A new one joins the one that is there.</summary>
+        public void Aim()
+        {
+            var there = products.FirstOrDefault(product => product.Installed != null);
+            foreach (var product in products)
+            {
+                if (chosenPlace != null) product.Target = IOPath.Combine(chosenPlace, product.OwnFolder);
+                else if (product.Installed == null && there != null)
+                    product.Target = IOPath.Combine(Place.Around(there.Folder), product.OwnFolder);
+                else product.Target = product.Folder;
+            }
+            var installed = products.Where(product => product.Installed != null).Select(product => product.Folder).ToList();
+            refusal = null;
+            foreach (var product in Chosen)
+                if (refusal == null)
+                    refusal = product.Moves || product.Installed == null && !Place.Same(product.Target, product.Folder)
+                        ? Place.Refuses(product.Target, installed)
+                        : Place.Away(product.Target);
+        }
+
+        /// <summary>Takes the folder the owner picked as the place for the products' own folders.</summary>
+        public void Choose(string picked)
+        {
+            picked = Place.Clean(picked);
+            // The product's own folder rather than the one around it.
+            if (products.Any(product => Place.Same(picked, product.Folder)) ||
+                alone && Place.Same(IOPath.GetFileName(picked), products[0].OwnFolder))
+                picked = Place.Around(picked);
+            chosenPlace = picked;
+            Aim();
+            if (products.All(product => Place.Same(product.Target, product.Folder))) chosenPlace = null;
+            Aim();
+            Refresh();
+        }
+
+        void Browse()
+        {
+            var start = Place.Around(Chosen.Concat(products).First().Target);
+            while (start != null && !Directory.Exists(start)) start = IOPath.GetDirectoryName(start);
+            var picked = Native.PickFolder(Window, start, Say.It("选择安装位置", "Choose where to install"));
+            if (picked != null) Choose(picked);
         }
 
         static bool UsesDark()
@@ -659,43 +843,55 @@ namespace FormicandSetup
         string Verb()
         {
             if (Chosen.Any(product => product.Installed == null)) return Say.It("安装", "Install");
+            if (Chosen.Any(product => product.Moves)) return Say.It("移动", "Move");
             return Chosen.Any(product => product.Installed != version)
                 ? Say.It("更新", "Update")
                 : Say.It("重新安装", "Reinstall");
         }
 
-        static DriveInfo Drive()
+        /// <summary>Free bytes on the drive with this root.</summary>
+        public static Func<string, long> FreeSpace = delegate(string root) { return new DriveInfo(root).AvailableFreeSpace; };
+
+        static string DriveOf(string folder)
         {
-            return new DriveInfo(IOPath.GetPathRoot(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+            return IOPath.GetPathRoot(folder).ToUpperInvariant();
         }
 
-        public static Func<long> FreeSpace = delegate { return Drive().AvailableFreeSpace; };
-
-        /// <summary>The products install one after the other, so only one's temporary files are there at a time.</summary>
-        static long Missing(ICollection<Product> chosen)
+        /// <summary>
+        /// The first drive without room for these products and how much it lacks, or null. They install
+        /// one after the other, so only one's temporary files are there at a time.
+        /// </summary>
+        static Tuple<string, long> Short(ICollection<Product> chosen)
         {
-            if (chosen.Count == 0) return 0;
-            return chosen.Sum(product => product.Adds) + chosen.Max(product => product.Temporary) - FreeSpace();
-        }
-
-        string DriveName()
-        {
-            return Drive().Name.Substring(0, 1);
+            if (chosen.Count == 0) return null;
+            var needs = chosen.GroupBy(product => DriveOf(product.Target))
+                .ToDictionary(drive => drive.Key, drive => drive.Sum(product => product.Adds));
+            var temporary = DriveOf(IOPath.GetTempPath());
+            long own;
+            needs.TryGetValue(temporary, out own);
+            needs[temporary] = own + chosen.Max(product => product.Temporary);
+            foreach (var need in needs)
+            {
+                var missing = need.Value - (Place.Connected(need.Key) ? FreeSpace(need.Key) : 0);
+                if (missing > 0) return Tuple.Create(need.Key, missing);
+            }
+            return null;
         }
 
         /// <summary>What the owner should know before installing: no room, or programs that will be closed.</summary>
         Tuple<string, string> Problem()
         {
-            var missing = Missing(Chosen.ToList());
-            if (missing > 0)
+            if (refusal != null) return Tuple.Create(refusal, "red");
+            var lacks = Short(Chosen.ToList());
+            if (lacks != null)
             {
                 // Rounded up, so that freeing what the window asks for is enough.
-                var gap = Say.Size((long)(Math.Ceiling(missing / 107374182.4) * 107374182.4));
+                var gap = Say.Size((long)(Math.Ceiling(lacks.Item2 / 107374182.4) * 107374182.4));
                 var text = string.Format(
-                    Say.It("{0} 盘剩余 {1}，还差 {2}", "{0}: has {1} free, {2} short"), DriveName(), Say.Size(FreeSpace()), gap);
+                    Say.It("{0} 盘剩余 {1}，还差 {2}", "{0}: has {1} free, {2} short"), Place.DriveName(lacks.Item1),
+                    Say.Size(FreeSpace(lacks.Item1)), gap);
                 var rest = Chosen.Where(product => product.Key != "queen").ToList();
-                if (rest.Count == 1 && Chosen.Count() == 2 && Missing(rest) <= 0)
+                if (rest.Count == 1 && Chosen.Count() == 2 && Short(rest) == null)
                     text += Say.It("。可以先不装 Queen", ". You can leave Queen for later");
                 return Tuple.Create(text, "red");
             }
@@ -712,20 +908,23 @@ namespace FormicandSetup
         string Situation()
         {
             var problem = Problem();
-            return string.Join("|", products.Select(product => product.Installed)) + "|" + Free() + "|" +
-                (problem == null ? "" : problem.Item1);
+            return string.Join("|", products.Select(product => product.Installed + "|" + product.Target)) + "|" +
+                Room() + "|" + (problem == null ? "" : problem.Item1);
         }
 
         public void Refresh()
         {
             var problem = choosing ? Problem() : null;
             shown = choosing ? Situation() : null;
+            // A window with one product tells about the program that closes beside its name, the rest below.
+            var closes = alone && problem != null && problem.Item2 == "warn";
             foreach (var tile in tiles)
-                tile.Update(
-                    choosing, version, alone && problem != null ? problem.Item1 : null, problem == null ? null : problem.Item2);
+                tile.Update(choosing, version, closes ? problem.Item1 : null, closes ? problem.Item2 : null);
             close.IsEnabled = !Busy;
             actions.Children.Clear();
+            place.Children.Clear();
             note.Children.Clear();
+            place.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
             if (choosing) Offer(problem);
             else if (Busy) Working();
             else Finished();
@@ -735,28 +934,70 @@ namespace FormicandSetup
 
         void Offer(Tuple<string, string> problem)
         {
-            if (!alone)
-            {
-                if (problem != null) Note(problem.Item1, problem.Item2);
-                else if (!Chosen.Any()) Note(Say.It("请至少选择一项", "Choose at least one"), null);
-                else
-                    Note(
-                        string.Format(
-                            Say.It("共 {0}，{1} 盘剩余 {2}", "{0} total, {2} free on {1}:"),
-                            Say.Size(Chosen.Sum(product => product.Bytes)), DriveName(), Free()),
-                        null);
-            }
             var closes = problem != null && problem.Item2 == "warn";
-            if (closes) Add(Say.It("取消", "Cancel"), "side", Window.Close);
+            // With one product the window's own close button is enough beside the place.
+            if (closes && !alone) Add(Say.It("取消", "Cancel"), "side", Window.Close);
             var verb = Verb();
             var install = Add(
                 closes ? (Say.Chinese ? "关闭并" + verb : "Close and " + verb.ToLowerInvariant()) : verb, "main", Confirm);
             install.IsEnabled = Chosen.Any() && (problem == null || closes);
+
+            ShowPlace();
+            if (problem != null && !(alone && closes)) Note(problem.Item1, problem.Item2);
+            else if (!Chosen.Any()) Note(Say.It("请至少选择一项", "Choose at least one"), null);
+            else Note(Room(), null);
         }
 
-        static string Free()
+        /// <summary>How much the chosen products take and how much is free where they go.</summary>
+        string Room()
         {
-            return Math.Floor(FreeSpace() / 1073741824.0).ToString("0", CultureInfo.InvariantCulture) + " GB";
+            var free = string.Join(
+                Say.It("，", ", "),
+                Chosen.Select(product => DriveOf(product.Target)).Distinct().Where(Place.Connected).Select(root => string.Format(
+                    Say.It("{0} 盘剩余 {1}", "{1} free on {0}:"), Place.DriveName(root),
+                    Math.Floor(FreeSpace(root) / 1073741824.0).ToString("0", CultureInfo.InvariantCulture) + " GB")));
+            return alone
+                ? free
+                : string.Format(Say.It("共 {0}，", "{0} total, "), Say.Size(Chosen.Sum(product => product.Bytes))) + free;
+        }
+
+        /// <summary>The line with the folder the products go in and the button that changes it.</summary>
+        void ShowPlace()
+        {
+            var going = Chosen.Any() ? Chosen.ToList() : products;
+            var places = going.Select(product => Place.Around(product.Target))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var verb = going.Any(product => product.Installed == null)
+                ? Say.It("安装到 ", "Install in ")
+                : going.Any(product => product.Moves) ? Say.It("移到 ", "Move to ") : Say.It("安装在 ", "Installed in ");
+            var change = Button(Say.It("更改", "Change"), "change", Browse);
+            AutomationProperties.SetName(change, Say.It("更改安装位置", "Change where to install"));
+            DockPanel.SetDock(change, Dock.Right);
+            place.Children.Add(change);
+            var text = new TextBlock();
+            text.SetResourceReference(TextBlock.ForegroundProperty, "muted");
+            text.ToolTip = string.Join("\n", going.Select(product => product.Target));
+            place.Children.Add(text);
+
+            actions.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            change.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var room = Window.Width - 40 - actions.DesiredSize.Width - 16 - change.DesiredSize.Width;
+            text.Text = places.Count == 1
+                ? Fit(text, verb, places[0], room)
+                : Say.It("安装在各自原来的位置", "Each stays in its own folder");
+        }
+
+        /// <summary>Leaves out folders after the drive until the path fits; its end says most.</summary>
+        static string Fit(TextBlock text, string before, string path, double room)
+        {
+            var root = IOPath.GetPathRoot(path);
+            var names = path.Substring(root.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            for (var skip = 0; ; skip++)
+            {
+                text.Text = before + (skip == 0 ? path : root + "…\\" + string.Join("\\", names.Skip(skip)));
+                text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (text.DesiredSize.Width <= room || skip >= names.Length - 1) return text.Text;
+            }
         }
 
         void Working()
@@ -777,6 +1018,7 @@ namespace FormicandSetup
                 show.HorizontalAlignment = HorizontalAlignment.Left;
                 note.Children.Add(show);
             }
+            else if (products.Any(product => product.Left != null)) Moved();
             else if (opens && queen != null && queen.State == State.Installed)
                 Note(Say.It(
                     "在 Formicand 侧栏点「接入 Queen」就能使用 Queen",
@@ -784,6 +1026,20 @@ namespace FormicandSetup
             if (opens) Add(Say.It("打开 Formicand", "Open Formicand"), failed ? "side" : "main", delegate { Open(formicand); });
             else if (!failed && queen != null) Add(Say.It("开始配对", "Pair a device"), "main", delegate { Open(queen); });
             if (failed) Add(Say.It("重试", "Try again"), "main", Install);
+        }
+
+        void Moved()
+        {
+            var moved = products.Where(product => product.Left != null).ToList();
+            var text = Say.It("已移到 ", "Moved to ") + Place.Around(moved[0].Folder);
+            var left = moved.Where(product => Directory.Exists(product.Left)).Select(product => product.Left).ToList();
+            if (left.Count == 0)
+            {
+                Note(text, null);
+                return;
+            }
+            Note(text + Say.It("。旧文件夹没有删干净，可以自己删掉", ". Some old files are left for you to delete"), "warn");
+            note.ToolTip = string.Join("\n", left);
         }
 
         void Note(string text, string tone)
@@ -856,7 +1112,11 @@ namespace FormicandSetup
                 Refresh();
                 var current = product;
                 var position = queue.IndexOf(product);
-                var arguments = "/NCRC /S" + (alone ? "" : " --only=" + product.Key);
+                // Without /D= a product stays where it is installed. It comes last and has no quotes.
+                var elsewhere = product.Installed == null || product.Moves;
+                var arguments = "/NCRC /S" + (alone ? "" : " --only=" + product.Key) +
+                    (elsewhere ? " /D=" + (alone ? product.Target : Place.Around(product.Target)) : "");
+                var from = product.Moves ? product.Folder : null;
                 string error = null;
                 product.ExitCode = await Task.Run(delegate
                 {
@@ -877,6 +1137,8 @@ namespace FormicandSetup
                 File.AppendAllText(
                     log, product.Name + ": " + (error ?? "exit code " + product.ExitCode) + "\r\n", Encoding.Unicode);
                 product.Inspect();
+                Aim();
+                if (product.State == State.Installed) product.Left = from;
                 Refresh();
             }
             var failed = queue.Any(product => product.State == State.Failed);
@@ -896,6 +1158,12 @@ namespace FormicandSetup
                 : product.Progress < 0.985 ? State.Extracting : State.Finishing;
             Window.TaskbarItemInfo.ProgressValue = (position + product.Progress) / count;
             Refresh();
+        }
+
+        /// <summary>For --render: a reason the place cannot be used.</summary>
+        public void Refuse(string reason)
+        {
+            refusal = reason;
         }
 
         /// <summary>For --render: the window after `products` were put in a state by hand.</summary>
@@ -1064,6 +1332,72 @@ namespace FormicandSetup
             return names;
         }
 
+        [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+        class FileOpenDialog { }
+
+        /// <summary>IFileDialog up to the last method used here; the ones before it only hold their place.</summary>
+        [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr owner);
+            void SetFileTypes();
+            void SetFileTypeIndex();
+            void GetFileTypeIndex();
+            void Advise();
+            void Unadvise();
+            void SetOptions(uint options);
+            void GetOptions(out uint options);
+            void SetDefaultFolder();
+            void SetFolder(IShellItem folder);
+            void GetFolder();
+            void GetCurrentSelection();
+            void SetFileName();
+            void GetFileName();
+            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+            void SetOkButtonLabel();
+            void SetFileNameLabel();
+            void GetResult(out IShellItem picked);
+        }
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem
+        {
+            void BindToHandler();
+            void GetParent();
+            void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        static extern void SHCreateItemFromParsingName(
+            string path, IntPtr context, [In] ref Guid kind, out IShellItem item);
+
+        /// <summary>Windows' own folder dialog, which .NET Framework does not offer; null when the owner cancels.</summary>
+        public static string PickFolder(Window owner, string start, string title)
+        {
+            const uint pickFolders = 0x20, fileSystemOnly = 0x40, fileSystemPath = 0x80058000;
+            const int cancelled = unchecked((int)0x800704C7);
+            var dialog = (IFileDialog)new FileOpenDialog();
+            uint options;
+            dialog.GetOptions(out options);
+            dialog.SetOptions(options | pickFolders | fileSystemOnly);
+            dialog.SetTitle(title);
+            if (start != null)
+            {
+                var kind = typeof(IShellItem).GUID;
+                IShellItem folder;
+                SHCreateItemFromParsingName(start, IntPtr.Zero, ref kind, out folder);
+                dialog.SetFolder(folder);
+            }
+            var result = dialog.Show(new WindowInteropHelper(owner).Handle);
+            if (result == cancelled) return null;
+            Marshal.ThrowExceptionForHR(result);
+            IShellItem picked;
+            dialog.GetResult(out picked);
+            string path;
+            picked.GetDisplayName(fileSystemPath, out path);
+            return path;
+        }
+
         /// <summary>Rounded corners and a border in the window's shade on Windows 11; Windows 10 ignores both.</summary>
         public static void RoundCorners(Window window, bool dark)
         {
@@ -1158,12 +1492,18 @@ namespace FormicandSetup
             return products;
         }
 
-        static void Draw(string folder, string name, string which, bool dark, bool choosing, Action<List<Product>> prepare)
+        static void Draw(
+            string folder, string name, string which, bool dark, bool choosing, Action<List<Product>> prepare,
+            string refusal = null)
         {
             var products = Sample(which);
             Setup.FreeSpace = delegate { return 92341796864; };
+            Place.Connected = delegate { return true; };
+            foreach (var product in products)
+                product.Folder = product.Target = IOPath.Combine(@"C:\Users\张三\AppData\Local\Programs", product.OwnFolder);
             prepare(products);
             var setup = new Setup("", "0.2.0", products);
+            setup.Refuse(refusal);
             setup.Paint(dark);
             setup.Show(choosing);
             double width = products.Count == 1 ? 420 : 760, height = 452;
@@ -1205,6 +1545,29 @@ namespace FormicandSetup
                     product.Running = true;
                 }
             };
+            Action<List<Product>, string> aim = delegate(List<Product> products, string place)
+            {
+                foreach (var product in products) product.Target = IOPath.Combine(place, product.OwnFolder);
+            };
+            Action<List<Product>> move = delegate(List<Product> products)
+            {
+                foreach (var product in products) product.Installed = "0.2.0";
+                aim(products, @"D:\Apps");
+            };
+            Action<List<Product>> moveRunning = delegate(List<Product> products)
+            {
+                update(products);
+                aim(products, @"D:\Apps");
+            };
+            Action<List<Product>> moved = delegate(List<Product> products)
+            {
+                done(products);
+                foreach (var product in products)
+                {
+                    product.Left = product.Folder;
+                    product.Folder = product.Target = IOPath.Combine(@"D:\Apps", product.OwnFolder);
+                }
+            };
             Action<List<Product>> failed = delegate(List<Product> products)
             {
                 foreach (var product in products) Set(product, State.Installed, 1);
@@ -1228,8 +1591,26 @@ namespace FormicandSetup
                         Setup.FreeSpace = delegate { return 1610612736; };
                     });
                     Draw(folder, "failed" + suffix, "both", dark, false, failed);
+                    Draw(folder, "move" + suffix, "both", dark, true, move);
+                    Draw(folder, "move-running" + suffix, "both", dark, true, moveRunning);
+                    Draw(folder, "moved" + suffix, "both", dark, false, moved);
+                    Draw(folder, "apart" + suffix, "both", dark, true, delegate(List<Product> products)
+                    {
+                        foreach (var product in products) product.Installed = "0.1.0";
+                        products[0].Folder = products[0].Target = @"D:\Apps\Formicand";
+                    });
+                    Draw(
+                        folder, "refused" + suffix, "both", dark, true, products => aim(products, @"C:\Program Files"),
+                        Say.It("这里需要管理员权限，请换一个位置", "This needs administrator rights. Choose another folder"));
                     foreach (var which in new[] { "formicand", "queen" })
                     {
+                        Draw(folder, which + "-choose" + suffix, which, dark, true, nothing);
+                        Draw(folder, which + "-move" + suffix, which, dark, true, moveRunning);
+                        Draw(folder, which + "-moved" + suffix, which, dark, false, moved);
+                        Draw(folder, which + "-full" + suffix, which, dark, true, delegate
+                        {
+                            Setup.FreeSpace = delegate { return 483183820; };
+                        });
                         Draw(folder, which + "-working" + suffix, which, dark, false,
                             products => Set(products[0], State.Extracting, 0.25));
                         Draw(folder, which + "-done" + suffix, which, dark, false, done);

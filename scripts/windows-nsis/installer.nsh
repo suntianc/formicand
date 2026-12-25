@@ -33,6 +33,49 @@
     ${EndIf}
   !macroend
 
+  ; The install section removes the old version before it unpacks the new one. When Formicand moves
+  ; to another folder, `decompress` below does that once the new files are complete.
+  !macroundef uninstallOldVersion
+  !macro uninstallOldVersion ROOT_KEY
+    ${If} $formicandPrevious == ""
+      ; Out of the folder, so that the uninstaller can rename it.
+      SetOutPath "$PLUGINSDIR"
+      Push "${ROOT_KEY}"
+      Call uninstallOldVersion
+    ${Else}
+      ; Existing shortcuts are redirected at the end; upstream would create the missing ones again.
+      StrCpy $keepShortcuts "true"
+      StrCpy $R0 0
+      ClearErrors
+    ${EndIf}
+  !macroend
+
+  !macro formicandDiscardMove
+    ${If} $formicandPrevious != ""
+      SetOutPath "$PLUGINSDIR"
+      RMDir /r "$INSTDIR"
+    ${EndIf}
+  !macroend
+
+  !macro formicandRemovePrevious
+    ${If} $formicandPrevious != ""
+      SetOutPath "$PLUGINSDIR"
+      Push SHELL_CONTEXT
+      Call uninstallOldVersion
+      ${If} $R0 != 0
+        !insertmacro formicandSetupLog "Formicand could not leave $formicandPrevious ($R0)"
+        ; The old version put its files back, so it stays installed there.
+        StrCpy $R9 $R0
+        !insertmacro formicandDiscardMove
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R9" /SD IDOK
+        SetErrorLevel $R9
+        Quit
+      ${EndIf}
+      ClearErrors
+      SetOutPath "$INSTDIR"
+    ${EndIf}
+  !macroend
+
   !macroundef decompress
   !macro decompress
     !insertmacro formicandInstallPhase "Extracting Formicand..." "正在解压 Formicand…"
@@ -87,11 +130,13 @@
       IfFileExists "$INSTDIR\resources\app\desktop\main.cjs" formicandInstalled 0
       formicandInstallFailed:
         !insertmacro formicandSetupLog "Formicand's files are incomplete in $INSTDIR"
+        !insertmacro formicandDiscardMove
         MessageBox MB_OK|MB_ICONSTOP "$(decompressionFailed)$\r$\n$INSTDIR" /SD IDOK
         SetErrorLevel 1
         Quit
       formicandInstalled:
     ${EndIf}
+    !insertmacro formicandRemovePrevious
     !insertmacro formicandInstallPhase "Finishing installation..." "正在完成安装…"
   !macroend
 
