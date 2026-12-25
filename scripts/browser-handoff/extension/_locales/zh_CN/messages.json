@@ -227,12 +227,18 @@
   "limited": {
     "message": "较长内容请在桌面端查看"
   },
-  "thinking": { "message": "正在思考…" },
-  "preparing": { "message": "正在准备调用工具…" },
-  "writing": { "message": "正在回复…" },
-  "tool_running": { "message": "正在运行 $1" },
-  "tool_done": { "message": "$1 已完成" },
-  "tool_failed": { "message": "$1 运行失败" },
+  "thinking": { "message": "思考中" },
+  "preparing": { "message": "准备执行操作" },
+  "writing": { "message": "回复中" },
+  "tool_running": { "message": "进行中" },
+  "tool_done": { "message": "已完成" },
+  "tool_failed": { "message": "未成功" },
+  "tool_stopped": { "message": "已停止" },
+  "tool_other": { "message": "调用外部工具" },
+  "action_one": { "message": "$1 项操作" },
+  "action_total": { "message": "$1 项操作" },
+  "action_failed": { "message": "$1 次调用未成功" },
+  "recent_actions": { "message": "显示最近 $1 项操作" },
   "working": {
     "message": "正在处理…"
   },
@@ -262,6 +268,10 @@
   "follow_tab": {
     "message": "跟随当前标签页"
   },
+  "saved_page": { "message": "已附上「$1」" },
+  "page_loading": { "message": "页面仍在加载" },
+  "page_virtualized": { "message": "仅含已加载的行" },
+  "page_transfer_failed": { "message": "网页未传完，问题未发送，草稿已保留。$1" },
   "shortened": {
     "message": "网页较长，已截取部分内容"
   },

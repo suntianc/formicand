@@ -67,6 +67,7 @@ test("sync check reports stale standalone pages without writing and a resync rep
     script,
     "scripts/ui-icons.mjs",
     "scripts/browser-handoff/extension/sidebar-ui.js",
+    "scripts/browser-handoff/extension/tool-labels.js",
     "web/index.html",
     "web/assets/formicand.css",
     "web/assets/file-icons.svg",

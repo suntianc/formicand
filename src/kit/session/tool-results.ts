@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+/** Page refetchable results before the archive replaces their continuation cursor. */
+export const LARGE_RESULT_CHARS = 20_000;
+
 const ARCHIVE_DIRECTORY = "tool-results";
 const ARCHIVE_REFERENCE =
   /^Output too large \(\d+ KB\)\. Full output saved to: (tool-results\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json)(?:\n|$)/;

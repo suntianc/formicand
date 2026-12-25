@@ -3,7 +3,17 @@ import { Readable } from "node:stream";
 import { z } from "zod";
 import { id } from "../domain/types.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
-import { browserPrompt, browserSourceSchema, capturedPagesSchema } from "../runtime/browser-pages.js";
+import {
+  browserPrompt,
+  browserSourceSchema,
+  capturedPagesSchema,
+  pagePartText
+} from "../runtime/browser-pages.js";
+import { saveBrowserPart } from "../runtime/browser-snapshots.js";
+import { resolveModelRole } from "../runtime/role-models.js";
+import { mainContextUsagePath, type SessionContextUsage } from "../runtime/session-context-usage.js";
+import { conversationModelRequest } from "./main-launch-choice.js";
+import { readJsonFile } from "./event-stream.js";
 import { liveRuntimeOutput } from "../runtime/runtime-output.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { inputPrompt } from "../workspace/input-store.js";
@@ -50,6 +60,7 @@ export const sidebarRequest = z.discriminatedUnion("action", [
         .optional()
     })
     .strict(),
+  z.object({ action: z.literal("pagePart"), profile, taskId, text: pagePartText }).strict(),
   z.object({ action: z.literal("open"), profile, taskId }).strict(),
   z.object({ action: z.literal("stop"), profile, taskId, operationId: z.uuid() }).strict(),
   z
@@ -98,6 +109,7 @@ type Ports = Pick<
   | "mainCapacity"
   | "launchMainRun"
   | "stopTask"
+  | "modelSettings"
   | "normalizeModel"
   | "uploads"
 >;
@@ -130,7 +142,7 @@ function messageText(value: unknown): string {
 }
 const runtimePayload = z.object({
   type: z.string(),
-  message: z.object({ role: z.string() }).optional(),
+  message: z.object({ role: z.string(), timestamp: z.number().optional() }).optional(),
   toolName: z.string().optional(),
   toolCallId: z.string().optional(),
   isError: z.boolean().optional(),
@@ -146,38 +158,80 @@ function projectUpdate(update: z.infer<typeof runtimePayload>["assistantMessageE
   if (update?.type.startsWith("toolcall_")) return { phase: "preparing" };
   return {};
 }
-function liveMessage(events: unknown[], runId?: string) {
+type Action = { name: string; state: "running" | "failed" | "done" | "stopped" };
+
+function summarizeActions(actions: Action[], live: boolean) {
+  const groups: (Action & { count: number })[] = [];
+  let failed = 0,
+    running;
+  for (const action of actions) {
+    const { name } = action;
+    const state = !live && action.state === "running" ? "stopped" : action.state;
+    if (state === "failed") failed++;
+    if (state === "running") running = name;
+    const last = groups.at(-1);
+    if (last && last.name === name && last.state === state) last.count++;
+    else groups.push({ name, state, count: 1 });
+  }
+  // Keep the full counts even for unusually long, heterogeneous runs. A
+  // bounded detail list and the transcript must fit in one native message.
+  return { total: actions.length, failed, running, tools: groups.slice(-200) };
+}
+
+function panelActivity(events: unknown[], runId: string | undefined, live: boolean) {
   let text = "",
     phase: string | undefined,
     after = 0;
-  const tools = new Map<string, { name: string; state: string }>();
+  const turns = new Map<number, Map<string, Action>>();
+  const runs = new Map<string, Map<string, Action>>();
   for (const event of events) {
     const row = eventSchema.safeParse(event).data;
-    if (!row || row.runId !== runId || !row.eventId.startsWith(`runtime-${runId}-`)) continue;
-    after = Number(row.eventId.split("-").at(-1)) + 1;
+    if (!row || !row.eventId.startsWith("runtime-" + row.runId + "-")) continue;
     const payload = row.payload;
-    if (payload.type === "message_end" || payload.type === "message_start" || payload.type === "turn_end") {
-      text = "";
-      phase = undefined;
-      if (payload.message?.role === "user") tools.clear();
+    const boundary = payload.type === "message_end" || payload.type === "message_start";
+    if (row.runId === runId) {
+      after = Number(row.eventId.split("-").at(-1)) + 1;
+      if (boundary || payload.type === "turn_end") {
+        text = "";
+        phase = undefined;
+      }
+      const update = projectUpdate(payload.assistantMessageEvent);
+      if (update.text) text += update.text;
+      if (update.phase) phase = update.phase;
     }
-    const update = projectUpdate(payload.assistantMessageEvent);
-    if (update.text) text += update.text;
-    if (update.phase) phase = update.phase;
+    if (boundary && payload.message?.role === "user") {
+      const time = payload.message.timestamp;
+      const actions = (time !== undefined && turns.get(time)) || new Map<string, Action>();
+      runs.set(row.runId, actions);
+      if (time !== undefined) turns.set(time, actions);
+    }
     if (payload.toolCallId && payload.type.startsWith("tool_execution_")) {
-      const name = payload.toolName ?? tools.get(payload.toolCallId)?.name;
+      const actions = runs.get(row.runId) ?? new Map<string, Action>();
+      runs.set(row.runId, actions);
+      const name = payload.toolName ?? actions.get(payload.toolCallId)?.name;
       if (name && /^[\w.:-]{1,128}$/.test(name)) {
         const state =
           payload.type === "tool_execution_end" ? (payload.isError ? "failed" : "done") : "running";
-        tools.set(payload.toolCallId, { name, state });
+        actions.set(payload.toolCallId, { name, state });
       }
     }
   }
+  const current = runId ? runs.get(runId) : undefined;
+  const actions = current ? [...current.values()] : [];
   return {
-    partial: text.slice(0, 60_000),
-    phase,
-    tools: [...tools.values()].slice(-24),
-    cursor: runId && after ? { runId, after } : undefined
+    settled(time?: number) {
+      const tools = time !== undefined && turns.get(time);
+      if (tools && tools.size && (!live || tools !== current))
+        return summarizeActions([...tools.values()], false);
+    },
+    stream: {
+      partial: text.slice(0, 60_000),
+      phase,
+      activity: summarizeActions(actions, true),
+      // Older sidebars still consume the flat list.
+      tools: actions.slice(-24),
+      cursor: runId && after ? { runId, after } : undefined
+    }
   };
 }
 
@@ -203,6 +257,7 @@ function userContent(text: string) {
 // local attachment paths, model credentials or the raw page manifest.
 function panelDetail(raw: unknown, runId?: string) {
   const { runtime, task, historyPage, messages, runtimeEvents } = transcript.parse(raw);
+  const activity = panelActivity(runtimeEvents ?? [], runId, runtime.active && !task.pendingQuestion);
   const rows = [];
   let size = 0,
     limited = false;
@@ -216,7 +271,8 @@ function panelDetail(raw: unknown, runId?: string) {
       timestamp: row.timestamp,
       text: body.slice(0, 60_000),
       files,
-      sources: row.browserSources
+      sources: row.browserSources,
+      activity: row.role === "user" ? activity.settled(row.timestamp) : undefined
     };
     size += Buffer.byteLength(JSON.stringify(item));
     if (size > 650_000) {
@@ -230,7 +286,7 @@ function panelDetail(raw: unknown, runId?: string) {
     title: (task.title || task.goal || "").slice(0, 180),
     status: task.status,
     pendingQuestion: task.pendingQuestion,
-    ...(runtime.active ? liveMessage(runtimeEvents ?? [], runId) : { partial: "" }),
+    ...(runtime.active ? activity.stream : { partial: "" }),
     stamp: historyPage.stamp,
     unchanged: historyPage.mode === "unchanged",
     more: historyPage.hasMore,
@@ -272,6 +328,7 @@ export async function browserSidebar(ports: Ports, input: SidebarRequest) {
     location.projectRemovedAt
   )
     throw new HttpError(404, "浏览器会话不存在或已归档");
+  if (input.action === "pagePart") return saveBrowserPart(join(location.workspaceRoot, taskId), input.text);
   if (input.action === "open") return { taskId };
   if (input.action === "detail") {
     const limit = input.limit ?? 16;
@@ -318,7 +375,28 @@ export async function browserSidebar(ports: Ports, input: SidebarRequest) {
     input.thinkingLevel === undefined
       ? undefined
       : normalizeReasoningEffort(input.thinkingLevel, "thinkingLevel");
-  let prompt = browserPrompt(input.pages, input.question);
+  let prompt = input.question;
+  if (input.pages.length) {
+    const { profile } = resolveModelRole(ports.modelSettings.config(), {
+      ...conversationModelRequest(location.task),
+      ...(model && { model }),
+      ...(input.profileId && { profileId: input.profileId })
+    });
+    const usage = await readJsonFile<SessionContextUsage | null>(
+      mainContextUsagePath(location.workspaceRoot, taskId),
+      null
+    );
+    // Conservative UTF-8 allowance for inline text. Leave room for tools,
+    // instructions, a response, and the conversation already in the window.
+    const available =
+      profile.contextWindow - profile.mainMaxTokens - (usage?.tokens ?? 0) - Buffer.byteLength(prompt);
+    prompt = await browserPrompt(
+      join(location.workspaceRoot, taskId),
+      input.pages,
+      prompt,
+      Math.floor(available / 2)
+    );
+  }
   const attachmentIds: string[] = [];
   if (input.files?.length) {
     if (!ports.uploads) throw new HttpError(409, "附件服务不可用");

@@ -14,18 +14,18 @@ metadata:
 
 从 `load_skill` 返回的 `directory` 出发，按下表读取对应文件。通常先读一份就够了。跨模块问题再补读相关章节。
 
-| 用户想做什么，或看到了什么                                                                           | 优先读取                                                        |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 下载安装、首次连接模型、添加本地项目、克隆 Git 仓库、运行第一个任务、检查更新                        | [安装与上手](references/getting-started.md)                     |
-| 找回侧栏或会话、编辑重发、Fork、暂停与插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测  | [工作区与会话](references/workspace-ui.md)                      |
-| 先试改再交付、看差异、找 Direct 草稿、按文件查需求、读懂五阶段进度、独立审查、合入、暂停或撤回开发   | [项目工作流与需求交付](references/workflow.md)                  |
-| 添加供应商、检查失败、选择默认模型、切换推理强度、设置辅助模型、配置角色或自定义 Agent               | [模型与 Agent](references/models-and-agents.md)                 |
-| 项目信任、安装 ZIP 技能、技能找不到、MCP 登录或工具不可用、记忆、联网搜索、`/reload`                 | [技能、MCP 与记忆](references/skills-mcp-memory.md)             |
-| 接入 Queen、跨设备配对、远端模型列表、Queen 会话与附件、设备管理、`queen` 命令、升级或断线           | [Queen](references/queen.md)                                    |
-| 让 Queen 往某台电脑派活、看派出去的活、调整名额、在侧栏切换并操作另一台电脑                          | [派活与操作其他电脑](references/other-computers.md)             |
-| 在没有桌面的服务器上安装 Formicand、`formicand` 命令、服务器接入 Queen                               | [服务器版](references/server-edition.md)                        |
-| 用已登录的网页、在浏览器侧栏对话、扩展一直在等待、隔离浏览器、桌面窗口权限、操作范围                 | [浏览器与窗口](references/computer-and-browser.md)              |
-| 切换主题或字号、找设置、清理磁盘空间、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复 | [设置、数据与排障](references/settings-data-troubleshooting.md) |
+| 用户想做什么，或看到了什么                                                                                     | 优先读取                                                        |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 下载安装、首次连接模型、添加本地项目、克隆 Git 仓库、运行第一个任务、检查更新                                  | [安装与上手](references/getting-started.md)                     |
+| 找回侧栏或会话、编辑重发、Fork、暂停与插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测            | [工作区与会话](references/workspace-ui.md)                      |
+| 先试改再交付、看差异、找 Direct 草稿、按文件查需求、读懂五阶段进度、独立审查、合入、暂停或撤回开发             | [项目工作流与需求交付](references/workflow.md)                  |
+| 添加供应商、检查失败、选择默认模型、切换推理强度、设置辅助模型、配置角色或自定义 Agent                         | [模型与 Agent](references/models-and-agents.md)                 |
+| 项目信任、安装 ZIP 技能、技能找不到、MCP 登录或工具不可用、记忆、联网搜索、`/reload`                           | [技能、MCP 与记忆](references/skills-mcp-memory.md)             |
+| 接入 Queen、跨设备配对、远端模型列表、Queen 会话与附件、设备管理、`queen` 命令、升级或断线                     | [Queen](references/queen.md)                                    |
+| 让 Queen 往某台电脑派活、看派出去的活、调整名额、在侧栏切换并操作另一台电脑                                    | [派活与操作其他电脑](references/other-computers.md)             |
+| 在没有桌面的服务器上安装 Formicand、`formicand` 命令、服务器接入 Queen                                         | [服务器版](references/server-edition.md)                        |
+| 用已登录的网页、在浏览器侧栏对话、读取长网页、展开操作进度、扩展一直在等待、隔离浏览器、桌面窗口权限、操作范围 | [浏览器与窗口](references/computer-and-browser.md)              |
+| 切换主题或字号、找设置、清理磁盘空间、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复           | [设置、数据与排障](references/settings-data-troubleshooting.md) |
 
 - 先用已有信息判断用户在工作区还是 Queen。涉及 Queen 的操作先读 Queen 说明。远程使用还要区分当前电脑和运行 Queen 的电脑。
 - 用户问“为什么没合入”时，结合实际开发记录解释当前状态。用户要求实际改项目代码时，按 `requirement-delivery` 执行，沿用已说明的提交、合入和发布范围。

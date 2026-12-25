@@ -71,7 +71,7 @@ export function createPageContext(windowId) {
     try {
       const tab = await current();
       if (!tab) throw Error(t("page_unavailable"));
-      const excerpt = await capturePage(tab, true, 24000);
+      const excerpt = await capturePage(tab, true);
       if (started !== revision) throw Error(t("updated_page"));
       set([tab], false, excerpt);
       $("prompt").focus();
@@ -180,8 +180,7 @@ export function createPageContext(windowId) {
       }
       if (selection) return [selection];
       const chosen = pages;
-      const limit = Math.min(24000, Math.floor(60000 / Math.max(1, chosen.length)));
-      const captured = await Promise.all(chosen.map((page) => capturePage(page, false, limit)));
+      const captured = await Promise.all(chosen.map((page) => capturePage(page, false)));
       if (
         chosen !== pages &&
         (chosen.length !== pages.length ||

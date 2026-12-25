@@ -1,58 +1,10 @@
-import { ui } from "./ui/language.js";
+import { toolLabel } from "../../scripts/browser-handoff/extension/tool-labels.js";
+import { language, ui } from "./ui/language.js";
 import { describeCommand } from "./tool-command.js";
 import { explainToolFailure, technicalText, unpackToolResult } from "./tool-diagnostics.js";
 import { toolLifecycle } from "./tool-lifecycle.js";
 import { toolExecutionFailed } from "./tool-result.js";
 
-const titles = {
-  computer_status: ui("查看电脑操作状态"),
-  computer_observe: ui("观察授权窗口"),
-  computer_act: ui("操作授权窗口"),
-  call_subagent: ui("委派任务"),
-  get_task_status: ui("查看任务状态"),
-  get_subagent_status: ui("查看团队进度"),
-  wait_for_subagents: ui("等待协作结果"),
-  send_subagent_message: ui("补充任务说明"),
-  cancel_subagent: ui("取消协作任务"),
-  finish_task: ui("确认任务完成"),
-  askhuman: ui("询问你的意见"),
-  clear_context: ui("整理工作上下文"),
-  enable_tools: ui("启用所需工具"),
-  manage_agent: ui("管理 Agent"),
-  project_read: ui("查询项目记录"),
-  project_preview: ui("准备临时工作树"),
-  project_create: ui("登记功能"),
-  project_admin: ui("维护项目台账"),
-  project_development: ui("处理项目开发"),
-  grant_capabilities: ui("授权执行能力"),
-  sleep_until: ui("等待新的进展"),
-  browse_workspace: ui("查看任务文件"),
-  read_attachment: ui("读取附件"),
-  read: ui("读取文件"),
-  read_file: ui("读取文件"),
-  write: ui("写入文件"),
-  write_file: ui("写入文件"),
-  edit: ui("编辑文件"),
-  apply_patch: ui("修改文件"),
-  bash: ui("运行命令"),
-  exec_command: ui("运行命令"),
-  run_tests: ui("运行测试"),
-  start_job: ui("启动后台任务"),
-  check_job: ui("查看后台任务"),
-  kill_job: ui("结束后台任务"),
-  grep: ui("搜索文件内容"),
-  search: ui("搜索资料"),
-  search_files: ui("搜索文件内容"),
-  find: ui("查找文件"),
-  ls: ui("查看文件列表"),
-  list_files: ui("查看文件列表"),
-  web_search: ui("搜索资料"),
-  web_fetch: ui("读取网页"),
-  fetch: ui("读取网页"),
-  publish_artifact: ui("发布产出物"),
-  load_skill: ui("读取操作指南"),
-  ui_reference: ui("查阅交互组件")
-};
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 // The receipt carries the revision and title. Successful writes keep the
@@ -106,7 +58,8 @@ const concise = (value, limit = 150) => {
 const firstString = (...values) => values.find((value) => typeof value === "string" && value.trim()) || "";
 
 export function friendlyToolName(name) {
-  if (Object.hasOwn(titles, name)) return titles[name];
+  const title = toolLabel(name, language);
+  if (title) return title;
   const identity = concise(name, 100);
   return identity ? ui`调用 ${identity}` : ui("准备调用工具");
 }

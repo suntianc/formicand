@@ -52,8 +52,24 @@ test(
     site.listen(0, "127.0.0.1");
     await once(site, "listening");
     const origin = "http://127.0.0.1:" + site.address().port;
-    provider = await modelProtocolFixture("openai-completions", (body) => {
+    const longReply = Promise.withResolvers();
+    t.after(() => longReply.resolve());
+    provider = await modelProtocolFixture("openai-completions", async (body) => {
       const text = JSON.stringify(body.messages.filter((m) => m.role === "user").at(-1));
+      if (text.includes("查找长页线索")) {
+        const id = text.match(/[a-f0-9]{24}(?=-1\b)/)?.[0];
+        const tool = body.messages.find((message) => message.role === "tool");
+        if (!tool && id)
+          return {
+            name: "read_browser_page",
+            arguments: { id, query: "隐藏线索" },
+            callId: "call_read_page"
+          };
+        const match = JSON.stringify(tool ?? {}).match(/[a-f0-9]{24}-\d+/)?.[0];
+        if (!match) return { text: "没有找到段落" };
+        await longReply.promise;
+        return { text: "线索是琥珀。[[web:" + match + "]]" };
+      }
       if (text.includes("桌面追问")) return { parts: ["桌面同步**开始**", "，回答完成。"], gap: 1800 };
       const id = text.match(/[a-f0-9]{12}-\d+/)?.[0];
       return {
@@ -439,6 +455,50 @@ test(
       }),
       undefined
     );
+    // The saved page exceeds one HTTP request (4 MiB). The only answer is
+    // outside both preview excerpts and must be retrieved with the Pi tool.
+    const book = await context.newPage();
+    await book.goto(origin + "/book");
+    await book.evaluate(() => {
+      document.title = "长页测试";
+      document.body.replaceChildren();
+      for (const text of ["甲段说明。".repeat(155000), "隐藏线索是琥珀。", "乙段说明。".repeat(160000)]) {
+        const p = document.createElement("p");
+        p.textContent = text;
+        document.body.append(p);
+      }
+    });
+    await book.bringToFront();
+    await waitPanel("#page-title", "长页测试");
+    await draft("查找长页线索");
+    const beforeLong = provider.requests.length;
+    await options.evaluate(() => window.panelDocument().querySelector("#submit").click());
+    try {
+      await provider.waitForCount(beforeLong + 2);
+      const question = provider.requests[beforeLong].body;
+      assert.ok(question.tools.some(({ function: tool }) => tool.name === "read_browser_page"));
+      assert.doesNotMatch(JSON.stringify(question.messages), /隐藏线索是琥珀/);
+      assert.match(JSON.stringify(provider.requests[beforeLong + 1].body.messages), /隐藏线索是琥珀/);
+      await waitPanel("#progress .action-count", "1");
+      await options.evaluate(() => window.panelDocument().querySelector("#progress summary").click());
+      await options.waitForFunction(() => window.panelDocument().querySelector("#progress .action.done"));
+      const step = await options.evaluate(() => window.panelDocument().querySelector("#progress").innerText);
+      assert.match(step, /读取网页快照|Read saved page/);
+      assert.doesNotMatch(step, /read_browser_page|隐藏线索|琥珀/);
+      assert.ok(await options.evaluate(() => window.panelDocument().getElementById("notice").hidden));
+    } finally {
+      longReply.resolve();
+    }
+    await waitPanel(".quote-text", "隐藏线索是琥珀");
+    await options.waitForFunction(() =>
+      window.panelDocument().querySelector("#messages details.process-segment")
+    );
+    assert.ok(
+      await options.evaluate(() => window.panelDocument().querySelector("#messages .process-segment").open)
+    );
+    await options.waitForFunction(() => window.panelDocument().querySelector("#messages .action.done"));
+    await options.evaluate(() => window.panelDocument().querySelector(".source-quote button").click());
+    await book.waitForFunction(() => CSS.highlights.has("formicand-source"));
     assert.deepEqual(errors, []);
   }
 );

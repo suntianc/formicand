@@ -23,7 +23,12 @@ import {
 } from "./context-handoff.js";
 import { withFallbackModel, writeHandoffSummary, type SummaryModel } from "./handoff-summary.js";
 import { computerPreview } from "./computer-preview.js";
-import { archiveNotice, archiveToolResult, sessionDataDirectory } from "./tool-results.js";
+import {
+  archiveNotice,
+  archiveToolResult,
+  LARGE_RESULT_CHARS,
+  sessionDataDirectory
+} from "./tool-results.js";
 import { truncateToolText } from "../tool-output.js";
 
 const NOTICE_THRESHOLD = 0.75;
@@ -384,7 +389,6 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
   };
 }
 
-const LARGE_RESULT_CHARS = 20_000;
 const RESULT_PREVIEW_CHARS = 1_000;
 /**
  * Clearing old results costs one cache miss on everything after the first

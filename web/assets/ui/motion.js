@@ -1,4 +1,4 @@
-import { installThinkingMarks } from "./thinking-mark.js";
+import { installThinkingMarks } from "../../../scripts/browser-handoff/extension/thinking-motion.js";
 import { installNativeMotion } from "./native-motion.js";
 
 /** Shared playback for the browser and Electron renderer. */

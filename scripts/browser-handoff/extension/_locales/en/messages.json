@@ -234,12 +234,18 @@
     "message": "Could not start the run. Your draft is here. Open the desktop app for details."
   },
   "chat_removed": { "message": "This conversation was archived or deleted." },
-  "thinking": { "message": "Thinking…" },
-  "preparing": { "message": "Preparing tool call…" },
-  "writing": { "message": "Writing…" },
-  "tool_running": { "message": "Running $1" },
-  "tool_done": { "message": "$1 completed" },
-  "tool_failed": { "message": "$1 failed" },
+  "thinking": { "message": "Thinking" },
+  "preparing": { "message": "Preparing action" },
+  "writing": { "message": "Writing" },
+  "tool_running": { "message": "Running" },
+  "tool_done": { "message": "Completed" },
+  "tool_failed": { "message": "Failed" },
+  "tool_stopped": { "message": "Stopped" },
+  "tool_other": { "message": "Use external tool" },
+  "action_one": { "message": "$1 action" },
+  "action_total": { "message": "$1 actions" },
+  "action_failed": { "message": "$1 failed" },
+  "recent_actions": { "message": "Showing the last $1 actions" },
   "working": {
     "message": "Working…"
   },
@@ -264,6 +270,10 @@
   "follow_tab": {
     "message": "Follow active tab"
   },
+  "saved_page": { "message": "Attached “$1”" },
+  "page_loading": { "message": "Still loading" },
+  "page_virtualized": { "message": "Loaded rows only" },
+  "page_transfer_failed": { "message": "Page transfer stopped. Your question is still in drafts. $1" },
   "shortened": {
     "message": "Long page, excerpt captured"
   },

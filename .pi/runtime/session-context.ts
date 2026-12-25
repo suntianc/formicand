@@ -28,6 +28,7 @@ export function registerSessionContext(pi: ExtensionAPI, usagePath?: string, pro
       "get_task_status",
       "get_subagent_status",
       "read_attachment",
+      "read_browser_page",
       "project_read"
     ],
     keep: (results, branch) => {

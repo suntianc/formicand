@@ -1,0 +1,155 @@
+:root {
+  --motion-gravity-skip: 1570ms;
+  --motion-gravity-skim: 1810ms;
+  --motion-gravity-chase: 2110ms;
+}
+/* The static pose also covers reduced motion and the first paint. */
+formicand-thinking.thinking-spinner {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+}
+formicand-thinking.thinking-spinner::after {
+  content: none;
+}
+formicand-thinking > i {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 8px;
+  height: 8px;
+  /* An opaque center stays visible even if a packaged texture cannot decode. */
+  background:
+    url("gravity.png") no-repeat 0 0 / 400% 100%,
+    radial-gradient(circle, var(--sphere-color) 54%, transparent 58%);
+}
+.gravity-ink {
+  --sphere-color: #282930;
+  z-index: 1;
+  transform: translate(1.05px, 2.43px) scale(0.8475);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .gravity-ink {
+    --sphere-color: #646772;
+    background-position-x: 100%;
+  }
+}
+html[data-theme="dark"] .gravity-ink {
+  --sphere-color: #646772;
+  background-position-x: 100%;
+}
+.gravity-pearl {
+  --sphere-color: #d7dbe1;
+  background-position-x: calc(100% / 3);
+  transform: translate(5.4px, 5.6px) scale(0.69125);
+}
+.gravity-orange {
+  --sphere-color: #ff601a;
+  z-index: 2;
+  background-position-x: calc(200% / 3);
+  transform: translate(6.64px, -0.72px) scale(0.5025);
+}
+
+.process-segment {
+  margin-block: 4px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.process-summary {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 7px;
+  list-style: none;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.process-summary::-webkit-details-marker {
+  display: none;
+}
+summary.process-summary {
+  cursor: pointer;
+  user-select: none;
+}
+summary.process-summary:hover {
+  color: var(--ink);
+}
+summary.process-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.process-segment svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.process-summary .phase {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.is-live .phase {
+  font-weight: 500;
+  color: var(--sub);
+}
+.process-chevron {
+  flex: none;
+  color: var(--muted);
+}
+.process-segment[open] .process-chevron {
+  transform: rotate(180deg);
+}
+.process-segment small,
+.action-state,
+.action-failures,
+.earlier-actions {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.process-summary .action-count,
+.process-summary .action-failures {
+  font-size: inherit;
+  color: var(--muted);
+}
+.action-count:not(:empty)::before {
+  content: "· ";
+}
+.process-summary .action-failures,
+.action.failed .action-state {
+  color: light-dark(#9b540f, #ffb575);
+}
+.action.running .action-state {
+  color: var(--accent);
+}
+.action-failures:empty,
+.action-count:empty {
+  display: none;
+}
+.workflow-rail {
+  list-style: none;
+  margin: 5px 0 10px 7px;
+  padding: 0 0 0 15px;
+  border-inline-start: 1px solid var(--edge);
+}
+.action {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-block: 4px;
+}
+.action-title {
+  color: var(--sub);
+}
+.action-state {
+  margin-inline-start: auto;
+  padding-inline: 6px 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .process-chevron {
+    transition: transform 140ms ease-out;
+  }
+}
