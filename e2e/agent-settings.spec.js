@@ -374,3 +374,32 @@ test("a save that fails keeps the edits, and saving again stores them", async ({
     await dashboard.stop();
   }
 });
+
+test("switching an Agent off keeps its unsaved edits, and saving them keeps it off", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const file = join(dashboard.env.FORMICAND_HOME, "agents", "db-migrator.md");
+    await mkdir(join(dashboard.env.FORMICAND_HOME, "agents"), { recursive: true });
+    await writeFile(
+      file,
+      "---\nname: db-migrator\ndescription: 迁移\npermission: write\ntools: [read]\n---\n旧提示词\n"
+    );
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
+    await settings.locator('[data-agent-select="global:db-migrator"]').click();
+    const detail = settings.locator("[data-agent-detail]");
+    const enabled = detail.getByRole("switch", { name: "启用" });
+    const prompt = detail.getByLabel("附加提示词");
+    await expect(prompt).toHaveValue(/旧提示词/);
+    await prompt.fill("先在临时库演练。");
+    await enabled.click();
+    await expect(enabled).toHaveAttribute("aria-checked", "false");
+    await expect(prompt).toHaveValue("先在临时库演练。");
+    await detail.getByRole("button", { name: "保存" }).click();
+    await expect.poll(() => readFile(file, "utf8")).toContain("先在临时库演练。");
+    expect(await readFile(file, "utf8")).toContain("enabled: false");
+  } finally {
+    await dashboard.stop();
+  }
+});

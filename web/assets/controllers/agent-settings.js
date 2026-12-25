@@ -518,8 +518,11 @@ export function createAgentSettings({
     try {
       await post("/api/agents/delete", { target: target(), name: agent.name });
       showToast(ui("已删除"));
-      view.selected = "";
-      dropDraft();
+      // Another one may have been opened since.
+      if (view.selected === keyOf(agent)) {
+        view.selected = "";
+        dropDraft();
+      }
       await load();
     } catch (error) {
       showToast(error?.message || ui("操作未完成"));
@@ -617,13 +620,12 @@ export function createAgentSettings({
       return;
     }
     if (event.target.closest("[data-agent-enabled]") && agent) {
+      const { draft } = view;
+      const enabled = agent.definition.enabled === false;
       try {
-        await post("/api/agents/enabled", {
-          target: target(),
-          name: agent.name,
-          enabled: agent.definition.enabled === false
-        });
-        dropDraft();
+        await post("/api/agents/enabled", { target: target(), name: agent.name, enabled });
+        // Unsaved edits stay, and saving them later does not undo the switch.
+        draft.enabled = enabled;
         await load();
       } catch (error) {
         showToast(error?.message || ui("操作未完成"));
