@@ -186,6 +186,61 @@ test("mixed prose keeps inline references together and standalone files in rows"
   }
 });
 
+test("in the dark theme only dark site icons without their own tile get a light plate", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  const svg = (body, size = 32) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">${body}</svg>`)}`;
+  const star = '<path fill="#d97757" d="M16 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>';
+  const icons = {
+    tile: [svg(`<rect width="32" height="32" rx="8" fill="#30302e"/>${star}`), false],
+    inset: [svg(`<rect x="3" y="3" width="26" height="26" rx="6" fill="#111"/>${star}`), false],
+    colour: [svg(star), false],
+    mark: [svg('<circle cx="16" cy="16" r="15" fill="#24292f"/>'), true],
+    bar: [svg('<rect x="12" y="2" width="8" height="28" fill="#000"/>'), true],
+    // Shown as on a light page, so it needs the plate however bright its dark version is.
+    adaptive: [
+      svg(
+        '<style>path{fill:#000}@media(prefers-color-scheme:dark){path{fill:#fff}}</style><path d="M16 3l13 26H3z"/>'
+      ),
+      true
+    ]
+  };
+  try {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "dark"));
+    await page.route("**/api/link-preview**", (route) => {
+      const url = new URL(route.request().url()).searchParams.get("url");
+      const [icon] = icons[new URL(url).hostname.split(".")[0]];
+      return route.fulfill({ json: { url, icon, title: "" } });
+    });
+    const links = Object.keys(icons).map((name) => `[${name}](https://${name}.example/page)`);
+    await seedConversation(page, dashboard, `见 ${links.join("、")}。`);
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    const body = page.locator('[data-answer-kind="final"] .markdown-body');
+    await expect(body.locator(".link-chip-favicon")).toHaveCount(links.length);
+    const plates = () =>
+      body.locator(".link-chip").evaluateAll((chips) =>
+        Object.fromEntries(
+          chips.map((chip) => {
+            const style = getComputedStyle(chip.querySelector("img"));
+            const plate = style.backgroundColor !== "rgba(0, 0, 0, 0)";
+            return [new URL(chip.href).hostname.split(".")[0], plate && style.padding !== "0px"];
+          })
+        )
+      );
+    const expected = Object.fromEntries(Object.entries(icons).map(([name, [, plate]]) => [name, plate]));
+    expect(await plates()).toEqual(expected);
+    // Drawn again from what was read before.
+    await page.locator("#new-conversation").click();
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await expect(body.locator(".link-chip-favicon")).toHaveCount(links.length);
+    expect(await plates()).toEqual(expected);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("inline web sources stay compact as icons arrive and disclose their host without reflow", async ({
   page
 }) => {

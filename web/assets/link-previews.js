@@ -31,6 +31,50 @@ export function linkPreview(url) {
   previews.delete(url);
 }
 
+const SAMPLE = 32;
+
+/**
+ * Whether an icon would sink into a dark page: much of it is dark and nothing of its own lies
+ * behind it. A mark on its own tile stays as drawn; a light plate would only frame it.
+ */
+function sinksIntoDark(image) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SAMPLE;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  // An SVG may change with the theme. Chips show its version for light pages, but outside the
+  // document a canvas gets the one for the system's theme, so it is in the page while drawn.
+  if (image.src.startsWith("data:image/svg")) {
+    image.style.cssText = "color-scheme: light; position: fixed; visibility: hidden";
+    document.body.append(image);
+    getComputedStyle(image).getPropertyValue("color-scheme");
+  }
+  context.drawImage(image, 0, 0, SAMPLE, SAMPLE);
+  image.remove();
+  const { data } = context.getImageData(0, 0, SAMPLE, SAMPLE);
+  const linear = (value) => (value / 255) ** 2.2;
+  let [left, top, right, bottom] = [SAMPLE, SAMPLE, -1, -1];
+  let visible = 0;
+  let dark = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] < 128) continue;
+    const x = (index / 4) % SAMPLE;
+    const y = Math.floor(index / 4 / SAMPLE);
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    visible += 1;
+    const light =
+      0.2126 * linear(data[index]) + 0.7152 * linear(data[index + 1]) + 0.0722 * linear(data[index + 2]);
+    // Less than twice the contrast of the dark page itself.
+    if (light < 0.07) dark += 1;
+  }
+  if (dark < visible * 0.25) return false;
+  // Rounded tiles fill about 95% of their own box, a full circle 79%.
+  const tiled = visible > (right - left + 1) * (bottom - top + 1) * 0.88;
+  return !tiled || visible - dark < visible * 0.05;
+}
+
 /** Installs the function that reads one preview: `(url) => Promise<{ title, icon }>`. */
 export function configureLinkPreviews(read) {
   reader = read;
@@ -48,6 +92,7 @@ function apply(chip, preview) {
       image.height = 14;
       image.decoding = "async";
       image.src = preview.icon;
+      image.toggleAttribute("data-plate", preview.plate === true);
       mark.replaceChildren(image);
     }
   }
@@ -78,7 +123,7 @@ async function readPreview(url) {
     if (error.name !== "EncodingError") throw error;
     return { title, icon: "" };
   }
-  return { title, icon };
+  return { title, icon, plate: sinksIntoDark(image) };
 }
 
 function requestPreview(url, fallback) {
@@ -107,7 +152,10 @@ function pump() {
         pending.delete(url);
         if (fallback) {
           preview.title ||= fallback.title;
-          preview.icon ||= fallback.icon;
+          if (!preview.icon) {
+            preview.icon = fallback.icon;
+            preview.plate = fallback.plate;
+          }
         }
         remember(url, preview);
         resolve(preview);
@@ -125,8 +173,8 @@ export function prefetchSourceIcon(url, title) {
   // Inline links arriving while the answer streams share the request as well.
   pending.set(
     url,
-    site.then(({ icon }) => {
-      const preview = { title, icon, fromSite: true };
+    site.then(({ icon, plate }) => {
+      const preview = { title, icon, plate, fromSite: true };
       remember(url, preview);
       pending.delete(url);
       return preview;

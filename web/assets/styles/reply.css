@@ -954,9 +954,11 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   height: 14px;
   object-fit: contain;
 }
-/* Transparent dark marks need a light surface. Preserve the site's colours. */
 html[data-theme="dark"] .link-chip-favicon {
   color-scheme: light;
+}
+/* Only dark marks without a tile of their own get a light surface, see link-previews.js. */
+html[data-theme="dark"] .link-chip-favicon[data-plate] {
   padding: 1px;
   background: var(--reply-ink);
   border-radius: 4px;

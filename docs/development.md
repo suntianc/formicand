@@ -366,7 +366,7 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 - [阅读列](../web/assets/styles/layout/reading-column.css)和输入框共用左右边距。[滚动条](../web/assets/ui/scrollbars.js)占用右侧留白，展开过程时消息与附件保持原宽。见[宽度回归](../e2e/conversation-width.spec.js)。
 - [输入补全](../web/assets/controllers/composer-menu.js)按光标和查询选择引用。发送后按消息 ID 或上传 ID 合并[正式消息](../web/assets/controllers/session-catalog.js)。失败内容回到所属草稿。恢复历史时核对[消息折叠](../web/assets/controllers/conversation-user-text.js)、[代码块复制](../web/assets/ui/code-blocks.js)和[未读状态](../web/assets/controllers/session-attention.js)。
-- 网页来源从成功的 `visit` 中[提取](../src/kit/web/visit-source.ts)，[来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序去重。正文链接与来源共用[预览队列](../web/assets/link-previews.js)，站点图标失败时保留原链接和标题。
+- 网页来源从成功的 `visit` 中[提取](../src/kit/web/visit-source.ts)，[来源列表](../web/assets/ui/reply-sources.js)按本轮读取顺序去重。正文链接与来源共用[预览队列](../web/assets/link-previews.js)，站点图标失败时保留原链接和标题。深色主题下，正文链接只给偏暗且没有自带底色的图标垫浅色底，由预览队列按像素判断。
 - [文件面板](../web/assets/controllers/artifact-controller.js)共用[格式分派](../web/assets/controllers/artifact-preview-content.js)、[文内查找](../web/assets/controllers/reader-search.js)和[阅读位置](../web/assets/controllers/reading-position.js)。查 HTML 隔离看 [preview-html](../web/assets/controllers/preview-html.js)，查 Word / Excel 排版看 [office-preview](../web/assets/controllers/office-preview.js)，查切换文件后显示旧内容看[预览请求](../web/assets/controllers/preview-requests.js)。
 
 ### Queen 交互回复
