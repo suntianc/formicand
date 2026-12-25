@@ -1,9 +1,16 @@
-import { selectListRow } from "../ui/list-view.js";
+import { emptyRow, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { createModal } from "../ui/modal.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { formatStamp } from "../ui/time-format.js";
+import {
+  createSettingsDirectory,
+  projectBarMarkup,
+  scopeQuery,
+  scopeSwitchMarkup,
+  scopeTarget
+} from "./settings-directory.js";
 
 /**
  * Settings → Memory.
@@ -40,32 +47,20 @@ export function createMemorySettings({
   let backend = identity();
   const owns = (seq, owner) => seq === editorSeq && owner === identity();
 
-  const target = () =>
-    view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "user" };
-  const targetQuery = () =>
-    view.scope === "project" ? `scope=project&projectId=${encodeURIComponent(view.projectId)}` : "scope=user";
+  const confirm = createConfirm();
+  const target = () => scopeTarget(view);
+  const targetQuery = () => scopeQuery(view);
   const post = (path, json) => api(path, { method: "POST", json });
 
   panel.innerHTML = ui`<div class="skill-head">
       <h1 class="settings-page-title">记忆</h1>
-      <div class="settings-segmented" role="radiogroup" aria-label="范围" data-memory-scope>
-        <button type="button" role="radio" data-memory-scope-value="user" aria-checked="true">用户</button>
-        <button type="button" role="radio" data-memory-scope-value="project" aria-checked="false">项目</button>
-      </div>
+      ${scopeSwitchMarkup("memory", "user", "用户")}
       <span class="settings-group-spacer"></span>
       <button class="app-button is-primary skill-add" type="button" data-memory-add>${icon("plus")}<span>新建记忆</span></button>
     </div>
     <div class="skill-body">
       <div class="skill-list-pane">
-        <div class="settings-project" data-memory-project hidden>
-          <label class="settings-project-picker">
-            ${icon("folder")}
-            <span class="settings-project-text"><span data-memory-project-name></span></span>
-            ${icon("chevrons-up-down")}
-            <select data-memory-project-select aria-label="项目"></select>
-          </label>
-          <label class="settings-project-trust memory-enabled"><input type="checkbox" data-memory-enabled><span>Maestro 使用这个项目的记忆</span></label>
-        </div>
+        ${projectBarMarkup("memory", ui`<label class="settings-project-trust memory-enabled"><input type="checkbox" data-memory-enabled><span>Maestro 使用这个项目的记忆</span></label>`)}
         <ul class="skill-list" data-memory-list aria-label="记忆列表"></ul>
       </div>
       <div class="skill-detail" data-memory-detail aria-live="polite"></div>
@@ -80,6 +75,7 @@ export function createMemorySettings({
     if (owner !== backend) {
       backend = owner;
       editorSeq++;
+      confirm.close();
       Object.assign(view, { scope: "user", projectId: "", editing: undefined, selected: "" });
       view.data = { memories: [] };
       preserveEditor = false;
@@ -138,26 +134,9 @@ export function createMemorySettings({
   /* ---------------------------------------------------------------- render */
 
   function renderProjectBar() {
-    const bar = $("[data-memory-project]");
-    bar.hidden = view.scope !== "project";
-    if (bar.hidden) return;
-    const list = projects();
-    const select = $("[data-memory-project-select]");
-    select.innerHTML = list.length
-      ? list
-          .map(
-            (project) =>
-              `<option value="${esc(project.projectId)}"${project.projectId === view.projectId ? " selected" : ""}>${esc(project.projectName || project.projectDirectory)}</option>`
-          )
-          .join("")
-      : `<option value="">${ui("还没有项目")}</option>`;
-    select.disabled = !list.length;
-    const chosen = list.find((project) => project.projectId === view.projectId);
-    $("[data-memory-project-name]").textContent = chosen
-      ? chosen.projectName || chosen.projectDirectory
-      : ui("还没有项目");
+    directory.paintProject(view.data.project);
     const enabled = $("[data-memory-enabled]");
-    enabled.disabled = !chosen;
+    enabled.disabled = !projects().some((project) => project.projectId === view.projectId);
     enabled.checked = view.data.enabled !== false;
   }
 
@@ -182,7 +161,7 @@ export function createMemorySettings({
             </button></li>`
           )
           .join("")
-      : `<li class="skill-empty">${esc(emptyText())}</li>`;
+      : emptyRow(emptyText());
   }
 
   function renderDetail() {
@@ -226,33 +205,20 @@ export function createMemorySettings({
   }
 
   function render() {
-    for (const button of panel.querySelectorAll("[data-memory-scope-value]"))
-      button.setAttribute("aria-checked", String(button.dataset.memoryScopeValue === view.scope));
+    directory.paintScope();
     $("[data-memory-add]").disabled = view.scope === "project" && !view.projectId;
     renderProjectBar();
     renderList();
     renderDetail();
   }
 
-  /* ---------------------------------------------------------------- confirm */
-
-  const confirmPanel = document.createElement("div");
-  confirmPanel.className = "modal-backdrop app-dialog-backdrop";
-  confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-confirm-title">
-      <h2 id="memory-confirm-title" data-memory-confirm-title></h2>
-      <p class="skill-confirm-copy">删除后 Maestro 不再记得这一条，无法撤销。</p>
-      <div class="modal-actions dialog-actions">
-        <button class="app-button is-secondary" type="button" data-memory-confirm-cancel>取消</button>
-        <button class="app-button is-danger" type="button" data-memory-confirm-ok>删除</button>
-      </div>
-    </section>`;
-  document.body.append(confirmPanel);
-  const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-memory-confirm-cancel]"));
-  confirmPanel.querySelector("[data-memory-confirm-ok]").addEventListener("click", async () => {
-    confirmModal.close();
-    const name = view.editing?.savedName;
-    if (!name) return;
+  async function remove(name) {
+    const agreed = await confirm.ask({
+      title: ui`删除 ${name}？`,
+      copy: ui("删除后 Maestro 不再记得这一条，无法撤销。"),
+      okLabel: ui("删除")
+    });
+    if (!agreed) return;
     const seq = ++editorSeq;
     const owner = identity();
     const query = targetQuery();
@@ -270,7 +236,7 @@ export function createMemorySettings({
       if (!owns(seq, owner)) return;
       showToast(error?.message || ui("操作未完成"));
     }
-  });
+  }
 
   /* ---------------------------------------------------------------- events */
 
@@ -319,23 +285,18 @@ export function createMemorySettings({
     }
   }
 
-  panel.querySelector("[data-memory-scope]").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-memory-scope-value]");
-    if (!button || button.dataset.memoryScopeValue === view.scope) return;
-    editorSeq++;
-    view.scope = button.dataset.memoryScopeValue;
-    view.selected = "";
-    view.editing = undefined;
-    view.data = { memories: [] };
-    void load();
-  });
-  $("[data-memory-project-select]").addEventListener("change", (event) => {
-    editorSeq++;
-    view.projectId = event.target.value;
-    view.selected = "";
-    view.editing = undefined;
-    view.data = { memories: [] };
-    void load();
+  const directory = createSettingsDirectory({
+    key: "memory",
+    panel,
+    view,
+    projects,
+    render,
+    onTurn() {
+      editorSeq++;
+      view.editing = undefined;
+      view.data = { memories: [] };
+      void load();
+    }
   });
   $("[data-memory-enabled]").addEventListener("change", async (event) => {
     try {
@@ -370,10 +331,7 @@ export function createMemorySettings({
     void save();
   });
   $("[data-memory-detail]").addEventListener("click", (event) => {
-    if (!event.target.closest("[data-memory-delete]")) return;
-    confirmPanel.querySelector("[data-memory-confirm-title]").textContent =
-      ui`删除 ${view.editing.savedName}？`;
-    confirmModal.open();
+    if (event.target.closest("[data-memory-delete]")) void remove(view.editing.savedName);
   });
 
   onSection("memory", () => void load());

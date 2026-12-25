@@ -6,6 +6,7 @@ import {
   type SearchServiceSetting
 } from "./search-services.js";
 import type { ServiceRest, ServiceRests } from "./service-rest.js";
+import { isRecord } from "../is-record.js";
 
 /**
  * The search settings both apps share: which services the owner turned on,
@@ -47,19 +48,16 @@ export interface SearchServiceStatus {
   resting?: ServiceRest;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * Saved choices, as a file holds them. A service this version does not know
  * belongs to a later one and is left alone; a known one must be well formed.
  */
 export function validateServiceChoices(services: unknown, where: string): void {
   if (services === undefined) return;
-  if (!isObject(services)) throw new Error(`${where} must be an object`);
+  if (!isRecord(services)) throw new Error(`${where} must be an object`);
   for (const [id, choice] of Object.entries(services)) {
     if (!isSearchServiceId(id)) continue;
-    if (!isObject(choice)) throw new Error(`${where}.${id} must be an object`);
+    if (!isRecord(choice)) throw new Error(`${where}.${id} must be an object`);
     for (const field of ["enabled", "reuseModelKey"] as const)
       if (choice[field] !== undefined && typeof choice[field] !== "boolean")
         throw new Error(`${where}.${id}.${field} must be a boolean`);
@@ -69,11 +67,11 @@ export function validateServiceChoices(services: unknown, where: string): void {
 /** A save's `services`, checked field by field; a service this version does not know is refused. */
 export function parseServiceChanges(raw: unknown): SearchServiceChanges {
   if (raw === undefined) return {};
-  if (!isObject(raw)) throw new RequestInputError("services 必须为对象");
+  if (!isRecord(raw)) throw new RequestInputError("services 必须为对象");
   const changes: SearchServiceChanges = {};
   for (const [id, change] of Object.entries(raw)) {
     if (!isSearchServiceId(id)) throw new RequestInputError(`没有这个搜索服务：${id}`);
-    if (!isObject(change)) throw new RequestInputError(`${id} 的设置必须为对象`);
+    if (!isRecord(change)) throw new RequestInputError(`${id} 的设置必须为对象`);
     for (const field of ["enabled", "clearApiKey", "reuseModelKey"])
       if (change[field] !== undefined && typeof change[field] !== "boolean")
         throw new RequestInputError(`${id}.${field} 必须为布尔值`);

@@ -1,7 +1,8 @@
-import { listSearch, selectListRow } from "../ui/list-view.js";
+import { emptyRow, searchField, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { createModal } from "../ui/modal.js";
 
 /**
@@ -89,6 +90,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
   let requestSeq = 0;
   let backend = identity();
   let loginTimer;
+  const confirm = createConfirm();
   const post = (path, json) => api(path, { method: "POST", json });
 
   panel.innerHTML = ui`<div class="skill-head">
@@ -99,7 +101,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
     </div>
     <div class="skill-body">
       <div class="skill-list-pane">
-        <label class="skill-search">${icon("search")}<input type="search" data-mcp-search placeholder="搜索服务或工具" aria-label="搜索服务或工具" autocomplete="off" spellcheck="false"></label>
+        ${searchField("搜索服务或工具", "data-mcp-search")}
         <div class="skill-filters" role="radiogroup" aria-label="状态" data-mcp-filters></div>
         <ul class="skill-list" data-mcp-list aria-label="服务列表"></ul>
       </div>
@@ -124,7 +126,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
     backend = now;
     clearTimeout(loginTimer);
     editorModal.close();
-    confirmModal.close();
+    confirm.close();
     Object.assign(view, { filter: "all", query: "", selected: "", tools: { server: "", term: "" } });
     view.data = { path: "", servers: [] };
     $("[data-mcp-search]").value = "";
@@ -245,7 +247,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
             </button></li>`
           )
           .join("")
-      : `<li class="skill-empty">${empty ? icon("plug") : ""}${esc(emptyText())}</li>`;
+      : emptyRow(emptyText(), empty ? "plug" : "");
   }
 
   function pairs(map, mask) {
@@ -294,7 +296,13 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
             </li>`
           )
           .join("")
-      : `<li class="skill-empty">${esc(term ? ui("没有匹配的工具") : server.status.state === "connected" ? ui("这个服务没有工具") : ui("连接成功后显示工具"))}</li>`;
+      : emptyRow(
+          term
+            ? ui("没有匹配的工具")
+            : server.status.state === "connected"
+              ? ui("这个服务没有工具")
+              : ui("连接成功后显示工具")
+        );
     const results = `<ul class="mcp-tool-list">${rows}</ul>`;
     if (resultsOnly) return results;
     return ui`<div class="mcp-tools-head">
@@ -303,7 +311,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
         <span class="mcp-label">默认</span>
         <div class="settings-segmented" role="radiogroup" aria-label="默认可见方式" data-mcp-exposures>${segment}</div>
       </div>
-      ${tools.length > 5 ? listSearch("在此服务中搜索工具", view.tools.term) : ""}
+      ${tools.length > 5 ? searchField("在此服务中搜索工具", "data-list-search", view.tools.term) : ""}
       <div data-tool-results>${results}</div>`;
   }
 
@@ -369,28 +377,7 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
     renderDetail();
   }
 
-  /* ---------------------------------------------------------------- confirm */
-
-  const confirmPanel = document.createElement("div");
-  confirmPanel.className = "modal-backdrop app-dialog-backdrop";
-  confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="mcp-confirm-title">
-      <h2 id="mcp-confirm-title" data-mcp-confirm-title></h2>
-      <p class="skill-confirm-copy" data-mcp-confirm-copy></p>
-      <div class="modal-actions dialog-actions">
-        <button class="app-button is-secondary" type="button" data-mcp-confirm-cancel>取消</button>
-        <button class="app-button is-danger" type="button" data-mcp-confirm-ok>删除</button>
-      </div>
-    </section>`;
-  document.body.append(confirmPanel);
-  const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-mcp-confirm-cancel]"));
-  let confirmAction;
-  confirmPanel.querySelector("[data-mcp-confirm-ok]").addEventListener("click", () => {
-    const action = confirmAction;
-    confirmAction = undefined;
-    confirmModal.close();
-    void action?.();
-  });
+  /* ---------------------------------------------------------------- actions */
 
   // Paint a choice immediately. Save in click order so a slow response cannot
   // undo a later click, including switching back to the original mode.
@@ -447,12 +434,12 @@ export function createMcpSettings({ panel, api, identity = () => "", onSection, 
       return;
     }
     if (action === "logout") return change("/api/mcp/logout", { name: server.name }, ui("已退出登录"));
-    confirmPanel.querySelector("[data-mcp-confirm-title]").textContent = ui`删除 ${server.name}？`;
-    confirmPanel.querySelector("[data-mcp-confirm-copy]").textContent =
-      ui`将从 ${view.data.path} 中删除这个服务，Maestro 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。`;
-    confirmAction = () => change("/api/mcp/remove", { name: server.name }, ui("已删除"));
-    confirmModal.open();
-    confirmPanel.querySelector("[data-mcp-confirm-ok]").focus();
+    const agreed = await confirm.ask({
+      title: ui`删除 ${server.name}？`,
+      copy: ui`将从 ${view.data.path} 中删除这个服务，Maestro 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。`,
+      okLabel: ui("删除")
+    });
+    if (agreed) await change("/api/mcp/remove", { name: server.name }, ui("已删除"));
   }
 
   /* ---------------------------------------------------------------- add / edit dialog */

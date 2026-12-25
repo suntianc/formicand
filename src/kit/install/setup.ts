@@ -7,7 +7,6 @@ import {
   commandFile,
   commandScript,
   type Exec,
-  exists,
   installedVersion,
   installPaths,
   type InstallPaths,
@@ -28,6 +27,7 @@ import {
 } from "./versions.js";
 import { beginTrialRun, clearTrial, formatBeforeTrial } from "./trial.js";
 import { pathScript, powershell, removeAfterExit } from "./windows.js";
+import { pathExists } from "../path-exists.js";
 
 /** Where and how a product is installed for a user of this system. */
 export interface InstallTarget {
@@ -61,7 +61,7 @@ function appPlaces({ product: { app }, env, home, platform = process.platform }:
 }
 
 async function installedApp(target: InstallTarget): Promise<string | undefined> {
-  for (const place of appPlaces(target)) if (await exists(place)) return place;
+  for (const place of appPlaces(target)) if (await pathExists(place)) return place;
   return undefined;
 }
 
@@ -78,7 +78,7 @@ export async function writeAppCommand(
   const { product, env, home, appRoot, platform = process.platform, exec = runCommand } = target;
   if (platform === "win32") {
     const root = dirname(appRoot);
-    if (!(await exists(join(root, win32.basename(product.app.windows))))) return undefined;
+    if (!(await pathExists(join(root, win32.basename(product.app.windows))))) return undefined;
     const file = join(root, "bin", `${product.command}.cmd`);
     const script = commandScript(product, "..");
     if ((await readOptional(file)) === script) return undefined;
@@ -247,7 +247,8 @@ export async function abandonTrial(target: InstallTarget & { appRoot: string }):
     const previous = await linkedVersion(paths.root, PREVIOUS);
     if (previous === undefined || previous === installed.version) return false;
     // One run by hand is not started again, and ends when its terminal does.
-    if (!(await supervisor?.startedThis()) || !(await exists(programOf(paths, PREVIOUS).entry))) return false;
+    if (!(await supervisor?.startedThis()) || !(await pathExists(programOf(paths, PREVIOUS).entry)))
+      return false;
     const { failures, dataChanged } = beginTrialRun(paths.root, await target.dataFormat?.());
     if (dataChanged) {
       await dropWayBack(paths.root, installed.version, previous);

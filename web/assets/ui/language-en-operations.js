@@ -465,7 +465,7 @@ export default {
   "{count} 次工具调用": "{count} tool calls",
   "{count} 个子 Agent": "{count} subagents",
   " 次": " calls",
-  " 个": " agents",
+  " 个": "",
   "下载 ": "Download ",
   "Token 未知": "Tokens unknown",
   改动文件: "Changed files",

@@ -10,6 +10,7 @@ import { whenMissing } from "../platform/missing-file.js";
 import { usesProcessGroups } from "../platform/process-group.js";
 import { isWindowsJobId, stopWindowsJob } from "../platform/windows-job-object.js";
 import { stopWindowsJobTree } from "../platform/windows-job-tree.js";
+import { processIsAlive } from "../kit/process-alive.js";
 
 /**
  * Long commands the model supervises instead of a timer.
@@ -220,7 +221,7 @@ export async function jobStatus(
   const alive =
     !recordedExit &&
     record.pid !== undefined &&
-    (exitsToRecord.has(recordPath(input.directory, record.jobId)) || pidAlive(record.pid));
+    (exitsToRecord.has(recordPath(input.directory, record.jobId)) || processIsAlive(record.pid));
   const finishedMs = record.finishedAt ? Date.parse(record.finishedAt) : undefined;
   return {
     jobId: record.jobId,
@@ -302,7 +303,7 @@ export async function killJob(input: JobsOptions & { jobId: string; graceMs?: nu
       });
     return jobStatus(input);
   }
-  if (record.finishedAt === undefined && record.pid !== undefined && pidAlive(record.pid)) {
+  if (record.finishedAt === undefined && record.pid !== undefined && processIsAlive(record.pid)) {
     if (!usesProcessGroups) {
       const info = await stat(recordPath(input.directory, input.jobId));
       // A concurrent exit replaces the launch record with a newer timestamp.
@@ -312,10 +313,10 @@ export async function killJob(input: JobsOptions & { jobId: string; graceMs?: nu
     } else {
       signalGroup(record.pid, "SIGTERM");
       const deadline = Date.now() + graceMs;
-      while (pidAlive(record.pid) && Date.now() < deadline) {
+      while (processIsAlive(record.pid) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (pidAlive(record.pid)) signalGroup(record.pid, "SIGKILL");
+      if (processIsAlive(record.pid)) signalGroup(record.pid, "SIGKILL");
     }
     // The exit handler only fires in the process that spawned the job, so
     // record the outcome here too for an Agent that inherited it.
@@ -330,15 +331,6 @@ export async function killJob(input: JobsOptions & { jobId: string; graceMs?: nu
     }
   }
   return jobStatus({ directory: input.directory, jobId: input.jobId });
-}
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {

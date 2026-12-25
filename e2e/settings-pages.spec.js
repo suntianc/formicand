@@ -168,7 +168,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await expect(section(page, "models")).toBeVisible();
 
     // An empty host shows where a provider is added, never a fake one.
-    await expect(section(page, "models").locator(".provider-empty-list")).toHaveText("还没有供应商");
+    await expect(section(page, "models").locator(".list-empty")).toHaveText("还没有供应商");
 
     await addProviderThroughUi(page, {
       name: "验收供应商",

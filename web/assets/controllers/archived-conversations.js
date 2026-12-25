@@ -14,7 +14,7 @@ import { conversationTitle } from "./work-title.js";
  */
 export function createArchivedConversations({ panel, tasks, projects, onSection, openConversation, act }) {
   panel.innerHTML = ui`<h1 class="settings-page-title">已归档会话</h1>
-    <div class="settings-panel-body"><div class="settings-rows archived-conversations" data-archived-list aria-label="已归档会话"></div><p class="skill-empty" data-archived-empty hidden>没有已归档的会话</p></div>`;
+    <div class="settings-panel-body"><div class="settings-rows archived-conversations" data-archived-list aria-label="已归档会话"></div><p class="list-empty" data-archived-empty hidden>没有已归档的会话</p></div>`;
   const list = panel.querySelector("[data-archived-list]");
   const empty = panel.querySelector("[data-archived-empty]");
 

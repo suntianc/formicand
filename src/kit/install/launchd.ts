@@ -2,15 +2,8 @@ import { rm } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
-import {
-  exists,
-  type InstallPaths,
-  PREVIOUS,
-  type Product,
-  programOf,
-  replaceFile,
-  shellQuote
-} from "./versions.js";
+import { type InstallPaths, PREVIOUS, type Product, programOf, replaceFile, shellQuote } from "./versions.js";
+import { pathExists } from "../path-exists.js";
 
 /**
  * On a Mac a launch agent starts the program when its user logs in and again
@@ -133,7 +126,7 @@ export function launchd({ paths, env, home, exec }: SupervisorOptions): Supervis
   return {
     // A login by SSH alone has no session for it.
     available: async () => (await described(domain)) !== undefined,
-    installed: () => exists(plist),
+    installed: () => pathExists(plist),
     async write() {
       await replaceFile(join(paths.root, RUN), runScript(paths), 0o755);
       await replaceFile(plist, agentPlist(paths), 0o644);

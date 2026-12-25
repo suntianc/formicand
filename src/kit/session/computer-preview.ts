@@ -1,4 +1,5 @@
 import { maySendInput } from "../computer/input-effects.js";
+import { isRecord } from "../is-record.js";
 
 const tools = new Set([
   "computer_status",
@@ -16,9 +17,6 @@ const tools = new Set([
   "browser_close",
   "cua_script"
 ]);
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
-
 // Copy host metadata only. In particular never use the script's value, its logs
 // or fragments of a page's text to infer what the host dispatched.
 function facts(value: unknown, fields: string) {

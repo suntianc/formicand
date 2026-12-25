@@ -21,7 +21,6 @@ import { installOf, type InstallTarget } from "./setup.js";
 import type { Supervisor } from "./supervisor.js";
 import {
   type Exec,
-  exists,
   extract,
   installedVersion,
   type InstallPaths,
@@ -40,6 +39,7 @@ import {
   writeCommand
 } from "./versions.js";
 import { clearTrial, CONFIRM_MS, endTrialRun } from "./trial.js";
+import { pathExists } from "../path-exists.js";
 
 /**
  * An installed service keeps itself current from the GitHub releases: it looks
@@ -222,7 +222,7 @@ export async function detectInstallation(target: InstallTarget & { appRoot: stri
   const installed = installedVersion(appRoot);
   if (installed) {
     const { paths, supervisor } = installOf(target, appRoot);
-    if (!supervisor || !(await exists(join(installed.root, "current"))))
+    if (!supervisor || !(await pathExists(join(installed.root, "current"))))
       return { kind: "manual", reason: "不是用安装命令装的" };
     // Only a service that is started again comes back after handing over.
     if (!(await supervisor.startedThis())) return { kind: "manual", reason: "不是由后台服务启动的" };
@@ -259,8 +259,8 @@ export async function detectInstallation(target: InstallTarget & { appRoot: stri
     const root = dirname(appRoot);
     if (
       basename(appRoot) !== "app" ||
-      !(await exists(join(root, "node", "node.exe"))) ||
-      !(await exists(join(root, "Uninstall Formicand Agent.exe")))
+      !(await pathExists(join(root, "node", "node.exe"))) ||
+      !(await pathExists(join(root, "Uninstall Formicand Agent.exe")))
     )
       return { kind: "manual", reason: "不是用安装命令或安装程序装的" };
     return { kind: "windows", root };
@@ -504,7 +504,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       clearTrial(root);
     };
     // A way back to a version that is gone is no way back.
-    if (!(await exists(previous))) {
+    if (!(await pathExists(previous))) {
       await confirm();
       return;
     }
@@ -709,7 +709,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
         if (![pkg.name, "failed", "attempt"].includes(name))
           await rm(join(this.updates, name), { recursive: true, force: true });
       const file = join(this.updates, pkg.name);
-      if ((await exists(file)) && (await sha256File(file)) === digest)
+      if ((await pathExists(file)) && (await sha256File(file)) === digest)
         return this.finishDownload(release, file);
       const partial = `${file}.partial`;
       // A body that stops arriving is given up on.

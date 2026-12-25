@@ -12,6 +12,7 @@ import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 import { publishQuestion } from "./coordination.ts";
 import { backendRequest } from "./backend-request.ts";
+import { jsonResult } from "./tool-result.ts";
 
 const CONFIRM = "确认安装";
 
@@ -34,14 +35,6 @@ interface PreviewedSkill {
   scripts: string[];
   valid: boolean;
   exists: boolean;
-}
-
-function result(payload: Record<string, unknown>, isError = false): RuntimeToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-    details: payload,
-    ...(isError ? { isError: true } : {})
-  };
 }
 
 /**
@@ -88,7 +81,8 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       const scope = params.scope ?? "global";
       const target = await targetOf(scope);
-      if (!target) return result({ installed: false, error: "这个对话不属于任何项目，只能装到全局。" }, true);
+      if (!target)
+        return jsonResult({ installed: false, error: "这个对话不属于任何项目，只能装到全局。" }, true);
       const source = params.source.trim();
       const folder = source.startsWith("~/")
         ? join(homedir(), source.slice(2))
@@ -102,24 +96,27 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
           signal
         )) as unknown as typeof preview;
       } catch (error) {
-        return result({ installed: false, error: errorMessage(error) }, true);
+        return jsonResult({ installed: false, error: errorMessage(error) }, true);
       }
       const found = preview.skills.map((skill) => skill.name);
       const unknown = (params.names ?? []).filter((name) => !found.includes(name));
       if (unknown.length)
-        return result({ installed: false, error: `来源里没有这些技能：${unknown.join("、")}`, found }, true);
+        return jsonResult(
+          { installed: false, error: `来源里没有这些技能：${unknown.join("、")}`, found },
+          true
+        );
       const chosen = params.names
         ? preview.skills.filter((skill) => params.names?.includes(skill.name))
         : preview.skills;
       const invalid = chosen.filter((skill) => !skill.valid).map((skill) => skill.name);
       if (invalid.length)
-        return result(
+        return jsonResult(
           { installed: false, error: `这些技能名不能用作文件夹名：${invalid.join("、")}`, found },
           true
         );
       const clashes = chosen.filter((skill) => skill.exists).map((skill) => skill.name);
       if (clashes.length && !params.replace)
-        return result(
+        return jsonResult(
           {
             installed: false,
             error: `已经装有同名技能：${clashes.join("、")}。要覆盖就带 replace: true 再调用。`,
@@ -199,10 +196,10 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
               matches.push({ scope, skill });
         }
       } catch (error) {
-        return result({ changed: false, error: errorMessage(error) }, true);
+        return jsonResult({ changed: false, error: errorMessage(error) }, true);
       }
       if (matches.length !== 1)
-        return result(
+        return jsonResult(
           {
             changed: false,
             error: matches.length

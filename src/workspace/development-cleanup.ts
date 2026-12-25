@@ -1,7 +1,8 @@
-import { access, realpath, rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { branchTip, git, GitCommandError, gitWorktrees } from "./development-workspace.js";
 import { removeMergeSite } from "./project-merge.js";
+import { pathExists } from "../kit/path-exists.js";
 
 /** The prefix of every branch the app creates for its own checkouts. */
 const APP_BRANCH = "formicand/";
@@ -9,19 +10,9 @@ const APP_BRANCH = "formicand/";
 /** A checkout name the app derives from one of its ids: one path segment, never `.` or `..`. */
 export const SITE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-}
-
 /** Whether the directory is a Git repository; a folder that is gone or no longer one is not. */
 async function isRepository(directory: string): Promise<boolean> {
-  if (!(await exists(directory))) return false;
+  if (!(await pathExists(directory))) return false;
   try {
     await git(directory, ["rev-parse", "--git-dir"]);
     return true;
@@ -68,7 +59,7 @@ export async function removeDevelopmentSites(
   const registered = tracked ? await gitWorktrees(repository) : [];
   const branches = new Set(sites.branches);
   for (const directory of sites.directories) {
-    const present = await exists(directory);
+    const present = await pathExists(directory);
     // Git lists a checkout by its real path; the caller may name it through a link.
     const path = present ? await realpath(directory) : resolve(directory);
     const worktree = registered.find((entry) => resolve(entry.directory) === path);

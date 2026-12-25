@@ -1,9 +1,19 @@
-import { selectListRow } from "../ui/list-view.js";
+import { emptyRow, searchField, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { skillDescription, ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { copyFromButton } from "../ui/copy.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { createModal } from "../ui/modal.js";
+import {
+  createSettingsDirectory,
+  pagerMarkup,
+  projectBarMarkup,
+  scopeQuery,
+  scopeSwitchMarkup,
+  scopeTarget,
+  trustMarkup
+} from "./settings-directory.js";
 
 /**
  * Settings → Skills.
@@ -68,45 +78,24 @@ export function createSkillSettings({
   let requestSeq = 0;
   let backend = identity();
 
-  const target = () =>
-    view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "global" };
-  const targetQuery = () =>
-    view.scope === "project"
-      ? `scope=project&projectId=${encodeURIComponent(view.projectId)}`
-      : "scope=global";
+  const confirm = createConfirm();
+  const target = () => scopeTarget(view);
   const post = (path, json) => api(path, { method: "POST", json });
 
   panel.innerHTML = ui`<div class="skill-head">
       <h1 class="settings-page-title">技能</h1>
-      <div class="settings-segmented" role="radiogroup" aria-label="范围" data-skill-scope>
-        <button type="button" role="radio" data-skill-scope-value="global" aria-checked="true">全局</button>
-        <button type="button" role="radio" data-skill-scope-value="project" aria-checked="false">项目</button>
-      </div>
+      ${scopeSwitchMarkup("skill", "global", "全局")}
       <span class="settings-group-spacer"></span>
       <button class="app-button is-primary skill-add" type="button" data-skill-add>${icon("plus")}<span data-skill-add-label>添加技能</span></button>
     </div>
     <div class="skill-body">
       <div class="skill-list-pane">
-        <div class="settings-project" data-skill-project hidden>
-          <label class="settings-project-picker">
-            ${icon("folder")}
-            <span class="settings-project-text"><span data-skill-project-name></span><span class="settings-project-path" data-skill-project-dir></span></span>
-            ${icon("chevrons-up-down")}
-            <select data-skill-project-select aria-label="项目"></select>
-          </label>
-          <div class="settings-project-trust" data-skill-trust></div>
-        </div>
-        <label class="skill-search">${icon("search")}<input type="search" data-skill-search placeholder="搜索技能" aria-label="搜索技能" autocomplete="off" spellcheck="false"></label>
+        ${projectBarMarkup("skill", trustMarkup("skill"))}
+        ${searchField("搜索技能", "data-skill-search")}
         <div class="skill-filters" role="radiogroup" aria-label="来源" data-skill-filters></div>
         <ul class="skill-list" data-skill-list aria-label="技能列表"></ul>
         <button class="skill-removed-toggle" type="button" data-skill-removed-toggle aria-pressed="false">${icon("eye-off")}<span>已从索引移除</span><span class="skill-count" data-skill-removed-count>0</span>${icon("chevron-right")}</button>
-        <div class="skill-pager" data-skill-pager>
-          <span data-skill-total></span>
-          <span class="settings-group-spacer"></span>
-          <button class="settings-icon-button" type="button" data-skill-page="-1" aria-label="上一页">${icon("chevron-left")}</button>
-          <span data-skill-page-label></span>
-          <button class="settings-icon-button" type="button" data-skill-page="1" aria-label="下一页">${icon("chevron-right")}</button>
-        </div>
+        ${pagerMarkup("skill")}
       </div>
       <div class="skill-detail" data-skill-detail aria-live="polite"></div>
     </div>`;
@@ -121,7 +110,7 @@ export function createSkillSettings({
     if (!now || now === backend) return;
     backend = now;
     addModal.close();
-    confirmModal.close();
+    confirm.close();
     Object.assign(view, { scope: "global", projectId: "", filter: "all", query: "", page: 1 });
     Object.assign(view, { showRemoved: false, selected: "", data: { skills: [] } });
     $("[data-skill-search]").value = "";
@@ -148,7 +137,7 @@ export function createSkillSettings({
       }, 160);
     } else render();
     try {
-      const data = await api(`/api/skills?${targetQuery()}`);
+      const data = await api(`/api/skills?${scopeQuery(view)}`);
       if (seq !== requestSeq) return;
       view.data = data;
       view.error = "";
@@ -181,39 +170,6 @@ export function createSkillSettings({
 
   /* ---------------------------------------------------------------- render */
 
-  function renderProjectBar() {
-    const bar = $("[data-skill-project]");
-    bar.hidden = view.scope !== "project";
-    if (bar.hidden) return;
-    const list = projects();
-    const select = $("[data-skill-project-select]");
-    select.innerHTML = list.length
-      ? list
-          .map(
-            (project) =>
-              `<option value="${esc(project.projectId)}"${project.projectId === view.projectId ? " selected" : ""}>${esc(project.projectName || project.projectDirectory)}</option>`
-          )
-          .join("")
-      : `<option value="">${ui("还没有项目")}</option>`;
-    select.disabled = !list.length;
-    const chosen = list.find((project) => project.projectId === view.projectId);
-    $("[data-skill-project-name]").textContent = chosen
-      ? chosen.projectName || chosen.projectDirectory
-      : ui("还没有项目");
-    const project = view.data.project;
-    const shown = project && project.projectId === view.projectId;
-    $("[data-skill-project-dir]").textContent = shown ? project.displayDirectory : "";
-    const trust = $("[data-skill-trust]");
-    if (!shown) {
-      trust.innerHTML = "";
-      return;
-    }
-    trust.innerHTML =
-      project.trust === "trusted"
-        ? ui`<span class="is-ok">${icon("shield-check")}</span><span>已信任此项目</span><button class="settings-link" type="button" data-skill-trust-set="untrusted">撤销</button>`
-        : ui`<span class="is-alert">${icon("triangle-alert")}</span><span>${project.trust === "untrusted" ? ui("未信任") : ui("尚未决定是否信任")}</span><button class="app-button is-secondary" type="button" data-skill-trust-set="trusted">信任此项目</button>`;
-  }
-
   function renderFilters() {
     $("[data-skill-filters]").innerHTML = FILTERS[view.scope]
       .map(
@@ -237,14 +193,11 @@ export function createSkillSettings({
 
   function renderList() {
     const skills = visibleSkills();
-    const pages = Math.max(1, Math.ceil(skills.length / PAGE_SIZE));
-    view.page = Math.min(Math.max(1, view.page), pages);
-    const shown = skills.slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE);
+    const shown = directory.turnPage(skills, PAGE_SIZE);
     if (!skills.some((skill) => skill.directory === view.selected)) view.selected = shown[0]?.directory ?? "";
     const empty =
       !view.loading && !view.error && !view.query && view.filter === "all" && !view.data.skills.length;
     $(".skill-body").classList.toggle("is-empty-directory", empty);
-    $("[data-skill-pager]").hidden = pages === 1;
     $("[data-skill-list]").innerHTML = shown.length
       ? shown
           .map(
@@ -257,11 +210,7 @@ export function createSkillSettings({
             </button></li>`
           )
           .join("")
-      : `<li class="skill-empty">${empty ? icon("book-open") : ""}${esc(emptyText())}</li>`;
-    $("[data-skill-total]").textContent = `${ui("共")} ${skills.length}`;
-    $("[data-skill-page-label]").textContent = `${view.page} / ${pages}`;
-    $('[data-skill-page="-1"]').disabled = view.page <= 1;
-    $('[data-skill-page="1"]').disabled = view.page >= pages;
+      : emptyRow(emptyText(), empty ? "book-open" : "");
     const toggle = $("[data-skill-removed-toggle]");
     toggle.hidden = !view.showRemoved && !removedSkills().length;
     toggle.setAttribute("aria-pressed", String(view.showRemoved));
@@ -311,8 +260,7 @@ export function createSkillSettings({
     const body = $(".skill-body");
     body.inert = view.loading;
     body.setAttribute("aria-busy", String(view.loading));
-    for (const button of panel.querySelectorAll("[data-skill-scope-value]"))
-      button.setAttribute("aria-checked", String(button.dataset.skillScopeValue === view.scope));
+    directory.paintScope();
     $("[data-skill-add-label]").textContent = view.scope === "project" ? ui("添加到此项目") : ui("添加技能");
     $("[data-skill-add]").disabled =
       view.loading || (view.scope === "project" && view.data.project?.trust !== "trusted");
@@ -320,89 +268,40 @@ export function createSkillSettings({
 
   function render() {
     renderScope();
-    renderProjectBar();
+    directory.paintProject(view.data.project);
     renderFilters();
     renderList();
     renderDetail();
   }
 
-  /* ---------------------------------------------------------------- confirm */
-
-  const confirmPanel = document.createElement("div");
-  confirmPanel.className = "modal-backdrop app-dialog-backdrop";
-  confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog skill-confirm" role="dialog" aria-modal="true" aria-labelledby="skill-confirm-title">
-      <div class="dialog-head"><span class="dialog-mark">${icon("apps")}</span><h2 id="skill-confirm-title" data-skill-confirm-title></h2>
-      <button class="settings-icon-button" type="button" data-skill-confirm-close aria-label="关闭">${icon("close")}</button></div>
-      <div class="skill-confirm-entry">${icon("file-text")}<strong data-skill-confirm-name></strong><span data-skill-confirm-scope></span></div>
-      <p class="skill-confirm-copy" data-skill-confirm-copy></p>
-      <div class="modal-actions dialog-actions">
-        <button class="app-button is-secondary" type="button" data-skill-confirm-cancel>取消</button>
-        <button class="app-button" type="button" data-skill-confirm-ok></button>
-      </div>
-    </section>`;
-  document.body.append(confirmPanel);
-  const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-skill-confirm-cancel]"));
-  confirmPanel
-    .querySelector("[data-skill-confirm-close]")
-    .addEventListener("click", () => confirmModal.close());
-  let confirmAction;
-  confirmPanel.querySelector("[data-skill-confirm-ok]").addEventListener("click", () => {
-    const action = confirmAction;
-    confirmAction = undefined;
-    confirmModal.close();
-    void action?.();
-  });
-
-  function confirm({ title, copy, okLabel, danger }, action) {
-    confirmPanel.querySelector("[data-skill-confirm-title]").textContent = title;
-    confirmPanel.querySelector("[data-skill-confirm-copy]").textContent = copy;
-    const ok = confirmPanel.querySelector("[data-skill-confirm-ok]");
-    ok.textContent = okLabel;
-    ok.className = `app-button ${danger ? "is-danger" : "is-primary"}`;
-    confirmAction = action;
-    confirmModal.open();
-    ok.focus();
-  }
+  /* ---------------------------------------------------------------- actions */
 
   async function act(button) {
     const action = button.dataset.skillAction;
     const skill = view.data.skills.find((entry) => entry.directory === view.selected);
     if (!skill) return;
     if (action === "copy") return copyFromButton(button, skill.path);
-    confirmPanel.querySelector("[data-skill-confirm-name]").textContent = skill.name;
-    confirmPanel.querySelector("[data-skill-confirm-scope]").textContent = ui(SCOPE_LABEL[view.scope]);
-    const run = async () => {
-      try {
-        await post(`/api/skills/${action}`, { target: target(), directory: skill.directory });
-        showToast(
-          action === "remove" ? ui("已从索引移除") : action === "restore" ? ui("已恢复到索引") : ui("已删除")
-        );
-        await load();
-      } catch (error) {
-        showToast(error?.message || ui("操作未完成"));
-      }
-    };
-    if (action === "restore") return run();
-    if (action === "remove")
-      return confirm(
-        {
-          title: ui`从索引移除 ${skill.name}？`,
-          copy: ui("助手将无法再使用该技能，文件保持不动。可在「已从索引移除」里恢复。"),
-          okLabel: ui("从索引移除"),
-          danger: false
-        },
-        run
+    if (action !== "restore") {
+      const removing = action === "remove";
+      const agreed = await confirm.ask({
+        title: removing ? ui`从索引移除 ${skill.name}？` : ui`删除 ${skill.name}？`,
+        copy: removing
+          ? ui("助手将无法再使用该技能，文件保持不动。可在「已从索引移除」里恢复。")
+          : ui`将删除文件夹 ${skill.directory} 及其中所有文件，无法撤销。`,
+        okLabel: removing ? ui("从索引移除") : ui("删除"),
+        subject: { mark: "apps", icon: "file-text", name: skill.name, note: ui(SCOPE_LABEL[view.scope]) }
+      });
+      if (!agreed) return;
+    }
+    try {
+      await post(`/api/skills/${action}`, { target: target(), directory: skill.directory });
+      showToast(
+        action === "remove" ? ui("已从索引移除") : action === "restore" ? ui("已恢复到索引") : ui("已删除")
       );
-    confirm(
-      {
-        title: ui`删除 ${skill.name}？`,
-        copy: ui`将删除文件夹 ${skill.directory} 及其中所有文件，无法撤销。`,
-        okLabel: ui("删除"),
-        danger: true
-      },
-      run
-    );
+      await load();
+    } catch (error) {
+      showToast(error?.message || ui("操作未完成"));
+    }
   }
 
   /* ---------------------------------------------------------------- add dialog */
@@ -533,11 +432,7 @@ export function createSkillSettings({
       if (add.kind === "archive") {
         const file = addEl("[data-skill-archive]").files?.[0];
         if (!file) throw new Error(ui("请选择一个 zip 文件"));
-        const query =
-          add.target.scope === "project"
-            ? `scope=project&projectId=${encodeURIComponent(add.target.projectId)}`
-            : "scope=global";
-        add.preview = await api(`/api/skills/preview-archive?${query}`, {
+        add.preview = await api(`/api/skills/preview-archive?${scopeQuery(add.target)}`, {
           method: "POST",
           headers: { "content-type": "application/zip" },
           body: file
@@ -606,34 +501,24 @@ export function createSkillSettings({
 
   /* ---------------------------------------------------------------- wiring */
 
-  $("[data-skill-scope]").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-skill-scope-value]");
-    if (!button || button.dataset.skillScopeValue === view.scope) return;
-    view.scope = button.dataset.skillScopeValue;
-    view.filter = "all";
-    view.page = 1;
-    view.showRemoved = false;
-    view.selected = "";
-    view.data = { skills: [] };
-    if (view.scope === "project" && !projects().some((project) => project.projectId === view.projectId))
-      view.projectId = projects()[0]?.projectId ?? "";
-    void load({ switching: true });
-  });
-  $("[data-skill-project-select]").addEventListener("change", (event) => {
-    view.projectId = event.target.value;
-    view.page = 1;
-    view.selected = "";
-    view.data = { skills: [] };
-    void load({ switching: true });
-  });
-  $("[data-skill-trust]").addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-skill-trust-set]");
-    if (!button) return;
-    try {
-      await post("/api/skills/trust", { projectId: view.projectId, trust: button.dataset.skillTrustSet });
-      await load();
-    } catch (error) {
-      showToast(error?.message || ui("操作未完成"));
+  const directory = createSettingsDirectory({
+    key: "skill",
+    panel,
+    view,
+    projects,
+    render,
+    onTurn({ scope }) {
+      if (scope) Object.assign(view, { filter: "all", showRemoved: false });
+      view.data = { skills: [] };
+      void load({ switching: true });
+    },
+    async setTrust(trust) {
+      try {
+        await post("/api/skills/trust", { projectId: view.projectId, trust });
+        await load();
+      } catch (error) {
+        showToast(error?.message || ui("操作未完成"));
+      }
     }
   });
   $("[data-skill-filters]").addEventListener("click", (event) => {
@@ -644,11 +529,6 @@ export function createSkillSettings({
     selectListRow(event.currentTarget, button, "aria-checked");
     renderList();
     renderDetail();
-  });
-  $("[data-skill-search]").addEventListener("input", (event) => {
-    view.query = event.target.value;
-    view.page = 1;
-    render();
   });
   $("[data-skill-list]").addEventListener("click", (event) => {
     const row = event.target.closest("[data-skill-select]");
@@ -661,12 +541,6 @@ export function createSkillSettings({
     view.showRemoved = !view.showRemoved;
     view.page = 1;
     view.selected = "";
-    render();
-  });
-  $("[data-skill-pager]").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-skill-page]");
-    if (!button) return;
-    view.page += Number(button.dataset.skillPage);
     render();
   });
   $("[data-skill-detail]").addEventListener("click", (event) => {

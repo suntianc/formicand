@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../storage/atomic-file.js";
+import { processIsAlive } from "../kit/process-alive.js";
 
 /**
  * A liveness signal a running Main writes for its Task.
@@ -87,16 +88,6 @@ export async function readHeartbeat(
   }
 }
 
-/** Whether a process is running. Only meaningful for a pid on this host. */
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /**
  * Whether a live Main holds this Task right now.
  *
@@ -114,5 +105,5 @@ export function mainIsAlive(
   const age = nowMs - Date.parse(beat.updatedAt);
   if (!Number.isFinite(age) || age > staleMs) return false;
   if (beat.host && beat.host !== hostname()) return true;
-  return pidAlive(beat.pid);
+  return processIsAlive(beat.pid);
 }

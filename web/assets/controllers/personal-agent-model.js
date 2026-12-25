@@ -1,4 +1,4 @@
-import { listSearch, modelMatches } from "../ui/list-view.js";
+import { modelMatches, searchField } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -45,7 +45,7 @@ function listMarkup(listed, chosen, query, preset) {
     return `<p class="provider-check-result" role="status">${esc(ui("没有读到模型列表，直接填写模型名称即可"))}</p>`;
   const term = query.trim().toLowerCase();
   const rows = listed.models.filter((model) => modelMatches(model, term));
-  if (!rows.length) return `<p role="status" class="provider-empty-list">${ui("没有匹配的模型")}</p>`;
+  if (!rows.length) return `<p role="status" class="list-empty">${ui("没有匹配的模型")}</p>`;
   return `<div class="settings-rows provider-model-rows pa-model-list" role="listbox" aria-label="${esc(ui("模型列表"))}">${rows
     .map((model) => {
       const selected = model.id === chosen;
@@ -70,7 +70,7 @@ export function modelGroupMarkup(model, { canList = false, head }) {
   const store = ui(STORE_NAMES[model.keyStore] ?? model.keyStore);
   const preview = requestPreview(baseUrl, api);
   const editing = !configured || !canList;
-  const toggle = `<span data-pa-model-count></span><span data-pa-model-search hidden>${listSearch("搜索模型")}</span><button type="button" class="app-button is-secondary" data-pa-configure aria-expanded="${editing}" aria-controls="pa-connection-fields">${editing ? ui("收起") : ui("配置模型")}</button>`;
+  const toggle = `<span data-pa-model-count></span><span data-pa-model-search hidden>${searchField("搜索模型", "data-list-search")}</span><button type="button" class="app-button is-secondary" data-pa-configure aria-expanded="${editing}" aria-controls="pa-connection-fields">${editing ? ui("收起") : ui("配置模型")}</button>`;
   const actions = `<span class="pa-model-result" data-pa-model-result role="status"></span><button type="button" class="app-button is-secondary" data-pa-model-test>${esc(ui("测试连接"))}</button><button type="submit" class="app-button is-primary" data-pa-model-save>${esc(ui("保存"))}</button>`;
   return `<form class="pa-model" data-pa-model${canList ? " data-pa-can-list" : ""}${model.hasKey ? " data-pa-has-key" : ""} novalidate>${head(toggle)}<div class="settings-rows pa-model-card" id="pa-connection-fields"${editing ? "" : " hidden"}><div class="provider-card">
     <div class="provider-head">

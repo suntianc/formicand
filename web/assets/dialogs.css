@@ -293,6 +293,65 @@ html[data-theme="dark"] {
   color: var(--ui-muted);
   font-size: var(--ui-type-caption);
 }
+/* A question asked before something that cannot be undone. One about a single thing names it in its own row. */
+.confirm-copy {
+  overflow-wrap: anywhere;
+}
+.confirm-dialog.has-subject {
+  --dialog-width: 460px;
+}
+.confirm-dialog .dialog-head {
+  margin-bottom: 21px;
+}
+.confirm-dialog .dialog-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 600 19px/26px var(--ui-font);
+}
+.confirm-dialog .dialog-head .dialog-mark {
+  border-color: transparent;
+}
+.confirm-subject {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-3);
+  font: 400 13px/19px var(--ui-font);
+}
+.confirm-subject strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font: 600 14px/20px var(--ui-font);
+}
+.confirm-dialog.has-subject .confirm-copy {
+  margin-top: 16px;
+  color: var(--color-text-2);
+  font: 400 13px/20px var(--ui-font);
+}
+.app-dialog.confirm-dialog.has-subject .dialog-actions .is-danger {
+  min-width: 86px;
+  height: 38px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+@media (min-height: 605px) and (min-width: 630px) {
+  .confirm-dialog.has-subject {
+    display: flex;
+    flex-direction: column;
+    min-height: 301px;
+  }
+  .confirm-dialog.has-subject .dialog-actions {
+    margin-top: auto;
+  }
+}
 @media (max-width: 474px) {
   .app-dialog.modal-card {
     padding: 20px;

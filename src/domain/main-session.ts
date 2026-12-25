@@ -1,4 +1,4 @@
-import { ProjectDataInvalidError } from "./project-ledger.js";
+import { ProjectDataInvalidError, boundedText } from "./project-ledger.js";
 
 /**
  * A project's persistent Main session: one conversation that outlives the
@@ -49,18 +49,8 @@ export interface MainSessionRun {
   updatedAt: string;
 }
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
-
-function bounded(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
-  const text = value.trim();
-  if (!text || text.length > max || CONTROL.test(text))
-    throw new ProjectDataInvalidError(`${label}须为 1–${max} 个可打印字符`);
-  return text;
-}
-
 export function mainSessionTitle(value: unknown): string {
-  return bounded(value, "会话名称", 120);
+  return boundedText(value, "会话名称", 120);
 }
 
 export function mainSessionEntryKind(

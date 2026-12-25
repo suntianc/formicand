@@ -341,7 +341,7 @@
     padding: 4px var(--directory-column-gap) 0 0;
     gap: 14px;
   }
-  .settings-panel :is(.skill-list-pane, .provider-list) > :is(.provider-search, .skill-search) {
+  .settings-panel :is(.skill-list-pane, .provider-list) > .search-field {
     height: 39px;
     min-height: 39px;
     flex: none;
@@ -471,8 +471,7 @@
 .settings-nav-item[aria-current="page"] .ui-icon {
   color: var(--color-action);
 }
-.provider-search,
-.skill-search {
+.search-field {
   min-width: 0;
   min-height: 36px;
   border: 1px solid var(--color-line);

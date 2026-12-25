@@ -1,10 +1,10 @@
-import { selectListRow } from "../ui/list-view.js";
+import { emptyRow, searchField, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { systemMark, usageMarkup } from "../ui/computer-usage.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { formatStamp } from "../ui/time-format.js";
-import { createModal } from "../ui/modal.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { openRenameDialog } from "../ui/rename-dialog.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { agentOffers } from "./personal-agent-client.js";
@@ -139,28 +139,7 @@ export function installPersonalAgentSettings({
   /** The memory page: the search, the memory open in the editor and what is typed into it. */
   const memoryView = { query: "", editing: null };
 
-  const confirmPanel = document.createElement("div");
-  confirmPanel.className = "modal-backdrop app-dialog-backdrop";
-  confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="pa-confirm-title"><h2 id="pa-confirm-title" data-pa-confirm-title></h2><p class="skill-confirm-copy" data-pa-confirm-copy></p><div class="modal-actions dialog-actions"><button class="app-button is-secondary" type="button" data-pa-confirm-cancel>取消</button><button class="app-button is-danger" type="button" data-pa-confirm-ok></button></div></section>`;
-  document.body.append(confirmPanel);
-  const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-pa-confirm-cancel]"));
-  let confirmAction;
-  confirmPanel.querySelector("[data-pa-confirm-ok]").addEventListener("click", () => {
-    const action = confirmAction;
-    confirmAction = undefined;
-    confirmModal.close();
-    void action?.();
-  });
-  /** Ask before an action that cuts a device off, drops a pairing or deletes a memory. */
-  function confirm({ title, copy, okLabel }, action) {
-    confirmPanel.querySelector("[data-pa-confirm-title]").textContent = title;
-    confirmPanel.querySelector("[data-pa-confirm-copy]").textContent = copy;
-    confirmPanel.querySelector("[data-pa-confirm-ok]").textContent = okLabel;
-    confirmAction = action;
-    confirmModal.open();
-    confirmPanel.querySelector("[data-pa-confirm-ok]").focus();
-  }
+  const confirm = createConfirm();
 
   /* ---------------------------------------------------------------- pages */
 
@@ -367,13 +346,12 @@ export function installPersonalAgentSettings({
   }
 
   function memoryRows() {
-    if (!memory) return `<li class="skill-empty">${esc(ui("正在读取…"))}</li>`;
+    if (!memory) return emptyRow(ui("正在读取…"));
     const query = memoryView.query.trim().toLowerCase();
     const listed = memory.memories.filter(
       (entry) => !query || entry.name.includes(query) || entry.description.toLowerCase().includes(query)
     );
-    if (!listed.length)
-      return `<li class="skill-empty">${esc(query ? ui("没有找到") : ui("还没有记忆"))}</li>`;
+    if (!listed.length) return emptyRow(query ? ui("没有找到") : ui("还没有记忆"));
     const open = memoryView.editing?.saved;
     return listed
       .map(
@@ -400,7 +378,7 @@ export function installPersonalAgentSettings({
 
   function memoryMarkup() {
     const sub = memory ? ui`${memory.memories.length} / ${memory.limit} 条` : "";
-    const actions = `<label class="skill-search pa-memory-search">${icon("search")}<input type="search" data-pa-memory-search placeholder="${esc(ui("搜索记忆"))}" aria-label="${esc(ui("搜索记忆"))}" value="${esc(memoryView.query)}"></label><button type="button" class="app-button is-secondary" data-pa-memory-new>${icon("plus")}<span>${ui("新建")}</span></button>`;
+    const actions = `<div class="pa-memory-search">${searchField("搜索记忆", "data-pa-memory-search", memoryView.query)}</div><button type="button" class="app-button is-secondary" data-pa-memory-new>${icon("plus")}<span>${ui("新建")}</span></button>`;
     return `${detailHead("memory", sub, actions)}<div class="pa-memory"><ul class="pa-memory-list" data-pa-memory-list aria-label="${esc(ui("记忆列表"))}">${memoryRows()}</ul><div class="pa-memory-editor" data-pa-memory-editor>${memoryEditor()}</div></div>`;
   }
 
@@ -790,7 +768,7 @@ export function installPersonalAgentSettings({
     }
   });
 
-  panel.addEventListener("click", (event) => {
+  panel.addEventListener("click", async (event) => {
     const searchSwitch = event.target.closest("[data-pa-search-enabled]");
     if (searchSwitch) {
       const on = searchSwitch.getAttribute("aria-checked") !== "true";
@@ -832,25 +810,22 @@ export function installPersonalAgentSettings({
     }
     if (event.target.closest("[data-pa-memory-delete]")) {
       const name = memoryView.editing.saved;
-      confirm(
-        {
-          title: ui`删除记忆 ${name}？`,
-          copy: ui("删除后 Queen 不再记得这件事，无法恢复。"),
-          okLabel: ui("删除")
-        },
-        async () => {
-          try {
-            await client.request(`/memory/${encodeURIComponent(name)}`, { method: "DELETE" });
-            memoryView.editing = null;
-            await loadMemory();
-            paintMenu();
-            paintDetail();
-            showToast(ui("已删除"));
-          } catch (error) {
-            showToast(error.message);
-          }
-        }
-      );
+      const agreed = await confirm.ask({
+        title: ui`删除记忆 ${name}？`,
+        copy: ui("删除后 Queen 不再记得这件事，无法恢复。"),
+        okLabel: ui("删除")
+      });
+      if (!agreed) return;
+      try {
+        await client.request(`/memory/${encodeURIComponent(name)}`, { method: "DELETE" });
+        memoryView.editing = null;
+        await loadMemory();
+        paintMenu();
+        paintDetail();
+        showToast(ui("已删除"));
+      } catch (error) {
+        showToast(error.message);
+      }
       return;
     }
     if (event.target.closest("[data-pa-pair]")) {
@@ -869,16 +844,14 @@ export function installPersonalAgentSettings({
       return;
     }
     if (event.target.closest("[data-pa-upgrade]")) {
-      if (version().busy)
-        confirm(
-          {
-            title: ui("现在升级 Queen？"),
-            copy: ui("它正在处理的这一轮会被打断，升级后自动重启。"),
-            okLabel: ui("打断并升级")
-          },
-          () => upgrade({ confirmed: true })
-        );
-      else void upgrade({ confirmed: true });
+      const agreed =
+        !version().busy ||
+        (await confirm.ask({
+          title: ui("现在升级 Queen？"),
+          copy: ui("它正在处理的这一轮会被打断，升级后自动重启。"),
+          okLabel: ui("打断并升级")
+        }));
+      if (agreed) void upgrade({ confirmed: true });
       return;
     }
     const rename = event.target.closest("[data-pa-rename]");
@@ -902,63 +875,54 @@ export function installPersonalAgentSettings({
     }
     const revoke = event.target.closest("[data-pa-revoke]");
     if (revoke) {
-      confirm(
-        {
-          title: ui`撤销 ${revoke.dataset.paRevokeName}？`,
-          copy: ui("这台设备会立刻断开，之后要用新的配对码重新配对。"),
-          okLabel: ui("撤销")
-        },
-        async () => {
-          try {
-            await client.request(`/devices/${encodeURIComponent(revoke.dataset.paRevoke)}`, {
-              method: "DELETE"
-            });
-            await render();
-          } catch (error) {
-            showToast(error.message);
-          }
-        }
-      );
+      const agreed = await confirm.ask({
+        title: ui`撤销 ${revoke.dataset.paRevokeName}？`,
+        copy: ui("这台设备会立刻断开，之后要用新的配对码重新配对。"),
+        okLabel: ui("撤销")
+      });
+      if (!agreed) return;
+      try {
+        await client.request(`/devices/${encodeURIComponent(revoke.dataset.paRevoke)}`, {
+          method: "DELETE"
+        });
+        await render();
+      } catch (error) {
+        showToast(error.message);
+      }
       return;
     }
     if (event.target.closest("[data-pa-forget]")) {
-      confirm(
-        {
-          title: ui("取消和 Queen 的配对？"),
-          copy: ui("Queen 会移除这台设备，本机保存的配对也会删除。之后要用新的配对码重新配对。"),
-          okLabel: ui("取消配对")
-        },
-        async () => {
-          try {
-            const { removed } = await client.forget();
-            if (!removed) showToast(ui("已取消配对"), { detail: ui("Queen 上线后会自动移除这台设备") });
-            model = null;
-            onChanged();
-            await render();
-          } catch (error) {
-            showToast(error.message);
-          }
-        }
-      );
+      const agreed = await confirm.ask({
+        title: ui("取消和 Queen 的配对？"),
+        copy: ui("Queen 会移除这台设备，本机保存的配对也会删除。之后要用新的配对码重新配对。"),
+        okLabel: ui("取消配对")
+      });
+      if (!agreed) return;
+      try {
+        const { removed } = await client.forget();
+        if (!removed) showToast(ui("已取消配对"), { detail: ui("Queen 上线后会自动移除这台设备") });
+        model = null;
+        onChanged();
+        await render();
+      } catch (error) {
+        showToast(error.message);
+      }
       return;
     }
     if (event.target.closest("[data-pa-reset]")) {
-      confirm(
-        {
-          title: ui("重置这台设备的配对？"),
-          copy: ui("旧的配对记录改名留作备份，这台设备会生成新的密钥。"),
-          okLabel: ui("重置")
-        },
-        async () => {
-          try {
-            await client.reset();
-            onChanged();
-            await render();
-          } catch (error) {
-            showToast(error.message);
-          }
-        }
-      );
+      const agreed = await confirm.ask({
+        title: ui("重置这台设备的配对？"),
+        copy: ui("旧的配对记录改名留作备份，这台设备会生成新的密钥。"),
+        okLabel: ui("重置")
+      });
+      if (!agreed) return;
+      try {
+        await client.reset();
+        onChanged();
+        await render();
+      } catch (error) {
+        showToast(error.message);
+      }
     }
   });
 

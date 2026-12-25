@@ -1,4 +1,5 @@
 import { COMPLETION_CRITERIA_LIMIT, COMPLETION_CRITERION_LENGTH } from "../domain/project-development.js";
+import { isRecord } from "../kit/is-record.js";
 
 const TOOL_ARGS_INLINE_LIMIT = 512;
 const TOOL_RESULT_INLINE_LIMIT = 512;
@@ -41,10 +42,6 @@ const LIFECYCLE_DETAIL_KEYS = new Set([
   "errorCode",
   "dispatchStatus"
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function clipText(value: string, limit: number): string {
   const chars = Array.from(value);

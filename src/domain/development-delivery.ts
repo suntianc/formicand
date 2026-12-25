@@ -1,7 +1,7 @@
 import type { DevelopmentMerge, MergeReceipt } from "./development-merge.js";
 import { developmentBranch } from "./project-development.js";
 import type { DevelopmentReview, ReviewPlan, ReviewQualification } from "./development-review.js";
-import { ProjectDataInvalidError, ledgerIdentifier } from "./project-ledger.js";
+import { ProjectDataInvalidError, ledgerIdentifier, boundedText } from "./project-ledger.js";
 import type { BoardEntry } from "./project-board.js";
 import type { DevelopmentRecord } from "./project-development.js";
 
@@ -149,17 +149,8 @@ export interface DeliveryView {
  */
 export type DeliveryPhase = Pick<DeliveryView, "development" | "plan" | "reviews" | "merges" | "delivery">;
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const COMMIT = /^[0-9a-f]{7,64}$/;
 const TIME_MAX = 100;
-
-function bounded(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
-  const text = value.trim();
-  if (!text || text.length > max || CONTROL.test(text))
-    throw new ProjectDataInvalidError(`${label}须为 1–${max} 个可打印字符`);
-  return text;
-}
 
 export function deliveryState(value: unknown): DeliveryState {
   if (typeof value !== "string" || !DELIVERY_STATES.includes(value as DeliveryState))
@@ -190,7 +181,7 @@ export function deliveryReceipt(value: unknown): DeliveryReceipt {
     candidateCommit: deliveryCommit(input.candidateCommit, "候选提交"),
     mergedCommit: deliveryCommit(input.mergedCommit, "合入提交"),
     targetBranch: developmentBranch(input.targetBranch, "合入目标分支"),
-    mergedAt: bounded(input.mergedAt, "合入时间", TIME_MAX)
+    mergedAt: boundedText(input.mergedAt, "合入时间", TIME_MAX)
   };
 }
 

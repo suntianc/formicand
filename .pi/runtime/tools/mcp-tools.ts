@@ -7,17 +7,10 @@ import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 import { backendRequest } from "./backend-request.ts";
 import { publishQuestion } from "./coordination.ts";
+import { jsonResult } from "./tool-result.ts";
 
 const CONFIRM = "确认添加";
 const REMOVE = "确认删除";
-
-function result(payload: Record<string, unknown>, isError = false): RuntimeToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-    details: payload,
-    ...(isError ? { isError: true } : {})
-  };
-}
 
 /**
  * Main adding or deleting an MCP server the user asked for.
@@ -54,15 +47,15 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
       // Whether it is switched on follows from the test, not from the entry.
       const { enabled: _enabled, ...entry } = params.config;
       const parsed = parseMcpServer(params.name, entry);
-      if ("error" in parsed) return result({ added: false, error: parsed.error }, true);
+      if ("error" in parsed) return jsonResult({ added: false, error: parsed.error }, true);
       try {
         const listed = (await backend("/api/mcp", undefined, signal)) as unknown as {
           servers: { name: string }[];
         };
         const clash = listed.servers.find((server) => sameMcpServerName(server.name, params.name));
-        if (clash) return result({ added: false, error: `已经有同名服务：${clash.name}` }, true);
+        if (clash) return jsonResult({ added: false, error: `已经有同名服务：${clash.name}` }, true);
       } catch (error) {
-        return result({ added: false, error: errorMessage(error) }, true);
+        return jsonResult({ added: false, error: errorMessage(error) }, true);
       }
       const proposal: McpProposal = {
         kind: "mcp",
@@ -102,9 +95,9 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         };
         server = listed.servers.find((entry) => entry.name === params.name);
       } catch (error) {
-        return result({ removed: false, error: errorMessage(error) }, true);
+        return jsonResult({ removed: false, error: errorMessage(error) }, true);
       }
-      if (!server) return result({ removed: false, error: `没有名为 ${params.name} 的服务。` }, true);
+      if (!server) return jsonResult({ removed: false, error: `没有名为 ${params.name} 的服务。` }, true);
       // Only what identifies it: arguments, variables, headers, a path and a query may hold secrets.
       const address = server.config?.url ? new URL(server.config.url) : undefined;
       const proposal: McpRemovalProposal = {

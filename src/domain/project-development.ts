@@ -2,7 +2,8 @@ import {
   ProjectDataConflictError,
   ProjectDataInvalidError,
   ledgerIdentifier,
-  ledgerProjectDirectory
+  ledgerProjectDirectory,
+  boundedText
 } from "./project-ledger.js";
 
 /**
@@ -112,16 +113,7 @@ export class DevelopmentExistsError extends ProjectDataConflictError {
   }
 }
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const COMMIT = /^[0-9a-f]{7,64}$/;
-
-function bounded(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
-  const text = value.trim();
-  if (!text || text.length > max || CONTROL.test(text))
-    throw new ProjectDataInvalidError(`${label}须为 1–${max} 个可打印字符`);
-  return text;
-}
 
 /** Why a write refuses a development that is not active, and what to do instead. */
 export function developmentNotActive(status: DevelopmentStatus): string {
@@ -133,12 +125,12 @@ export function developmentNotActive(status: DevelopmentStatus): string {
 export function developmentReason(value: unknown): string {
   if (value === undefined || value === null)
     throw new ProjectDataInvalidError("暂停或撤回需要 reason：用户为什么停下");
-  return bounded(value, "暂停或撤回原因", 2000);
+  return boundedText(value, "暂停或撤回原因", 2000);
 }
 
 export function developmentGoal(value: unknown): string {
   // A full-route goal holds the whole spec.
-  return bounded(value, "开发目标", 20000);
+  return boundedText(value, "开发目标", 20000);
 }
 
 export const COMPLETION_CRITERIA_LIMIT = 20;
@@ -147,7 +139,7 @@ export const COMPLETION_CRITERION_LENGTH = 1000;
 export function developmentCompletionCriteria(value: unknown): string[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > COMPLETION_CRITERIA_LIMIT)
     throw new ProjectDataInvalidError(`完成标准须为 1–${COMPLETION_CRITERIA_LIMIT} 条`);
-  return value.map((item) => bounded(item, "完成标准", COMPLETION_CRITERION_LENGTH));
+  return value.map((item) => boundedText(item, "完成标准", COMPLETION_CRITERION_LENGTH));
 }
 
 export function developmentStatus(value: unknown): DevelopmentStatus {
@@ -157,7 +149,7 @@ export function developmentStatus(value: unknown): DevelopmentStatus {
 }
 
 export function developmentBranch(value: unknown, label = "分支"): string {
-  const text = bounded(value, label, 200);
+  const text = boundedText(value, label, 200);
   if (text.startsWith("-") || text.includes("..") || text.endsWith("/") || text.endsWith(".lock"))
     throw new ProjectDataInvalidError(`${label}格式不合法`);
   return text;
@@ -209,6 +201,6 @@ export function developmentWorkspace(value: unknown): DevelopmentWorkspace {
     branch: developmentBranch(input.branch, "现场分支"),
     baseCommit: developmentCommit(input.baseCommit),
     state: state as DevelopmentWorkspaceState,
-    ...(input.error === undefined ? {} : { error: bounded(input.error, "现场错误", 2000) })
+    ...(input.error === undefined ? {} : { error: boundedText(input.error, "现场错误", 2000) })
   };
 }

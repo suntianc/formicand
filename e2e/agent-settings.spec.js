@@ -255,3 +255,40 @@ test("a project with its own Agents is asked about once; trusted, its Agents are
     await dashboard.stop();
   }
 });
+
+test("edits made while the list reloads after a save are kept", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await seedReferences(dashboard.env.FORMICAND_HOME);
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
+    const list = settings.locator("[data-agent-list]");
+    const detail = settings.locator("[data-agent-detail]");
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await detail.getByLabel("附加提示词").fill("先跑测试。");
+
+    // Hold the reload that follows the save until the next Agent has been edited.
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const reloading = page.waitForRequest((request) => request.url().includes("/api/agents?"));
+    await page.route("**/api/agents?*", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await detail.getByRole("button", { name: "保存" }).click();
+    await reloading;
+    await list.locator('[data-agent-select="builtin:reviewer"]').click();
+    await detail.getByLabel("附加提示词").fill("只看改动。");
+    const reloaded = page.waitForResponse((response) => response.url().includes("/api/agents?"));
+    release();
+    await reloaded;
+    await expect(detail.getByRole("button", { name: "保存" })).toBeEnabled();
+    await expect(detail.locator("h2")).toHaveText("Reviewer");
+    await expect(detail.getByLabel("附加提示词")).toHaveValue("只看改动。");
+    await list.locator('[data-agent-select="builtin:executor"]').click();
+    await expect(detail.getByLabel("附加提示词")).toHaveValue("先跑测试。");
+  } finally {
+    await dashboard.stop();
+  }
+});

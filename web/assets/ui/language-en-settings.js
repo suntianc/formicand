@@ -20,7 +20,6 @@ export default {
   上下文: "context",
   供应商: "Providers",
   选择供应商: "Choose provider",
-  搜索供应商: "Search providers",
   添加供应商: "Add provider",
   "当前模型连接由启动环境管理，请在启动配置中修改。":
     "The model connection is managed by the launch environment. Change it in the launch configuration.",

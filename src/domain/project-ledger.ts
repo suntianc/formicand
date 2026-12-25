@@ -185,7 +185,8 @@ export class ProjectDataAuthError extends ProjectDataError {
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 
-function boundedText(value: unknown, label: string, max: number, { allowEmpty = false } = {}): string {
+/** Trimmed text of a bounded length, without control characters. */
+export function boundedText(value: unknown, label: string, max: number, { allowEmpty = false } = {}): string {
   if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
   const text = value.trim();
   if ((!allowEmpty && !text) || text.length > max || CONTROL.test(text))

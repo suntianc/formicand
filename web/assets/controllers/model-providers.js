@@ -12,7 +12,7 @@ import {
   providerLogo,
   requestPreview
 } from "./model-provider-display.js";
-import { listSearch, modelMatches, selectListRow } from "../ui/list-view.js";
+import { emptyRow, modelMatches, searchField, selectListRow } from "../ui/list-view.js";
 import {
   capabilityTags,
   modelRowsMarkup,
@@ -63,7 +63,7 @@ export function installModelProviders({
     <p class="model-settings-notice" data-model-notice role="alert" hidden></p>
     <div class="provider-layout" data-model-view="providers">
       <aside class="provider-list">
-        <label class="provider-search">${icon("search")}<input type="search" data-provider-search placeholder="${esc(ui("搜索模型或供应商"))}" aria-label="${esc(ui("搜索供应商"))}"></label>
+        ${searchField("搜索模型或供应商", "data-provider-search")}
         <div class="skill-filters" data-provider-filters hidden>
           ${[
             ["all", "全部"],
@@ -130,7 +130,7 @@ export function installModelProviders({
             </button>`;
           })
           .join("")
-      : `<p class="provider-empty-list">${providers().length ? ui("没有匹配的供应商") : ui("还没有供应商")}</p>`;
+      : emptyRow(providers().length ? ui("没有匹配的供应商") : ui("还没有供应商"), "", "p");
   };
 
   /* ---------------------------------------------------------- provider detail */
@@ -219,7 +219,11 @@ export function installModelProviders({
     );
     if (provider) {
       if (provider.models.length || configured.query)
-        detail.querySelector("[data-configured-search]").innerHTML = listSearch("搜索模型", configured.query);
+        detail.querySelector("[data-configured-search]").innerHTML = searchField(
+          "搜索模型",
+          "data-list-search",
+          configured.query
+        );
       renderModels();
       if (scroll) detail.querySelector(".provider-model-rows").scrollTop = scroll;
     }
@@ -511,7 +515,13 @@ export function installModelProviders({
             </label>`
             )
             .join("")
-        : `<p class="provider-empty-list">${listing.length ? ui("没有匹配的模型") : ui("服务商没有返回模型。请检查 API Key 和地址，或关闭后手动添加。")}</p>`;
+        : emptyRow(
+            listing.length
+              ? ui("没有匹配的模型")
+              : ui("服务商没有返回模型。请检查 API Key 和地址，或关闭后手动添加。"),
+            "",
+            "p"
+          );
     paintPicked();
   };
   const openFetch = async () => {
@@ -523,7 +533,7 @@ export function installModelProviders({
     filter = { text: "", kind: "all" };
     fetchDialog.subtitle(provider.name);
     fetchDialog.body.innerHTML = `<small role="alert" data-fetch-lead hidden></small>
-      <div class="fetch-toolbar"><label class="provider-search">${icon("search")}<input type="search" aria-label="${esc(ui("筛选"))}" data-fetch-filter placeholder="${esc(ui("搜索模型"))}"></label>
+      <div class="fetch-toolbar">${searchField("搜索模型", "data-fetch-filter")}
       <div class="settings-segmented" role="radiogroup">${[
         ["all", ui("全部")],
         ["reasoning", ui("推理")],

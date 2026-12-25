@@ -16,6 +16,7 @@ import {
   sameModelServer,
   type FormicandModelApi
 } from "../kit/model/model-settings.js";
+import { isRecord } from "../kit/is-record.js";
 
 /**
  * Model providers on the execution host.
@@ -82,10 +83,6 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,159}$/;
 const unreadable = () => new Error("模型供应商配置无法读取");
 
 export const connectionIdOf = (providerId: string, modelId: string) => `${providerId}#${modelId}`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 function text(value: unknown, label: string, max: number): string {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max)

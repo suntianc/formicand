@@ -13,7 +13,6 @@ import {
   versionToInstall
 } from "../kit/install/setup.js";
 import { endProcess } from "../kit/install/supervisor.js";
-import { exists } from "../kit/install/versions.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { tailscaleCommand } from "../kit/tailscale-command.js";
 import {
@@ -26,6 +25,7 @@ import {
   type ServerCommandContext
 } from "./commands.js";
 import { SERVER } from "./product.js";
+import { pathExists } from "../kit/path-exists.js";
 
 export type ServerInstall = InstallTarget & { appRoot: string };
 
@@ -57,7 +57,7 @@ async function endDesktopBackend(ctx: ServerCommandContext, { end = endProcess }
   const desktop = await desktopBackend(ctx);
   if (!desktop) return;
   const where = `进程 ${String(desktop.pid)}`;
-  if (!desktop.codeRoot || (await exists(desktop.codeRoot)))
+  if (!desktop.codeRoot || (await pathExists(desktop.codeRoot)))
     throw new RequestInputError(
       `这台机器上正在运行桌面版 Formicand（${where}），两个共用一份数据，不能同时用；直接用桌面版接入 Queen 就行`
     );

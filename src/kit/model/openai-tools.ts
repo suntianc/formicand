@@ -1,7 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "../is-record.js";
 
 /**
  * Starting with GPT-5.4, OpenAI Chat cannot combine reasoning and functions.

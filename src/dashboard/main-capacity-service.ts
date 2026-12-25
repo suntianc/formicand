@@ -22,6 +22,7 @@ import { MAIN_CONTINUATION_COMMAND } from "../runtime/main-continuation.js";
 import type { MainSessionRecord } from "../workspace/project-data-service.js";
 import type { MainCapacityStore } from "../storage/main-capacity-store.js";
 import { withFileLock } from "../storage/file-lock.js";
+import { processIsAlive } from "../kit/process-alive.js";
 
 export interface MainCapacityProject {
   projectId: string;
@@ -130,15 +131,6 @@ export function transientDispatchFailure(error: unknown): boolean {
     (error instanceof Error &&
       ["storage_unavailable", "shared_auth_failed"].includes((error as Error & { code?: string }).code ?? ""))
   );
-}
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 /**
@@ -250,9 +242,9 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     // earlier process, not proof that this slot has no process.
     // eslint-disable-next-line no-restricted-syntax -- 心跳只是存活性证据之一；读失败后下面仍按本地 pid 和调度时间判断槽位是否还有进程
     const beat = await ports.heartbeat(slot.taskId).catch(() => undefined);
-    if (beat && beat.runId === slot.runId && beat.host === host && pidAlive(beat.pid)) return true;
+    if (beat && beat.runId === slot.runId && beat.host === host && processIsAlive(beat.pid)) return true;
     if (slot.host !== host) return false;
-    if (slot.pid !== undefined) return pidAlive(slot.pid);
+    if (slot.pid !== undefined) return processIsAlive(slot.pid);
     // A dispatch reserves its slot before the spawn returns; a concurrent read
     // must not reclaim that claim as stale in the middle of the launch. At
     // startup no launch of this process is in flight, so such a reservation is

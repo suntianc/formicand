@@ -10,9 +10,15 @@ export function selectListRow(list, row, attribute = "aria-current") {
   row.setAttribute(attribute, "true");
 }
 
-export function listSearch(label, value = "") {
-  return `<label class="provider-search list-search">${icon("search")}<input type="search" data-list-search aria-label="${esc(ui(label))}" placeholder="${esc(ui(label))}" value="${esc(value)}"></label>`;
+/** The search box above a list; `attribute` is how its page finds the input. */
+export function searchField(label, attribute, value = "") {
+  const text = esc(ui(label));
+  return `<label class="search-field">${icon("search")}<input type="search" ${attribute} aria-label="${text}" placeholder="${text}" value="${esc(value)}" autocomplete="off" spellcheck="false"></label>`;
 }
+
+/** What a list says when it has no rows. A page with nothing in it yet adds a symbol. */
+export const emptyRow = (text, symbol = "", tag = "li") =>
+  `<${tag} class="list-empty">${symbol ? icon(symbol) : ""}${esc(text)}</${tag}>`;
 
 export function modelMatches(model, term) {
   return [model.id, model.name].some((name) => name?.toLowerCase().includes(term));

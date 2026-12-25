@@ -4,13 +4,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findExecutable } from "../src/kit/executable.js";
-import {
-  type Exec,
-  exists,
-  installedVersion,
-  runCommand,
-  settledRename
-} from "../src/kit/install/versions.js";
+import { type Exec, installedVersion, runCommand, settledRename } from "../src/kit/install/versions.js";
+import { pathExists } from "../src/kit/path-exists.js";
 
 /** The secret every data home has, from the first start on; identity.ts keeps it. */
 export const IDENTITY_KEY = "identity-key";
@@ -209,8 +204,8 @@ export async function secretsLeftWithApp(
 ): Promise<boolean> {
   const { platform = process.platform, exec = runCommand } = options;
   const own = join(home, "secrets", IDENTITY_KEY);
-  if (!byCommand(platform, options.appRoot) || (await exists(own))) return false;
-  if (platform === "win32") return exists(`${own}.sealed`);
+  if (!byCommand(platform, options.appRoot) || (await pathExists(own))) return false;
+  if (platform === "win32") return pathExists(`${own}.sealed`);
   try {
     // Finds the item without reading it, so the keychain asks nothing.
     const account = `${IDENTITY_KEY}@${home}`;

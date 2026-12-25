@@ -1,4 +1,5 @@
 import { icon } from "../ui/icons.js";
+import { searchField } from "../ui/list-view.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { placePopover } from "../ui/popover-place.js";
@@ -13,7 +14,7 @@ export function createAgentModelMenu({ currentDraft, models, modelFallback, onPi
   menu.hidden = true;
   menu.setAttribute("role", "listbox");
   menu.setAttribute("aria-label", ui("模型"));
-  menu.innerHTML = `<label class="provider-search">${icon("search")}<input type="search" data-agent-menu-search placeholder="${esc(ui("搜索模型"))}" aria-label="${esc(ui("搜索模型"))}"></label><div class="role-menu-items" data-agent-menu-items></div>`;
+  menu.innerHTML = `${searchField("搜索模型", "data-agent-menu-search")}<div class="role-menu-items" data-agent-menu-items></div>`;
   document.body.append(menu);
   const items = menu.querySelector("[data-agent-menu-items]");
   let menuQuery = "";

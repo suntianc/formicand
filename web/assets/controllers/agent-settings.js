@@ -1,13 +1,22 @@
-import { selectListRow } from "../ui/list-view.js";
+import { searchField, selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { createModal } from "../ui/modal.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { agentDetailHeader, agentEditorMarkup, agentLabel } from "./agent-settings-editor.js";
-import { agentListMarkup, renderAgentProjectBar } from "./agent-settings-list.js";
+import { agentListMarkup } from "./agent-settings-list.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { providerLogo } from "./model-provider-display.js";
 import { createAgentModelMenu } from "./agent-model-menu.js";
+import {
+  createSettingsDirectory,
+  pagerMarkup,
+  projectBarMarkup,
+  scopeQuery,
+  scopeSwitchMarkup,
+  scopeTarget,
+  trustMarkup
+} from "./settings-directory.js";
 
 /**
  * Settings → Agent.
@@ -68,23 +77,18 @@ export function createAgentSettings({
     saving: false
   };
   let requestSeq = 0;
+  /** Whether the draft holds anything typed or picked since it was started or last saved. */
+  let touched = false;
   let backend = identity();
 
-  const target = () =>
-    view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "global" };
-  const targetQuery = () =>
-    view.scope === "project"
-      ? `scope=project&projectId=${encodeURIComponent(view.projectId)}`
-      : "scope=global";
+  const confirm = createConfirm();
+  const target = () => scopeTarget(view);
   const post = (path, json) => api(path, { method: "POST", json });
 
   panel.innerHTML = ui`<div class="skill-head">
       <h1 class="settings-page-title">Agent</h1>
       <button type="button" class="agent-directory-toggle" data-agent-directory aria-expanded="false" aria-controls="agent-catalog">${icon("chevrons-up-down")}<span>管理 Agent</span></button>
-      <div class="settings-segmented" role="radiogroup" aria-label="范围" data-agent-scope>
-        <button type="button" role="radio" data-agent-scope-value="global" aria-checked="true">全局</button>
-        <button type="button" role="radio" data-agent-scope-value="project" aria-checked="false">项目</button>
-      </div>
+      ${scopeSwitchMarkup("agent", "global", "全局")}
       <span class="settings-group-spacer"></span>
       ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask>${icon("sparkles")}<span>${ui("让 Maestro 帮我写")}</span></button>` : ""}
       <button class="app-button is-primary skill-add" type="button" data-agent-new>${icon("plus")}<span>新建</span></button>
@@ -92,24 +96,10 @@ export function createAgentSettings({
     <p class="agent-intro">定义子助手的权限与可访问范围</p>
     <div class="skill-body">
       <div class="skill-list-pane" id="agent-catalog">
-        <div class="settings-project" data-agent-project hidden>
-          <label class="settings-project-picker">
-            ${icon("folder")}
-            <span class="settings-project-text"><span data-agent-project-name></span><span class="settings-project-path" data-agent-project-dir></span></span>
-            ${icon("chevrons-up-down")}
-            <select data-agent-project-select aria-label="项目"></select>
-          </label>
-          <div class="settings-project-trust" data-agent-trust></div>
-        </div>
-        <label class="skill-search">${icon("search")}<input type="search" data-agent-search placeholder="搜索 Agent" aria-label="搜索 Agent" autocomplete="off" spellcheck="false"></label>
+        ${projectBarMarkup("agent", trustMarkup("agent"))}
+        ${searchField("搜索 Agent", "data-agent-search")}
         <ul class="skill-list" data-agent-list aria-label="Agent 列表"></ul>
-        <div class="skill-pager" data-agent-pager>
-          <span data-agent-total></span>
-          <span class="settings-group-spacer"></span>
-          <button class="settings-icon-button" type="button" data-agent-page="-1" aria-label="上一页">${icon("chevron-left")}</button>
-          <span data-agent-page-label></span>
-          <button class="settings-icon-button" type="button" data-agent-page="1" aria-label="下一页">${icon("chevron-right")}</button>
-        </div>
+        ${pagerMarkup("agent")}
       </div>
       <div class="skill-detail agent-detail" data-agent-detail aria-live="polite"></div>
     </div>`;
@@ -131,7 +121,7 @@ export function createAgentSettings({
     const now = identity();
     if (!now || now === backend) return;
     backend = now;
-    confirmModal.close();
+    confirm.close();
     Object.assign(view, { scope: "global", projectId: "", query: "", page: 1, selected: "" });
     Object.assign(view, { data: { agents: [] }, options: undefined, models: [] });
     Object.assign(view, { draft: undefined, pending: undefined });
@@ -151,8 +141,8 @@ export function createAgentSettings({
     render();
     try {
       const [data, options, models] = await Promise.all([
-        api(`/api/agents?${targetQuery()}`),
-        api(`/api/agents/options?${targetQuery()}`),
+        api(`/api/agents?${scopeQuery(view)}`),
+        api(`/api/agents/options?${scopeQuery(view)}`),
         // eslint-disable-next-line no-restricted-syntax -- 模型列表读不到时只少了可选模型，编辑页仍可用「沿用」
         api("/api/models").catch(() => ({ providers: [] }))
       ]);
@@ -178,7 +168,7 @@ export function createAgentSettings({
           mcp: [...(definition.mcp ?? [])]
         };
         view.pending = undefined;
-      } else if (view.selected !== NEW) view.draft = undefined;
+      } else if (view.selected !== NEW && !touched) view.draft = undefined;
     } catch (error) {
       if (seq !== requestSeq) return;
       view.data = { agents: [] };
@@ -186,7 +176,7 @@ export function createAgentSettings({
     } finally {
       if (seq === requestSeq) {
         view.loading = false;
-        render();
+        repaint();
       }
     }
   }
@@ -279,9 +269,7 @@ export function createAgentSettings({
 
   function renderList() {
     const all = rows();
-    const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
-    view.page = Math.min(Math.max(1, view.page), pages);
-    const shown = all.slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE);
+    const shown = directory.turnPage(all, PAGE_SIZE);
     if (!view.loading && view.selected !== NEW && !all.some((row) => keyOf(row.agent) === view.selected))
       view.selected = shown[0] ? keyOf(shown[0].agent) : "";
     $("[data-agent-list]").innerHTML = agentListMarkup(shown, {
@@ -292,10 +280,6 @@ export function createAgentSettings({
       summary,
       emptyText
     });
-    $("[data-agent-total]").textContent = ui`共 ${all.length} 个`;
-    $("[data-agent-page-label]").textContent = `${view.page} / ${pages}`;
-    $('[data-agent-page="-1"]').disabled = view.page <= 1;
-    $('[data-agent-page="1"]').disabled = view.page >= pages;
   }
 
   /**
@@ -310,6 +294,7 @@ export function createAgentSettings({
   }
 
   function startDraft(agent) {
+    touched = false;
     if (agent?.builtin) {
       const effective = agent.builtin.effective;
       view.draft = {
@@ -409,17 +394,17 @@ export function createAgentSettings({
       view.scope === "project"
         ? ui`项目 · ${view.data.project?.projectName ?? ""}`
         : ui("定义子助手的权限与可访问范围");
-    for (const button of panel.querySelectorAll("[data-agent-scope-value]"))
-      button.setAttribute("aria-checked", String(button.dataset.agentScopeValue === view.scope));
+    directory.paintScope();
     $("[data-agent-new]").disabled = view.scope === "project" && view.data.project?.trust !== "trusted";
-    renderAgentProjectBar($, {
-      scope: view.scope,
-      projects: view.scope === "project" ? projects() : [],
-      projectId: view.projectId,
-      project: view.data.project
-    });
+    directory.paintProject(view.data.project);
     renderList();
     renderDetail();
+  }
+
+  /** Paint what an answer brought, keeping what was typed while it was on its way. */
+  function repaint() {
+    if (touched) readForm();
+    render();
   }
 
   /* ---------------------------------------------------------------- editing */
@@ -438,6 +423,12 @@ export function createAgentSettings({
     const effort = form.querySelector("[data-agent-effort]")?.value;
     if (effort) view.draft.thinking = effort;
     else delete view.draft.thinking;
+  }
+
+  /** Read the form before a choice that changes the draft itself. */
+  function editDraft() {
+    readForm();
+    touched = true;
   }
 
   /** What a built-in's draft saves: on the project page, only the fields that differ from the global value. */
@@ -464,18 +455,20 @@ export function createAgentSettings({
 
   async function saveBuiltin(agent, settings, done) {
     view.saving = true;
+    touched = false;
     render();
     try {
       await post("/api/agents/builtin", { target: target(), name: agent.name, settings });
       showToast(done);
       onBuiltinSaved();
-      view.draft = undefined;
+      if (!touched) view.draft = undefined;
       await load();
     } catch (error) {
+      touched = true;
       showToast(error?.message || ui("保存未完成"));
     } finally {
       view.saving = false;
-      render();
+      repaint();
     }
   }
 
@@ -498,7 +491,9 @@ export function createAgentSettings({
       ...(draft.enabled === false ? { enabled: false } : {}),
       prompt: draft.prompt
     };
+    const { selected } = view;
     view.saving = true;
+    touched = false;
     render();
     try {
       await post("/api/agents/save", {
@@ -507,36 +502,25 @@ export function createAgentSettings({
         ...(agent ? { previousName: agent.name } : {})
       });
       showToast(ui("已保存"));
-      view.selected = `${view.scope}:${definition.name}`;
-      view.draft = undefined;
+      if (view.selected === selected) view.selected = `${view.scope}:${definition.name}`;
+      if (!touched) view.draft = undefined;
       await load();
     } catch (error) {
+      touched = true;
       showToast(error?.message || ui("保存未完成"));
     } finally {
       view.saving = false;
-      render();
+      repaint();
     }
   }
 
-  /* ---------------------------------------------------------------- confirm */
-
-  const confirmPanel = document.createElement("div");
-  confirmPanel.className = "modal-backdrop app-dialog-backdrop";
-  confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-confirm-title">
-      <h2 id="agent-confirm-title" data-agent-confirm-title></h2>
-      <p class="skill-confirm-copy" data-agent-confirm-copy></p>
-      <div class="modal-actions dialog-actions">
-        <button class="app-button is-secondary" type="button" data-agent-confirm-cancel>取消</button>
-        <button class="app-button is-danger" type="button" data-agent-confirm-ok>删除</button>
-      </div>
-    </section>`;
-  document.body.append(confirmPanel);
-  const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-agent-confirm-cancel]"));
-  confirmPanel.querySelector("[data-agent-confirm-ok]").addEventListener("click", async () => {
-    confirmModal.close();
-    const agent = selectedAgent();
-    if (!agent) return;
+  async function remove(agent) {
+    const agreed = await confirm.ask({
+      title: ui`删除 ${agent.name}？`,
+      copy: ui`将删除文件 ${agent.path}，无法撤销。正在运行的工作项不受影响，之后再派给它会报错。`,
+      okLabel: ui("删除")
+    });
+    if (!agreed) return;
     try {
       await post("/api/agents/delete", { target: target(), name: agent.name });
       showToast(ui("已删除"));
@@ -546,7 +530,7 @@ export function createAgentSettings({
     } catch (error) {
       showToast(error?.message || ui("操作未完成"));
     }
-  });
+  }
 
   /* ---------------------------------------------------------------- model menu */
 
@@ -556,7 +540,7 @@ export function createAgentSettings({
     modelFallback,
     focusTrigger: () => $("[data-agent-model]")?.focus(),
     onPick: (profile) => {
-      readForm();
+      editDraft();
       const entry = modelEntry(profile);
       if (entry) {
         view.draft.profileId = entry.profile;
@@ -575,40 +559,25 @@ export function createAgentSettings({
 
   /* ---------------------------------------------------------------- wiring */
 
-  $("[data-agent-scope]").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-agent-scope-value]");
-    if (!button || button.dataset.agentScopeValue === view.scope) return;
-    view.scope = button.dataset.agentScopeValue;
-    view.page = 1;
-    view.selected = "";
-    view.draft = undefined;
-    view.data = { agents: [] };
-    if (view.scope === "project" && !projects().some((project) => project.projectId === view.projectId))
-      view.projectId = projects()[0]?.projectId ?? "";
-    void load();
-  });
-  $("[data-agent-project-select]").addEventListener("change", (event) => {
-    view.projectId = event.target.value;
-    view.page = 1;
-    view.selected = "";
-    view.draft = undefined;
-    view.data = { agents: [] };
-    void load();
-  });
-  $("[data-agent-trust]").addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-agent-trust-set]");
-    if (!button) return;
-    try {
-      await post("/api/agents/trust", { projectId: view.projectId, trust: button.dataset.agentTrustSet });
-      await load();
-    } catch (error) {
-      showToast(error?.message || ui("操作未完成"));
+  const directory = createSettingsDirectory({
+    key: "agent",
+    panel,
+    view,
+    projects,
+    render,
+    onTurn() {
+      view.draft = undefined;
+      view.data = { agents: [] };
+      void load();
+    },
+    async setTrust(trust) {
+      try {
+        await post("/api/agents/trust", { projectId: view.projectId, trust });
+        await load();
+      } catch (error) {
+        showToast(error?.message || ui("操作未完成"));
+      }
     }
-  });
-  $("[data-agent-search]").addEventListener("input", (event) => {
-    view.query = event.target.value;
-    view.page = 1;
-    render();
   });
   $("[data-agent-list]").addEventListener("click", (event) => {
     const row = event.target.closest("[data-agent-select]");
@@ -617,12 +586,6 @@ export function createAgentSettings({
     view.draft = undefined;
     selectListRow(event.currentTarget, row);
     renderDetail();
-  });
-  $("[data-agent-pager]").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-agent-page]");
-    if (!button) return;
-    view.page += Number(button.dataset.agentPage);
-    render();
   });
   $("[data-agent-new]").addEventListener("click", () => {
     showCatalog(true);
@@ -656,10 +619,7 @@ export function createAgentSettings({
       return;
     }
     if (event.target.closest("[data-agent-delete]") && agent) {
-      confirmPanel.querySelector("[data-agent-confirm-title]").textContent = ui`删除 ${agent.name}？`;
-      confirmPanel.querySelector("[data-agent-confirm-copy]").textContent =
-        ui`将删除文件 ${agent.path}，无法撤销。正在运行的工作项不受影响，之后再派给它会报错。`;
-      confirmModal.open();
+      await remove(agent);
       return;
     }
     if (event.target.closest("[data-agent-enabled]") && agent) {
@@ -693,7 +653,7 @@ export function createAgentSettings({
     }
     const mcpMode = event.target.closest("[data-agent-mcp-mode-value]");
     if (mcpMode && view.draft) {
-      readForm();
+      editDraft();
       view.draft.mcp =
         mcpMode.dataset.agentMcpModeValue === "all" ? "all" : view.draft.mcp === "all" ? [] : view.draft.mcp;
       render();
@@ -701,7 +661,7 @@ export function createAgentSettings({
     }
     const mode = event.target.closest("[data-agent-skill-mode-value]");
     if (mode && view.draft) {
-      readForm();
+      editDraft();
       view.draft.skills = mode.dataset.agentSkillModeValue === "some" ? (view.draft.skills ?? []) : undefined;
       render();
       return;
@@ -709,7 +669,7 @@ export function createAgentSettings({
     for (const kind of ["skill", "mcp"]) {
       const remove = event.target.closest(`[data-agent-remove-${kind}]`);
       if (remove && view.draft) {
-        readForm();
+        editDraft();
         const key = kind === "skill" ? "skills" : "mcp";
         view.draft[key] = (view.draft[key] === "all" ? [] : view.draft[key]).filter(
           (name) => name !== remove.getAttribute(`data-agent-remove-${kind}`)
@@ -719,11 +679,14 @@ export function createAgentSettings({
       }
     }
   });
+  detail.addEventListener("input", () => {
+    touched = true;
+  });
   detail.addEventListener("change", (event) => {
     if (!view.draft) return;
     const add = event.target.closest("[data-agent-add-skill], [data-agent-add-mcp]");
     if (add && add.value) {
-      readForm();
+      editDraft();
       const key = add.matches("[data-agent-add-skill]") ? "skills" : "mcp";
       const list = view.draft[key] === "all" ? [] : (view.draft[key] ?? []);
       view.draft[key] = [...list, add.value];
@@ -731,12 +694,12 @@ export function createAgentSettings({
       return;
     }
     if (event.target.matches("[data-agent-effort]")) {
-      readForm();
+      editDraft();
       render();
       return;
     }
     if (event.target.matches("[data-agent-permission]")) {
-      readForm();
+      editDraft();
       const allowed = new Set(view.options?.tools[view.draft.permission] ?? []);
       view.draft.tools = (view.draft.tools ?? []).filter((tool) => allowed.has(tool));
       render();
@@ -749,7 +712,11 @@ export function createAgentSettings({
 
   $("[data-agent-ask]")?.addEventListener("click", () => askMain());
 
-  onSection("agents", () => void load());
+  onSection("agents", () => {
+    // Coming back starts from what is saved; only a new Agent's draft waits.
+    if (view.selected !== NEW) view.draft = undefined;
+    void load();
+  });
 
   return {
     refresh: load,

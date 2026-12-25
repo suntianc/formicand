@@ -334,15 +334,7 @@ html[data-theme="light"] .agent-avatar:not(.is-main) {
 }
 
 /* One rounded focus ring encloses the search icon, text and clear button. */
-html[data-theme]
-  :is(
-    .provider-search,
-    .skill-search,
-    .picker-search,
-    .catalog-search,
-    .observe-search,
-    .search-dialog-head
-  ) {
+html[data-theme] :is(.search-field, .picker-search, .catalog-search, .observe-search, .search-dialog-head) {
   border-radius: var(--radius-search);
 
   &:focus-within {

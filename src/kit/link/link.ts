@@ -11,6 +11,7 @@ import {
   type CipherState,
   type Transport
 } from "./noise.js";
+import { isRecord } from "../is-record.js";
 
 /**
  * The encrypted link between a paired device and the personal Agent: a TCP
@@ -103,10 +104,6 @@ export type Welcome =
 
 /** Messages on the link itself rather than in a stream. */
 export type Control = { type: "paired" } | { type: "closed"; reason: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function parseJson(data: Buffer, what: string): Record<string, unknown> {
   let value: unknown;

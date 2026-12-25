@@ -64,7 +64,7 @@
 .role-menu[hidden] {
   display: none;
 }
-.role-menu .provider-search {
+.role-menu .search-field {
   flex: none;
   margin-bottom: 4px;
 }
@@ -272,7 +272,7 @@
   align-items: center;
   gap: 8px;
 }
-.fetch-toolbar .provider-search {
+.fetch-toolbar .search-field {
   flex: 1 1 auto;
 }
 /* Reading a provider's list can take seconds; the list area says so. */
@@ -680,7 +680,7 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
 .provider-dialog.is-fetch .provider-dialog-body {
   gap: 20px;
 }
-.fetch-toolbar .provider-search {
+.fetch-toolbar .search-field {
   min-height: 40px;
   background: var(--control-fill);
 }
@@ -714,7 +714,7 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
   .provider-dialog.is-fetch .fetch-toolbar {
     flex-wrap: wrap;
   }
-  .provider-dialog.is-fetch .fetch-toolbar .provider-search {
+  .provider-dialog.is-fetch .fetch-toolbar .search-field {
     min-width: 100%;
   }
   .provider-dialog .provider-dialog-body {

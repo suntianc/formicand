@@ -3,7 +3,8 @@ import { uptime } from "node:os";
 import { join, win32 } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import { endTrialRun } from "./trial.js";
-import { type Exec, exists, type InstallPaths, launchDetached, replaceFile } from "./versions.js";
+import { type Exec, type InstallPaths, launchDetached, replaceFile } from "./versions.js";
+import { pathExists } from "../path-exists.js";
 
 /**
  * On Windows a small program without a window keeps the service running
@@ -146,7 +147,7 @@ export function keeper({
         if (!["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       }
     }
-    if (await exists(program)) await rename(program, join(paths.root, aside + String(Date.now())));
+    if (await pathExists(program)) await rename(program, join(paths.root, aside + String(Date.now())));
     await copyFile(source, program);
   }
 
@@ -186,11 +187,11 @@ export function keeper({
   }
 
   return {
-    available: () => exists(join(paths.root, "current/app", KEEPER)),
+    available: () => pathExists(join(paths.root, "current/app", KEEPER)),
     installed: atLogin,
     async write() {
       const source = join(paths.root, "current/app", KEEPER);
-      if (!(await exists(program)) || !(await readFile(program)).equals(await readFile(source)))
+      if (!(await pathExists(program)) || !(await readFile(program)).equals(await readFile(source)))
         await replaceKeeper(source);
       await replaceFile(join(paths.root, ALWAYS_ON), alwaysOnScript(paths, env), 0o644);
       if (!(await atLogin()))

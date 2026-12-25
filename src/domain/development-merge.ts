@@ -4,7 +4,8 @@ import {
   ProjectDataInvalidError,
   ledgerDescription,
   ledgerHistoryText,
-  ledgerIdentifier
+  ledgerIdentifier,
+  boundedText
 } from "./project-ledger.js";
 import { now } from "./types.js";
 
@@ -139,8 +140,8 @@ export function ledgerUpdateInput(value: unknown, fallback: MergeLedgerUpdate): 
 function storedLedgerUpdate(input: Record<string, unknown>): MergeLedgerUpdate {
   return {
     ...(input.summary !== undefined
-      ? { summary: bounded(input.summary, "新的现状", SUMMARY_MAX) }
-      : { summaryUnchanged: bounded(input.summaryUnchanged, "现状不变的理由", UNCHANGED_MAX) }),
+      ? { summary: boundedText(input.summary, "新的现状", SUMMARY_MAX) }
+      : { summaryUnchanged: boundedText(input.summaryUnchanged, "现状不变的理由", UNCHANGED_MAX) }),
     history: ledgerHistoryText(input.history),
     ...(input.description === undefined ? {} : { description: ledgerDescription(input.description) })
   };
@@ -186,16 +187,7 @@ export interface DevelopmentMerge {
   updatedAt: string;
 }
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const COMMIT = /^[0-9a-f]{7,64}$/;
-
-function bounded(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
-  const text = value.trim();
-  if (!text || text.length > max || CONTROL.test(text))
-    throw new ProjectDataInvalidError(`${label}须为 1–${max} 个可打印字符`);
-  return text;
-}
 
 export function mergeState(value: unknown): MergeState {
   if (typeof value !== "string" || !MERGE_STATES.includes(value as MergeState))
@@ -229,8 +221,8 @@ export function mergeCheckCommands(value: unknown): MergeCheck[] {
     if (input.exitCode !== undefined || input.output !== undefined)
       throw new ProjectDataInvalidError("合入检查在运行前只记录名称和命令");
     return {
-      name: bounded(input.name, "合入检查名称", 200),
-      command: bounded(input.command, "合入检查命令", 4000)
+      name: boundedText(input.name, "合入检查名称", 200),
+      command: boundedText(input.command, "合入检查命令", 4000)
     };
   });
 }
@@ -248,11 +240,11 @@ export function mergeCheckResults(value: unknown): MergeCheck[] {
     if (!Number.isInteger(exitCode) || exitCode < 0 || exitCode > 255)
       throw new ProjectDataInvalidError("合入检查结果的退出码须为 0–255 的整数");
     return {
-      name: bounded(input.name, "合入检查名称", 200),
-      command: bounded(input.command, "合入检查命令", 4000),
+      name: boundedText(input.name, "合入检查名称", 200),
+      command: boundedText(input.command, "合入检查命令", 4000),
       exitCode,
       output: typeof input.output === "string" ? input.output.slice(0, 8000) : "",
-      at: input.at === undefined ? now() : bounded(input.at, "合入检查时间", 100)
+      at: input.at === undefined ? now() : boundedText(input.at, "合入检查时间", 100)
     };
   });
 }
@@ -265,7 +257,7 @@ export function mergeReasons(value: unknown): string[] {
 }
 
 function originalStrings(value: unknown[], label: string, max: number): string[] {
-  return value.map((entry) => bounded(entry, label, max));
+  return value.map((entry) => boundedText(entry, label, max));
 }
 
 export function mergeAcceptance(value: unknown): MergeAcceptance {
@@ -316,7 +308,7 @@ export function mergeClaim(value: Record<string, unknown>): MergeClaim {
     throw new ProjectDataInvalidError("合入领取须带上读取时的 revision");
   return {
     expectedRevision,
-    ownerStartedAt: bounded(value.ownerStartedAt, "合入操作身份", 200)
+    ownerStartedAt: boundedText(value.ownerStartedAt, "合入操作身份", 200)
   };
 }
 
@@ -376,7 +368,7 @@ export function mergeUpdate(value: Record<string, unknown>): MergeUpdate {
     ...(value.changedPaths === undefined ? {} : { changedPaths: mergePaths(value.changedPaths) }),
     ...(value.detail === undefined
       ? {}
-      : { detail: value.detail === null ? null : bounded(value.detail, "合入说明", 4000) })
+      : { detail: value.detail === null ? null : boundedText(value.detail, "合入说明", 4000) })
   };
 }
 

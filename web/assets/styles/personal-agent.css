@@ -976,7 +976,7 @@ html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
   max-height: 275px;
   overflow-y: auto;
 }
-.pa-memory-list .skill-empty {
+.pa-memory-list .list-empty {
   margin: 22px 0;
 }
 .pa-memory-row {

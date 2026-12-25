@@ -1,7 +1,6 @@
 import { deleteWithDirect } from "./direct-deletion.js";
 import { ui } from "../ui/language.js";
-import { escapeHtml as esc } from "../ui/html.js";
-import { createModal } from "../ui/modal.js";
+import { createConfirm } from "../ui/confirm-dialog.js";
 import { openRenameDialog } from "../ui/rename-dialog.js";
 
 /** The context menu and row quick actions; each keeps the conversation it was opened for. */
@@ -19,26 +18,14 @@ export function createConversationOperations({
   confirmDelete
 }) {
   const pending = new Set();
-  function askDelete(task) {
-    return new Promise((resolve) => {
-      const panel = document.createElement("div");
-      panel.className = "modal-backdrop app-dialog-backdrop";
-      panel.hidden = true;
-      panel.innerHTML = ui`<section role="dialog" aria-modal="true" aria-labelledby="delete-session-title" class="modal-card app-dialog"><h2 id="delete-session-title">删除会话</h2><p>确定删除“${esc(titleFor(task))}”吗？删除后无法恢复。</p><div class="dialog-actions"><button type="button" class="app-button is-secondary" autofocus data-close>取消</button><button type="button" class="app-button is-danger" data-delete>删除</button></div></section>`;
-      document.body.append(panel);
-      const dialog = createModal(panel, panel.querySelector("[data-close]"), {
-        onClose: () => {
-          panel.remove();
-          resolve(false);
-        }
-      });
-      panel.querySelector("[data-delete]").addEventListener("click", () => {
-        resolve(true);
-        dialog.close();
-      });
-      dialog.open();
+  const confirm = createConfirm();
+  const askDelete = (task) =>
+    confirm.ask({
+      title: ui("删除会话"),
+      copy: ui`确定删除“${titleFor(task)}”吗？删除后无法恢复。`,
+      okLabel: ui("删除"),
+      cautious: true
     });
-  }
   async function mutateConversation(taskId, options, leaveConversation = false, suffix = "") {
     const { token } = getNavigation();
     const result = await api(`/api/tasks/${encodeURIComponent(taskId)}${suffix}`, options);

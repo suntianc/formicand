@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { byHand, supervised, type ServiceManager } from "../../src/kit/install/service-commands.js";
 import { installedSupervisor } from "../../src/kit/install/setup.js";
 import { MAC_APP } from "../../src/kit/install/updater.js";
-import { exists, runCommand, type Exec } from "../../src/kit/install/versions.js";
+import { runCommand, type Exec } from "../../src/kit/install/versions.js";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { QUEEN } from "../product.js";
+import { pathExists } from "../../src/kit/path-exists.js";
 
 export async function serviceManager(options: {
   appRoot: string;
@@ -24,7 +25,10 @@ export async function serviceManager(options: {
   const supervisor = await installedSupervisor({ product: QUEEN, platform, env, home, exec }, appRoot);
   if (supervisor) return supervised(supervisor);
   const app = platform === "darwin" && appRoot.endsWith(".app/Contents/Resources/app");
-  if (app || (platform === "win32" && (await exists(join(appRoot, "..", "Uninstall Formicand Agent.exe")))))
+  if (
+    app ||
+    (platform === "win32" && (await pathExists(join(appRoot, "..", "Uninstall Formicand Agent.exe"))))
+  )
     return {
       kind: "app",
       async start() {

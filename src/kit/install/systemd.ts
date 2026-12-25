@@ -3,7 +3,6 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { endProcess, type Supervisor, type SupervisorOptions } from "./supervisor.js";
 import {
-  exists,
   type InstallPaths,
   PREVIOUS,
   type Product,
@@ -12,6 +11,7 @@ import {
   replaceFile,
   shellQuote
 } from "./versions.js";
+import { pathExists } from "../path-exists.js";
 
 /**
  * On Linux a systemd user service starts the program at login and again
@@ -149,7 +149,7 @@ export function systemd({
 
   return {
     available,
-    installed: () => exists(unit),
+    installed: () => pathExists(unit),
     async write() {
       await replaceFile(join(paths.root, RECOVER), recoverScript(paths), 0o755);
       const changed = [
@@ -183,7 +183,7 @@ export function systemd({
       await systemctl("restart", service);
     },
     async remove() {
-      const managed = (await exists(unit)) && (await available());
+      const managed = (await pathExists(unit)) && (await available());
       if (managed) {
         // What it left at work goes as well, as its program is about to.
         if (paths.product.leavesWork) await endAll();

@@ -1,4 +1,4 @@
-import { access, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join, basename } from "node:path";
 import type { DevelopmentRecord } from "../domain/project-development.js";
 import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
@@ -6,6 +6,7 @@ import { withFileLock } from "../storage/file-lock.js";
 import { appBranches, removeDevelopmentSites, SITE_NAME } from "../workspace/development-cleanup.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 import type { ProjectDevelopmentPorts } from "./project-development-service.js";
+import { pathExists } from "../kit/path-exists.js";
 
 const DEVELOPMENT_BRANCH = "formicand/development/";
 const WORK_BRANCH = "formicand/work/";
@@ -15,16 +16,6 @@ async function names(directory: string): Promise<string[]> {
     return await readdir(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
 }
@@ -87,7 +78,7 @@ export function createDevelopmentSiteCleanup({
     if (open(record) || !workspace || !SITE_NAME.test(record.developmentId)) return;
     const directory = join(ports.developmentRoot, record.developmentId);
     const branch = `${DEVELOPMENT_BRANCH}${record.developmentId}`;
-    if (workspace.state === "removed" && !listed.includes(branch) && !(await exists(directory))) return;
+    if (workspace.state === "removed" && !listed.includes(branch) && !(await pathExists(directory))) return;
     // The requirement checkout's lock: integration may still hold it.
     await withFileLock(directory, async () => {
       const items = await itemsOf(record);

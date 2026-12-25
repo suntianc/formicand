@@ -1,38 +1,8 @@
 import { icon } from "../ui/icons.js";
+import { emptyRow } from "../ui/list-view.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { agentLabel, agentMark } from "./agent-settings-editor.js";
-
-export function renderAgentProjectBar($, { scope, projects: list, projectId, project }) {
-  const bar = $("[data-agent-project]");
-  bar.hidden = scope !== "project";
-  if (bar.hidden) return;
-  const select = $("[data-agent-project-select]");
-  select.innerHTML = list.length
-    ? list
-        .map(
-          (project) =>
-            `<option value="${esc(project.projectId)}"${project.projectId === projectId ? " selected" : ""}>${esc(project.projectName || project.projectDirectory)}</option>`
-        )
-        .join("")
-    : `<option value="">${ui("还没有项目")}</option>`;
-  select.disabled = !list.length;
-  const chosen = list.find((project) => project.projectId === projectId);
-  $("[data-agent-project-name]").textContent = chosen
-    ? chosen.projectName || chosen.projectDirectory
-    : ui("还没有项目");
-  const shown = project && project.projectId === projectId;
-  $("[data-agent-project-dir]").textContent = shown ? project.displayDirectory : "";
-  const trust = $("[data-agent-trust]");
-  if (!shown) {
-    trust.innerHTML = "";
-    return;
-  }
-  trust.innerHTML =
-    project.trust === "trusted"
-      ? ui`<span class="is-ok">${icon("shield-check")}</span><span>已信任此项目</span><button class="settings-link" type="button" data-agent-trust-set="untrusted">撤销</button>`
-      : ui`<span class="is-alert">${icon("triangle-alert")}</span><span>${project.trust === "untrusted" ? ui("未信任") : ui("尚未决定是否信任")}</span><button class="app-button is-secondary" type="button" data-agent-trust-set="trusted">信任此项目</button>`;
-}
 
 export function agentListMarkup(shown, { scope, agents, selected, keyOf, summary, emptyText }) {
   let group;
@@ -66,5 +36,5 @@ export function agentListMarkup(shown, { scope, agents, selected, keyOf, summary
           </button></li>`;
         })
         .join("")
-    : `<li class="skill-empty">${esc(emptyText())}</li>`;
+    : emptyRow(emptyText());
 }

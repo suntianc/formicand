@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { sanitizeRecording } from "../kit/redact.js";
+import { isRecord } from "../kit/is-record.js";
 
 export interface ModelRequestIdentity {
   taskId: string;
@@ -218,10 +219,6 @@ export function parseModelRequestArchive(text: string): Array<Record<string, unk
 
 export async function readModelRequestArchive(path: string): Promise<Array<Record<string, unknown>>> {
   return parseModelRequestArchive(await readFile(path, "utf8"));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 export function recordingHash(value: unknown): string {

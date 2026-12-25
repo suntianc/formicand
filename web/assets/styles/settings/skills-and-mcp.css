@@ -20,7 +20,7 @@
   padding: 16px 12px 12px;
   border-right: 1px solid var(--color-line);
 }
-.skill-search {
+.search-field {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -28,12 +28,12 @@
   background: var(--color-surface-2);
   color: var(--color-text-3);
 }
-.skill-search .ui-icon {
+.search-field .ui-icon {
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
 }
-.skill-search input {
+.search-field input {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
@@ -125,7 +125,7 @@
   background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
   color: var(--ui-warning);
 }
-.skill-empty {
+.list-empty {
   margin: 12px 4px;
   color: var(--color-text-3);
   font: 400 12px/1.5 var(--ui-font);
@@ -137,11 +137,11 @@
   border: 0;
   padding-inline: 28px;
 }
-.is-empty-directory :is(.skill-search, .skill-filters, .skill-detail),
+.is-empty-directory :is(.search-field, .skill-filters, .skill-detail),
 .skill-pager[hidden] {
   display: none;
 }
-.is-empty-directory .skill-empty {
+.is-empty-directory .list-empty {
   margin: auto;
   display: grid;
   justify-items: center;
@@ -151,7 +151,7 @@
   font: 500 14px/1.55 var(--ui-font);
   color: var(--color-text-2);
 }
-.is-empty-directory .skill-empty .ui-icon {
+.is-empty-directory .list-empty .ui-icon {
   width: 46px;
   height: 46px;
   padding: 12px;
@@ -337,12 +337,6 @@
   width: 14px;
   height: 14px;
   color: var(--color-text-3);
-}
-.skill-confirm-copy {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-text-2);
-  font: 400 13px/1.6 var(--ui-font);
 }
 .skill-add-dialog {
   --dialog-width: 560px;
@@ -711,14 +705,14 @@
 [data-mcp-select] .settings-dot {
   margin-left: -5px;
 }
-.settings-panel [data-skill-scope] {
+.settings-panel .skill-head > .settings-segmented {
   padding: 2px;
   min-height: 37px;
   border-radius: 11px;
   background: none;
   border: 1px solid var(--color-line);
 }
-.settings-panel [data-skill-scope] button {
+.settings-panel .skill-head > .settings-segmented button {
   min-width: clamp(46px, 11vw - 70px, 85px);
   border-radius: 9px;
   font-size: 13px;
@@ -907,7 +901,7 @@
     gap: 7px;
     flex-wrap: wrap;
   }
-  .settings-panel [data-skill-scope] button {
+  .settings-panel .skill-head > .settings-segmented button {
     min-width: 42px;
   }
 }
@@ -965,8 +959,7 @@
 .app-dialog:is(.mcp-dialog, .skill-add-dialog) :is(input, textarea):focus-visible {
   border-color: var(--color-action);
 }
-.app-dialog:is(.mcp-dialog, .skill-add-dialog) .mcp-dialog-head h2,
-.app-dialog.skill-confirm h2 {
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) .mcp-dialog-head h2 {
   font: 600 19px/26px var(--ui-font);
 }
 .app-dialog:is(.mcp-dialog, .skill-add-dialog) .dialog-actions {
@@ -984,7 +977,7 @@
 .app-dialog.mcp-dialog .mcp-test-result[hidden] {
   display: none;
 }
-.app-dialog:is(.mcp-dialog, .skill-add-dialog, .skill-confirm) .dialog-actions :is(.is-primary, .is-danger) {
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) .dialog-actions :is(.is-primary, .is-danger) {
   min-width: 86px;
   height: 38px;
   font-size: 13px;
@@ -1025,65 +1018,12 @@
   height: 16px;
   flex: none;
 }
-.skill-confirm {
-  --dialog-width: 460px;
-}
-.skill-confirm .dialog-head {
-  margin-bottom: 21px;
-}
-.skill-confirm .dialog-head h2 {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.skill-confirm .dialog-head .dialog-mark {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  border-color: transparent;
-}
-.skill-confirm-entry {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 50px;
-  border-radius: 12px;
-  font: 400 13px/19px var(--ui-font);
-  color: var(--color-text-3);
-}
-.skill-confirm-entry strong {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-text);
-  font: 600 14px/20px var(--ui-font);
-}
-.skill-confirm .skill-confirm-copy {
-  margin-top: 16px;
-  color: var(--color-text-2);
-  font: 400 13px/20px var(--ui-font);
-}
-.skill-confirm .dialog-actions [data-skill-confirm-ok].is-primary {
-  background: var(--color-danger);
-  border-color: transparent;
-  color: var(--color-on-danger, white);
-}
 @media (min-height: 605px) and (min-width: 630px) {
   .mcp-dialog {
     min-height: 552px;
   }
   .skill-add-dialog:has(.skill-found:not([hidden])) {
     min-height: 522px;
-  }
-  .skill-confirm {
-    min-height: 301px;
-    display: flex;
-    flex-direction: column;
-  }
-  .app-dialog.skill-confirm .dialog-actions {
-    margin-top: auto;
   }
   .app-dialog:is(.mcp-dialog, .skill-add-dialog) .dialog-actions {
     margin-top: auto;

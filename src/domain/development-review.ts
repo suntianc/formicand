@@ -1,4 +1,9 @@
-import { ProjectDataInvalidError, ledgerIdentifier, ledgerProjectDirectory } from "./project-ledger.js";
+import {
+  ProjectDataInvalidError,
+  ledgerIdentifier,
+  ledgerProjectDirectory,
+  boundedText
+} from "./project-ledger.js";
 import { now } from "./types.js";
 
 export type ReviewChannel = "self" | "independent";
@@ -128,20 +133,11 @@ export interface ReviewQualification {
   reasons: string[];
 }
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const COMMIT = /^[0-9a-f]{7,64}$/;
-
-function bounded(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError(`${label}必须是字符串`);
-  const text = value.trim();
-  if (!text || text.length > max || CONTROL.test(text))
-    throw new ProjectDataInvalidError(`${label}须为 1–${max} 个可打印字符`);
-  return text;
-}
 
 function optionalBounded(value: unknown, label: string, max: number): string | undefined {
   if (value === undefined || value === null) return undefined;
-  return bounded(value, label, max);
+  return boundedText(value, label, max);
 }
 
 export function reviewChannel(value: unknown): ReviewChannel {
@@ -167,7 +163,7 @@ export function reviewCallId(value: unknown, label = "工作项 callId"): string
 }
 
 export function reviewBasis(value: unknown): string {
-  return bounded(value, "审查依据", 2000);
+  return boundedText(value, "审查依据", 2000);
 }
 
 export function reviewChecks(value: unknown, label = "检查记录"): ReviewCheck[] {
@@ -182,11 +178,11 @@ export function reviewChecks(value: unknown, label = "检查记录"): ReviewChec
     if (!Number.isInteger(exitCode) || exitCode < 0 || exitCode > 255)
       throw new ProjectDataInvalidError(`${label}的退出码须为 0–255 的整数`);
     return {
-      name: bounded(input.name, `${label}名称`, 200),
-      ...(input.command === undefined ? {} : { command: bounded(input.command, `${label}命令`, 4000) }),
+      name: boundedText(input.name, `${label}名称`, 200),
+      ...(input.command === undefined ? {} : { command: boundedText(input.command, `${label}命令`, 4000) }),
       exitCode,
       output: typeof input.output === "string" ? input.output.slice(0, 8000) : "",
-      at: input.at === undefined ? now() : bounded(input.at, `${label}时间`, 100)
+      at: input.at === undefined ? now() : boundedText(input.at, `${label}时间`, 100)
     };
   });
 }
@@ -202,7 +198,7 @@ export function reviewPlanInput(value: unknown): {
   const input = value as Record<string, unknown>;
   return {
     channel: reviewChannel(input.channel),
-    basis: bounded(input.basis, "审查通道依据", 2000),
+    basis: boundedText(input.basis, "审查通道依据", 2000),
     checks: reviewChecks(input.checks),
     candidate: reviewCandidate(input.candidate)
   };
@@ -215,7 +211,7 @@ export function reviewCandidate(value: unknown): ReviewCandidate {
   return {
     commit: reviewCommit(input.commit, "候选提交"),
     tree: reviewCommit(input.tree, "候选树"),
-    branch: bounded(input.branch, "候选分支", 200),
+    branch: boundedText(input.branch, "候选分支", 200),
     workspace: ledgerProjectDirectory(input.workspace)
   };
 }
@@ -253,14 +249,14 @@ function reviewerConclusion(value: unknown): ReviewerConclusion {
       return {
         findingId: ledgerIdentifier(answer.findingId, "答复的发现 ID"),
         fixed: answer.fixed,
-        evidence: bounded(answer.evidence, "答复证据", 4000)
+        evidence: boundedText(answer.evidence, "答复证据", 4000)
       };
     });
   }
   return {
     verdict: input.verdict,
     ...(previousFindings ? { previousFindings } : {}),
-    at: bounded(input.at, "审查者结论时间", 100)
+    at: boundedText(input.at, "审查者结论时间", 100)
   };
 }
 
@@ -282,8 +278,8 @@ export function reviewFinding(value: unknown): ReviewFinding {
   const input = value as Record<string, unknown>;
   return {
     findingId: ledgerIdentifier(input.findingId, "发现 ID"),
-    title: bounded(input.title, "发现标题", 300),
-    detail: bounded(input.detail, "发现说明", 4000),
+    title: boundedText(input.title, "发现标题", 300),
+    detail: boundedText(input.detail, "发现说明", 4000),
     ...(optionalBounded(input.location, "发现位置", 1000)
       ? { location: optionalBounded(input.location, "发现位置", 1000)! }
       : {}),
@@ -297,8 +293,8 @@ export function reviewFinding(value: unknown): ReviewFinding {
       ? { rawFailure: optionalBounded(input.rawFailure, "失败原件", 8000)! }
       : {}),
     ...(input.source === undefined ? {} : { source: reviewFindingSource(input.source) }),
-    createdAt: bounded(input.createdAt, "发现创建时间", 100),
-    updatedAt: bounded(input.updatedAt, "发现更新时间", 100)
+    createdAt: boundedText(input.createdAt, "发现创建时间", 100),
+    updatedAt: boundedText(input.updatedAt, "发现更新时间", 100)
   };
 }
 export function reviewVerdict(value: unknown): ReviewVerdict {
@@ -306,9 +302,9 @@ export function reviewVerdict(value: unknown): ReviewVerdict {
     throw new ProjectDataInvalidError("审查结论必须是对象");
   const input = value as Record<string, unknown>;
   return {
-    summary: bounded(input.summary, "审查结论", 2000),
+    summary: boundedText(input.summary, "审查结论", 2000),
     checks: reviewChecks(input.checks, "复审检查记录"),
-    at: input.at === undefined ? now() : bounded(input.at, "结论时间", 100)
+    at: input.at === undefined ? now() : boundedText(input.at, "结论时间", 100)
   };
 }
 
@@ -317,7 +313,7 @@ export function reviewChangedPaths(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 200)
     throw new ProjectDataInvalidError("复审改动文件须为不超过 200 条");
-  return value.map((entry) => bounded(entry, "复审改动文件", 500));
+  return value.map((entry) => boundedText(entry, "复审改动文件", 500));
 }
 export function reviewCreate(value: Record<string, unknown>): {
   developmentId: string;
@@ -364,6 +360,6 @@ export function reviewUpdate(value: Record<string, unknown>): {
     ...(value.reviewer === undefined ? {} : { reviewer: reviewReviewer(value.reviewer) }),
     ...(findings ? { findings } : {}),
     ...(value.verdict === undefined ? {} : { verdict: reviewVerdict(value.verdict) }),
-    ...(value.drift === undefined ? {} : { drift: bounded(value.drift, "漂移原因", 2000) })
+    ...(value.drift === undefined ? {} : { drift: boundedText(value.drift, "漂移原因", 2000) })
   };
 }

@@ -20,6 +20,7 @@ import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
 import { askHumanAndWait, publishQuestion } from "./coordination.ts";
 import { backendRequest } from "./backend-request.ts";
+import { jsonResult } from "./tool-result.ts";
 
 const CONFIRM: Record<AgentProposal["action"], string> = {
   create: "确认创建",
@@ -33,14 +34,6 @@ const QUESTION: Record<AgentProposal["action"], string> = {
   disable: "停用 Agent",
   enable: "启用 Agent"
 };
-
-function result(payload: Record<string, unknown>, isError = false): RuntimeToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-    details: payload,
-    ...(isError ? { isError: true } : {})
-  };
-}
 
 /**
  * Main's way to list, create, change and switch off the user's Agents.
@@ -186,7 +179,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       if (params.action === "list") {
         const { locations, entries } = await places();
-        return result({
+        return jsonResult({
           projectTrusted: locations.projectTrusted,
           agents: entries.map((entry) => ({
             name: entry.name,
@@ -213,7 +206,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
           ? { definition: { ...params.definition, prompt: params.definition.prompt ?? "" } }
           : {})
       });
-      if ("error" in planned) return result({ saved: false, error: planned.error }, true);
+      if ("error" in planned) return jsonResult({ saved: false, error: planned.error }, true);
       const { proposal } = planned;
       const confirm = CONFIRM[proposal.action];
       const input = {
@@ -225,7 +218,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
       const { settled } = await askHumanAndWait(context, input, signal, ctx);
       const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
       if (answer !== confirm)
-        return result({
+        return jsonResult({
           saved: false,
           status: settled.status,
           ...(answer ? { answer } : {}),
@@ -240,12 +233,12 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
           ? { action: proposal.action, scope: proposal.scope, definition: proposal.definition }
           : { action: proposal.action, scope: proposal.scope, name: proposal.definition.name }
       );
-      if ("error" in again) return result({ saved: false, error: again.error }, true);
+      if ("error" in again) return jsonResult({ saved: false, error: again.error }, true);
       const path = await writeAgentDefinition(
         proposal.scope === "project" ? projectAgentRoot(context.projectDirectory) : globalAgentRoot(home()),
         proposal.definition
       );
-      return result({
+      return jsonResult({
         saved: true,
         action: proposal.action,
         path,

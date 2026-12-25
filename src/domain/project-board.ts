@@ -3,7 +3,8 @@ import {
   ledgerIdentifier,
   ledgerProjectId,
   ledgerSource,
-  type LedgerSource
+  type LedgerSource,
+  boundedText
 } from "./project-ledger.js";
 
 /**
@@ -142,7 +143,6 @@ export interface BoardActionInput {
   handler?: unknown;
 }
 
-const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 /** Host, or a delegated backend acting for its own host/session. */
 const ACTOR =
   /^(?:host|backend:[A-Za-z0-9][A-Za-z0-9._:-]*:(?:host|session:[A-Za-z0-9][A-Za-z0-9._:-]*)|session:[A-Za-z0-9][A-Za-z0-9._:-]*)$/;
@@ -159,11 +159,7 @@ export function boardIdentifier(value: unknown, label: string): string {
 
 /** A caller-supplied retry identity; the same id never records a second event. */
 export function boardRequestId(value: unknown): string {
-  if (typeof value !== "string") throw new ProjectDataInvalidError("requestId 必须是字符串");
-  const text = value.trim();
-  if (!text || text.length > 200 || CONTROL.test(text))
-    throw new ProjectDataInvalidError("requestId 须为 1–200 个可打印字符");
-  return text;
+  return boundedText(value, "requestId ", 200);
 }
 
 export function boardHandler(value: unknown): BoardHandler {

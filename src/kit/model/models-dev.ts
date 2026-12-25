@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { MODELS_DEV_SNAPSHOT } from "./models-dev-snapshot.js";
 import type { PiThinkingLevel } from "./model-settings.js";
+import { isRecord } from "../is-record.js";
 
 /**
  * What models.dev, the open model catalog, says about a model: whether it
@@ -291,7 +292,3 @@ function limitsOf(row: [string, number, number, number, string?]) {
 
 const positive = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}

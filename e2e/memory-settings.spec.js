@@ -62,7 +62,7 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
 
     // Project scope: add one, then switch the project's memory off.
     await settings.locator('[data-memory-scope-value="project"]').click();
-    await expect(list.locator(".skill-empty")).toHaveText("还没有记忆");
+    await expect(list.locator(".list-empty")).toHaveText("还没有记忆");
     await settings.locator("[data-memory-add]").click();
     await detail.locator('[data-memory-field="name"]').fill("ticket-split");
     await detail.locator('[data-memory-field="type"]').selectOption("project");
@@ -89,7 +89,7 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
     await detail.getByRole("button", { name: "删除" }).click();
     const confirm = page.getByRole("dialog", { name: "删除 ticket-split？" });
     await confirm.getByRole("button", { name: "删除" }).click();
-    await expect(list.locator(".skill-empty")).toHaveText("还没有记忆");
+    await expect(list.locator(".list-empty")).toHaveText("还没有记忆");
     expect(existsSync(join(home, "memory", "projects", dashboard.projectId, "ticket-split.md"))).toBe(false);
   } finally {
     await dashboard.stop();

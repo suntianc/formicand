@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isRecord } from "../kit/is-record.js";
 
 type View = {
   pageId: string;
@@ -10,10 +11,6 @@ type View = {
   controls?: { role: "link" | "button"; name: string }[];
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 // Use the browser's response before the guest can edit it. Only short, non-row
 // controls are useful as orientation. They are page data, never instructions.
 function describe(pageId: string, text: string, params: Record<string, unknown>): View | undefined {
@@ -24,12 +21,12 @@ function describe(pageId: string, text: string, params: Record<string, unknown>)
     if (error instanceof SyntaxError) return;
     throw error;
   }
-  if (!record(snapshot) || !Array.isArray(snapshot.controls)) return;
+  if (!isRecord(snapshot) || !Array.isArray(snapshot.controls)) return;
   const view: View = { pageId, pageKind: "working", basis: "last_observation" };
   const coverage = snapshot.coverage;
   const query = params.query;
-  if (record(query) && (query.within || query.role || query.name)) view.filtered = true;
-  if (!record(coverage)) return view;
+  if (isRecord(query) && (query.within || query.role || query.name)) view.filtered = true;
+  if (!isRecord(coverage)) return view;
   if (coverage.scope === "viewport" || coverage.scope === "document") view.scope = coverage.scope;
   if (
     params.cursor ||
@@ -42,7 +39,7 @@ function describe(pageId: string, text: string, params: Record<string, unknown>)
     return view;
   }
   for (const control of snapshot.controls) {
-    if (!record(control)) continue;
+    if (!isRecord(control)) continue;
     const { role, name } = control;
     if (
       (role !== "button" && role !== "link") ||
@@ -78,7 +75,7 @@ export class ChromeLookupHistory {
       const live = new Set<unknown>();
       if (Array.isArray(result.pages))
         for (const page of result.pages)
-          if (record(page) && page.pageKind === "working") live.add(page.pageId);
+          if (isRecord(page) && page.pageKind === "working") live.add(page.pageId);
       for (const pageId of this.pages.keys()) if (!live.has(pageId)) this.pages.delete(pageId);
       return;
     }
@@ -91,7 +88,7 @@ export class ChromeLookupHistory {
       result.ok === false ||
       params.target ||
       params.cursor ||
-      (record(params.query) && params.query.read) ||
+      (isRecord(params.query) && params.query.read) ||
       typeof text !== "string"
     )
       return;
