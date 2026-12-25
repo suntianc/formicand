@@ -1140,7 +1140,7 @@ test("a failed turn is retried in place, and the owner's reasoning level reaches
     // Declared without reasoning, the brain starts again to think.
     const { pid: thinking } = await brainWhen(
       home,
-      (status) => status.state === "ready" && status.pid !== pid
+      (status) => status.state === "ready" && status.pid !== undefined && status.pid !== pid
     );
     await chat(env, ["想一想"]);
     assert.equal(requests.at(-1).reasoning_effort, "high");

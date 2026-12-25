@@ -97,12 +97,47 @@ export interface HistorySearch {
 
 export interface HistoryMatch {
   id: string;
+  /** When the matched phrase is inside a tool call, its unique result on that branch. */
+  resultId?: string;
   timestamp: string;
   role: HistoryRole;
   tool?: string;
   field?: "structured";
   offset: number;
   snippet: string;
+}
+
+/** A provider may reuse call IDs. Follow parent links only within this assistant turn. */
+function matchedResultId(entries: readonly SessionEntry[], index: number, offset: number, length: number) {
+  const entry = entries[index];
+  if (entry.type !== "message" || entry.message.role !== "assistant") return;
+  let start = 0;
+  for (const block of entry.message.content) {
+    const end = start + historyContent([block]).text.length;
+    if (offset >= end) {
+      start = end + 1;
+      continue;
+    }
+    if (block.type !== "toolCall" || offset < start || offset + length > end) return;
+    const calls = entry.message.content.filter((part) => part.type === "toolCall" && part.id === block.id);
+    if (calls.length !== 1) return;
+    const parents = new Set([entry.id]);
+    let resultId: string | undefined;
+    for (let i = index + 1; i < entries.length; i++) {
+      const next = entries[i];
+      if (!next.parentId || !parents.has(next.parentId)) continue;
+      if (next.type === "message") {
+        const message = next.message;
+        if (message.role === "assistant" || message.role === "user") continue;
+        if (message.role === "toolResult" && message.toolCallId === block.id) {
+          if (resultId || message.toolName !== block.name) return;
+          resultId = next.id;
+        }
+      }
+      parents.add(next.id);
+    }
+    return resultId;
+  }
 }
 
 /** Literal, case-insensitive matches in `entries`, newest first, at most `limit`. */
@@ -116,8 +151,9 @@ async function searchEntries(
   const matches: HistoryMatch[] = [];
   if (search.limit <= 0) return matches;
   const query = new RegExp(search.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  for (const entry of [...entries].reverse()) {
+  for (let index = entries.length - 1; index >= 0; index--) {
     signal?.throwIfAborted();
+    const entry = entries[index];
     const role = roleOf(entry, userText);
     if (!role || (search.role && search.role !== role)) continue;
     const tool =
@@ -130,8 +166,10 @@ async function searchEntries(
     const match = textMatch ?? query.exec(structured);
     if (!match) continue;
     const offset = match.index;
+    const resultId = matchedResultId(entries, index, offset, match[0].length);
     matches.push({
       id: entry.id,
+      ...(resultId && { resultId }),
       timestamp: entry.timestamp,
       role,
       ...(tool === undefined ? {} : { tool }),
