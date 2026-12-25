@@ -1,11 +1,14 @@
 // A stdio app-server peer. The runner, the Git repository, and the HTTP MCP service are real.
 const { randomUUID } = require("node:crypto");
-const { appendFileSync, existsSync, realpathSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { spawn, execFileSync } = require("node:child_process");
 const home = process.env.HOME;
+const own = process.env.CODEX_HOME;
+const configFile = join(own, "config.toml");
+const configText = () => (existsSync(configFile) ? readFileSync(configFile, "utf8") : "");
 const args = process.argv.slice(2);
 const flag = (name) => existsSync(join(home, name));
 const log = (kind, fields = {}) =>
@@ -21,14 +24,47 @@ let threadId,
   turnId,
   mode,
   config,
+  configAtStart,
+  approval,
   service,
+  serviceName,
   tools,
   count = 0,
   agent = false,
   starts = 0,
   mcpChecks = 0,
   inventory = 0,
-  running = true;
+  running = false;
+// The fixture only needs the project entries and the names of private integrations.
+function userConfig() {
+  const text = configText();
+  const projects = {};
+  for (const [, key, trust_level] of text.matchAll(
+    /\[projects\.(".+")\]\s*trust_level = "(trusted|untrusted)"/g
+  ))
+    projects[JSON.parse(key)] = { trust_level };
+  const integrations = text.includes("[mcp_servers.personal]")
+    ? {
+        mcp_servers: { personal: { command: "fixture-secret" }, other: { enabled: true } },
+        plugins: { "myplugin@local": { enabled: true } },
+        apps: { _default: { enabled: true }, calendar: { enabled: true } },
+        developer_instructions: "fixture-secret"
+      }
+    : {};
+  if (text.includes("[mcp_servers.formicand]"))
+    integrations.mcp_servers.formicand = { command: "fixture-personal-stdio" };
+  return { projects, ...integrations };
+}
+function projectTrust(p) {
+  const projects = { ...userConfig().projects, ...p.config.projects };
+  const repo = realpathSync(join(home, "project"));
+  const git = existsSync(join(p.cwd, ".git"));
+  const trust = (projects[p.cwd] ?? (git && projects[repo]))?.trust_level;
+  // 0.180 persists implicit trust for a writable project before reporting a new thread.
+  if (!trust && git && !p.threadId && (p.sandbox || p.config.sandbox_workspace_write))
+    appendFileSync(configFile, "\n[projects." + JSON.stringify(repo) + ']\ntrust_level = "trusted"\n');
+  return trust;
+}
 const replies = new Map();
 async function wait(name) {
   while (!flag(name)) await delay(25);
@@ -37,6 +73,7 @@ function notify(method, data = {}) {
   send({ method, params: { threadId, turnId, ...data } });
 }
 function request(method, data) {
+  if (approval === "never" && method.endsWith("/requestApproval")) return { skipped: true };
   const id = data.itemId === "overlap" ? 5 : "client-" + randomUUID();
   return new Promise((resolve) => {
     replies.set(id, resolve);
@@ -247,12 +284,18 @@ async function stream() {
 async function run(p, ok) {
   turnId = randomUUID();
   count++;
+  approval = p.approvalPolicy;
   const text = p.input[0].text;
+  const startup = args.find((arg) => arg.startsWith("model_reasoning_effort="))?.split("=")[1];
+  const effort = p.collaborationMode
+    ? p.collaborationMode.settings.reasoning_effort
+    : (p.effort ?? config.model_reasoning_effort ?? startup);
   log("prompt", {
     text,
     threadId,
     turnId,
     effort: p.effort,
+    effectiveEffort: effort ?? (flag("no-reasoning") ? null : "low"),
     system: p.additionalContext?.formicand?.value,
     summary: p.summary,
     permission: p.permissions,
@@ -274,7 +317,9 @@ async function run(p, ok) {
   if (count > 1) return complete("Continued the task.");
   notify("thread/tokenUsage/updated", { tokenUsage: { total: usage, last: usage } });
   if (mode === "stream") return stream();
-  if (mode === "background") {
+  if (mode === "background" || mode === "background-pause") {
+    running = true;
+    const started = turnId;
     const item = {
       type: "commandExecution",
       id: "bg",
@@ -283,9 +328,11 @@ async function run(p, ok) {
       status: "inProgress"
     };
     notify("item/started", { item });
-    complete("Foreground done.");
+    if (mode === "background") complete("Foreground done.");
+    else log("waiting");
     await wait("finish");
     notify("item/completed", {
+      turnId: started,
       item: { ...item, status: "completed", exitCode: 0, aggregatedOutput: "Built successfully" }
     });
     running = false;
@@ -320,6 +367,26 @@ async function run(p, ok) {
     return;
   }
   if (mode === "crash") process.exit(31);
+  if (mode === "late-stderr") {
+    process.stdout.end();
+    await delay(25);
+    process.stderr.write("invalid config.toml fixture-error-secret\n", () => process.exit(33));
+    return;
+  }
+  if (mode === "config-failure")
+    return fail({ responseStreamDisconnected: { httpStatusCode: null } }, "reconnecting", {
+      additionalDetails:
+        "failed to load workspace requirements: invalid input parameter " +
+        process.env.LOCAL_MCP_BEARER +
+        " fixture-raw-response"
+    });
+  if (mode === "unknown-turn") return fail("fixture-error-secret", "fixture-raw-response");
+  if (mode === "dynamic-cd") {
+    log("writes", {
+      dynamic: await command('cd "$OUTSIDE" && echo x > out.txt', "dynamic"),
+      local: await command("cd ./src && echo x > out.txt", "static")
+    });
+  }
   if (mode === "stale-crash") {
     notify("account/rateLimits/updated", {
       rateLimits: { limitId: "codex", primary: { usedPercent: 100, resetsAt: 2000000000 } }
@@ -386,10 +453,13 @@ async function run(p, ok) {
       answer: await call("ask_main", { question: "Which export?", assumption: "Use default." })
     });
   }
-  if (mode === "review") {
+  if (mode === "review" || mode === "review-only" || mode === "verdict-only") {
     const invalid = await call("submit_review", { verdict: "invalid" });
-    const review = await call("submit_review", { verdict: "pass", report: "Verified test", findings: [] });
+    const report = mode === "verdict-only" ? undefined : "Verified test";
+    const review = await call("submit_review", { verdict: "pass", report, findings: [] });
     log("review", { invalid, review });
+    if (mode !== "review")
+      return notify("turn/completed", { turn: { id: turnId, status: "completed", items: [] } });
   }
   complete();
 }
@@ -418,13 +488,22 @@ async function handle(msg) {
     );
   }
   if (method === "initialized") return;
+  if (method === "config/read") {
+    await delay(15);
+    if (flag("missing-config")) return ok({});
+    return ok({ config: userConfig(), origins: {} });
+  }
   if (method === "account/read")
     return ok(
       agent && flag("omit-account")
         ? {}
         : {
             account:
-              flag("logged-out") || (agent && flag("expired")) ? null : { type: "chatgpt", planType: "plus" }
+              flag("logged-out") ||
+              (agent && flag("expired")) ||
+              (flag("keyring") && own !== join(home, "own codex"))
+                ? null
+                : { type: "chatgpt", planType: "plus" }
           }
     );
   if (method === "model/list") {
@@ -434,8 +513,10 @@ async function handle(msg) {
         {
           id: "mini",
           displayName: "Mini",
-          supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }],
-          defaultReasoningEffort: "low"
+          supportedReasoningEfforts: flag("no-reasoning")
+            ? []
+            : ["low", "high", "max"].map((reasoningEffort) => ({ reasoningEffort })),
+          defaultReasoningEffort: flag("no-default") ? undefined : "low"
         }
       ]
     });
@@ -450,11 +531,23 @@ async function handle(msg) {
     });
   }
   if (method === "thread/start" || method === "thread/resume") {
+    if (flag("unknown-rpc"))
+      return err(-32603, "fixture-error-secret fixture-raw-response " + process.env.LOCAL_MCP_BEARER);
     threadId = flag("new-id") ? randomUUID() : (p.threadId ?? randomUUID());
     if (flag("no-session")) return err(-32602, "no rollout found for thread");
     if (flag("no-model")) return err(-32602, "model not found");
     config = p.config;
-    service = config.mcp_servers.formicand;
+    const trust = projectTrust(p);
+    configAtStart = configText();
+    if (userConfig().mcp_servers?.formicand?.command && config.mcp_servers.formicand?.url)
+      return err(
+        -32602,
+        "failed to load configuration: url is not supported for stdio in mcp_servers.formicand"
+      );
+    serviceName = Object.keys(config.mcp_servers).find(
+      (name) => config.mcp_servers[name].bearer_token_env_var === "LOCAL_MCP_BEARER"
+    );
+    service = config.mcp_servers[serviceName];
     const sandbox =
       p.sandbox === "danger-full-access"
         ? { type: "dangerFullAccess" }
@@ -467,14 +560,23 @@ async function handle(msg) {
               excludeTmpdirEnvVar: true,
               excludeSlashTmp: true
             };
-    const own = process.env.CODEX_HOME;
     log("run", {
       method,
       threadId,
       cwd: process.cwd(),
       home,
       own,
-      configLoaded: existsSync(join(own, "config.toml")),
+      serviceName,
+      configLoaded: existsSync(configFile),
+      trust,
+      sessionTrust: config.projects?.[p.cwd]?.trust_level,
+      lockTarget: existsSync(join(own, "auth.lock")) ? realpathSync(join(own, "auth.lock")) : null,
+      disabled: Object.keys(config.mcp_servers).filter((name) => config.mcp_servers[name].enabled === false),
+      features: config.features,
+      plugins: config.plugins,
+      apps: config.apps,
+      skills: config.skills,
+      instructions: config.developer_instructions,
       args,
       model: p.model,
       effort: config.model_reasoning_effort,
@@ -512,13 +614,24 @@ async function handle(msg) {
       approvalsReviewer: p.approvalsReviewer,
       activePermissionProfile: p.permissions && !flag("omit-profile") ? { id: p.permissions } : null,
       sandbox,
-      reasoningEffort: flag("omit-effort") ? undefined : config.model_reasoning_effort
+      reasoningEffort: flag("omit-effort")
+        ? undefined
+        : flag("no-reasoning")
+          ? null
+          : flag("no-default")
+            ? "low"
+            : config.model_reasoning_effort
     });
     return;
   }
   if (method === "mcpServerStatus/list") {
+    if (flag("hold-reload")) {
+      log("waiting-reload", { threadId });
+      await wait("reload-" + process.pid);
+    }
+    if (p.serverName !== serviceName) return ok({ data: [], nextCursor: null });
     const row = {
-      name: "formicand",
+      name: serviceName,
       httpUrl: service.url,
       runtimeStatus: "connected",
       tools: Object.fromEntries(tools.map((t) => [t.name, t]))
@@ -536,6 +649,21 @@ async function handle(msg) {
   if (method === "turn/start") {
     starts++;
     log("start", { starts });
+    if (configAtStart !== configText()) {
+      log("reload", { threadId });
+      // Reload uses the session configuration without the one-shot permissions argument.
+      if (
+        config.permissions &&
+        (!config.permissions[config.default_permissions] || p.permissions !== config.default_permissions)
+      ) {
+        turnId = randomUUID();
+        ok({ turn: { id: turnId, status: "inProgress", items: [] } });
+        const message = "failed to load workspace requirements: invalid input parameter";
+        notify("error", { willRetry: true, error: { message } });
+        await delay(35);
+        return fail("other", message);
+      }
+    }
     if (flag("overloaded") || (flag("retry-start") && starts < 3)) return err(-32001, "server overloaded");
     return run(p, ok);
   }
@@ -560,7 +688,7 @@ async function handle(msg) {
     return;
   }
   if (method === "thread/backgroundTerminals/list") {
-    if (mode === "background" && running) {
+    if (running) {
       if (!p.cursor) return ok({ data: [], nextCursor: "page2" });
       log("inventory", { inventory: ++inventory });
       return ok({ data: [{ itemId: "bg", processId: "12", command: "npm run build" }], nextCursor: null });

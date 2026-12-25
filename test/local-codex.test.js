@@ -157,11 +157,24 @@ test("an isolated Codex run also suppresses attribution on the first commit of a
   assert.doesNotMatch(commit.body, /Co-authored-by: Codex/);
 });
 
+test("Codex refuses writes after a dynamic cd even without protected paths", async (t) => {
+  const f = await fixture(t);
+  delete process.env.FORMICAND_PROTECTED_PATHS;
+  await mkdir(join(f.project, "src"));
+  await success(f, await f.dispatch("dynamic-cd"));
+  const { dynamic, local } = await f.wait("writes");
+  assert.equal(dynamic.decision, "decline");
+  assert.equal(local.decision, "accept");
+  assert.ok(
+    (await f.events()).some((row) => row.type === "guard.write_refused" && row.payload.path === "out.txt")
+  );
+});
+
 for (const inherit of [false, true])
   test("linked Git checkout, deliverables and attribution with inheritUserConfig=" + inherit, async (t) => {
     const f = await fixture(t, { settings: { inheritUserConfig: inherit } });
     const own = process.env.CODEX_HOME;
-    await writeFile(join(own, "auth.json"), "fixture-only");
+    await writeFile(join(own, "auth.lock"), "");
     for (const hook of ["pre-commit", "prepare-commit-msg"])
       await writeFile(
         join(f.project, ".git", "hooks", hook),
@@ -180,8 +193,10 @@ for (const inherit of [false, true])
     );
     assert.equal(run.hooks, false);
     assert.deepEqual(run.notify, []);
-    assert.equal(run.configLoaded, inherit);
+    const originalHome = inherit || (process.platform === "win32" && run.own === own);
+    assert.equal(run.configLoaded, originalHome);
     assert.equal(run.authTarget, await realpath(join(own, "auth.json")));
+    assert.equal(run.lockTarget, await realpath(join(own, "auth.lock")));
     assert.equal(run.hasGitHook, !inherit);
     assert.equal(run.exclude.includes("LOCAL_MCP_BEARER"), true);
     assert.equal(run.fs[join(run.cwd, "protected.txt")], "read");
@@ -198,7 +213,7 @@ for (const inherit of [false, true])
       await readFile(join(call.workspace, "seen-hooks"), "utf8"),
       "pre-commit\nprepare-commit-msg\n"
     );
-    assert.equal(existsSync(run.own), inherit);
+    assert.equal(existsSync(run.own), originalHome);
     assert.equal(await readFile(join(own, "auth.json"), "utf8"), "fixture-only");
     assert.equal(await readFile(join(own, "config.toml"), "utf8"), 'model_reasoning_effort = "persistent"\n');
   });
@@ -214,11 +229,22 @@ test("full uses danger-full-access and never for the thread and turn", async (t)
 });
 
 test("Codex Reviewer can test an isolated checkout and must submit a valid conclusion", async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, { settings: { runPermission: "full" } });
   const call = await f.dispatch("review", { role: "reviewer" });
   const reply = await success(f, call);
   const launch = await f.wait("run");
   assert.notEqual(launch.cwd, await realpath(f.project));
+  assert.equal(launch.sandbox.type, "workspaceWrite");
+  assert.equal(launch.approval, "on-request");
+  assert.equal((await f.wait("prompt")).approval, "on-request");
+  const output = launch.sandbox.writableRoots.find((path) => path.endsWith("deliverables"));
+  assert.ok(output);
+  assert.deepEqual(
+    Object.keys(launch.fs)
+      .filter((path) => launch.fs[path] === "write")
+      .sort(),
+    [launch.cwd, output].sort()
+  );
   const role = await f.wait("role");
   assert.equal(role.edit.decision, "decline");
   assert.equal(role.bash.decision, "accept");
@@ -229,6 +255,18 @@ test("Codex Reviewer can test an isolated checkout and must submit a valid concl
   const missing = await f.callback(await f.dispatch("omit-review", { role: "reviewer" }));
   assert.equal(missing.status, "failed");
   assert.match(missing.error, /submit_review/);
+});
+
+test("a Reviewer submission is settled even when Codex emits no final message", async (t) => {
+  const f = await fixture(t);
+  const call = await f.dispatch("review-only", { role: "reviewer" });
+  const reply = await success(f, call);
+  assert.equal(reply.review.verdict, "pass");
+  assert.match(reply.response, /Verified test/);
+  assert.equal((await json(join(f.directory(call), "result.json"))).review.report, "Verified test");
+  const verdict = await success(f, await f.dispatch("verdict-only", { role: "reviewer" }));
+  assert.equal(verdict.review.verdict, "pass");
+  assert.match(verdict.response, /pass/);
 });
 
 test("a custom read-only Codex Agent keeps its sandbox even under full, with selected MCP servers only", async (t) => {
@@ -267,7 +305,10 @@ test("a custom read-only Codex Agent keeps its sandbox even under full, with sel
   await success(f, call);
   const launch = await f.wait("run");
   assert.equal(launch.sandbox.type, "readOnly");
-  assert.equal(launch.configLoaded, false);
+  assert.equal(launch.configLoaded, process.platform === "win32" && launch.own === process.env.CODEX_HOME);
+  assert.equal(launch.approval, "on-request");
+  assert.equal((await f.wait("prompt")).approval, "on-request");
+  assert.equal((await f.wait("role")).bash.decision, "decline");
   assert.equal((await f.wait("role")).edit.decision, "decline");
   assert.deepEqual(launch.servers.sort(), ["compiler", "formicand", "remote"]);
   assert.match((await f.wait("prompt")).system, /CHECK_AGENT_PROMPT/);
@@ -401,6 +442,25 @@ test("Codex waits through a paginated background inventory until the last comman
   const end = (await f.trace(call)).find((e) => e.type === "tool_execution_end" && e.toolCallId === "bg");
   assert.equal(end.isError, false);
   assert.match(end.result.content[0].text, /Built successfully/);
+});
+
+test("Codex still waits for an earlier turn's background process after pause and resume", async (t) => {
+  const f = await fixture(t);
+  const call = await f.dispatch("background-pause");
+  await f.wait("waiting");
+  await pauseSubagents(f.workspaceRoot, "task", "run");
+  await f.wait("interrupted");
+  await eventually(async () => (await f.events()).some((row) => row.type === "subagent.paused"));
+  await resumeSubagents(f.workspaceRoot, "task", "run");
+  await eventually(
+    async () =>
+      (await f.record(call)).settledAt ||
+      (await f.calls()).filter((row) => row.kind === "inventory").length >= 2
+  );
+  assert.equal((await f.record(call)).settledAt, undefined);
+  assert.equal((await f.calls()).filter((row) => row.kind === "prompt").length, 2);
+  await f.release("finish");
+  assert.match((await success(f, call)).response, /Continued/);
 });
 
 test("only the selected turn's explicit completion ends a Codex call, even if it precedes the RPC reply", async (t) => {

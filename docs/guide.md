@@ -342,9 +342,11 @@ Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，�
 
 在后端所在电脑上登录 Claude Code 或 Codex，检测程序提供的模型。例如，Codex 列出 `gpt-5.4-mini` 时，可给 Executor 设置 `"profileId": "local:codex#gpt-5.4-mini"`。Claude 提供 `sonnet` 时，使用 `"profileId": "local:claude#sonnet"`。子助手沿用本机登录，无需另配 API 密钥。派活后可在会话里核对程序和模型。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。
 
-关闭 `inheritUserConfig` 后，子助手仍可读取项目的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。Claude 不自动添加提交署名、拉取请求署名或会话链接。Codex 跳过个人配置中的 MCP 和自定义指令，提交时去掉 Codex 的标准合著者尾注。开启时沿用各程序的署名设置。关闭继承时，Codex 通过自己默认的文件登录读取账号。如果登录仅保存在系统钥匙串里，请开启继承并重新检测。
+关闭 `inheritUserConfig` 后，子助手仍可读取项目的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。Claude 不自动添加提交署名、拉取请求署名或会话链接。Codex 关闭 `config.toml` 中的个人 MCP、插件、应用、技能和自定义指令，提交时去掉 Codex 的标准合著者尾注。开启时沿用各程序的署名设置。
 
-自动处理会检查受保护路径和其他工作副本。Codex 可以联网，写入范围包括当前工作区、对应的 Git 目录和产出目录。Formicand 自动回答权限请求。完全访问会跳过可写角色的沙箱和写入检查，请只用于可信任务。Reviewer 和只读 Agent 保留只读限制。
+关闭继承时，Codex 优先使用临时配置目录，通过链接共用本机的登录文件和登录锁。仅用系统钥匙串登录或系统不允许创建文件链接时，子助手会自动使用原 `CODEX_HOME`，在会话内关闭上述个人设置。此时会话保存在本机 Codex 目录，全局 `AGENTS.md` 或 `AGENTS.override.md`、模型供应商和网络设置仍可能生效。派活和返工都会尊重已有的项目信任或不信任设置，不会向 `config.toml` 添加信任记录。
+
+自动处理会检查受保护路径和其他工作副本。Codex 可以联网，写入范围包括当前工作区、对应的 Git 目录和产出目录。Formicand 自动回答权限请求。完全访问会跳过可写角色的沙箱和写入检查，请只用于可信任务。Codex 的内置 Reviewer 可以在独立的临时检出里运行测试、生成缓存并写入产出目录。它没有编辑工具，也不能写入原项目和共享的 Git 目录。自定义只读 Agent 保持只读。
 
 两档都支持途中指导和暂停。Claude 在下次调用工具前暂停。Codex 中断当前轮，恢复后在原会话继续。Codex 子助手关闭个人通知和自定义钩子，使用派活选定的推理强度。程序不可用时，Maestro 会收到原因。额度耗尽时可按程序报告的恢复时间再派活。返工会续接原来的会话。更换程序后，请新派任务，并把原任务要点写进任务书。
 

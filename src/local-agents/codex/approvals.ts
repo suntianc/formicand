@@ -34,6 +34,14 @@ export function approvals({ controls, tools }: LocalRun, config: CodexConfig) {
     if (config.full) return true;
     if (await controls.deny(name, input, id, base)) return false;
     for (const target of writeTargets(name, input)) {
+      if (target.unresolved && !isAbsolute(target.path)) {
+        await controls.refuse(name, id, {
+          path: target.path,
+          pattern: "unresolved target",
+          reason: "Cannot verify the write location after a directory change."
+        });
+        return false;
+      }
       const place = await resolveFileTarget(resolve(base, target.directory ?? "", target.path));
       if (!config.roots.some((root) => containsFilePath(root, place))) {
         await controls.refuse(name, id, {

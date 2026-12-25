@@ -8,10 +8,10 @@ import { localProgramCommand } from "../../platform/local-program-command.js";
 import { stopLocalCommands } from "../../platform/local-program-owner.js";
 import { LocalFailure } from "../launch.js";
 import { untilAborted } from "../probe.js";
-import { protocolError, RpcError } from "./errors.js";
+import { CodexExit, protocolError, RpcError } from "./errors.js";
 
 type Frame = Record<string, unknown>;
-type Pending = { resolve(value: Frame): void; reject(error: unknown): void };
+type Pending = { method: string; resolve(value: Frame): void; reject(error: unknown): void };
 const lineLimit = 128 * 1024 * 1024;
 
 // Split on LF only. A multibyte code point may span buffers, and U+2028 and
@@ -46,6 +46,7 @@ export class CodexClient {
   private nextId = 1;
   private closing = false;
   private stderr = "";
+  private lastMethod?: string;
   private readonly exited: Promise<void>;
 
   constructor(
@@ -79,17 +80,28 @@ export class CodexClient {
     child.stderr.on("data", (chunk: Buffer) => {
       this.stderr = (this.stderr + chunk.toString("utf8")).slice(-8192);
     });
+    // stdout EOF and exit can precede the last stderr bytes. Prefer close,
+    // but a descendant holding a pipe must not keep a dead server alive.
+    let drain: NodeJS.Timeout | undefined;
+    const ended = () => {
+      clearTimeout(drain);
+      this.fail(new CodexExit(this.stderr, child.exitCode ?? child.signalCode, this.lastMethod));
+    };
+    const draining = () => {
+      drain ??= setTimeout(ended, 100);
+    };
     const fail = (error: Error) => this.fail(error);
     child.on("error", fail);
-    child.stdin.on("error", fail);
+    child.stdin.on("error", (error: NodeJS.ErrnoException) =>
+      error.code === "EPIPE" ? draining() : fail(error)
+    );
     child.stdout.on("error", fail);
     child.stderr.on("error", fail);
-    const ended = () => this.fail(new Error(this.stderr));
-    child.stdout.once("end", ended);
+    child.stdout.once("end", draining);
     this.exited = new Promise((resolve) => {
       child.once("exit", () => {
         resolve();
-        ended();
+        draining();
       });
       child.once("close", () => {
         resolve();
@@ -134,7 +146,7 @@ export class CodexClient {
     const request = this.pending.get(id);
     if (!request) return;
     this.pending.delete(id);
-    if (isRecord(raw.error)) request.reject(new RpcError(raw.error));
+    if (isRecord(raw.error)) request.reject(new RpcError(raw.error, request.method));
     else if (isRecord(raw.result)) request.resolve(raw.result);
     else request.reject(protocolError());
   }
@@ -149,7 +161,10 @@ export class CodexClient {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       const id = this.nextId++;
-      const response = new Promise<Frame>((resolve, reject) => this.pending.set(id, { resolve, reject }));
+      this.lastMethod = method;
+      const response = new Promise<Frame>((resolve, reject) =>
+        this.pending.set(id, { method, resolve, reject })
+      );
       this.send({ id, method, params });
       try {
         return await untilAborted(response, signal);

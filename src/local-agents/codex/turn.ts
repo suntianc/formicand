@@ -67,7 +67,7 @@ export class CodexTurn {
     private readonly queue: Prompt[],
     config: CodexConfig
   ) {
-    this.messages = new CodexMessages(input.events);
+    this.messages = new CodexMessages(input.events, config.aliases);
     this.approve = approvals(input, config);
   }
 
@@ -176,7 +176,7 @@ export class CodexTurn {
     }
   }
 
-  async run(options: CodexConfig["turn"], next: Prompt) {
+  async run(options: CodexConfig["turn"], next: Prompt, previousCommands: boolean) {
     const { controls, events, launch } = this.input;
     events.begin();
     const result = await this.client.request("turn/start", {
@@ -196,18 +196,18 @@ export class CodexTurn {
     await this.sending;
     await this.interrupting;
     this.client.signal.throwIfAborted();
-    if (turn.status === "completed" && this.messages.hasCommands)
-      await waitForCommands(this.client, this.threadId);
+    const hasCommands = previousCommands || this.messages.hasCommands;
+    if (turn.status === "completed" && hasCommands) await waitForCommands(this.client, this.threadId);
     await this.audit;
     this.client.signal.throwIfAborted();
     const answer = this.messages.finish(String(turn.id), launch.model, turn.status);
     if (turn.status === "interrupted" && this.pausing) {
-      return { resume: true, answer };
+      return { resume: true, answer, hasCommands };
     }
     if (turn.status === "interrupted") throw new LocalFailure("Codex 本轮意外中断，请检查会话后重新派活。");
     if (turn.status !== "completed" || turn.error || this.failure)
       throw turn.error ?? this.failure ?? protocolError();
-    return { resume: false, answer };
+    return { resume: false, answer, hasCommands };
   }
 }
 
@@ -221,6 +221,8 @@ export async function runTurns(
   const { controls } = input;
   const queue: Prompt[] = [];
   let turn: CodexTurn | undefined;
+  // The background terminal inventory belongs to the thread, including interrupted turns.
+  let hasCommands = false;
   await controls.start((text, uuid) => {
     queue.push({ text, uuid });
     turn?.steer();
@@ -231,13 +233,15 @@ export async function runTurns(
     await untilAborted(controls.beforeTool(), client.signal);
     turn = new CodexTurn(client, threadId, input, queue, config);
     select(turn);
-    const result = await turn.run(config.turn, next);
+    const result = await turn.run(config.turn, next, hasCommands);
+    hasCommands = result.hasCommands;
     await controls.deliver();
     client.signal.throwIfAborted();
     if (!result.resume && !queue.length) {
-      if (!result.answer.trim() && !input.tools.review)
-        throw new LocalFailure("Codex 已结束本轮，但未返回任务结果，请检查会话后重新派活。");
-      return result.answer;
+      if (result.answer.trim()) return result.answer;
+      const review = input.tools.review;
+      if (review) return review.report?.trim() || "Review verdict: " + review.verdict;
+      throw new LocalFailure("Codex 已结束本轮，但未返回任务结果，请检查会话后重新派活。");
     }
     next = queue.shift() ?? {
       text: "Resume the interrupted work in this thread. Keep existing progress and finish the original assignment.",

@@ -4,8 +4,21 @@ import { LocalFailure, NEW_WORK, quotaMessage } from "../launch.js";
 import { resetTime, type UsageWindow } from "../probe.js";
 
 export class RpcError extends Error {
-  constructor(readonly error: Record<string, unknown>) {
+  constructor(
+    readonly error: Record<string, unknown>,
+    readonly method: string
+  ) {
     super(typeof error.message === "string" ? error.message : "");
+  }
+}
+
+export class CodexExit extends Error {
+  constructor(
+    stderr: string,
+    readonly status: number | NodeJS.Signals | null,
+    readonly method?: string
+  ) {
+    super(stderr);
   }
 }
 
@@ -40,9 +53,7 @@ function localRetryTime(message: string) {
   if (date.getTime() > Date.now()) return date.toISOString();
 }
 
-/** CLI text can contain arbitrary server bodies, credentials or prompts. Classify it locally. */
-export function codexError(error: unknown, model: string, limits: UsageWindow[] = []): LocalFailure {
-  if (error instanceof LocalFailure) return error;
+function details(error: unknown) {
   const raw = error instanceof RpcError ? error.error : error;
   const record = isRecord(raw) ? raw : {};
   const data = isRecord(record.data) ? record.data : record;
@@ -59,6 +70,70 @@ export function codexError(error: unknown, model: string, limits: UsageWindow[] 
   ]
     .filter((v) => typeof v === "string" || typeof v === "number")
     .join(" ");
+  return { raw, record, data, kind, detail, text };
+}
+
+const workspaceFailures = [
+  "failed to load workspace requirements",
+  "failed to reload workspace requirements",
+  "does not set `default_permissions`"
+];
+const knownPhrases = [
+  ...workspaceFailures,
+  "invalid input parameter",
+  "invalid config",
+  "config.toml",
+  "unknown option",
+  "mcp"
+];
+const knownKinds = new Set([
+  "other",
+  "badRequest",
+  "internalServerError",
+  "responseTooManyFailedAttempts",
+  "responseStreamDisconnected",
+  "responseStreamConnectionFailed",
+  "httpConnectionFailed",
+  "sandboxError",
+  "serverOverloaded",
+  "unauthorized",
+  "usageLimitExceeded",
+  "modelNotFound",
+  "contextWindowExceeded",
+  "rateLimitExceeded"
+]);
+
+/** Only locally selected method names, OS status, standard codes and fixed
+ * vocabulary may reach the log. Even a server's error-info key can be free text. */
+export function codexDiagnostic(error: unknown) {
+  const { record, kind, text } = details(error);
+  const category =
+    error instanceof CodexExit
+      ? ["process", error.status, error.method]
+      : error instanceof RpcError
+        ? [
+            "rpc",
+            error.method,
+            typeof record.code === "number" && Number.isSafeInteger(record.code) ? record.code : undefined
+          ]
+        : [error instanceof Error ? "transport" : "turn/completed"];
+  const lower = text.toLowerCase();
+  return [
+    "[formicand] Codex",
+    ...category,
+    knownKinds.has(kind) ? kind : "unknown",
+    ...knownPhrases.filter((phrase) => lower.includes(phrase))
+  ]
+    .filter((part) => part != null)
+    .join(" ");
+}
+
+/** CLI text can contain arbitrary server bodies, credentials or prompts. Classify it locally. */
+export function codexError(error: unknown, model: string, limits: UsageWindow[] = []): LocalFailure {
+  if (error instanceof LocalFailure) return error;
+  const { raw, record, data, kind, detail, text } = details(error);
+  if (workspaceFailures.some((phrase) => text.toLowerCase().includes(phrase)))
+    return new LocalFailure("Codex 工作区配置加载失败，请检查本机配置和权限设置后重新派活。");
   if (
     kind === "unauthorized" ||
     /not (?:logged|signed) in|unauthorized|authentication (?:failed|required)|invalid.*token|log in again|codex login|\b401\b/i.test(
@@ -135,5 +210,9 @@ export function codexError(error: unknown, model: string, limits: UsageWindow[] 
   if (/mcp/i.test(text)) return new LocalFailure("Codex 工具服务连接失败，请检查 MCP 设置后重新派活。");
   if (/config\.toml|invalid config/i.test(text))
     return new LocalFailure("Codex 配置无效，请检查本机配置或关闭沿用本机配置后重新派活。");
+  if (error instanceof RpcError)
+    return new LocalFailure("Codex 请求失败，请检查子助手日志和本机设置后重新派活。");
+  if (!(error instanceof Error))
+    return new LocalFailure("Codex 本轮失败，请检查子助手日志和本机设置后重新派活。");
   return new LocalFailure("Codex 未返回有效结果就退出了，请检查程序版本和本机设置后重新派活。");
 }

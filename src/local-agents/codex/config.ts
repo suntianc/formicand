@@ -2,7 +2,7 @@
 // Paseo 41b6cfdc codex-app-server-agent.ts (Apache-2.0, Mohamed Boudra).
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import { containsFilePath } from "../../kit/file-path.js";
 import { isRecord } from "../../kit/is-record.js";
 import { isHttpServer } from "../../kit/mcp/mcp-config.js";
@@ -11,9 +11,11 @@ import { LocalFailure, NEW_WORK } from "../launch.js";
 import type { LocalRun } from "../runner.js";
 import { visibleServers } from "../servers.js";
 import { protocolError, unavailable } from "./errors.js";
-import { commitEnvironment, gitDirectories } from "./git.js";
+import { commitEnvironment, gitWorkspace } from "./git.js";
+import type { CodexHome } from "./launch.js";
 
-function mcpServers({ tools }: LocalRun, env: NodeJS.ProcessEnv) {
+// Prepare bearer and header variables before spawning the app-server.
+export function codexServers({ tools }: LocalRun, env: NodeJS.ProcessEnv) {
   const bearer = "LOCAL_MCP_BEARER";
   env[bearer] = tools.headers.Authorization.slice(7);
   const excluded = [bearer];
@@ -55,23 +57,81 @@ function mcpServers({ tools }: LocalRun, env: NodeJS.ProcessEnv) {
       });
     }
   }
-  return { servers: Object.fromEntries(servers), excluded };
+  return { servers, excluded };
 }
 
 export type CodexConfig = Awaited<ReturnType<typeof codexConfig>>;
 
-export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
+function disabledEntries(value: unknown) {
+  if (value == null) return {};
+  if (!isRecord(value)) throw protocolError();
+  return Object.fromEntries(Object.keys(value).map((name) => [name, { enabled: false }]));
+}
+
+function projectTrust(value: unknown, cwd: string, project: string) {
+  if (value == null) return;
+  if (!isRecord(value)) throw protocolError();
+  for (const path of [cwd, project]) {
+    const key = Object.hasOwn(value, path)
+      ? path
+      : Object.keys(value).find((candidate) => isAbsolute(candidate) && relative(path, candidate) === "");
+    if (!key) continue;
+    const settings = value[key];
+    if (!isRecord(settings)) throw protocolError();
+    const level = settings.trust_level;
+    if (level === "untrusted" || level === "trusted") return level;
+    if (level != null) throw protocolError();
+  }
+}
+
+// TOML tables merge recursively. Reusing a disabled name can accidentally
+// combine a user's stdio command or headers with a delegated HTTP server.
+function sessionServers(selected: Map<string, unknown>, personal: unknown) {
+  const entries = new Map<string, unknown>(Object.entries(disabledEntries(personal)));
+  const aliases = new Map<string, string>();
+  let formicand = "formicand";
+  for (const [name, server] of selected) {
+    let id = name;
+    if (entries.has(name)) {
+      let suffix = 0;
+      do {
+        id = name + "_" + ++suffix;
+      } while (entries.has(id) || selected.has(id));
+      aliases.set(id, name);
+      if (name === "formicand") formicand = id;
+    }
+    entries.set(id, server);
+  }
+  return { formicand, aliases, servers: Object.fromEntries(entries) };
+}
+
+export async function codexConfig(
+  input: LocalRun,
+  home: CodexHome,
+  mcp: ReturnType<typeof codexServers>,
+  current: unknown
+) {
+  if (!isRecord(current)) throw protocolError();
   const { launch, tools, controls } = input;
   const { model, inheritUserConfig: inherit } = launch;
-  const effort = launch.effort === "off" ? "none" : (launch.effort ?? "medium");
+  const effort = launch.effort === "off" ? "none" : launch.effort;
   const edit = tools.allowed.includes("edit") || tools.allowed.includes("write");
+  // Only the built-in Reviewer has submit_review. Its shell tests a disposable
+  // checkout, without an editing tool or access to the shared Git metadata.
+  const reviewer = tools.names.includes("submit_review") && tools.allowed.includes("bash");
+  const writable = edit || reviewer;
   const full = launch.runPermission === "full" && edit;
-  const approvalPolicy = launch.runPermission === "full" ? "never" : "on-request";
+  const approvalPolicy = full ? "never" : "on-request";
   const cwd = await realpath(input.cwd);
-  const metadata = edit ? await gitDirectories(cwd) : [];
-  const roots = edit ? [cwd, await realpath(input.deliverablesDirectory), ...metadata] : [];
-  const { servers, excluded } = mcpServers(input, env);
-  const gitEnv = !inherit && edit && env.CODEX_HOME ? await commitEnvironment(cwd, env.CODEX_HOME, env) : {};
+  const { project, metadata } = await gitWorkspace(cwd);
+  const roots = writable ? [cwd, await realpath(input.deliverablesDirectory), ...(edit ? metadata : [])] : [];
+  const trust = projectTrust(current.projects, cwd, project);
+  const fallback = !inherit && !home.source;
+  const { formicand, aliases, servers } = sessionServers(
+    mcp.servers,
+    fallback ? current.mcp_servers : undefined
+  );
+  const gitEnv = home.scratch && edit ? await commitEnvironment(cwd, home.scratch, home.env) : {};
   const profile = "delegated-" + randomUUID();
   const paths = new Map<string, string>([[":root", "read"]]);
   // A legacy workspace-write policy skips approvals for edits inside the
@@ -85,8 +145,14 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
   const policy = full ? { sandbox: "danger-full-access" } : { permissions: profile };
   const instructions = [
     tools.prompt,
-    "Read applicable project AGENTS.md and CLAUDE.md files. Work directly. Use the formicand MCP server for ask_main and coordination. Never wait for local user input or spawn other agents.",
-    !edit ? "Do not edit files or use apply_patch. Use read-only commands to inspect the work." : "",
+    "Read applicable project AGENTS.md and CLAUDE.md files. Work directly. Use the " +
+      formicand +
+      " MCP server for ask_main and coordination. Never wait for local user input or spawn other agents.",
+    reviewer
+      ? "Do not edit source files or use apply_patch. Run tests in this temporary checkout and write review outputs only in the deliverables directory."
+      : !edit
+        ? "Do not edit files or use apply_patch. Use read-only commands to inspect the work."
+        : "",
     !inherit
       ? "Do not add automatic co-author trailers, Codex attribution or session links to commits or pull requests."
       : ""
@@ -99,8 +165,14 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
     approvalPolicy,
     approvalsReviewer: "user",
     ...policy,
+    ...(fallback && (current.instructions || current.model_instructions_file)
+      ? { baseInstructions: instructions }
+      : {}),
     config: {
-      model_reasoning_effort: effort,
+      ...(effort !== undefined ? { model_reasoning_effort: effort } : {}),
+      // Without an active trust level, a writable thread/start persists one
+      // in the user's config.toml. Supply it for this thread only.
+      ...(writable || trust ? { projects: { [cwd]: { trust_level: trust ?? "trusted" } } } : {}),
       notify: [],
       features: {
         hooks: false,
@@ -111,14 +183,27 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
       },
       agents: { enabled: false },
       ...(!inherit ? { developer_instructions: "", cloud: { skills: { enabled: false } } } : {}),
-      mcp_servers: servers,
-      shell_environment_policy: { exclude: excluded, set: gitEnv },
-      ...(!full
+      ...(fallback
         ? {
-            permissions: { [profile]: { filesystem: Object.fromEntries(paths), network: { enabled: true } } }
+            plugins: { _default: { enabled: false }, ...disabledEntries(current.plugins) },
+            apps: { _default: { enabled: false }, ...disabledEntries(current.apps) },
+            skills: { include_instructions: false, bundled: { enabled: false } },
+            compact_prompt: ""
           }
         : {}),
-      ...(edit && !full
+      mcp_servers: servers,
+      shell_environment_policy: { exclude: mcp.excluded, set: gitEnv },
+      ...(!full
+        ? {
+            // Workspace routing reloads the session layer without the
+            // one-shot permissions argument when config.toml changes.
+            default_permissions: profile,
+            permissions: {
+              [profile]: { filesystem: Object.fromEntries(paths), network: { enabled: true } }
+            }
+          }
+        : {}),
+      ...(writable && !full
         ? {
             sandbox_workspace_write: {
               network_access: true,
@@ -134,7 +219,16 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
   // independently, including on rework, as in T3 Code.
   const turn = {
     model,
-    effort,
+    // An omitted turn effort keeps the startup override. Only the settings
+    // of the default collaboration mode can clear it to the model's default.
+    ...(effort !== undefined
+      ? { effort }
+      : {
+          collaborationMode: {
+            mode: "default",
+            settings: { model, reasoning_effort: null, developer_instructions: null }
+          }
+        }),
     summary: "auto",
     approvalPolicy,
     approvalsReviewer: "user",
@@ -153,9 +247,9 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
     if (input.original && input.original.sessionId !== started.id)
       throw new LocalFailure("Codex 返回的会话编号与原会话不一致。" + NEW_WORK);
     if (result.model !== model) throw unavailable(model);
-    if (result.reasoningEffort !== effort)
+    if (effort !== undefined && result.reasoningEffort !== effort)
       throw new LocalFailure("Codex 未采用指定的推理强度，请检查模型和程序版本后重新派活。");
-    const expected = full ? "dangerFullAccess" : edit ? "workspaceWrite" : "readOnly";
+    const expected = full ? "dangerFullAccess" : writable ? "workspaceWrite" : "readOnly";
     const invalid = () => new LocalFailure("Codex 未确认工作目录、沙箱或审批设置，请更新 Codex 并重新检测。");
     if (
       typeof result.cwd !== "string" ||
@@ -174,7 +268,7 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
         sandbox.networkAccess !== true
       )
         throw invalid();
-      if (edit) {
+      if (writable) {
         if (
           !Array.isArray(sandbox.writableRoots) ||
           sandbox.excludeTmpdirEnvVar !== true ||
@@ -193,5 +287,5 @@ export async function codexConfig(input: LocalRun, env: NodeJS.ProcessEnv) {
     }
     return started.id;
   }
-  return { thread, turn, confirm, roots, full, edit };
+  return { formicand, aliases, thread, turn, confirm, roots, full, edit };
 }

@@ -58,7 +58,7 @@ export function rateLimits(value: unknown) {
 export async function probeCodex(context: ProbeContext, inherit = true): Promise<ProbeResult> {
   const home = await codexHome(context.env, inherit);
   return withProbeChild(context, async (launch) => {
-    const child = launch(context.executablePath, appServerArgs(), home.env);
+    const child = launch(context.executablePath, appServerArgs(inherit), home.env);
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     const input = lines[Symbol.asyncIterator]();
     let nextId = 1;

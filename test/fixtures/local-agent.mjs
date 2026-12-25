@@ -130,6 +130,7 @@ export async function localAgent(t, options = {}) {
   const script = await readFile(new URL(program + "-run.cjs", import.meta.url), "utf8");
   if (program === "codex") {
     await mkdir(process.env.CODEX_HOME);
+    await writeFile(join(process.env.CODEX_HOME, "auth.json"), "fixture-only");
     await writeFile(join(process.env.CODEX_HOME, "config.toml"), 'model_reasoning_effort = "persistent"\n');
   }
   if (process.platform === "win32" && program === "codex") {

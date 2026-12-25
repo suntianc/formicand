@@ -62,7 +62,10 @@ export class CodexMessages {
   private plan = "";
   hasCommands = false;
 
-  constructor(private readonly events: LocalEvents) {}
+  constructor(
+    private readonly events: LocalEvents,
+    private readonly aliases: ReadonlyMap<string, string>
+  ) {}
 
   item(id: unknown) {
     if (typeof id === "string") return this.running.get(id);
@@ -147,10 +150,8 @@ export class CodexMessages {
         break;
       }
       case "mcpToolCall": {
-        const name =
-          item.server === "formicand"
-            ? text(item.tool)
-            : "mcp__" + text(item.server) + "__" + text(item.tool);
+        const server = this.aliases.get(text(item.server)) ?? text(item.server);
+        const name = server === "formicand" ? text(item.tool) : "mcp__" + server + "__" + text(item.tool);
         this.events.toolStart(id, name, item.arguments);
         if (done)
           this.events.toolEnd(

@@ -38,7 +38,9 @@ test("rework resumes the original native Codex session even with an isolated con
   );
   assert.equal(runs[1].threadId, session.sessionId);
   assert.equal(runs[1].sessionTarget, runs[0].sessionTarget);
-  assert.notEqual(runs[0].own, runs[1].own);
+  if (process.platform === "win32" && runs[0].own === process.env.CODEX_HOME)
+    assert.equal(runs[1].own, runs[0].own);
+  else assert.notEqual(runs[0].own, runs[1].own);
   for (const profileId of ["local:claude#sonnet", "api-profile"]) {
     f.config.roleModels.host.executor.profileId = profileId;
     await assert.rejects(
@@ -119,9 +121,37 @@ for (const [mode, message] of [
     assert.equal((await f.callback(await f.dispatch("again"))).status, "succeeded");
   });
 
+for (const [mode, message, diagnostic] of [
+  [
+    "config-failure",
+    /工作区配置.*加载|加载.*工作区配置/,
+    /turn\/completed.*failed to load workspace requirements/
+  ],
+  ["unknown-rpc", /请求失败/, /thread\/start.*-32603/],
+  ["unknown-turn", /本轮失败/, /turn\/completed.*unknown/],
+  ["late-stderr", /配置无效/, /process.*config\.toml/],
+  ["crash", /退出/, /process.*31/]
+])
+  test("Codex leaves a bounded, safe failure reason in the runner log for " + mode, async (t) => {
+    const f = await fixture(t);
+    if (mode === "unknown-rpc") await f.release(mode);
+    const call = await f.dispatch(mode);
+    const reply = await f.callback(call);
+    assert.equal(reply.status, "failed");
+    assert.match(reply.error, message);
+    const log = await readFile(join(f.directory(call), "agent-stderr.log"), "utf8");
+    assert.match(log, diagnostic);
+    assert.doesNotMatch(
+      JSON.stringify([reply, log, await f.events(), await f.trace(call)]),
+      /fixture-error-secret|fixture-raw-response/
+    );
+    assert.doesNotMatch(log, /Task from Maestro|Bearer |[0-9a-f-]{32,}/);
+  });
+
 for (const [flag, message] of [
   ["omit-init", /协议/],
   ["omit-account", /协议/],
+  ["missing-config", /协议/],
   ["expired", /codex login/],
   ["wrong-model", /模型.*不可用/],
   ["no-model", /模型.*不可用/],

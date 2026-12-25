@@ -1,12 +1,13 @@
 import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { containsFilePath } from "../../kit/file-path.js";
 import { git, GitCommandError } from "../../workspace/development-workspace.js";
 import { LocalFailure } from "../launch.js";
 
 /** A linked checkout owns its index and HEAD, but shares objects, branch refs and
  * reflogs with the repository. Do not make the other checkout itself writable. */
-export async function gitDirectories(cwd: string) {
+export async function gitWorkspace(cwd: string) {
+  const plain = { project: cwd, metadata: [] };
   let paths: string;
   try {
     paths = await git(cwd, [
@@ -17,19 +18,20 @@ export async function gitDirectories(cwd: string) {
       "--git-common-dir"
     ]);
   } catch (error) {
-    if (error instanceof GitCommandError && (error.code === 128 || error.code === "ENOENT")) return [];
+    if (error instanceof GitCommandError && (error.code === 128 || error.code === "ENOENT")) return plain;
     throw error;
   }
   const [work, local, common] = paths.split(/\r?\n/);
-  if (!work || !local || !common || ![work, local, common].every(isAbsolute)) return [];
-  const root = await realpath(cwd);
-  if ((await realpath(work)) !== root) return [];
+  if (!work || !local || !common || ![work, local, common].every(isAbsolute)) return plain;
+  const root = await realpath(work);
   const dir = await realpath(local),
     shared = await realpath(common);
-  if (dir === shared) return containsFilePath(root, dir) ? [dir] : [];
+  if (dir === shared)
+    return { project: root, metadata: root === cwd && containsFilePath(root, dir) ? [dir] : [] };
   if (!containsFilePath(join(shared, "worktrees"), dir) || containsFilePath(shared, root))
     throw new LocalFailure("Codex 无法核对工作副本的 Git 目录，请检查工作副本。");
-  return [dir, shared];
+  // Codex looks up trust at the main repository after the linked checkout.
+  return { project: dirname(shared), metadata: root === cwd ? [dir, shared] : [] };
 }
 
 // Codex 0.180's git-attribution extension gets commit_attribution_enabled from
