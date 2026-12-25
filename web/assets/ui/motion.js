@@ -629,11 +629,34 @@ export function animateLayout(change, { part, body = document.body } = {}) {
 }
 
 /**
- * For a layout change that plays itself (sidebar-fold.js): ends the one under
- * way, and `settle` is called when another begins. Without one it lets go.
+ * For a layout change that plays itself (sidebar-fold.js, pane-slide.js): ends the
+ * one under way, and `settle` is called when another begins. Without one it lets go.
  */
 export function holdLayout(settle, body = document.body) {
+  const previous = settleHeld;
+  settleHeld = null;
+  previous?.();
   clearTimeout(layoutTimer);
   delete body.dataset.layoutAnimating;
   settleHeld = settle;
+}
+
+/**
+ * Calls `finish` once the page no longer is what such a change was measured for:
+ * another page or side panel, another window size, or out of sight. Another
+ * conversation keeps it. Returns what ends the watch.
+ */
+export function untilLayoutChanges(layout, finish) {
+  const watch = new MutationObserver(finish);
+  watch.observe(layout, {
+    attributes: true,
+    attributeFilter: ["data-entry", "data-view", "data-reader", "data-queen-pane"]
+  });
+  window.addEventListener("resize", finish);
+  document.addEventListener("visibilitychange", finish);
+  return () => {
+    watch.disconnect();
+    window.removeEventListener("resize", finish);
+    document.removeEventListener("visibilitychange", finish);
+  };
 }

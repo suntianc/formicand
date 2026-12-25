@@ -1,6 +1,8 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject, createTask } from "./p45-work-helpers.js";
 import { configureMerge, seedArtifact, seedRequirement } from "./p45-requirement-fixture.js";
@@ -256,6 +258,50 @@ test("opening a narrow requirement panel shares its pending session request", as
   } finally {
     gate.resolve();
     await page.unrouteAll({ behavior: "wait" });
+    await dashboard.stop();
+  }
+});
+
+test("the change shows once there is a commit, and a commit without files has no divider", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
+  try {
+    const directory = join(dashboard.root, "project");
+    await mkdir(directory, { recursive: true });
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
+      data: { projectName: "刚开始的需求", projectDirectory: directory }
+    });
+    const project = (await response.json()).project;
+    const { requirement, session, checkout } = await seedRequirement(page, dashboard, project, {
+      phase: "development",
+      title: "刚开始的需求"
+    });
+    const git = (...args) =>
+      promisify(execFile)("git", args, { cwd: join(dashboard.root, "checkouts", requirement.requirementId) });
+    await git("reset", "--hard", checkout.baseline);
+    const open = async () => {
+      await page.goto(`${dashboard.base}/?task=${encodeURIComponent(session.taskId)}`);
+      await page.locator("#output-pane-toggle").click();
+    };
+    await open();
+    const panel = page.locator("[data-requirement-panel]");
+    await expect(panel.locator(".rp-stepper")).toHaveAttribute("data-stage", "development");
+    await expect(panel.locator(".rp-check")).toHaveCount(2);
+    await expect(panel.locator(".rp-diff-card")).toHaveCount(0);
+
+    await git("commit", "--allow-empty", "-m", "empty");
+    await open();
+    const commit = panel.locator(".rp-diff-commit");
+    await expect(commit).toContainText("候选");
+    await expect(commit).toHaveCSS("border-bottom-width", "0px");
+    await page.screenshot({ path: test.info().outputPath("empty-candidate.png") });
+
+    await git("reset", "--hard", checkout.candidate);
+    await open();
+    await expect(panel.locator(".rp-diff-file")).toHaveCount(2);
+    await expect(commit).toHaveCSS("border-bottom-width", "1px");
+  } finally {
     await dashboard.stop();
   }
 });

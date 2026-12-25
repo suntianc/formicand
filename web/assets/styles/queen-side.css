@@ -44,14 +44,6 @@
     display: none;
   }
   /* The panel keeps its width while the grid uncovers or covers it. */
-  html[data-theme] body[data-layout-animating="queen"] .app-layout {
-    transition:
-      grid-template-columns var(--motion-layout) var(--ease-standard),
-      padding var(--motion-layout) var(--ease-standard);
-  }
-  html[data-theme] body[data-layout-animating="queen"] .app-titlebar {
-    transition: padding var(--motion-layout) var(--ease-standard);
-  }
   body[data-layout-animating="queen"] .app-layout[data-entry="work"] .queen-pane {
     display: flex;
     animation: motion-fade-out var(--motion-layout) var(--ease-exit) both;

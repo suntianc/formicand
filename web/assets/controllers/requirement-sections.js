@@ -35,6 +35,12 @@ export function criteriaReceipt(records) {
   return `<section class="criteria-receipt" aria-label="${ui("完成标准")}" data-view-key="criteria-${esc(current.id)}-${current.revision}"><header>${icon("file-text")}<strong>${esc(current.title)}</strong><span>v${current.revision}</span></header><h3>${ui("完成标准")}</h3><ul>${(overflow ? rows.slice(0, FOLDED_ROWS) : rows).join("")}</ul>${overflow}</section>`;
 }
 
+/**
+ * The change a requirement's records show, once it has a commit of its own. Until
+ * then the only commit to read is the one its work starts from.
+ */
+export const committedChange = (diff) => (diff && diff.head !== diff.base ? diff : undefined);
+
 export const shortCommit = (commit) => (typeof commit === "string" ? commit.slice(0, 8) : "");
 
 /** Keep the group compact. The adjacent label retains the full list of names. */

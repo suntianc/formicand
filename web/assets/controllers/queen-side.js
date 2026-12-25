@@ -1,7 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { animateLayout } from "../ui/motion.js";
+import { slidePane } from "../ui/pane-slide.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { sessionDate } from "../ui/time-format.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
@@ -224,7 +224,7 @@ export function createQueenSide({
     };
     const inside = pane.contains(document.activeElement);
     if (open) opener = document.activeElement;
-    if (animate && wide.matches) animateLayout(change, { part: "queen" });
+    if (animate && wide.matches) slidePane(change, "queen");
     else change();
     if (open && !wide.matches) focusFirst();
     else if (!open && inside)

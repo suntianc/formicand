@@ -3,6 +3,7 @@ import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import {
   changesMarkup,
+  committedChange,
   criteriaMarkup,
   foldedRows,
   phaseMarkup,
@@ -175,6 +176,7 @@ export function requirementDetailShell() {
 /** The body of one requirement's detail; `unfolded` holds the lists the reader opened. */
 export function requirementDetailMarkup(row, entry, unfolded = new Set()) {
   const description = entry?.context?.requirement.description;
+  const change = committedChange(row.view?.diff);
   const tags = tagValues(row);
   return `<div class="rp-identity"><h3 class="rp-title or-detail-title" title="${esc(row.title)}">${esc(
     row.title
@@ -187,8 +189,8 @@ export function requirementDetailMarkup(row, entry, unfolded = new Set()) {
     unfolded,
     ' data-or-section="criteria"'
   )}${reviewSection(row, unfolded)}${changesMarkup({
-    files: row.view?.diff?.files ?? [],
-    commit: shortCommit(row.view?.diff?.candidateCommit),
+    files: change?.files ?? [],
+    commit: shortCommit(change?.candidateCommit),
     unfolded,
     open: false,
     attributes: ' data-or-section="change"'

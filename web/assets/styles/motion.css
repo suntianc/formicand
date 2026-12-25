@@ -50,7 +50,7 @@
    while the panel's content keeps its width and is uncovered or covered,
    instead of reflowing at every step. */
 @media (min-width: 640px) {
-  html[data-theme] body:is([data-layout-animating="sidebar"], [data-layout-animating="pane"]) .app-layout {
+  html[data-theme] body[data-layout-animating="sidebar"] .app-layout {
     transition:
       grid-template-columns var(--motion-layout) var(--ease-standard),
       padding var(--motion-layout) var(--ease-standard);
@@ -58,7 +58,7 @@
   /* The title row takes over the 10 px window edge the layout gives up when
      the panel closes (and hands it back when it opens). Easing both on the
      same curve keeps their sum, and so the panel toggle, still. */
-  html[data-theme] body:is([data-layout-animating="sidebar"], [data-layout-animating="pane"]) .app-titlebar {
+  html[data-theme] body[data-layout-animating="sidebar"] .app-titlebar {
     transition: padding var(--motion-layout) var(--ease-standard);
   }
   /* The sidebar folding into the rail and back (sidebar-fold.js): the open
@@ -145,7 +145,8 @@
     .agent-pane
     > .requirement-panel {
     flex-shrink: 0;
-    min-width: 340px;
+    /* As wide as it is open: the track, the wider gap it takes back, and its two borders. */
+    min-width: calc(var(--progress-column) + 10px - var(--panel-gap) - 2px);
   }
   html[data-theme]
     body[data-layout-animating="pane"].output-collapsed

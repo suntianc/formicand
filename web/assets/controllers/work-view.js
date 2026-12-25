@@ -1,7 +1,8 @@
 import { ui } from "../ui/language.js";
 import { visibleDialog } from "../ui/modal.js";
 import { isPrimaryModifier } from "../ui/keyboard-shortcuts.js";
-import { animateLayout, reducedMotion } from "../ui/motion.js";
+import { reducedMotion } from "../ui/motion.js";
+import { slidePane } from "../ui/pane-slide.js";
 import { conversationTitle, truncate } from "./work-title.js";
 
 export function createWorkView({
@@ -171,7 +172,7 @@ export function createWorkView({
     const toggle = () => document.body.classList.toggle("output-collapsed");
     // When switching from files, the reader eases directly to the progress column.
     if ($(".app-layout").hasAttribute("data-reader")) toggle();
-    else animateLayout(toggle, { part: "pane" });
+    else slidePane(toggle, "pane");
     requirementPanel.paintToggle();
     if (!document.body.classList.contains("output-collapsed")) {
       renderRightPanel();

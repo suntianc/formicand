@@ -404,13 +404,15 @@ html[data-theme] .agent-pane {
 .rp-diff-commit {
   display: flex;
   box-sizing: content-box;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--color-line);
   align-items: center;
   gap: 8px;
   height: 19px;
   color: var(--color-text);
   font-size: 13px;
+}
+.rp-diff-commit:not(:last-child) {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
 }
 .rp-diff-commit > .ui-icon {
   flex: 0 0 15px;

@@ -1,4 +1,10 @@
-import { holdLayout, motionDuration, onMotionPreferenceChange, reducedMotion } from "../ui/motion.js";
+import {
+  holdLayout,
+  motionDuration,
+  onMotionPreferenceChange,
+  reducedMotion,
+  untilLayoutChanges
+} from "../ui/motion.js";
 import { createFoldShape, mix, soft, win } from "../ui/sidebar-fold-shape.js";
 
 /** Icons the open sidebar and the rail share: they travel from one to the other. */
@@ -474,10 +480,8 @@ export function createSidebarFold({ sidebar, layout, settleRail, body = document
       run = null;
       cancelAnimationFrame(frame);
       clock?.cancel();
-      window.removeEventListener("resize", finish);
-      document.removeEventListener("visibilitychange", finish);
       offPreference();
-      watch.disconnect();
+      offLayout();
       for (const animation of [...animations, ...travelling]) animation.cancel();
       scene.remove();
       layout.style.removeProperty("grid-template-columns");
@@ -492,14 +496,7 @@ export function createSidebarFold({ sidebar, layout, settleRail, body = document
       window.dispatchEvent(new Event("resize"));
     }
     const offPreference = onMotionPreferenceChange(finish);
-    // Another conversation keeps the panel; another page or a side panel does not.
-    const watch = new MutationObserver(finish);
-    watch.observe(layout, {
-      attributes: true,
-      attributeFilter: ["data-entry", "data-view", "data-reader", "data-queen-pane"]
-    });
-    window.addEventListener("resize", finish);
-    document.addEventListener("visibilitychange", finish);
+    const offLayout = untilLayoutChanges(layout, finish);
     run = { turn };
     play();
   }

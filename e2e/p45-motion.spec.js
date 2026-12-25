@@ -309,6 +309,96 @@ test("the side panel opens in one motion and does not replay its entrance", asyn
   }
 });
 
+test("the conversation is laid out once and glides while the side panel opens and closes", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await createTask(page, dashboard, { taskId: "slide", goal: "面板会话", projectId: dashboard.projectId });
+    await page.goto(dashboard.base);
+    await page.locator('.conversation-item[data-task="slide"]').click();
+    const body = page.locator("body");
+    const chat = page.locator("#work-entry .chat-body");
+    const toggle = page.locator("#output-pane-toggle");
+    await expect(body).toHaveClass(/output-collapsed/);
+    await page.evaluate(() => {
+      const at = (selector) => document.querySelector(selector).getBoundingClientRect();
+      window.lookAtPane = () => ({
+        animating: document.body.dataset.layoutAnimating || "",
+        laidOut: document.querySelector("#work-entry .conversation-pane").offsetWidth,
+        panel: document.querySelector(".requirement-panel").offsetWidth,
+        card: at("#work-entry").right,
+        composer: at("#work-entry .composer").left,
+        toggle: at("#output-pane-toggle").right
+      });
+    });
+    const look = () => page.evaluate(() => window.lookAtPane());
+    const play = (clicks) =>
+      toggle.evaluate(async (button, times) => {
+        const frames = [];
+        for (let click = 0; click < times; click++) {
+          button.click();
+          // A press halfway turns it back.
+          for (let frame = 0; frame < 5; frame++) {
+            await new Promise(requestAnimationFrame);
+            if (click === times - 1) frames.push(window.lookAtPane());
+          }
+        }
+        while (document.body.dataset.layoutAnimating) {
+          await new Promise(requestAnimationFrame);
+          frames.push(window.lookAtPane());
+        }
+        return frames;
+      }, clicks);
+    const closed = await look();
+    const opening = await play(1);
+    const open = await look();
+    const closing = await play(1);
+    expect(open.card).toBeLessThan(closed.card - 300);
+    expect(open.composer).toBeLessThan(closed.composer);
+    for (const [frames, end] of [
+      [opening, open],
+      [closing, closed]
+    ]) {
+      const moving = frames.filter((frame) => frame.animating === "pane");
+      expect(new Set(moving.map((frame) => frame.laidOut))).toEqual(new Set([end.laidOut]));
+      expect(new Set(moving.map((frame) => frame.panel))).toEqual(new Set([open.panel]));
+      expect(moving.some((frame) => between(frame.card, open.card, closed.card))).toBe(true);
+      expect(moving.some((frame) => between(frame.composer, open.composer, closed.composer))).toBe(true);
+      expect(moving.every((frame) => Math.abs(frame.toggle - closed.toggle) < 1)).toBe(true);
+    }
+    // Turned back halfway it goes on from there, and leaves nothing behind.
+    const turned = (await play(2)).filter((frame) => frame.animating === "pane");
+    expect(turned[0].card).toBeGreaterThan(open.card);
+    await play(2);
+    expect(await look()).toEqual(closed);
+    await expect(chat).not.toHaveAttribute("style", /width/);
+
+    // The sidebar folding halfway through ends it, and the other way round.
+    const sidebar = page.locator("#sidebar-toggle");
+    const both = (first, second) =>
+      page.evaluate(
+        async ([one, two]) => {
+          document.querySelector(one).click();
+          for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+          document.querySelector(two).click();
+          while (document.body.dataset.layoutAnimating) await new Promise(requestAnimationFrame);
+        },
+        [first, second]
+      );
+    await both("#output-pane-toggle", "#sidebar-toggle");
+    await expect(body).toHaveClass(/sidebar-collapsed/);
+    await expect(chat).not.toHaveAttribute("style", /width/);
+    await both("#sidebar-toggle", "#output-pane-toggle");
+    await expect(sidebar).toHaveAttribute("aria-expanded", "true");
+    await expect(chat).not.toHaveAttribute("style", /width/);
+    expect(await look()).toEqual(closed);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("文件面板与对话区一起展开和收起，快速重开保留最新状态", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {

@@ -11,6 +11,7 @@ import {
   FLAT_LIMIT,
   FOLDED_ROWS,
   changesMarkup,
+  committedChange,
   criteriaMarkup,
   phaseMarkup,
   shortCommit
@@ -234,7 +235,7 @@ export function createRequirementPanel({
   }
 
   function renderChanges(view) {
-    const diff = view?.diff;
+    const diff = committedChange(view?.diff);
     const merge = [...(view?.merges || [])].reverse().find((entry) => entry.state === "merged");
     if (!diff && !merge) return "";
     const compact = (state.detail?.artifacts?.length ?? 0) > FLAT_LIMIT && !!diff?.files.length;
