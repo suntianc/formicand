@@ -321,10 +321,20 @@ test("Claude may finish account maintenance after discovery without blocking the
   assert.ok(launch.args.includes("--setting-sources="));
 });
 
+async function protocolChild(f, program = "claude") {
+  const flag = program === "claude" ? "--output-format" : "acp";
+  return (await f.calls()).find((call) => call.args?.includes(flag));
+}
+
+function assertCleanedUp({ pid, cwd }) {
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  assert.equal(existsSync(cwd), false, "the probe's temporary directory was removed");
+}
+
 for (const program of ["claude", "antigravity"]) {
-  test(program + " terminates a stuck protocol request and suppresses malformed output", async (t) => {
-    const f = await fakePrograms(t);
-    for (const mode of ["hang", "garbled"]) {
+  for (const mode of ["hang", "garbled"]) {
+    test(program + " cleans up " + mode + " before backend shutdown", async (t) => {
+      const f = await fakePrograms(t);
       await f.set(program, mode);
       const { client, ready } = f.service([program], 800);
       client.refresh();
@@ -333,11 +343,75 @@ for (const program of ["claude", "antigravity"]) {
       else assert.ok(["error", "timeout"].includes(status.status));
       assert.deepEqual(status.models, []);
       assert.doesNotMatch(JSON.stringify(status), /private-|secret|example.invalid|\ufffd/);
-      const { pid } = (await f.calls()).at(-1);
-      await client.stop();
-      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-    }
+      assertCleanedUp(await protocolChild(f, program));
+    });
+  }
+}
+
+for (const [mode, expected] of [
+  ["broken-init", "error"],
+  ["login-hang", "not_logged_in"]
+]) {
+  test("Claude reaps a child that ignores EOF before reporting " + expected, async (t) => {
+    const f = await fakePrograms(t);
+    const status = await run(f, "claude", mode);
+    assert.equal(status.status, expected);
+    assertCleanedUp(await protocolChild(f));
   });
+}
+
+test("a Claude deadline during quota lookup does not block the next manual refresh", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("claude", "hang-usage");
+  const { client, ready } = f.service(["claude"], 1200);
+  client.status();
+  assert.equal((await ready("claude")).status, "timeout");
+  assert.ok((await f.calls()).some((call) => call.method === "get_usage"));
+  const previous = await protocolChild(f);
+  await f.set("claude");
+  await delay(800); // The normal refresh debounce is 750 ms.
+  assert.equal(client.refresh("claude").refreshing, true);
+  assert.equal((await ready("claude")).status, "ready");
+  assertCleanedUp(previous);
+});
+
+test("Claude's optional quota timeout keeps the catalog and reaps the stalled child", async (t) => {
+  const f = await fakePrograms(t);
+  const status = await run(f, "claude", "hang-usage");
+  assert.equal(status.status, "ready");
+  assert.ok(status.models.length);
+  assert.equal(status.limits, undefined);
+  assertCleanedUp(await protocolChild(f));
+});
+
+for (const change of ["executablePath", "inheritUserConfig", "enabled"]) {
+  test(
+    "changing Claude " + change + " cancels a stuck handshake without the account grace period",
+    async (t) => {
+      const f = await fakePrograms(t);
+      await f.set("claude", "hang");
+      const { client, get } = f.service(["claude"]);
+      client.status();
+      const previous = await eventually(() => protocolChild(f));
+      await f.set("claude", "ready", "2.1.355");
+      const settings = { ...f.settings.claude };
+      if (change === "executablePath")
+        settings.executablePath = await f.install("claude", join(f.home, "new bin"));
+      else settings[change] = false;
+      await client.save("claude", settings);
+      await eventually(() => !existsSync(previous.cwd), 2500);
+      assertCleanedUp(previous);
+      if (change === "enabled") {
+        assert.equal(get("claude").status, "disabled");
+        assert.equal((await f.calls()).filter((call) => call.args?.[0] === "--version").length, 1);
+      } else {
+        const current = await eventually(() => !get("claude").refreshing && get("claude"), 3000);
+        assert.equal(current.status, "ready");
+        assert.equal(current.executablePath, settings.executablePath);
+        assert.equal(current.version, "2.1.355");
+      }
+    }
+  );
 }
 
 test("shutdown waits for a hung standalone Antigravity quota process to exit", async (t) => {

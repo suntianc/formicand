@@ -11,11 +11,11 @@ import {
 } from "./selection.js";
 
 const model = z.string().refine(isLocalModelId);
-const effort = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+export const localEffort = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const settingsSchema = z.strictObject({
   enabled: z.boolean().optional(),
   hiddenModels: z.array(model).max(500).optional(),
-  modelEfforts: z.record(model, effort).optional(),
+  modelEfforts: z.record(model, localEffort).optional(),
   runPermission: runPermissionSchema.optional(),
   inheritUserConfig: z.boolean().optional(),
   executablePath: z
@@ -32,7 +32,7 @@ const programsSchema = z.strictObject({
 });
 export type LocalProgramsConfig = z.infer<typeof programsSchema>;
 export type LocalProgramSettings = z.infer<typeof claudeSettingsSchema>;
-export type LocalEffort = z.infer<typeof effort>;
+export type LocalEffort = z.infer<typeof localEffort>;
 
 export function parseLocalPrograms(value: unknown): LocalProgramsConfig {
   const result = programsSchema.safeParse(value);

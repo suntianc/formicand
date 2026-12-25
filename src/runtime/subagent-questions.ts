@@ -38,6 +38,7 @@ export interface WaitForAnswerOptions {
    * watched: the waiter re-checks when one of them changes, rather than polling.
    */
   isCancelled?: () => Promise<boolean> | boolean;
+  signal?: AbortSignal;
   /** Durable records that change when this call is cancelled, e.g. the queue. */
   cancellationWatchPaths?: string[];
 }
@@ -214,7 +215,7 @@ export class SubagentQuestionStore {
       const question = await this.read(taskId, questionId);
       if (question.status === "answered") return { status: "answered", question };
       if (question.status === "expired") return { status: "expired", question };
-      if (await options.isCancelled?.()) return close("cancelled");
+      if (options.signal?.aborted || (await options.isCancelled?.())) return close("cancelled");
       // Main cannot answer while it is itself waiting for the user, so that
       // time does not count, and the full wait starts again when it ends.
       const main = await this.mainAwaitingUser(taskId, question.runId, started);
@@ -243,6 +244,7 @@ export class SubagentQuestionStore {
     // question record rather than trusting the notification's content. A wake
     // that lands before this subscription is seen by the first read below.
     const stopProcessWake = onProcessWake(markChanged);
+    options.signal?.addEventListener("abort", markChanged);
     try {
       for (;;) {
         const observed = version;
@@ -277,6 +279,7 @@ export class SubagentQuestionStore {
     } finally {
       stopWatching();
       stopProcessWake();
+      options.signal?.removeEventListener("abort", markChanged);
     }
   }
 
@@ -327,6 +330,7 @@ export interface AskMainInput {
   maxQuestions: number;
   asked: number;
   isCancelled?: () => Promise<boolean> | boolean;
+  signal?: AbortSignal;
   cancellationWatchPaths?: string[];
   /** Run once the question and its notification to Main are durable. */
   onRaised?: (question: SubagentQuestion) => Promise<void> | void;
@@ -408,6 +412,7 @@ export async function askMain(input: AskMainInput): Promise<AskMainOutcome> {
   await input.onRaised?.(record);
   const settled = await store.waitForAnswer(input.taskId, questionId, {
     timeoutMs: input.timeoutMs,
+    signal: input.signal,
     ...(input.isCancelled ? { isCancelled: input.isCancelled } : {}),
     ...(input.cancellationWatchPaths ? { cancellationWatchPaths: input.cancellationWatchPaths } : {})
   });

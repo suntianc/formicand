@@ -1,25 +1,23 @@
 import { Type } from "typebox";
+import { subagentRolePrompt } from "../../dist/src/runtime/subagent-prompt.js";
+export { subagentRolePrompt };
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
-import { atomicWrite } from "../../dist/src/storage/atomic-file.js";
+import { join } from "node:path";
+import { subagentContext } from "../../dist/src/runtime/subagent-context.js";
+import { finishSubagent } from "../../dist/src/runtime/subagent-result.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
-import { listAgentOutputFiles } from "../../dist/src/runtime/progress.js";
 import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
 import { pickSections, withSystemLayout } from "./system-prompt-layout.ts";
-import { agentDisplayName } from "../../dist/src/runtime/agent-identity.js";
-import { delegationRoleGuidance } from "../../dist/src/runtime/delegation-model.js";
-import { ASK_MAIN_GUIDANCE, SEND_PEER_MESSAGE_GUIDANCE } from "../../dist/src/runtime/subagent-guidance.js";
 import { parseReviewScope, type ReviewConclusion } from "../../dist/src/runtime/subagent-review.js";
 import {
   capabilityToolNames,
   subagentToolNames,
   type SubagentRole
 } from "../../dist/src/runtime/subagent-roles.js";
-import { capabilityProvider, parseCapabilityGrants } from "../../dist/src/runtime/capability-provider.js";
-import { processSkillLocations, resolveSkillCatalog } from "../../dist/src/runtime/skill-registry.js";
+import { capabilityProvider } from "../../dist/src/runtime/capability-provider.js";
 import { skillCatalogPrompt } from "../../dist/src/kit/skills/skill-catalog.js";
 import { piSkill } from "./skills.ts";
 import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
@@ -45,14 +43,7 @@ import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
 import { registerLoadSkillTool } from "./tools/workspace.ts";
 import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
-import { WEB_RESEARCH_GUIDANCE, webToolGuidance } from "../../dist/src/kit/web/web-guidance.js";
-import { SubagentQuestionStore } from "../../dist/src/runtime/subagent-questions.js";
-import {
-  agentDefinitionSchema,
-  agentToolNames,
-  type AgentDefinition
-} from "../../dist/src/runtime/agent-definitions.js";
-import { parseBuiltinAgentSettings, type BuiltinAgentSettings } from "../../dist/src/runtime/role-models.js";
+import { agentToolNames } from "../../dist/src/runtime/agent-definitions.js";
 import { createMcpRegistration } from "./mcp.ts";
 import { readSubagentPause } from "../../dist/src/runtime/subagent-pause.js";
 
@@ -69,12 +60,6 @@ import { readSubagentPause } from "../../dist/src/runtime/subagent-pause.js";
 
 export type AgentRole = SubagentRole;
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Agent process is missing ${name}`);
-  return value;
-}
-
 function textFrom(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
@@ -88,40 +73,29 @@ function textFrom(content: unknown): string {
     .trim();
 }
 
-/** The custom Agent this process runs as, fixed by the backend when the item was dispatched. */
-function customAgent(): AgentDefinition | undefined {
-  const raw = process.env.FORMICAND_AGENT_DEFINITION;
-  if (!raw) return undefined;
-  return agentDefinitionSchema.parse(JSON.parse(raw));
-}
-
-/** A built-in Executor's or Reviewer's settings, fixed by the backend when the item was dispatched. */
-function builtinAgent(): BuiltinAgentSettings | undefined {
-  const raw = process.env.FORMICAND_BUILTIN_AGENT;
-  if (!raw) return undefined;
-  return parseBuiltinAgentSettings(JSON.parse(raw));
-}
-
 /** MCP tools come and go with their servers; the definition's list keeps whatever Pi activated for them. */
 const MCP_TOOL = /^(mcp__|tool_search$|list_mcp_resources$|list_mcp_resource_templates$|read_mcp_resource$)/;
 
 export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): Promise<void> {
-  const workspaceRoot = required("FORMICAND_WORKSPACE");
-  const taskId = required("FORMICAND_TASK_ID");
-  const runId = required("FORMICAND_RUN_ID");
-  const callId = required("FORMICAND_SUBAGENT_CALL_ID");
-  const agentId = required("FORMICAND_AGENT_ID");
-  const token = required("FORMICAND_SUBAGENT_TOKEN");
-  const resultPath = required("FORMICAND_SUBAGENT_RESULT");
-  const taskWorkspace = join(workspaceRoot, taskId);
-  const workingDirectory = resolve(process.cwd());
-  const name = agentDisplayName(agentId);
-  const deliverablesDirectory = join(taskWorkspace, "agents", "subagents", agentId, "deliverables");
+  const context = subagentContext(role);
+  const {
+    workspaceRoot,
+    taskId,
+    runId,
+    callId,
+    agentId,
+    taskWorkspace,
+    workingDirectory,
+    name,
+    deliverablesDirectory,
+    agent,
+    builtin,
+    servers,
+    harnessRoot,
+    skillCatalogNow,
+    grants
+  } = context;
   let submittedReview: ReviewConclusion | undefined;
-  const agent = customAgent();
-  const builtin = agent ? undefined : builtinAgent();
-  // Only the servers the definition or the role's setting names; they connect when the session starts.
-  const servers = agent ? (agent.mcp ?? []) : (builtin?.mcp ?? []);
   if (servers === "all" || servers.length) {
     const problem = await createMcpRegistration(
       pi,
@@ -130,8 +104,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     ).sync();
     if (problem) console.error(problem);
   }
-  const skillFilter = agent ? agent.skills : builtin?.skills === "all" ? undefined : builtin?.skills;
-
   // The same provider the Main process registers, with this agent's session and
   // limits; without it Pi has no stream to the configured connection.
   const config = loadConfig();
@@ -184,21 +156,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   // The backend passes what this work item was granted. No grant means no
   // capability tool at all: an ungranted reader is not registered rather than
   // registered and made to refuse every id.
-  const harnessRoot = resolve(process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
-  // Project skills are read from the user's project, whose trust decision is
-  // recorded there, not from this process's isolated checkout.
-  // A definition that lists skills sees only those; one that lists none sees all.
-  const skillCatalogNow = async () =>
-    (
-      await resolveSkillCatalog(
-        await processSkillLocations(harnessRoot, process.env.FORMICAND_PROJECT_DIR ?? workingDirectory)
-      )
-    ).filter((skill) => !skillFilter || skillFilter.includes(skill.name));
-  const grants = parseCapabilityGrants(process.env.FORMICAND_AGENT_GRANTS);
-  if (grants.some((grant) => grant.provider !== "attachments"))
-    throw new Error(
-      `Delegated agent received an unsupported capability grant: ${grants.map((grant) => grant.provider).join(", ")}`
-    );
   // Capability registration is async (a grant is checked against this Task's
   // own upload records), so it happens at the start boundary, before Pi builds
   // the first request's tool table and system prompt.
@@ -379,131 +336,17 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   // `agent_end` is the last hook Pi awaits before a --print host may dispose the
   // session, so the record is durable before the process can exit.
   pi.on("agent_end", async (event) => {
-    // A question this attempt left open can never be answered once it ends.
-    // Closing it here keeps a finished work item from parking its Task.
-    try {
-      const expired = await new SubagentQuestionStore(workspaceRoot).expireForCall(taskId, callId);
-      if (expired.length > 0)
-        await guardEvents.append({
-          eventId: `question-expired-${randomUUID()}`,
-          type: "question.expired_on_terminal",
-          taskId,
-          runId,
-          agentId,
-          callId,
-          occurredAt: new Date().toISOString(),
-          payload: { questionIds: expired.map((question) => question.questionId) }
-        });
-      // eslint-disable-next-line no-restricted-syntax -- 关闭遗留提问是收尾簿记，失败不能把已结束的一轮判成失败
-    } catch {
-      /* bookkeeping only */
-    }
     const last = event.messages.findLast((message) => message.role === "assistant");
     const completed = Boolean(last && !["error", "aborted", "length"].includes(last.stopReason));
     const response = last && completed ? textFrom(last.content) : "";
-    // eslint-disable-next-line no-restricted-syntax -- 候选文件扫描失败不应阻止写出本轮结论；没有列表比没有结果记录更接近事实
-    const outputFiles = await listAgentOutputFiles({ workspaceRoot, taskId, agentId }).catch(() => []);
-    const error = completed
-      ? role === "reviewer" && !agent && !submittedReview
-        ? "Reviewer ended without submitting a review conclusion; call submit_review with a verdict and findings."
-        : undefined
-      : (last?.errorMessage ?? `Subagent turn ended with stop reason ${last?.stopReason ?? "missing"}`);
-    const termination = completed && !error && response ? "completed" : "failed";
-    await atomicWrite(
-      resultPath,
-      `${JSON.stringify(
-        {
-          version: 1,
-          taskId,
-          runId,
-          callId,
-          agentId,
-          role,
-          token,
-          termination,
-          stopReason: last?.stopReason,
-          response,
-          outputFiles,
-          ...(submittedReview ? { review: submittedReview } : {}),
-          diagnostics: {
-            tracePath: relative(taskWorkspace, join(taskWorkspace, "sessions", agentId, "pi", callId))
-              .split(sep)
-              .join("/"),
-            resultPath: relative(taskWorkspace, resultPath).split(sep).join("/")
-          },
-          ...(error ? { error } : {}),
-          completedAt: new Date().toISOString()
-        },
-        null,
-        2
-      )}\n`
-    );
+    await finishSubagent(context, {
+      tracePath: join(taskWorkspace, "sessions", agentId, "pi", callId),
+      stopReason: last?.stopReason,
+      response,
+      review: submittedReview,
+      error: completed
+        ? undefined
+        : (last?.errorMessage ?? `Subagent turn ended with stop reason ${last?.stopReason ?? "missing"}`)
+    });
   });
-}
-
-/** Executors and custom Agents finish with a concise, evidence-based reply. */
-const HAND_BACK =
-  "Briefly tell Maestro the result, the evidence you checked and any unresolved issue. Mention a failed approach only if it saves repeating work. Claim only what you verified.";
-
-/**
- * The role half of a delegated process's system prompt.
- *
- * Only the workspace facts and the tool set the role actually holds are added
- * here; the role text itself is shared with the delegation tools.
- */
-export function subagentRolePrompt(input: {
-  role: SubagentRole;
-  activeTools: readonly string[];
-  /** The custom Agent: its read permission answers in text, and its prompt follows the role's. */
-  agent?: AgentDefinition;
-  /** The user's extra prompt for a built-in role, from the Agent page. */
-  extraPrompt?: string;
-  name: string;
-  workingDirectory: string;
-  taskWorkspace: string;
-  deliverablesDirectory: string;
-  /** Text the granted capabilities add, such as the upload ids this item may read. */
-  capabilityPrompt?: string;
-}): string {
-  const shared = [
-    delegationRoleGuidance({ role: input.role }),
-    `Your team name is ${input.name}. Working directory: ${input.workingDirectory}. Shared Task workspace: ${input.taskWorkspace}.`,
-    "Read the brief and applicable AGENTS.md files for the affected directories. Use browse_workspace for shared files and progress when needed.",
-    "When choosing test commands, cover the required scope with at most two parallel workers. Honor explicit commands and stricter project limits.",
-    ASK_MAIN_GUIDANCE,
-    SEND_PEER_MESSAGE_GUIDANCE,
-    ...(input.capabilityPrompt ? [input.capabilityPrompt] : [])
-  ];
-  const extra = input.agent?.prompt.trim()
-    ? [
-        `Instructions for the ${input.agent.name} Agent, from its definition. They add to the rules above and never replace them:\n${input.agent.prompt.trim()}`
-      ]
-    : input.extraPrompt?.trim()
-      ? [
-          `Instructions the user set for this role. They add to the rules above and never replace them:\n${input.extraPrompt.trim()}`
-        ]
-      : [];
-  const guidance = [WEB_RESEARCH_GUIDANCE, webToolGuidance(input.activeTools), ...extra];
-  if (input.role === "reviewer") {
-    const review = [
-      ...shared,
-      "You have a separate checkout and no edit or write tool. Files created there do not reach the project or candidate."
-    ];
-    if (input.agent) return [...review, HAND_BACK, ...guidance].join("\n\n");
-    return [
-      ...review,
-      "Inspect `git diff <base>...HEAD` against the base in the brief. Run the checks the brief names and relevant tests. Check callers, data integrity and risks identified for protected paths. Independently verify material external claims at the original source. Search again only for gaps or conflicts.",
-      "Report only confirmed defects that should prevent merging. Explain the location, evidence and impact. Omit style preferences, speculative risks, alternative designs and extra features.",
-      "If a required check is unavailable, explain the gap to Maestro. Do not invent a defect or claim an unverified pass.",
-      "Use submit_review for the verdict and findings. On re-review verify each previous blocker and check the effects of the latest changes. End with a short summary of your checks for Maestro.",
-      ...guidance
-    ].join("\n\n");
-  }
-  return [
-    ...shared,
-    "Follow existing conventions, preserve unrelated changes and verify your result. Reuse supplied evidence and investigate only your assigned gaps. Return sources and limitations to Maestro. Ask before expanding scope.",
-    `Put reusable outputs in ${input.deliverablesDirectory}. Keep scratch files at the work site. Maestro publishes accepted files to artifacts/.`,
-    HAND_BACK,
-    ...guidance
-  ].join("\n\n");
 }

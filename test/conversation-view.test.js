@@ -841,6 +841,35 @@ test("a delegate row wears its genus's ant once the agent is known", () => {
   assert.match(row.querySelector(".agent-avatar").getAttribute("style"), /02-cobalt\.webp/);
 });
 
+test("a delegate row gains its local program and model when the queued work starts", () => {
+  const { document, state, render } = fixture("local-delegate", "");
+  state.detail.runtimeEvents.push(
+    update("toolcall_end", 1, {
+      toolCall: { id: "local", name: "call_subagent", arguments: { task: "核对链接" } }
+    }),
+    {
+      type: "tool_execution_end",
+      toolCallId: "local",
+      result: { details: { accepted: true, callId: "one", name: "Ara" } }
+    }
+  );
+  state.detail.progress = { agents: [{ callId: "one", role: "executor", status: "queued" }] };
+  render();
+  const row = document.querySelector(".subagent-step");
+  assert.equal(row.querySelector(".tool-subject").textContent, "核对链接");
+  state.detail.progress.agents[0] = {
+    callId: "one",
+    status: "running",
+    role: "executor",
+    program: "claude",
+    connectionName: "Claude",
+    model: "sonnet"
+  };
+  render();
+  assert.equal(document.querySelector(".subagent-step"), row);
+  assert.equal(row.querySelector(".tool-subject").textContent, "Claude · sonnet · 核对链接");
+});
+
 test("a delegate row waits for its dispatch to return and then appears whole", () => {
   const { document, state, render } = fixture("delegate-pending", "");
   state.detail.runtimeEvents.push(

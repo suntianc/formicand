@@ -15,7 +15,14 @@ import {
   type DeferredExit,
   type ProbeResult
 } from "./probe.js";
-import { LOCAL_PROGRAMS, PROGRAM_LABELS, type LocalProgram, type LocalSelection } from "./selection.js";
+import {
+  LOCAL_PROGRAMS,
+  LocalSelectionError,
+  PROGRAM_LABELS,
+  type LocalProgram,
+  type LocalSelection
+} from "./selection.js";
+import { quotaMessage, type ExhaustedLimit } from "./launch.js";
 import { programSettings, type LocalProgramsConfig } from "./settings.js";
 
 type Status =
@@ -40,11 +47,24 @@ interface Entry {
   reading?: Reading;
   checkedAt?: number;
   retiring?: Promise<void>;
-  job?: { controller: AbortController; done: Promise<void> };
+  job?: { controller: AbortController; done: Promise<void>; started: number };
+  rejected?: Map<string, { at: number; limit: ExhaustedLimit }>;
 }
 
 const CACHE_MS = 60_000;
 const REPEAT_MS = 750;
+const DISPATCH_WAIT_MS = 4000;
+
+function exhausted(selection: LocalSelection, id: string, resetsAt?: string) {
+  if (resetsAt && Date.parse(resetsAt) <= Date.now()) return false;
+  // A model-specific pool being empty does not exhaust the account's other models.
+  if (selection.program === "claude") {
+    if (id === "seven_day_opus" || id === "seven_day_sonnet")
+      return selection.model.toLowerCase().includes(id.slice("seven_day_".length));
+    return id === "five_hour" || id === "seven_day" || id === "usage";
+  }
+  return selection.program === "codex" ? id.startsWith("codex:") : true;
+}
 
 async function inspect(
   program: LocalProgram,
@@ -106,7 +126,7 @@ async function inspect(
   }
 }
 
-/** One cache per backend. Reads only schedule work; a slow CLI never holds a route or a dispatch open. */
+/** One cache per backend. Page reads never wait for discovery. */
 export function createLocalPrograms(options: Options) {
   const shutdown = new AbortController();
   const { locate, idle } = createProgramLocator(options.env ?? process.env, shutdown.signal);
@@ -132,6 +152,7 @@ export function createLocalPrograms(options: Options) {
     if (entry.job && !entry.job.controller.signal.aborted) return;
     if (entry.checkedAt && Date.now() - entry.checkedAt < (force ? REPEAT_MS : CACHE_MS)) return;
     const previous = entry.job?.done;
+    const started = Date.now();
     const controller = new AbortController();
     const done = (async () => {
       // A changed executable can replace an in-flight probe only after its process has exited.
@@ -151,7 +172,15 @@ export function createLocalPrograms(options: Options) {
           });
         }
       });
-      if (!controller.signal.aborted) entry.reading = reading;
+      if (!controller.signal.aborted) {
+        entry.reading = reading;
+        // get_usage is optional. A new model list alone says nothing about a
+        // quota failure; only a more recent reading for that pool replaces it.
+        for (const row of reading.limits ?? []) {
+          const rejection = entry.rejected?.get(row.id);
+          if (rejection && rejection.at < started) entry.rejected?.delete(row.id);
+        }
+      }
     })()
       .catch((error: unknown) => {
         console.error(
@@ -170,7 +199,7 @@ export function createLocalPrograms(options: Options) {
           notify(program, false);
         }
       });
-    entry.job = { controller, done };
+    entry.job = { controller, done, started };
     notify(program, true);
   }
 
@@ -180,10 +209,19 @@ export function createLocalPrograms(options: Options) {
     const reading: Reading = config.enabled
       ? (entry?.reading ?? { status: "unknown", models: [] })
       : { status: "disabled", models: [] };
+    const limits = new Map(reading.limits?.map((row) => [row.id, row]));
+    if (config.enabled && entry?.rejected) {
+      for (const [id, { limit, at }] of entry.rejected) {
+        const expires = limit.resetsAt ? Date.parse(limit.resetsAt) : at + CACHE_MS;
+        if (expires <= Date.now()) entry.rejected.delete(id);
+        else limits.set(id, { ...limits.get(id), ...limit, usedPercent: 100 });
+      }
+    }
     return {
       program,
       settings: config,
       ...reading,
+      ...(limits.size ? { limits: [...limits.values()] } : {}),
       models: reading.models.map((model) => {
         const preferred = Object.hasOwn(config.modelEfforts, model.id)
           ? config.modelEfforts[model.id]
@@ -213,6 +251,7 @@ export function createLocalPrograms(options: Options) {
         entry.job?.controller.abort();
         delete entry.reading;
         delete entry.checkedAt;
+        delete entry.rejected;
       }
       if (next.enabled) start(program);
       else notify(program, false);
@@ -225,6 +264,56 @@ export function createLocalPrograms(options: Options) {
   }
   return {
     snapshot,
+    recordLimit(program: LocalProgram, limit: ExhaustedLimit) {
+      const entry: Entry = cache.get(program) ?? {};
+      entry.rejected ??= new Map();
+      entry.rejected.set(limit.id, { at: Date.now(), limit });
+      cache.set(program, entry);
+      notify(program, view(program).refreshing);
+    },
+    async forDispatch(selection: LocalSelection) {
+      const { program, model } = selection;
+      const label = PROGRAM_LABELS[program];
+      start(program);
+      const entry = cache.get(program);
+      const fresh = () => entry?.checkedAt && Date.now() - entry.checkedAt < CACHE_MS;
+      // Admission and actual launch can share the same pending probe. Bound the wait
+      // from its start so these two checks never spend two timeouts on one process.
+      if (!fresh() && entry?.job) {
+        const wait = entry.job.started + DISPATCH_WAIT_MS - Date.now();
+        if (wait > 0) {
+          const signal = AbortSignal.timeout(wait);
+          try {
+            await untilAborted(entry.job.done, signal);
+          } catch (error) {
+            if (error !== signal.reason) throw error;
+          }
+        }
+      }
+      const current = view(program);
+      if (!current.settings.enabled) throw new LocalSelectionError(label + " 已停用，请在设置中启用该程序");
+      const known = fresh();
+      if (known && ["not_installed", "not_logged_in", "outdated"].includes(current.status))
+        throw new LocalSelectionError(current.error ?? label + " 不可用，请在设置中重新检测");
+      const ready = known && current.status === "ready";
+      const offered = ready ? current.models.find((row) => row.id === model) : undefined;
+      if (ready && current.models.length && !offered)
+        throw new LocalSelectionError(label + " 已不再提供模型 " + model + "，请在设置中重新选择模型");
+      const limit = current.limits?.find(
+        (row) =>
+          (ready || entry?.rejected?.has(row.id)) &&
+          row.usedPercent >= 100 &&
+          exhausted(selection, row.id, row.resetsAt)
+      );
+      if (limit) throw new LocalSelectionError(quotaMessage(program, limit));
+      return {
+        settings: current.settings,
+        executablePath: current.settings.executablePath ?? (known ? current.executablePath : undefined),
+        version: known ? current.version : undefined,
+        subscription: Boolean(ready && current.plan),
+        offered
+      };
+    },
     status() {
       for (const program of LOCAL_PROGRAMS) start(program);
       return snapshot();

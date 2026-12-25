@@ -13,8 +13,11 @@ import { DurableScheduler, type WorkItem } from "./scheduler.js";
 import { isTerminalWorkStatus, type SubagentWorkPayload as WorkPayload } from "./subagent-work.js";
 import { enqueueMainCallback, formatSubagentSummary } from "./subagent-callback.js";
 import { parseReviewConclusion, type ReviewConclusion } from "./subagent-review.js";
+import { exhaustedLimit, type ExhaustedLimit } from "../local-agents/launch.js";
+import type { LocalProgram } from "../local-agents/selection.js";
 
 export interface SubagentProcessResult {
+  exhausted?: { program: LocalProgram; limit: ExhaustedLimit };
   taskId: string;
   runId: string;
   callId: string;
@@ -29,6 +32,7 @@ export interface SubagentProcessResult {
 }
 /** The result record the subagent extension writes before its process exits. */
 interface AgentResultRecord {
+  exhausted?: unknown;
   version?: unknown;
   taskId?: unknown;
   runId?: unknown;
@@ -65,7 +69,8 @@ export class SubagentSettlement {
       reviewId: string;
       callId: string;
       review?: ReviewConclusion;
-    }) => Promise<string>
+    }) => Promise<string>,
+    private readonly recordLimit?: (program: LocalProgram, limit: ExhaustedLimit) => void
   ) {}
 
   /**
@@ -103,6 +108,8 @@ export class SubagentSettlement {
 
   async projectOutcome(record: AgentProcessRecord): Promise<SubagentProcessResult> {
     const result = await this.findSettled(record);
+    // Maestro can dispatch again as soon as the callback enters its inbox.
+    if (result.exhausted) this.recordLimit?.(result.exhausted.program, result.exhausted.limit);
     const runRoot = join(this.workspaceRoot, record.taskId, "runs", record.runId);
     const scheduler = new DurableScheduler(join(runRoot, "queue.json"));
     const current = (await scheduler.list()).find((item) => item.stepId === record.callId);
@@ -304,10 +311,14 @@ export class SubagentSettlement {
         ...(!parsed.review.report && response.trim() ? { report: response.trim().slice(0, 2000) } : {})
       };
     }
-    if (result.termination !== "completed")
+    if (result.termination !== "completed") {
+      const limit = exhaustedLimit.safeParse(result.exhausted);
       return {
         ...base,
-        status: "failed",
+        ...(record.localProgram && limit.success
+          ? { exhausted: { program: record.localProgram, limit: limit.data } }
+          : {}),
+        status: result.termination === "timed_out" ? "timed_out" : "failed",
         response,
         outputFiles,
         error:
@@ -315,6 +326,7 @@ export class SubagentSettlement {
             ? result.error
             : `Subagent ended with termination ${result.termination}`
       };
+    }
     if (!response)
       return {
         ...base,
@@ -438,7 +450,9 @@ export class SubagentSettlement {
       await beforeTerminal?.();
       return "terminal";
     }
-    if (ownsLease && item.attempts < (item.maxAttempts ?? 1)) {
+    // A local agent may already have changed the checkout. Replaying its prompt
+    // in a new native session could repeat work or charge the account again.
+    if (!record.localProgram && ownsLease && item.attempts < (item.maxAttempts ?? 1)) {
       // Requeue the retry now with the time it may start, instead of leaving
       // the item leased until the lease expires. A failed queue write leaves
       // that lease in place and reclaimExpired still schedules the attempt.
@@ -447,7 +461,10 @@ export class SubagentSettlement {
       return "retry";
     }
     const updated = ownsLease
-      ? await scheduler.fail(record.callId, record.leaseToken!, error, 0, { callbackPending: true })
+      ? await scheduler.fail(record.callId, record.leaseToken!, error, 0, {
+          callbackPending: true,
+          retry: !record.localProgram
+        })
       : await scheduler.failUnstarted(record.callId, error, { callbackPending: true });
     // A concurrent claim may still have requeued it; then there is no outcome.
     if (updated.status === "queued") return "retry";

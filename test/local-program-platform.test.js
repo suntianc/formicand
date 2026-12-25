@@ -5,7 +5,11 @@ import { createRequire } from "node:module";
 import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { localProgramEnvironment } from "../dist/src/local-agents/environment.js";
-import { commonCliDirectories, createProgramLocator } from "../dist/src/platform/local-program-executable.js";
+import {
+  claudeLauncherTarget,
+  commonCliDirectories,
+  createProgramLocator
+} from "../dist/src/platform/local-program-executable.js";
 import { localProgramCommand } from "../dist/src/platform/local-program-command.js";
 import { loginTerminal } from "../dist/src/platform/local-program-login.js";
 import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
@@ -231,4 +235,24 @@ test("electron-builder's actual dependency filter and server staging both exclud
       assert.equal(filter(join(dir, path), { isDirectory: () => false }), true, path);
     }
   }
+});
+
+test("Windows Claude shims resolve native pnpm and Node package targets without a command shell", () => {
+  const shim = "C:\\bin\\claude.cmd";
+  assert.equal(
+    claudeLauncherTarget(
+      shim,
+      '@"%~dp0\\..\\global\\v11\\hash\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" %*\r\n'
+    ),
+    "C:\\global\\v11\\hash\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"
+  );
+  assert.equal(
+    claudeLauncherTarget(shim, '"%_prog%"  "%dp0%\\node_modules\\tool\\bin.js" %*'),
+    "C:\\bin\\node_modules\\tool\\bin.js"
+  );
+  assert.equal(
+    claudeLauncherTarget(shim, 'node "%~dp0\\..\\global\\v11\\node_modules\\tool\\cli.mjs" %*'),
+    "C:\\global\\v11\\node_modules\\tool\\cli.mjs"
+  );
+  assert.equal(claudeLauncherTarget(shim, '@"%~dp0\\..\\different.exe" %*'), undefined);
 });

@@ -194,12 +194,9 @@ export async function withProbeChild<T>(
     });
     return processHandle;
   };
-  const finish = async (target: ChildProcessWithoutNullStreams) => {
+  const finish = async (target: ChildProcessWithoutNullStreams, deadline: AbortSignal) => {
     target.stdin.end();
     if (!target.pid) return;
-    const deadline = exit
-      ? AbortSignal.any([exit.shutdown, failure.signal, AbortSignal.timeout(exit.graceMs)])
-      : AbortSignal.timeout(signal.aborted ? 50 : 400);
     try {
       await untilAborted(closed, deadline);
       return;
@@ -221,18 +218,26 @@ export async function withProbeChild<T>(
     target.stderr.destroy();
     await waitForClose();
   };
+  let completed = false;
   try {
     signal.throwIfAborted();
-    return await untilAborted(work(launch), signal);
+    const result = await untilAborted(work(launch), signal);
+    completed = true;
+    return result;
   } catch (error) {
     if (isLoginError(error) || isLoginError(new Error(stderr))) throw new ProbeFailure("not_logged_in");
     if (/unknown (?:command|option|subcommand)|unrecognized subcommand|outdated|too old/i.test(stderr))
       throw new ProbeFailure("outdated");
     throw error;
   } finally {
-    if (child && exit) exit.defer(finish(child).finally(exit.dispose));
-    else if (child) await finish(child);
-    else exit?.dispose();
+    if (!child) exit?.dispose();
+    else if (exit && completed && !signal.aborted && exit.graceMs > 0) {
+      const deadline = AbortSignal.any([exit.shutdown, failure.signal, AbortSignal.timeout(exit.graceMs)]);
+      exit.defer(finish(child, deadline).finally(exit.dispose));
+    } else {
+      // Reap a failed or cancelled probe before publishing its status or starting its replacement.
+      await finish(child, AbortSignal.timeout(signal.aborted ? 50 : 400)).finally(exit?.dispose);
+    }
   }
 }
 
