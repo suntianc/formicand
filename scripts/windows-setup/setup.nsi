@@ -74,6 +74,10 @@ LangString hostFailed ${LANG_ENGLISH} "The browser extension's host was not regi
 LangString nothingChosen ${LANG_SIMPCHINESE} "请至少选择一项。"
 LangString nothingChosen ${LANG_ENGLISH} "Choose at least one item."
 
+Function .onInit
+  SetShellVarContext current
+FunctionEnd
+
 !macro runAgentSetup arguments
   ; Hold the mutex through the folder swap, registration and launch (or uninstall).
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\FormicandAgentSetup") p.r0 ?e'
@@ -112,12 +116,7 @@ Section "Formicand" SecFormicand
 SectionEnd
 !endif
 
-; Optional beside Formicand; its own setup program installs nothing else.
-!ifdef FORMICAND_SETUP
-Section /o "Formicand Agent" SecAgent
-!else
 Section "Formicand Agent" SecAgent
-!endif
   InitPluginsDir
   DetailPrint "$(agentExtract)"
   SetDetailsPrint none
@@ -173,18 +172,6 @@ Section "Formicand Agent" SecAgent
     Exec '"${MENU_EXE}"'
   ${EndIf}
 SectionEnd
-
-; After the sections, whose names it uses.
-Function .onInit
-  SetShellVarContext current
-!ifdef FORMICAND_SETUP
-  ; Where Formicand Agent is installed, this setup updates it too.
-  ReadRegStr $0 HKCU "${AGENT_KEY}" "DisplayVersion"
-  ${If} $0 != ""
-    !insertmacro SelectSection ${SecAgent}
-  ${EndIf}
-!endif
-FunctionEnd
 
 !ifdef FORMICAND_SETUP
 Function ComponentsLeave

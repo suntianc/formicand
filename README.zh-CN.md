@@ -49,11 +49,11 @@
 
 从 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载安装包。**只在本机做项目，装 Formicand 就够了。**
 
-| 平台                      | 安装方式                                           |
-| ------------------------- | -------------------------------------------------- |
-| macOS 14+ · Apple Silicon | 打开 DMG，把 `Formicand.app` 拖入「应用程序」。    |
-| Windows 10 / 11 · x64     | 运行文件名以 `-win-x64-setup.exe` 结尾的安装程序。 |
-| Linux · x64（实验版）     | 将 AppImage 放在可写目录，添加执行权限后打开。     |
+| 平台                      | 安装方式                                        |
+| ------------------------- | ----------------------------------------------- |
+| macOS 14+ · Apple Silicon | 打开 DMG，把 `Formicand.app` 拖入「应用程序」。 |
+| Windows 10 / 11 · x64     | 下载 `Formicand-<版本>-win-x64.exe` 并运行。    |
+| Linux · x64（实验版）     | 将 AppImage 放在可写目录，添加执行权限后打开。  |
 
 <details>
 <summary>首次打开遇到系统提示</summary>

@@ -123,7 +123,7 @@ Sliders, charts and drawings can update each other while a reply is still arrivi
 Run Queen on a computer you leave on, then connect the others to it from Formicand.
 
 - **macOS** — Drag `Formicand Queen.app` from the Formicand DMG to Applications as well.
-- **Windows** — Select **Formicand Agent** in the Formicand installer. It is not selected by default.
+- **Windows** — Download the installer from the "Queen" column of the release page. If you need Formicand as well, the "二合一" (2-in-1) installer sets up both.
 - **Linux or a machine without a desktop** — Use the [install command](#install-queen-with-a-command).
 
 ### Connect on this computer

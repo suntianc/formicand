@@ -771,15 +771,31 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   const notes = await readFile(manifest.notesPath, "utf8");
   const table = marked.lexer(notes).find((token) => token.type === "table");
   assert.equal(table.rows.length, 4);
-  assert.match(table.rows[0][2].text, /DMG/);
-  assert.match(table.rows[1][2].text, /可选/);
+  assert.deepEqual(
+    table.header.map((cell) => cell.text),
+    ["平台", "二合一", "Formicand", "Queen"]
+  );
+  assert.deepEqual(
+    table.rows.map((row) => row.slice(1).map((cell) => cell.text !== "—")),
+    [
+      [true, false, false],
+      [true, true, true],
+      [false, true, true],
+      [false, true, true]
+    ]
+  );
   const links = table.rows.flat().flatMap((cell) => cell.tokens.filter((token) => token.type === "link"));
   assert.deepEqual(
     links.map((link) => link.href),
     [
-      ...[f.dmg, choice, `Formicand-${version}-linux-x64.AppImage`, tarball].map(
-        (name) => `https://github.com/${repository}/releases/download/${tag}/${name}`
-      ),
+      ...[
+        f.dmg,
+        choice,
+        `Formicand-${version}-win-x64.exe`,
+        agentSetup,
+        `Formicand-${version}-linux-x64.AppImage`,
+        tarball
+      ].map((name) => `https://github.com/${repository}/releases/download/${tag}/${name}`),
       ...["安装到没有桌面的服务器", "用命令安装-queen"].map(
         (heading) => `https://github.com/${repository}/blob/${tag}/docs/guide.md#${heading}`
       )
@@ -838,7 +854,7 @@ test("a stable release leaves the Agent's unsigned Windows setup programs out an
   assert.ok(!manifest.artifacts.some(({ name }) => name.endsWith("setup.exe")));
   const notes = await readFile(manifest.notesPath, "utf8");
   assert.match(notes, /Windows.*Authenticode/);
-  assert.doesNotMatch(notes, /setup\.exe|Windows.*未签名/);
+  assert.doesNotMatch(notes, /setup\.exe|二合一|Windows.*未签名/);
   // A receipt that lists them anyway is refused.
   record.agentFiles = [];
   await writeFile(receipt, JSON.stringify(record));

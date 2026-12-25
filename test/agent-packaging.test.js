@@ -335,15 +335,6 @@ test("the Windows setup program receives every value its script reads", async ()
   for (const name of new Set([...script.matchAll(/\$\{([A-Z_]+)\}/g)].map((match) => match[1])))
     if (!/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|LANG_[A-Z]+)$/.test(name))
       assert.ok(defines.includes(name), name);
-  // Queen is the owner's choice beside Formicand, already made where it is installed.
-  assert.match(
-    script,
-    /!ifdef FORMICAND_SETUP\s+Section \/o "Formicand Agent" SecAgent\s+!else\s+Section "Formicand Agent" SecAgent/
-  );
-  assert.match(
-    script.slice(script.indexOf("Function .onInit")),
-    /ReadRegStr \$0 HKCU "\$\{AGENT_KEY\}" "DisplayVersion"\s+\$\{If\} \$0 != ""\s+!insertmacro SelectSection \$\{SecAgent\}/
-  );
   // The tray program's login entry and the installer's are the same value.
   const tray = await readFile("agent/native/windows-menu.cs", "utf8");
   assert.match(tray, /const string RunName = "Formicand Agent";/);

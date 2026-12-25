@@ -568,7 +568,7 @@ export async function inspectReleaseArtifacts({
   };
 }
 
-/** Link to the installer people should open, never the updater's payloads. */
+/** Link to the installers people should open: Formicand with Queen, or either alone. Never the updater's payloads. */
 function downloads(manifest, macNotice) {
   const { version, source } = manifest;
   const files = new Map(manifest.artifacts.map((file) => [file.name, file]));
@@ -581,14 +581,16 @@ function downloads(manifest, macNotice) {
   const instructions = [];
   const dmg = `Formicand-${version}-mac-arm64.dmg`;
   const choice = `Formicand-${version}-win-x64-setup.exe`;
-  const exe = files.has(choice) ? choice : `Formicand-${version}-win-x64.exe`;
+  const agentSetup = `formicand-agent-${version}-win-x64-setup.exe`;
+  const exe = `Formicand-${version}-win-x64.exe`;
   const appImage = `Formicand-${version}-linux-x64.AppImage`;
   const agent = `formicand-agent-${version}-linux-x64.tar.gz`;
 
   if (files.has(dmg)) {
     const queen = files.has(`formicand-agent-${version}-mac-arm64.zip`);
     const apps = queen ? "Formicand.app 或 Formicand Queen.app" : "Formicand.app";
-    rows.push(["macOS 14+ · Apple Silicon", link("DMG", dmg), queen ? "包含在 DMG 中" : ""]);
+    const platform = "macOS 14+ · Apple Silicon";
+    rows.push(queen ? { platform, both: link("DMG", dmg) } : { platform, app: link("DMG", dmg) });
     instructions.push(`- **macOS** 将 ${apps} 拖入「应用程序」。${macNotice}`);
   }
   if (files.has(exe)) {
@@ -597,13 +599,24 @@ function downloads(manifest, macNotice) {
       optional || manifest.windows?.signing === "unsigned"
         ? "安装包未签名，可用同名的 `.sha256` 文件校验。"
         : "安装包已通过 Authenticode 签名校验。";
-    rows.push(["Windows 10 / 11 · x64", link("EXE", exe), optional ? "安装时可选" : ""]);
-    const select = optional ? "如需 Queen，请勾选 Formicand Agent。" : "";
+    rows.push({
+      platform: "Windows 10 / 11 · x64",
+      both: optional && link("EXE", choice),
+      app: link("EXE", exe),
+      queen: optional && link("EXE", agentSetup)
+    });
+    const select = optional
+      ? "二合一默认安装 Formicand 和 Queen（Formicand Agent），安装时可以取消其中一个。"
+      : "";
     instructions.push(`- **Windows** ${select}${windowsNotice}`);
   }
   if (files.has(appImage)) {
     const queen = files.has(agent);
-    rows.push(["Linux · x64（实验性）", link("AppImage", appImage), queen ? link("tar.gz", agent) : ""]);
+    rows.push({
+      platform: "Linux · x64（实验性）",
+      app: link("AppImage", appImage),
+      queen: queen && link("tar.gz", agent)
+    });
     const guide = `https://github.com/${source.repository}/blob/${source.tag}/docs/guide.md#用命令安装-queen`;
     instructions.push(
       "- **Linux** 为 AppImage 添加执行权限，放在可写目录以便应用内更新。" +
@@ -612,19 +625,24 @@ function downloads(manifest, macNotice) {
   }
   if (files.has(`formicand-server-${version}-linux-x64.tar.gz`)) {
     const guide = `https://github.com/${source.repository}/blob/${source.tag}/docs/guide.md`;
-    rows.push([
-      "没有桌面的服务器 · Linux、macOS、Windows",
-      `[安装命令](${guide}#安装到没有桌面的服务器)`,
-      `[安装命令](${guide}#用命令安装-queen)`
-    ]);
+    rows.push({
+      platform: "没有桌面的服务器 · Linux、macOS、Windows",
+      app: `[安装命令](${guide}#安装到没有桌面的服务器)`,
+      queen: `[安装命令](${guide}#用命令安装-queen)`
+    });
   }
-  const showQueen = rows.some(([, , queen]) => queen);
+  // A release without Queen has one column of downloads.
+  const columns = [
+    ["platform", "平台"],
+    ["both", "二合一"],
+    ["app", "Formicand"],
+    ["queen", "Queen"]
+  ].filter(([key]) => rows.some((row) => row[key]));
+  const line = (cells) => `| ${cells.join(" | ")} |`;
   return [
-    showQueen ? "| 平台 | Formicand | Queen |" : "| 平台 | Formicand |",
-    showQueen ? "| --- | --- | --- |" : "| --- | --- |",
-    ...rows.map(([platform, app, queen]) =>
-      showQueen ? `| ${platform} | ${app} | ${queen || "—"} |` : `| ${platform} | ${app} |`
-    ),
+    line(columns.map(([, title]) => title)),
+    line(columns.map(() => "---")),
+    ...rows.map((row) => line(columns.map(([key]) => row[key] || "—"))),
     "",
     "<details>",
     "<summary>安装与签名</summary>",

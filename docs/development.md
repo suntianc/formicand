@@ -427,7 +427,7 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 `npm run desktop:install` 会替换并启动本机主应用，保留正式标识，默认目标为 `/Applications/Formicand.app`。指定其他位置可追加 `-- --destination "$HOME/Applications/Formicand.app"`，父目录须已存在。[安装器](../scripts/install-mac.mjs)在同卷暂存，检查签名、版本和[进程归属](../scripts/mac-install-runtime.mjs)，等工作空闲再切换。新窗口及后端就绪后才清理旧包，启动失败时尝试恢复。该命令不打包 Queen。
 
-**Windows。** 在 `npm run desktop:dist` 后运行 `npm run agent:package:windows`。[组装脚本](../scripts/package-windows-setup.mjs)生成可选主应用与 Agent 的 `Formicand-<版本>-win-x64-setup.exe` 和 Agent 独立安装包 `formicand-agent-<版本>-win-x64-setup.exe`。组合安装包默认只勾选主应用，本机已装 Queen 时会一并勾选并更新它。主应用的 `-win-x64.exe` 仍用于完整更新。改动安装流程时同步检查 [NSIS](../scripts/windows-nsis/)、[Agent 安装](../scripts/windows-setup/install-agent.ps1)与[浏览器宿主注册](../scripts/windows-browser-handoff.nsh)。
+**Windows。** 在 `npm run desktop:dist` 后运行 `npm run agent:package:windows`。[组装脚本](../scripts/package-windows-setup.mjs)生成主应用与 Agent 二合一的 `Formicand-<版本>-win-x64-setup.exe` 和 Agent 独立安装包 `formicand-agent-<版本>-win-x64-setup.exe`。二合一默认两项都勾选。主应用的 `-win-x64.exe` 供单独安装和完整更新使用。发布页的下载表同时列出三者。改动安装流程时同步检查 [NSIS](../scripts/windows-nsis/)、[Agent 安装](../scripts/windows-setup/install-agent.ps1)与[浏览器宿主注册](../scripts/windows-browser-handoff.nsh)。
 
 **依赖与许可。** 主应用按[依赖清单](../scripts/package-dependencies.mjs)归档 JS 包。Pi、原生组件和外部工具需要保留可访问的真实路径。依赖里运行时用不到的文件统一写在[裁剪清单](../scripts/unused-files.cjs)，桌面、Queen 和服务器版共用。往清单里加规则前，先确认没有代码引用这些文件。随包浏览器的语言包全部保留，网站靠它得知系统语言。检查桌面与 Queen 各自的运行时依赖、随包浏览器及[第三方声明](../THIRD_PARTY_NOTICES.md)。
 

@@ -51,7 +51,7 @@ Download the installer from [GitHub Releases](https://github.com/suntianc/formic
 | Platform                   | Installation                                                           |
 | -------------------------- | ---------------------------------------------------------------------- |
 | macOS 14+ · Apple Silicon  | Open the DMG and drag `Formicand.app` to Applications.                 |
-| Windows 10 / 11 · x64      | Run the installer ending in `-win-x64-setup.exe`.                      |
+| Windows 10 / 11 · x64      | Download and run `Formicand-<version>-win-x64.exe`.                    |
 | Linux · x64 (experimental) | Put the AppImage in a writable folder, mark it executable and open it. |
 
 <details>
