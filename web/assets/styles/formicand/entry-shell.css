@@ -587,7 +587,9 @@ html[data-theme] .sidebar-settings .ui-icon {
 }
 .chat-body {
   display: flex;
-  flex: 1 1 auto;
+  /* From zero, not from the content: measuring a whole conversation first resolves the
+     styles of its container twice for every character that arrives. */
+  flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
 }

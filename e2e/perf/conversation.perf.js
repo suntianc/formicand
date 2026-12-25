@@ -5,17 +5,21 @@ import { createTask } from "../p45-work-helpers.js";
 import { cloneRounds, longReply, startPerfDashboard } from "./fixture.js";
 
 /**
- * The main panel on a long conversation (#17): opening it, idling while the
- * page polls, scrolling through it, and streaming a new reply at its end.
+ * The main panel on a long conversation (#17): opening its latest page, loading
+ * the earlier ones, idling while the page polls, scrolling through it, streaming
+ * a new reply at its end, and typing.
  *
  * Rounds come from one real round (two tool steps and a long reply with a
  * table, code and a task list) copied PERF_ROUNDS times on disk, so the page
  * reads them exactly as it reads a real history. Results are printed and
- * written to test-results/perf/. Nothing here asserts a budget yet; the
- * numbers are the baseline later changes are compared against.
+ * written to test-results/perf/. Times depend on the machine, so the one budget
+ * is a share: restyling may take at most half of the main thread's work while a
+ * reply streams. A layout that measures the whole conversation goes well past it.
  */
-const ROUNDS = Number(process.env.PERF_ROUNDS || 200);
-const STREAM_PIECES = Number(process.env.PERF_STREAM_PIECES || 400);
+const ROUNDS = Number(process.env.PERF_ROUNDS || 48);
+const PAGE_ROUNDS = 12;
+const STREAM_PIECES = Number(process.env.PERF_STREAM_PIECES || 300);
+const STYLE_SHARE = 0.5;
 const LABEL = process.env.PERF_LABEL || "baseline";
 
 const summary = (values) => {
@@ -81,7 +85,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async ({ page }) => {
+test(`a ${ROUNDS}-round conversation opens, idles, scrolls, streams and takes typing`, async ({ page }) => {
   const local = await startPerfDashboard();
   const finals = page.locator('.chat-message.main[data-answer-kind="final"]');
   const report = { label: LABEL, rounds: ROUNDS, streamPieces: STREAM_PIECES, at: new Date().toISOString() };
@@ -102,7 +106,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     await expect(page.locator("#run-control")).toBeHidden();
     await cloneRounds(local.workspaceRoot, "perf", ROUNDS);
 
-    // Opening: from a click on the row to every round in the page.
+    // Opening: from a click on the row to its latest page of rounds.
     await page.reload();
     await page.locator('.conversation-item[data-task="other"]').click();
     await expect(page.locator(".welcome-empty")).toBeVisible();
@@ -111,7 +115,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     let before = await mainThread(cdp);
     await page.evaluate(() => window.__perf.start());
     const detail = page.waitForResponse((response) => response.url().endsWith("/api/tasks/perf"));
-    // Timed in the page: from the click to the first frame with every round.
+    // Timed in the page: from the click to the first frame with that page.
     const painted = page.evaluate(
       (rounds) =>
         new Promise((done) => {
@@ -122,7 +126,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
               : requestAnimationFrame(check);
           check();
         }),
-      ROUNDS
+      Math.min(PAGE_ROUNDS, ROUNDS)
     );
     const clicked = Date.now();
     await page.locator('.conversation-item[data-task="perf"]').click();
@@ -131,7 +135,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     const responded = Date.now();
     const openMs = await painted;
     const opened = clicked + openMs;
-    await expect(finals).toHaveCount(ROUNDS);
+    await expect(finals).toHaveCount(Math.min(PAGE_ROUNDS, ROUNDS));
     let probe = await page.evaluate(() => window.__perf.stop());
     let after = await mainThread(cdp);
     report.open = {
@@ -165,6 +169,27 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     report.open.detailKb = {
       fields: top(Object.entries(body).map(([key, value]) => [key, size(value)])),
       runtimeEvents: top(Object.entries(events))
+    };
+
+    // Earlier pages, each loaded by scrolling to the top.
+    before = await mainThread(cdp);
+    await page.evaluate(() => window.__perf.start());
+    for (let shown = PAGE_ROUNDS; shown < ROUNDS; shown = await finals.count()) {
+      await page.locator("#conversation").evaluate((node) => {
+        node.scrollTop = 400;
+        requestAnimationFrame(() => requestAnimationFrame(() => (node.scrollTop = 0)));
+      });
+      await expect.poll(() => finals.count()).toBeGreaterThan(shown);
+    }
+    await expect(finals).toHaveCount(ROUNDS);
+    probe = await page.evaluate(() => window.__perf.stop());
+    after = await mainThread(cdp);
+    report.earlier = {
+      pages: Math.ceil(ROUNDS / PAGE_ROUNDS) - 1,
+      mainThread: delta(after, before),
+      longtasks: probe.longtasks,
+      longestTask: probe.longestTask,
+      domNodes: after.nodes
     };
 
     // Idle: the page keeps polling the open conversation.
@@ -213,7 +238,9 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     const started = Date.now();
     await page.locator("#composer-input").fill("再来一轮");
     await page.locator("#send-button").click();
-    await expect(finals).toHaveCount(ROUNDS + 1, { timeout: 120_000 });
+    // The page keeps its number of rounds: the oldest leaves as this one arrives.
+    await expect(finals.last()).toContainText("第 0 段内容");
+    await expect(page.locator("#run-control")).toBeHidden({ timeout: 120_000 });
     const streamed = Date.now();
     probe = await page.evaluate(() => window.__perf.stop());
     after = await mainThread(cdp);
@@ -225,7 +252,22 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
       busyShare: Math.round((busy.task / (streamed - started)) * 100) / 100,
       longtasks: probe.longtasks,
       longtaskMs: probe.longtaskMs,
-      longestTask: probe.longestTask
+      longestTask: probe.longestTask,
+      styleShare: Math.round((busy.style / busy.task) * 100) / 100
+    };
+
+    // Typing the next message below that conversation.
+    before = await mainThread(cdp);
+    await page.evaluate(() => window.__perf.start());
+    await page.locator("#composer-input").focus();
+    await page.keyboard.type("abcdefghij".repeat(6), { delay: 16 });
+    probe = await page.evaluate(() => window.__perf.stop());
+    after = await mainThread(cdp);
+    report.type = {
+      keys: 60,
+      frames: summary(probe.frames),
+      mainThread: delta(after, before),
+      longtasks: probe.longtasks
     };
   } finally {
     await local.stop();
@@ -236,5 +278,8 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
   await writeFile(
     join(directory, `conversation-${LABEL}-${ROUNDS}.json`),
     `${JSON.stringify(report, null, 2)}\n`
+  );
+  expect(report.stream.styleShare, "restyling's share of the main thread while streaming").toBeLessThan(
+    STYLE_SHARE
   );
 });

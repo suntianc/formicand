@@ -15,7 +15,8 @@ import { cloneRounds, longReply, startPerfDashboard } from "./fixture.js";
  * building it), PERF_SHOT saves a screenshot of the idle page, and
  * PERF_SETTLE_MS sets how long a state settles before its window.
  */
-const ROUNDS = Number(process.env.PERF_ROUNDS || 20);
+// One page of rounds, which is what opening a conversation shows.
+const ROUNDS = Math.min(12, Number(process.env.PERF_ROUNDS || 12));
 const WINDOW_MS = Number(process.env.PERF_WINDOW_MS || 5_000);
 const SETTLE_MS = Number(process.env.PERF_SETTLE_MS || 3_000);
 const LABEL = process.env.PERF_LABEL || "current";
@@ -100,7 +101,8 @@ test(`waiting on a ${ROUNDS}-round conversation costs about what idling does`, a
     report.waiting = await sample(page, cdp, pageCdp);
 
     release();
-    await expect(finals).toHaveCount(ROUNDS + 1);
+    await expect(page.locator("#run-control")).toBeHidden();
+    await expect(finals.last()).toContainText("好了。");
   } finally {
     release?.();
     console.log(JSON.stringify(report, null, 2));

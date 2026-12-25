@@ -70,6 +70,8 @@ node --test test/workspace-directory-performance.test.js test/refresh-performanc
 npx playwright test e2e/dashboard-polling.spec.js e2e/composer-visibility.spec.js --workers=1
 ```
 
+改动会话页布局、流式渲染或消息样式后，再跑 `npm run test:perf`，约一分钟。它测量长会话的打开、翻页、滚动、流式输出和输入，流式输出时样式计算超过主线程的一半就失败。明细写在 `test-results/perf/`。
+
 比较耗时要保持同样的数据、窗口数、冷热状态和负载。
 
 **文件搜索。** `npm run test:unit -- --file test/file-search-pi.test.js --file test/cli-file-search.test.js` 检查 Maestro 与 Reviewer 的实际工具表、探索与精确搜索、原生和离线磁盘搜索。
