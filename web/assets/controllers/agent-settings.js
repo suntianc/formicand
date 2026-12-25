@@ -216,6 +216,10 @@ export function createAgentSettings({
           fields,
           agentAccessMarkup({ draft: view.draft, options: view.options, locked, model })
         );
+        // User interaction detaches the live checked state from the attribute on reused inputs.
+        for (const input of fields.querySelectorAll("[data-agent-tool], [data-agent-permission]")) {
+          if (input.checked !== input.defaultChecked) input.checked = input.defaultChecked;
+        }
         const run = fields.querySelector("[data-agent-run-permission]");
         if (run) run.value = model.permission ?? "";
       }

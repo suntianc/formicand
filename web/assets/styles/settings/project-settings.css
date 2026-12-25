@@ -866,6 +866,11 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   inset: 0;
   border-radius: 9px;
 }
+/* Keep the full-width hit area on the picker's line when a warning wraps below it. */
+.agent-settings:not(.is-browsing) .agent-model-picker:has(+ .agent-model-warning:not([hidden]))::before {
+  inset-block: auto;
+  height: inherit;
+}
 .agent-settings:not(.is-browsing) .agent-model-picker:hover::before {
   background: var(--hover-fill);
 }

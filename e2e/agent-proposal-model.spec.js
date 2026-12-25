@@ -41,7 +41,11 @@ async function withProposal(page, action, check) {
     if (step === 2) return { name: "manage_agent", arguments: { action: "list" } };
     if (step === 3) {
       catalog.push(JSON.stringify(body.messages.findLast((row) => row.role === "tool")?.content));
-      return { name: "manage_agent", arguments: { action, definition: proposed } };
+      const args =
+        action === "disable" || action === "enable"
+          ? { action, name: definition.name }
+          : { action, definition: proposed };
+      return { name: "manage_agent", arguments: args };
     }
     const context = JSON.stringify(body.messages);
     return { text: context.includes("proposalOutcome") ? "AGENT_UPDATED" : "已检查迁移规范，等你确认。" };
@@ -80,9 +84,16 @@ async function withProposal(page, action, check) {
       env: { HOME: fake.home, USERPROFILE: fake.home, FORMICAND_HOME: home }
     });
     fake.cleanup(dashboard.stop);
-    if (action === "update") {
+    if (action !== "create") {
       const response = await fixtureRequest(page, "post", dashboard.base + "/api/agents/save", {
-        data: { target: { scope: "global" }, definition: { ...definition, description: "Migration" } }
+        data: {
+          target: { scope: "global" },
+          definition: {
+            ...definition,
+            description: "Migration",
+            ...(action === "enable" ? { enabled: false } : {})
+          }
+        }
       });
       expect(response.ok()).toBe(true);
       await page.setViewportSize({ width: 752, height: 700 });
@@ -114,12 +125,60 @@ async function withProposal(page, action, check) {
     expect(catalog[0]).toContain("local:claude#sonnet[1m]");
     expect(catalog[0]).toContain("local:codex#model");
     expect(catalog[0]).not.toMatch(/executablePath|secret@example|fake bin/);
-    await check({ card, trigger, menu, file, dashboard });
+    await check({ card, trigger, menu, file, dashboard, programSettings: fake.settings });
     expect(errors).toEqual([]);
   } finally {
     await cleanup();
   }
 }
+
+test("reopening a disable card refreshes the inherited model and tool summary even with cached roles", async ({
+  page
+}) => {
+  await withProposal(page, "disable", async ({ card, trigger, dashboard }) => {
+    await expect(trigger).toBeDisabled();
+    await expect(trigger).toContainText("GPT-6.3-Astra");
+    await expect(card.locator("[data-agent-tools-summary]")).toHaveText("Codex 自带");
+    await card.locator("[data-human-collapse]").click();
+    const response = await fixtureRequest(page, "post", dashboard.base + "/api/agents/builtin", {
+      data: {
+        target: { scope: "global" },
+        name: "executor",
+        settings: { profileId: "local:claude#sonnet[1m]" }
+      }
+    });
+    expect(response.ok()).toBe(true);
+    await page.locator("[data-human-expand]").click();
+    await expect(trigger).toBeDisabled();
+    await expect(trigger).toContainText("Sonnet");
+    await expect(card.locator("[data-agent-tools-summary]")).toHaveText("Claude 自带");
+  });
+});
+
+test("a reopened enable card follows program permission changes while the model stays locked", async ({
+  page
+}) => {
+  await withProposal(page, "enable", async ({ card, trigger, dashboard, programSettings }) => {
+    await expect(trigger).toContainText("GPT-6.3-Astra");
+    const permission = card.locator("[data-agent-run-summary]");
+    await expect(permission).toHaveText("自动处理");
+    await card.locator("[data-human-collapse]").click();
+    await page.locator("[data-human-expand]").click();
+    await expect(trigger).toBeDisabled();
+    // A second change must arrive through the open card's subscription, even if the first raced its initial read.
+    for (const [runPermission, label] of [
+      ["full", "完全访问"],
+      ["auto", "自动处理"]
+    ]) {
+      const response = await fixtureRequest(page, "post", dashboard.base + "/api/local-programs/settings", {
+        data: { program: "codex", settings: { ...programSettings.codex, runPermission } }
+      });
+      expect(response.ok()).toBe(true);
+      await expect(permission).toHaveText(label);
+      await expect(trigger).toBeDisabled();
+    }
+  });
+});
 
 test("a creation card keeps the chosen local profile and effort across collapse and failed confirmation", async ({
   page

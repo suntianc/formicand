@@ -311,6 +311,63 @@ async function pick(page, { trigger, menu }, source, model, effort) {
   await expect(trigger).toBeFocused();
 }
 
+test("built-in API tools stay checked after clearing local tools and restore the local choices on return", async ({
+  page
+}) => {
+  await withAgents(page, async (controls) => {
+    const { panel, select, detail } = controls;
+    await panel.locator("[data-agent-directory]").click();
+    for (const [role, source, model] of [
+      ["executor", "local:codex", "astra"],
+      ["reviewer", "local:antigravity", "carbon"]
+    ]) {
+      await select("builtin:" + role);
+      const tools = detail.locator("[data-agent-tool]");
+      await expect(tools).toHaveCount(3);
+      for (const tool of await tools.all()) await tool.uncheck();
+      await expect(detail.locator("[data-agent-tool]:checked")).toHaveCount(0);
+      await pick(page, controls, "api:deepseek", "flash");
+      await expect(detail.locator('[data-agent-tools="api"]')).toBeVisible();
+      for (const name of ["browse_workspace", "search", "visit"]) {
+        await expect(detail.locator(`[data-agent-tool][value="${name}"]`)).toBeChecked();
+      }
+      await expect(detail.locator("[data-agent-tool]:not(:disabled:checked)")).toHaveCount(0);
+      await pick(page, controls, source, model);
+      await expect(
+        detail.locator('[data-agent-tools="local"] [data-agent-tool]:enabled:not(:checked)')
+      ).toHaveCount(3);
+    }
+  });
+});
+
+test("read-only clears previously toggled write tools and switching back restores the draft", async ({
+  page
+}) => {
+  await withAgents(page, async (controls) => {
+    const { panel, select, detail } = controls;
+    await panel.locator("[data-agent-directory]").click();
+    await select("global:db-migrator");
+    await pick(page, controls, "api:deepseek", "flash");
+    const writes = ["edit", "write"].map((name) => detail.locator(`[data-agent-tool][value="${name}"]`));
+    for (const tool of writes) {
+      await tool.uncheck();
+      await tool.check();
+    }
+    await detail.getByText("只读", { exact: true }).click();
+    await expect(detail.locator('[data-agent-permission][value="read"]')).toBeChecked();
+    for (const tool of writes) {
+      await expect(tool).toBeDisabled();
+      await expect(tool).not.toBeChecked();
+    }
+    await detail.getByText("可写", { exact: true }).click();
+    await expect(detail.locator('[data-agent-permission][value="write"]')).toBeChecked();
+    for (const tool of writes) {
+      await expect(tool).toBeEnabled();
+      await expect(tool).toBeChecked();
+    }
+  });
+});
+
 test("new Agent keeps the API tools, local choices and edits made during a save at minimum width", async ({
   page
 }) => {
@@ -445,6 +502,44 @@ test("an inherited model changes its icon, tools and default permission when Exe
     await expect(tools).toHaveCount(3);
   });
 });
+
+for (const [status, action, label] of [
+  ["not_logged_in", "login", "去登录"],
+  ["error", "refresh", "重新检测"]
+]) {
+  test(`the overview warning handles mouse clicks on ${action} separately from the model row`, async ({
+    page
+  }) => {
+    if (action === "refresh") await page.setViewportSize({ width: 752, height: 700 });
+    await withAgents(page, async ({ panel, detail, menu, select, programs }) => {
+      const codex = programs.find((item) => item.program === "codex");
+      Object.assign(codex, { status, loggedIn: false });
+      const calls = [];
+      await page.route("**/api/local-programs/" + action, (route) => {
+        calls.push(route.request().postDataJSON());
+        Object.assign(codex, { status: "ready", loggedIn: true });
+        return route.fulfill({ json: action === "login" ? { opened: true } : { programs } });
+      });
+      const directory = panel.locator("[data-agent-directory]");
+      await directory.click();
+      await select("builtin:executor");
+      const warning = detail.locator(".agent-model-warning");
+      const button = warning.getByRole("button", { name: label });
+      await expect(button).toBeVisible();
+      await directory.click();
+      await expect(directory).toHaveAttribute("aria-expanded", "false");
+      await warning.locator("span").click();
+      await expect(menu).toBeHidden();
+      await button.click();
+      await expect.poll(() => calls).toEqual([{ program: "codex" }]);
+      await expect(menu).toBeHidden();
+      if (action === "refresh") await expect(warning).toBeHidden();
+      await detail.locator(".agent-model-row").click({ position: { x: 8, y: 22 } });
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("Escape");
+    });
+  });
+}
 
 test("the overview row opens at its label and repeated closes release transient listeners", async ({
   page

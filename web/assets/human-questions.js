@@ -391,16 +391,14 @@ export function createHumanQuestions(
     if (request.proposal?.kind === "agent" && agentModels) {
       proposalModel ??= createAgentProposalModel(agentModels());
       const { definition } = agentProposalChoice(request.proposal, draft.agentModel);
-      void proposalModel.connect(
-        form,
-        definition,
-        detail.projectId ?? detail.task.projectId,
-        (agentModel) => {
+      void proposalModel.connect(form, definition, detail.projectId ?? detail.task.projectId, {
+        busy: options.busy,
+        save(agentModel) {
           const next = { ...draftFor(key), agentModel };
           drafts.set(key, next);
           persist(key, next);
         }
-      );
+      });
     }
     root.querySelectorAll("[data-human-secret]").forEach((input) => {
       input.value = secrets.get(key)?.[input.dataset.humanSecret] ?? "";

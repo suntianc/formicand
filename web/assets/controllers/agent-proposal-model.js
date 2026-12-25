@@ -53,10 +53,10 @@ export function createAgentProposalModel({ api, programs, recent, identity, onEr
     field.close();
     listeners?.abort();
     unwatch?.();
-    unwatch = current = undefined;
+    listeners = unwatch = current = undefined;
   }
 
-  async function connect(form, definition, projectId, save) {
+  async function connect(form, definition, projectId, { busy, save }) {
     const backend = identity();
     const key = JSON.stringify([backend, projectId]);
     if (context !== key) {
@@ -67,19 +67,21 @@ export function createAgentProposalModel({ api, programs, recent, identity, onEr
     current = card;
     view.draft = { ...definition, profileId: definition.profile };
     field.update();
-    if (form.querySelector("[data-agent-model]").disabled && view.agents.length) return;
-    listeners = new AbortController();
-    form.addEventListener(
-      "click",
-      (event) => {
-        if (current !== card) return;
-        const button = event.target.closest("[data-agent-model], [data-agent-resolve]");
-        if (!button || button.disabled) return;
-        if (button.dataset.agentResolve) field.resolve(button.dataset.agentResolve);
-        else field.toggle(button);
-      },
-      { signal: listeners.signal }
-    );
+    if (busy && view.agents.length) return;
+    if (!form.querySelector("[data-agent-model]").disabled) {
+      listeners = new AbortController();
+      form.addEventListener(
+        "click",
+        (event) => {
+          if (current !== card) return;
+          const button = event.target.closest("[data-agent-model], [data-agent-resolve]");
+          if (!button || button.disabled) return;
+          if (button.dataset.agentResolve) field.resolve(button.dataset.agentResolve);
+          else field.toggle(button);
+        },
+        { signal: listeners.signal }
+      );
+    }
     unwatch = programs.watch(() => field.update());
     const scope = projectId ? "project&projectId=" + encodeURIComponent(projectId) : "global";
     const [agents, models] = await Promise.allSettled([
