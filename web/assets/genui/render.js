@@ -9,29 +9,31 @@ import { Handler } from "vega-tooltip";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reducedMotion } from "../ui/motion.js";
-import { turnPopover } from "../ui/popover-place.js";
 import { element, fallback } from "./fallback.js";
 import { buildFlow } from "./flow.js";
 import { buildDrawing } from "./drawing.js";
+import { CONTROL_PARTS } from "./parts-control.js";
+import { DISPLAY_PARTS } from "./parts-display.js";
+import { EASE_EXIT, ICON_CHECK } from "./shared.js";
 import {
   COLOR_NAMES,
   FORBIDDEN,
   NAME,
   RENAMED,
-  sliderRatio,
   submittedValues,
   ZH_TIME,
   chartConfig,
   cnum,
   display,
   fitChart,
-  isNumericCell,
   loadsUrl,
   renameIdentifiers,
   renameInSpec
 } from "./spec.js";
 
 expressionFunction("cnum", cnum);
+
+const PARTS = { ...DISPLAY_PARTS, ...CONTROL_PARTS };
 
 class SpecError extends Error {}
 
@@ -110,19 +112,7 @@ function readable(value) {
   );
 }
 
-const ICON_CHECK = icon("check");
 const ICON_SEND = icon("arrow-up");
-// What a notice shows beside its text, by tone.
-const NOTICE_ICONS = {
-  info: "info",
-  ok: "circle-check",
-  warn: "triangle-alert",
-  danger: "circle-alert",
-  muted: "info"
-};
-const STEP_STATES = ["done", "current", "todo", "error"];
-const EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
-const EASE_EXIT = "cubic-bezier(0.4, 0, 1, 1)";
 
 /** The chart colours and fonts the block's theme gives, read from its CSS tokens. */
 function paletteOf(block) {
@@ -150,102 +140,6 @@ function sentChip({ caption, pending }) {
   if (!pending) chip.innerHTML = ICON_CHECK;
   chip.append(pending ? ui("排队中：") : ui("已选："), caption);
   return chip;
-}
-
-/**
- * A dropdown whose menu fades in, rises 4px and scales from 0.98; closing only
- * fades. Arrow keys move, Enter picks, Escape closes.
- */
-function dropdown(options, name, choose, follow, cleanup) {
-  const box = element("div", "gu-dropdown");
-  const trigger = element("button", "gu-dropdown-trigger");
-  trigger.type = "button";
-  trigger.setAttribute("aria-haspopup", "listbox");
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-label", name);
-  const shown = element("span");
-  trigger.append(shown);
-  const menu = element("div", "gu-menu");
-  menu.setAttribute("role", "listbox");
-  menu.hidden = true;
-  let selected = -1;
-  const items = options.map((option, i) => {
-    const item = element("div", "gu-menu-item");
-    item.setAttribute("role", "option");
-    item.tabIndex = -1;
-    const text = element("span");
-    text.textContent = option.label;
-    item.append(text);
-    item.insertAdjacentHTML("beforeend", ICON_CHECK);
-    item.addEventListener("click", () => pick(i));
-    menu.append(item);
-    return item;
-  });
-  box.append(trigger, menu);
-  follow((value) => {
-    selected = options.findIndex((o) => o.value === value);
-    shown.textContent = options[selected]?.label ?? "";
-    items.forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
-  });
-  const outside = (event) => {
-    if (!box.contains(event.target)) close(false);
-  };
-  cleanup.push(() => document.removeEventListener("pointerdown", outside, true));
-  const expanded = () => trigger.getAttribute("aria-expanded") === "true";
-  const open = () => {
-    if (expanded()) return;
-    menu.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
-    turnPopover(menu, trigger, 320);
-    (items[selected] ?? items[0])?.focus();
-    document.addEventListener("pointerdown", outside, true);
-    menu.getAnimations().forEach((a) => a.cancel());
-    const from = reducedMotion() ? { opacity: 0 } : { opacity: 0, transform: "translateY(4px) scale(0.98)" };
-    menu.animate([from, { opacity: 1, transform: "none" }], { duration: 160, easing: EASE_STANDARD });
-  };
-  const close = (refocus) => {
-    if (!expanded()) return;
-    trigger.setAttribute("aria-expanded", "false");
-    document.removeEventListener("pointerdown", outside, true);
-    if (refocus) trigger.focus();
-    const fade = menu.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: reducedMotion() ? 0 : 120,
-      easing: EASE_EXIT
-    });
-    fade.finished.then(
-      () => (menu.hidden = !expanded()),
-      // Cancelled because the menu opened again before it finished fading.
-      () => {}
-    );
-  };
-  const pick = (i) => {
-    close(true);
-    if (i !== selected) choose(options[i].value);
-  };
-  trigger.addEventListener("click", () => (expanded() ? close(true) : open()));
-  trigger.addEventListener("keydown", (event) => {
-    if (["ArrowDown", "ArrowUp"].includes(event.key)) {
-      event.preventDefault();
-      open();
-    }
-  });
-  menu.addEventListener("keydown", (event) => {
-    const at = items.indexOf(document.activeElement);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      items[(at + step + items.length) % items.length].focus();
-    } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      if (at >= 0) pick(at);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      close(true);
-    } else if (event.key === "Tab") {
-      close(false);
-    }
-  });
-  return box;
 }
 
 /**
@@ -504,6 +398,81 @@ export async function renderUi(
     });
   };
 
+  /** A chart joins the graph once every part is built. */
+  const addChart = ({ node, path, el, bound }) => {
+    if (!node.spec || typeof node.spec !== "object" || Array.isArray(node.spec))
+      fail(`${path}.spec`, "必须是 Vega-Lite 对象");
+    if (loadsUrl(node.spec)) fail(`${path}.spec`, "图表不能加载外部数据");
+    const host = element("div", "gu-chart-host");
+    el.append(host);
+    const bind = node.bind === undefined ? undefined : bound();
+    if (bind && (typeof node.field !== "string" || !node.field)) fail(`${path}.field`, "须指定要选取的字段");
+    if (bind)
+      watch((v) => el.setAttribute("aria-label", `${node.label ?? node.field} ${display(v.signal(bind))}`));
+    charts.push({
+      el,
+      host,
+      spec: node.spec,
+      height: node.height,
+      path,
+      rec: current,
+      bind,
+      field: node.field
+    });
+  };
+
+  const addButton = ({ node, path, el }, action, { primary, group, at }) => {
+    const style = ["primary", "secondary", "danger"].includes(node.style)
+      ? node.style
+      : primary
+        ? "primary"
+        : "secondary";
+    el.dataset.style = style;
+    const button = element("button");
+    button.type = "button";
+    const caption = element("span");
+    button.append(caption);
+    const text = template(node.label, `${path}.label`);
+    const send = node.send === undefined ? undefined : template(node.send, `${path}.send`);
+    if (send && style === "primary") button.insertAdjacentHTML("beforeend", ICON_SEND);
+    const activate = action(node.set ?? {}, path);
+    const key = group ? at : path;
+    const target = group ?? el;
+    button.disabled = draft && Boolean(send);
+    button.addEventListener("click", async () => {
+      if (disposed || button.disabled || target.inert || sending.has(key)) return;
+      if (send) {
+        sending.add(key);
+        target.inert = true;
+      }
+      try {
+        // What was typed or dragged this frame goes out with the click.
+        await activate();
+        if (!send || disposed) return;
+        const message = send(view);
+        const values = submittedValues(node.send, state, (name) => view.signal(inner(name)));
+        // A dynamic caption may itself show a draft that is not in the
+        // message. Persist it only when all substitutions are being sent.
+        const included = [...String(node.label).matchAll(/\{\{([\s\S]+?)\}\}/g)].every((match) =>
+          Object.hasOwn(values, match[1].trim())
+        );
+        const chosen = (included ? caption.textContent : message).slice(0, 512);
+        const result = await onSend(message, { path, group: key, caption: chosen, values });
+        if (!result) return;
+        const receipt = { caption: chosen, pending: result === "queued" };
+        sent.set(path, receipt);
+        if (!disposed) collapse(target, receipt, Boolean(group));
+      } finally {
+        if (send) {
+          sending.delete(key);
+          if (!sent.has(path)) target.inert = false;
+        }
+      }
+    });
+    watch((v) => (caption.textContent = text(v)));
+    el.append(button);
+  };
+
   const buildPart = (node, path, { primary = false, group, at }) => {
     if (!node || typeof node !== "object" || Array.isArray(node)) fail(path, "组件必须是对象");
     const el = element("div", `gu-${node.type}`);
@@ -556,560 +525,37 @@ export async function renderUi(
       watch((v) => (span.textContent = render(v)));
       return span;
     };
-    switch (node.type) {
-      case "stack":
-      case "row":
-        children();
-        break;
-      case "grid": {
-        const columns = Math.max(1, Math.min(4, Math.round(Number(node.columns ?? 2)) || 2));
-        el.dataset.columns = String(columns);
-        children();
-        break;
-      }
-      case "tabs": {
-        if (!Array.isArray(node.tabs) || node.tabs.length === 0) fail(`${path}.tabs`, "必须是非空数组");
-        // Bound to state, a tab is chosen by its value; otherwise the view keeps the index.
-        const name = node.bind === undefined ? localSignal(path, 0) : bound();
-        const valueOf = (tab, i) => (node.bind === undefined ? i : (tab?.value ?? i));
-        const bar = element("div", "gu-tabs-bar");
-        bar.setAttribute("role", "tablist");
-        const panels = element("div", "gu-tabs-panels");
-        const tabs = node.tabs.map((tab, i) => {
-          const at = `${path}.tabs[${i}]`;
-          if (!tab || typeof tab !== "object" || !Array.isArray(tab.children))
-            fail(`${at}.children`, "必须是数组");
-          const button = element("button", "gu-tab");
-          button.type = "button";
-          button.setAttribute("role", "tab");
-          button.append(textOf(tab.label, `${at}.label`));
-          button.addEventListener("click", () => void setNow(name, valueOf(tab, i)));
-          const panel = element("div", "gu-tab-panel");
-          panel.setAttribute("role", "tabpanel");
-          buildList(tab.children, `${at}.children`, panel);
-          bar.append(button);
-          panels.append(panel);
-          return { button, panel };
-        });
-        bar.addEventListener("keydown", (event) => {
-          const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-          const at = tabs.findIndex((t) => t.button === document.activeElement);
-          if (!step || at < 0) return;
-          event.preventDefault();
-          const next = (at + step + tabs.length) % tabs.length;
-          tabs[next].button.focus();
-          void setNow(name, valueOf(node.tabs[next], next));
-        });
-        el.append(bar, panels);
-        watch((v) => {
-          const chosen = v.signal(name);
-          const open = Math.max(
-            0,
-            node.tabs.findIndex((tab, i) => valueOf(tab, i) === chosen)
-          );
-          tabs.forEach(({ button, panel }, i) => {
-            button.setAttribute("aria-selected", String(i === open));
-            button.tabIndex = i === open ? 0 : -1;
-            panel.hidden = i !== open;
-          });
-        });
-        break;
-      }
-      case "card": {
-        const title = node.title ? textOf(node.title, `${path}.title`, "gu-card-title", "div") : undefined;
-        if (title) el.append(title);
-        children();
-        // A short segmented choice first in the card sits beside its title.
-        const first = title?.nextElementSibling;
-        const options = node.children[0]?.options;
-        if (first?.matches(".gu-select:has(> .gu-segmented)") && options.length <= 4) {
-          const head = element("div", "gu-card-head");
-          title.replaceWith(head);
-          head.append(title, first);
-        }
-        break;
-      }
-      case "text": {
-        el.classList.add(`gu-text-${["title", "muted"].includes(node.style) ? node.style : "body"}`);
-        const text = template(node.text, `${path}.text`);
-        watch((v) => (el.textContent = text(v)));
-        break;
-      }
-      case "badge": {
-        el.append(element("span", "gu-badge-dot"), textOf(node.text ?? node.label, `${path}.text`));
-        toned(el, toneSignal(node.tone, `${path}.tone`));
-        break;
-      }
-      case "notice": {
-        const tone = toneSignal(node.tone, `${path}.tone`);
-        el.setAttribute("role", "note");
-        const mark = element("span", "gu-notice-mark");
-        const copy = element("div", "gu-notice-copy");
-        if (node.title !== undefined)
-          copy.append(textOf(node.title, `${path}.title`, "gu-notice-title", "div"));
-        if (node.text !== undefined) copy.append(textOf(node.text, `${path}.text`, "gu-notice-text", "div"));
-        el.append(mark, copy);
-        let shown;
-        watch((v) => {
-          const name = tone ? String(v.signal(tone)) : "";
-          el.dataset.tone = name;
-          const glyph = NOTICE_ICONS[name] ?? "info";
-          if (glyph !== shown) mark.innerHTML = icon((shown = glyph));
-        });
-        break;
-      }
-      case "fields": {
-        const list = element("dl");
-        items().forEach((item, i) => {
-          const at = `${path}.items[${i}]`;
-          const row = element("div", "gu-field");
-          const value = textOf(item?.value, `${at}.value`, "", "dd");
-          row.append(textOf(item?.label, `${at}.label`, "", "dt"), value);
-          watch(() => value.classList.toggle("num", isNumericCell(value.textContent)));
-          itemVisible(item, at, row);
-          list.append(row);
-        });
-        el.append(list);
-        break;
-      }
-      case "list": {
-        el.setAttribute("role", "list");
-        items().forEach((item, i) => {
-          const at = `${path}.items[${i}]`;
-          const row = element("div", "gu-list-item");
-          row.setAttribute("role", "listitem");
-          const main = element("div", "gu-list-main");
-          main.append(textOf(item?.title ?? item?.label, `${at}.title`, "gu-list-title"));
-          if (item?.detail !== undefined) main.append(textOf(item.detail, `${at}.detail`, "gu-list-detail"));
-          row.append(main);
-          if (item?.meta !== undefined || item?.badge !== undefined) {
-            const side = element("div", "gu-list-side");
-            if (item.meta !== undefined) side.append(textOf(item.meta, `${at}.meta`, "gu-list-meta"));
-            if (item.badge !== undefined) {
-              const badge = element("span", "gu-badge");
-              badge.append(element("span", "gu-badge-dot"), textOf(item.badge, `${at}.badge`));
-              toned(badge, toneSignal(item.tone, `${at}.tone`));
-              side.append(badge);
-            }
-            row.append(side);
-          }
-          itemVisible(item, at, row);
-          el.append(row);
-        });
-        break;
-      }
-      case "steps": {
-        el.dataset.style = node.style === "horizontal" ? "horizontal" : "vertical";
-        el.setAttribute("role", "list");
-        const current = node.current === undefined ? undefined : exprSignal(node.current, `${path}.current`);
-        const steps = items().map((item, i) => {
-          const at = `${path}.items[${i}]`;
-          const row = element("div", "gu-step");
-          row.setAttribute("role", "listitem");
-          const mark = element("span", "gu-step-mark");
-          mark.innerHTML = ICON_CHECK;
-          const copy = element("div", "gu-step-copy");
-          copy.append(textOf(item?.label, `${at}.label`, "gu-step-label"));
-          if (item?.detail !== undefined) copy.append(textOf(item.detail, `${at}.detail`, "gu-step-detail"));
-          row.append(mark, copy);
-          el.append(row);
-          const own =
-            item?.state === undefined
-              ? undefined
-              : exprSignal(
-                  STEP_STATES.includes(item.state) ? JSON.stringify(item.state) : item.state,
-                  `${at}.state`
-                );
-          return { row, own };
-        });
-        watch((v) => {
-          const at = current === undefined ? -1 : Number(v.signal(current));
-          steps.forEach(({ row, own }, i) => {
-            const named = own ? String(v.signal(own)) : "";
-            const state = STEP_STATES.includes(named)
-              ? named
-              : i < at
-                ? "done"
-                : i === at
-                  ? "current"
-                  : "todo";
-            row.dataset.state = state;
-            if (state === "current") row.setAttribute("aria-current", "step");
-            else row.removeAttribute("aria-current");
-          });
-        });
-        break;
-      }
-      case "metric": {
-        const value = exprSignal(
-          node.format ? `format(${node.value}, ${JSON.stringify(node.format)})` : node.value,
-          `${path}.value`
-        );
-        const tone = toneSignal(node.tone, `${path}.tone`);
-        const unitText = template(node.unit, `${path}.unit`);
-        const number = element("div", "gu-metric-value");
-        const digits = element("span");
-        const unit = element("span", "gu-metric-unit");
-        number.append(digits, unit);
-        el.append(label(node.label), number);
-        watch((v) => {
-          digits.textContent = display(v.signal(value));
-          unit.textContent = node.unit ? unitText(v) : "";
-          el.dataset.tone = tone ? String(v.signal(tone)) : "";
-        });
-        if (node.delta !== undefined) {
-          // A change written with its sign (+12%, -3 ms) reads as an arrow and the amount.
-          const delta = element("span", "gu-metric-delta");
-          const arrow = element("span", "gu-metric-arrow");
-          arrow.innerHTML = icon("arrow-up");
-          const amount = element("span");
-          delta.append(arrow, amount);
-          el.append(delta);
-          const text = template(node.delta, `${path}.delta`);
-          const deltaTone = toneSignal(node.deltaTone, `${path}.deltaTone`);
-          watch((v) => {
-            const written = text(v).trim();
-            const sign = /^[+↑]/.test(written) ? "up" : /^[-−↓]/.test(written) ? "down" : "";
-            delta.dataset.direction = sign;
-            amount.textContent = sign ? written.slice(1).trim() : written;
-            delta.dataset.tone = deltaTone ? String(v.signal(deltaTone)) : "";
-          });
-        }
-        break;
-      }
-      case "progress": {
-        const value = exprSignal(node.value, `${path}.value`);
-        const track = element("div", "gu-progress-track");
-        const fill = element("div");
-        track.append(fill);
-        // Keep the live reading at the end of the bar when the label is a
-        // name followed by a template. Plain descriptive labels stay intact.
-        const split = typeof node.label === "string" ? node.label.indexOf("{{") : -1;
-        const prefix = split > 0 ? node.label.slice(0, split).trimEnd() : "";
-        if (prefix && split > prefix.length) {
-          const reading = label(node.label.slice(split));
-          reading.classList.add("gu-progress-value");
-          el.append(label(node.label.slice(0, split)), track, reading);
-        } else {
-          el.append(label(node.label), track);
-        }
-        toned(el, toneSignal(node.tone, `${path}.tone`));
-        watch((v) => {
-          fill.style.transform = `scaleX(${Math.max(0, Math.min(1, Number(v.signal(value)) || 0))})`;
-        });
-        break;
-      }
-      case "slider":
-      case "number": {
-        const name = bound();
-        const head = element("div", "gu-control-head");
-        const shown = element("span", "gu-control-value");
-        head.append(label(node.label), shown);
-        const input = element("input");
-        input.type = node.type === "slider" ? "range" : "number";
-        for (const key of ["min", "max", "step"]) if (node[key] !== undefined) input[key] = node[key];
-        if (node.type === "slider" && (node.min === undefined || node.max === undefined))
-          fail(path, "slider 需要 min 和 max");
-        input.setAttribute("aria-label", typeof node.label === "string" ? node.label : node.bind);
-        input.addEventListener("input", () => {
-          if (input.value !== "") setLater(name, Number(input.value));
-        });
-        if (node.type === "slider") el.append(head, input);
-        else {
-          // The field steps by its own step, held inside min and max.
-          const field = element("div", "gu-number-field");
-          const stepper = (glyph, sign, caption) => {
-            const button = element("button", "gu-number-step");
-            button.type = "button";
-            button.tabIndex = -1;
-            button.setAttribute("aria-label", caption);
-            button.innerHTML = icon(glyph);
-            button.addEventListener("click", () => {
-              const step = Number(node.step ?? 1) || 1;
-              const decimals = (String(step).split(".")[1] ?? "").length;
-              let next = Number((Number(view.signal(name)) + sign * step).toFixed(decimals));
-              if (node.min !== undefined) next = Math.max(Number(node.min), next);
-              if (node.max !== undefined) next = Math.min(Number(node.max), next);
-              void setNow(name, next);
-            });
-            return button;
-          };
-          field.append(stepper("minus", -1, ui("减少")), input, stepper("plus", 1, ui("增加")));
-          el.append(head, field);
-        }
-        const formatted = node.format
-          ? exprSignal(`format(${name}, ${JSON.stringify(node.format)})`, `${path}.format`)
-          : undefined;
-        watch((v) => {
-          const value = v.signal(name);
-          if (document.activeElement !== input || node.type === "slider") input.value = value;
-          if (node.type !== "slider") return;
-          shown.textContent = display(formatted ? v.signal(formatted) : value);
-          input.style.setProperty("--ratio", sliderRatio(input.value, input.min, input.max));
-        });
-        break;
-      }
-      case "select": {
-        const name = bound();
-        if (!Array.isArray(node.options)) fail(`${path}.options`, "必须是数组");
-        const accessible = typeof node.label === "string" ? node.label : node.bind;
-        el.append(label(node.label));
-        if (node.style === "segmented") {
-          const choices = element("div", "gu-segmented");
-          choices.setAttribute("role", "radiogroup");
-          choices.setAttribute("aria-label", accessible);
-          choices.style.setProperty("--count", String(Math.max(1, node.options.length)));
-          const thumb = element("span", "gu-segmented-thumb");
-          choices.append(thumb);
-          const buttons = node.options.map((option) => {
-            const button = element("button");
-            button.type = "button";
-            button.setAttribute("role", "radio");
-            button.textContent = option.label;
-            button.addEventListener("click", () => void setNow(name, option.value));
-            choices.append(button);
-            return button;
-          });
-          el.append(choices);
-          watch((v) => {
-            const index = node.options.findIndex((o) => o.value === v.signal(name));
-            buttons.forEach((b, i) => b.setAttribute("aria-checked", String(i === index)));
-            thumb.style.opacity = index < 0 ? "0" : "1";
-            thumb.style.transform = `translateX(${Math.max(0, index) * 100}%)`;
-          });
-        } else if (node.style === "cards") {
-          // One choice among options that each need a line of detail.
-          const choices = element("div", "gu-choices");
-          choices.setAttribute("role", "radiogroup");
-          choices.setAttribute("aria-label", accessible);
-          const cards = node.options.map((option, i) => {
-            const at = `${path}.options[${i}]`;
-            const card = element("button", "gu-choice");
-            card.type = "button";
-            card.setAttribute("role", "radio");
-            const head = element("span", "gu-choice-head");
-            head.append(
-              element("span", "gu-choice-mark"),
-              textOf(option?.label, `${at}.label`, "gu-choice-label")
-            );
-            if (option?.meta !== undefined) head.append(textOf(option.meta, `${at}.meta`, "gu-choice-meta"));
-            card.append(head);
-            if (option?.detail !== undefined)
-              card.append(textOf(option.detail, `${at}.detail`, "gu-choice-detail"));
-            card.addEventListener("click", () => void setNow(name, option?.value));
-            choices.append(card);
-            return card;
-          });
-          choices.addEventListener("keydown", (event) => {
-            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-            const at = cards.indexOf(document.activeElement);
-            if (!step || at < 0) return;
-            event.preventDefault();
-            const next = (at + step + cards.length) % cards.length;
-            cards[next].focus();
-            void setNow(name, node.options[next]?.value);
-          });
-          el.append(choices);
-          watch((v) => {
-            const index = node.options.findIndex((o) => o?.value === v.signal(name));
-            cards.forEach((card, i) => {
-              card.setAttribute("aria-checked", String(i === index));
-              card.tabIndex = i === index || (index < 0 && i === 0) ? 0 : -1;
-            });
-          });
-        } else {
-          el.append(
-            dropdown(
-              node.options,
-              accessible,
-              (value) => void setNow(name, value),
-              (update) => watch((v) => update(v.signal(name))),
-              cleanup
-            )
-          );
-        }
-        break;
-      }
-      case "toggle": {
-        const name = bound();
-        const box = element("label");
-        const input = element("input");
-        input.type = "checkbox";
-        input.setAttribute("role", "switch");
-        input.addEventListener("change", () => void setNow(name, input.checked));
-        box.append(input, element("span", "gu-switch"), label(node.label));
-        el.append(box);
-        watch((v) => (input.checked = Boolean(v.signal(name))));
-        break;
-      }
-      case "input": {
-        const name = bound();
-        const field = element(node.multiline ? "textarea" : "input", "gu-input-field");
-        if (node.multiline) field.rows = Math.max(2, Math.min(8, Number(node.rows) || 3));
-        else field.type = "text";
-        if (node.placeholder !== undefined) field.placeholder = String(node.placeholder);
-        field.setAttribute("aria-label", typeof node.label === "string" ? node.label : node.bind);
-        field.addEventListener("input", () => setLater(name, field.value));
-        if (node.label !== undefined) el.append(label(node.label));
-        el.append(field);
-        watch((v) => {
-          if (document.activeElement !== field) field.value = display(v.signal(name));
-        });
-        break;
-      }
-      case "checklist": {
-        const name = bound();
-        if (!Array.isArray(node.items)) fail(`${path}.items`, "必须是数组");
-        const inputs = node.items.map((item) => {
-          const row = element("label");
-          const input = element("input");
-          input.type = "checkbox";
-          input.addEventListener("change", () => {
-            const done = new Set(view.signal(name) ?? []);
-            if (input.checked) done.add(item.value);
-            else done.delete(item.value);
-            void setNow(
-              name,
-              node.items.map((i) => i.value).filter((value) => done.has(value))
-            );
-          });
-          const box = element("span", "gu-check");
-          box.innerHTML = ICON_CHECK;
-          row.append(input, box, label(item.label, `${path}.items.label`));
-          el.append(row);
-          return input;
-        });
-        watch((v) => {
-          const done = new Set(v.signal(name) ?? []);
-          inputs.forEach((input, i) => (input.checked = done.has(node.items[i].value)));
-        });
-        break;
-      }
-      case "table": {
-        if (!Array.isArray(node.columns) || !Array.isArray(node.rows))
-          fail(path, "table 需要 columns 和 rows 数组");
-        const scroll = element("div", "gu-table-scroll");
-        const table = element("table");
-        const head = table.createTHead().insertRow();
-        const heads = node.columns.map((c) => {
-          const cell = head.insertCell();
-          cell.textContent = c.label ?? c.key;
-          return cell;
-        });
-        const body = table.createTBody();
-        const cells = node.rows.map((row, r) => {
-          const tr = body.insertRow();
-          return node.columns.map((c) => {
-            const cell = tr.insertCell();
-            const text = template(row?.[c.key] ?? "", `${path}.rows[${r}].${c.key}`);
-            watch((v) => {
-              cell.textContent = text(v);
-              cell.classList.toggle("num", c !== node.columns[0] && isNumericCell(cell.textContent));
-            });
-            return cell;
-          });
-        });
-        // A column of numbers aligns right, header included.
-        watch(() =>
-          heads.forEach((cell, i) =>
-            cell.classList.toggle(
-              "num",
-              cells.length > 0 && cells.every((row) => row[i].classList.contains("num"))
-            )
-          )
-        );
-        scroll.append(table);
-        el.append(scroll);
-        break;
-      }
-      case "flow":
-        buildFlow(el, node, path, { fail, exprSignal, template, watch, build, buildList, cleanup });
-        break;
-      case "drawing":
-        buildDrawing(el, node, path, { fail, watch, template, action, bound, read, setLater });
-        break;
-      case "chart": {
-        if (!node.spec || typeof node.spec !== "object" || Array.isArray(node.spec))
-          fail(`${path}.spec`, "必须是 Vega-Lite 对象");
-        if (loadsUrl(node.spec)) fail(`${path}.spec`, "图表不能加载外部数据");
-        const host = element("div", "gu-chart-host");
-        el.append(host);
-        const bind = node.bind === undefined ? undefined : bound();
-        if (bind && (typeof node.field !== "string" || !node.field))
-          fail(`${path}.field`, "须指定要选取的字段");
-        if (bind)
-          watch((v) =>
-            el.setAttribute("aria-label", `${node.label ?? node.field} ${display(v.signal(bind))}`)
-          );
-        charts.push({
-          el,
-          host,
-          spec: node.spec,
-          height: node.height,
-          path,
-          rec: current,
-          bind,
-          field: node.field
-        });
-        break;
-      }
-      case "button": {
-        const style = ["primary", "secondary", "danger"].includes(node.style)
-          ? node.style
-          : primary
-            ? "primary"
-            : "secondary";
-        el.dataset.style = style;
-        const button = element("button");
-        button.type = "button";
-        const caption = element("span");
-        button.append(caption);
-        const text = template(node.label, `${path}.label`);
-        const send = node.send === undefined ? undefined : template(node.send, `${path}.send`);
-        if (send && style === "primary") button.insertAdjacentHTML("beforeend", ICON_SEND);
-        const activate = action(node.set ?? {}, path);
-        const key = group ? at : path;
-        const target = group ?? el;
-        button.disabled = draft && Boolean(send);
-        button.addEventListener("click", async () => {
-          if (disposed || button.disabled || target.inert || sending.has(key)) return;
-          if (send) {
-            sending.add(key);
-            target.inert = true;
-          }
-          try {
-            // What was typed or dragged this frame goes out with the click.
-            await activate();
-            if (!send || disposed) return;
-            const message = send(view);
-            const values = submittedValues(node.send, state, (name) => view.signal(inner(name)));
-            // A dynamic caption may itself show a draft that is not in the
-            // message. Persist it only when all substitutions are being sent.
-            const included = [...String(node.label).matchAll(/\{\{([\s\S]+?)\}\}/g)].every((match) =>
-              Object.hasOwn(values, match[1].trim())
-            );
-            const chosen = (included ? caption.textContent : message).slice(0, 512);
-            const result = await onSend(message, { path, group: key, caption: chosen, values });
-            if (!result) return;
-            const receipt = { caption: chosen, pending: result === "queued" };
-            sent.set(path, receipt);
-            if (!disposed) collapse(target, receipt, Boolean(group));
-          } finally {
-            if (send) {
-              sending.delete(key);
-              if (!sent.has(path)) target.inert = false;
-            }
-          }
-        });
-        watch((v) => (caption.textContent = text(v)));
-        el.append(button);
-        break;
-      }
-      case "divider":
-        break;
-      default:
-        fail(`${path}.type`, `未知组件 ${JSON.stringify(node.type)}`);
-    }
+    const kit = {
+      node,
+      path,
+      el,
+      children,
+      buildList,
+      bound,
+      label,
+      textOf,
+      itemVisible,
+      items,
+      toned,
+      fail,
+      watch,
+      exprSignal,
+      toneSignal,
+      localSignal,
+      template,
+      setNow,
+      setLater,
+      signal: (name) => view.signal(name),
+      cleanup
+    };
+    if (Object.hasOwn(PARTS, node.type)) PARTS[node.type](kit);
+    else if (node.type === "flow")
+      buildFlow(el, node, path, { fail, exprSignal, template, watch, build, buildList, cleanup });
+    else if (node.type === "drawing")
+      buildDrawing(el, node, path, { fail, watch, template, action, bound, read, setLater });
+    else if (node.type === "chart") addChart(kit);
+    else if (node.type === "button") addButton(kit, action, { primary, group, at });
+    else if (node.type !== "divider") fail(`${path}.type`, `未知组件 ${JSON.stringify(node.type)}`);
     return el;
   };
 

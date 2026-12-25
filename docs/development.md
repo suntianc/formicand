@@ -358,7 +358,7 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 仅 Queen 的 [Markdown](../web/assets/markdown.js) 启用交互块。普通会话和普通 JSX 围栏仍展示代码。模型通过 [ui_reference](../agent/brain/ui-reference.ts) 按需读取用法。
 
-- `ui` 使用严格 JSON。[渐进解析](../web/assets/genui/spec.js)展示已完整的组件，围栏结束后才允许发送。定稿、换主题和恢复历史时，[视图](../web/assets/ui/genui-blocks.js)保持区块身份与控件值。
+- `ui` 使用严格 JSON。[渐进解析](../web/assets/genui/spec.js)展示已完整的组件，围栏结束后才允许发送。[渲染](../web/assets/genui/render.js)负责变量、表达式和图表，新增组件写在[展示](../web/assets/genui/parts-display.js)或[控件](../web/assets/genui/parts-control.js)里。定稿、换主题和恢复历史时，[视图](../web/assets/ui/genui-blocks.js)保持区块身份与控件值。
 - `POST /brain/messages` 可随消息提交 [choice](../agent/brain/incoming.ts)。按原回复、区块和按钮组去重。排队中用 `pendingChoices` 同步，出队后随 `message.source.choice` 持久化。重连时先恢复已选记录，再对照队列。
 - `queen-jsx` 仅作本地演算。[沙箱](../web/assets/genui/jsx-sandbox.js)在完整围栏可见时启动 [Worker](../web/assets/genui/jsx-worker.js)。解析和 QuickJS 执行都在 Worker 中，虚拟机不调用宿主。[页面](../web/assets/genui/jsx-dom.js)只创建允许的元素和属性，演示不能给 Queen 发消息。
 

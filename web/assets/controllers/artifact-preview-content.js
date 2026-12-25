@@ -187,8 +187,9 @@ export function createArtifactPreviewContent({ projectKey, selectedFile, changeV
   }
 
   /** The whole change: its files on the left, the chosen file's diff beside them. */
-  function renderWholeChange(files, entry, additions, deletions) {
+  function renderWholeChange(files, entry) {
     const selected = selectedFile();
+    const total = (side) => files.reduce((sum, file) => sum + Number(file[side] || 0), 0);
     const counts = (added, removed) =>
       `<span class="rp-add">+${Number(added) || 0}</span><span class="rp-del${Number(removed) ? " has-lines" : ""}">−${Number(removed) || 0}</span>`;
     const list = files
@@ -199,7 +200,7 @@ export function createArtifactPreviewContent({ projectKey, selectedFile, changeV
         return `<section class="drawer-change-row"><button type="button" class="drawer-change-file" data-change-select="${esc(file.path)}" aria-current="${active}"${expanded} title="${esc(file.path)}">${icon(active ? "chevron-down" : "chevron-right")}<span class="drawer-change-name">${esc(file.path)}</span>${counts(file.additions, file.deletions)}</button>${active ? `<div class="drawer-change-main">${main}</div>` : ""}</section>`;
       })
       .join("");
-    return `<div class="drawer-change"><div class="drawer-change-summary"><strong>${ui`${files.length} 个文件`}</strong>${counts(additions, deletions)}</div><div class="drawer-change-files" role="group" aria-label="${ui("改动文件")}">${list}</div></div>`;
+    return `<div class="drawer-change"><div class="drawer-change-summary"><strong>${ui`${files.length} 个文件`}</strong>${counts(total("additions"), total("deletions"))}</div><div class="drawer-change-files" role="group" aria-label="${ui("改动文件")}">${list}</div></div>`;
   }
 
   /**

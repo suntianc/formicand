@@ -633,10 +633,148 @@ export function createArtifactController({
     }</div>`;
   }
 
+  function renderDrawerTabs(tabs, tab) {
+    return `<nav class="drawer-tabs" ${tabs.length === 1 ? "hidden" : ""} role="tablist" aria-label="${ui(
+      "预览内容"
+    )}">${tabs
+      .map(
+        (entry) =>
+          `<span class="drawer-tab${entry.id === tab.id ? " active" : ""}"><button type="button" role="tab" aria-selected="${
+            entry.id === tab.id
+          }" data-drawer-tab="${esc(entry.id)}" ${
+            entry.kind === "attachment" || entry.kind === "project" || entry.kind === "change"
+              ? `data-drawer-file="${esc(entry.path)}"`
+              : ""
+          } title="${esc(entry.kind === "upload" ? entry.label : (entry.path ?? entry.label))}">${esc(entry.label)}</button><button type="button" class="drawer-tab-close" data-close-tab="${esc(
+            entry.id
+          )}" aria-label="${esc(ui`关闭 ${entry.label}`)}" title="${ui("关闭")}">${icon("close")}</button></span>`
+      )
+      .join("")}</nav>`;
+  }
+
+  /** What the drawer's header says of the open tab: its name, and where it is from and how big. */
+  function describeTab(tab, { file, path, commit, changed }) {
+    const artifact = state.detail?.artifacts?.find((entry) => entry.relativePath === tab.path) || {};
+    const title =
+      tab.kind === "diff"
+        ? [ui("改动"), commit].filter(Boolean).join(" · ")
+        : tab.kind === "attachment"
+          ? artifact.displayName || tab.label
+          : tab.label;
+    const meta =
+      tab.kind === "diff"
+        ? ""
+        : tab.kind === "change"
+          ? [
+              tab.path === tab.label ? "" : tab.path,
+              changed ? `+${changed.additions} −${changed.deletions}` : ""
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : tab.kind === "choose"
+            ? ui`${choosing.matches.length} 个同名文件`
+            : [
+                tab.kind === "project"
+                  ? tab.path
+                  : tab.kind === "upload"
+                    ? uploads.get(tab.path)?.reference
+                      ? ui("本机引用")
+                      : ui("我的上传")
+                    : ui("交付物"),
+                tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory"
+                  ? ui("文件夹")
+                  : fileLanguage(path),
+                file.size != null ? formatArtifactSize(file.size) : ""
+              ]
+                .filter(Boolean)
+                .join(" · ");
+    return { title, meta };
+  }
+
+  /** Copy and download, for a tab that offers them. */
+  function renderTabActions(tab, { isChange, isFile, cached, path, downloadHref }) {
+    const canCopy = isFile && cached?.status === "ready" && ["text", "office"].includes(cached.previewKind);
+    const copyAction =
+      tab.kind === "diff" || canCopy
+        ? `<button type="button" class="drawer-action is-icon" data-copy-drawer aria-label="${ui(
+            "复制内容"
+          )}" title="${ui("复制内容")}">${icon("copy")}</button>`
+        : "";
+    const downloadAction = isChange
+      ? `<button type="button" class="drawer-action is-icon" data-download-diff aria-label="${ui(
+          "下载"
+        )}" title="${ui("下载")}">${icon("download")}</button>`
+      : isFile && !(tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory")
+        ? `<a class="drawer-action is-icon" href="${esc(downloadHref)}" download="${esc(
+            fileBaseName(path)
+          )}" aria-label="${ui("下载")}" title="${ui("下载")}">${icon("download")}</a>`
+        : "";
+    return copyAction + downloadAction;
+  }
+
+  /** The open tab itself, or how far it is from being readable. */
+  function renderTabContent(tab, shown) {
+    const { files, change, cached, title, path, urls, info, pdf, pdfState, drawOffice } = shown;
+    if (tab.kind === "diff") return renderWholeChange(files, change);
+    if (tab.kind === "change") return renderChangeTab(tab, change);
+    if (tab.kind === "choose") return renderChoices();
+    if (!cached || cached.status === "loading")
+      return `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
+        title
+      )}`}</strong></div>`;
+    if (cached.status === "error" || cached.mediaError)
+      return `<div class="drawer-state is-error" role="alert"><strong>${ui("文件读取失败")}</strong><p>${esc(
+        cached.mediaError || cached.error || ui("未知错误")
+      )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
+    if (["video", "audio", "notebook"].includes(cached.previewKind))
+      return "<div data-attachment-inspector></div>";
+    if (pdf) return renderPdf(pdfState, info.position.page + 1, title);
+    return renderArtifactDocument(
+      cached,
+      path,
+      { ...urls, rawUrl: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl) },
+      { drawOffice, source: info.raw }
+    );
+  }
+
+  /** The selected file of a whole change finished loading; the toolbar and file list stay as they are. */
+  function fillSelectedChange(drawer, { change, changePath, info, controls }) {
+    const content = drawer.querySelector(".drawer-content");
+    content.querySelector(":scope > .artifact-preview-note")?.remove();
+    if (change.truncated) content.insertAdjacentHTML("afterbegin", previewNotice(true));
+    content.querySelector(".drawer-change-main").innerHTML = renderSelectedDiff(change, changePath);
+    if (info.ready) {
+      // Loading kept the header and file list alive, but had no reading tools yet.
+      drawer.querySelector(".drawer-actions").insertAdjacentHTML("afterbegin", controls.find);
+      const bar = drawer.querySelector(".reader-bar");
+      bar.insertAdjacentHTML("beforeend", reader.toolbar(info));
+      bar.hidden = false;
+      bar.insertAdjacentHTML("afterend", reader.findBar(info));
+      reader.mount(info, {});
+    }
+  }
+
+  /** Give videos, notebooks and documents drawn in the page their own view. */
+  function mountViews(drawer, { cached, urls, path }) {
+    const inspector = drawer.querySelector("[data-attachment-inspector]");
+    if (inspector)
+      unmountInspector = mountInspector(inspector, {
+        kind: cached.previewKind,
+        initial: cached,
+        source: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl),
+        read: (params, signal) =>
+          api(urls.previewUrl + (urls.previewUrl.includes("?") ? "&" : "?") + new URLSearchParams(params), {
+            signal,
+            cache: "no-store"
+          })
+      });
+    const officeSlot = drawer.querySelector("[data-office-view]");
+    return officeSlot ? office?.mount(officeSlot, { key: urls.rawUrl, path }) : undefined;
+  }
+
   function renderArtifactDrawer({ afterClose } = {}) {
     const drawer = $("#artifact-drawer");
     if (!drawer) return;
-    const attachments = state.detail?.artifacts || [];
     const tabs = drawerTabs();
     const tab = currentTab(tabs);
     if (!drawerOpen || browsing || !tab) {
@@ -669,7 +807,6 @@ export function createArtifactController({
     const isChange = tab.kind === "diff" || tab.kind === "change";
     const isFile = ["attachment", "project", "upload"].includes(tab.kind);
     const path = tab.kind === "upload" ? tab.label : tab.path;
-    const artifact = attachments.find((entry) => entry.relativePath === tab.path) || {};
     // Unlike published artifacts, a project file can change outside the session.
     if (tab.kind === "project" && drawer.dataset.tab !== tab.id) projectCache.delete(projectKey(tab.path));
     const file = isFile ? fileEntry(tab) : undefined;
@@ -726,22 +863,10 @@ export function createArtifactController({
     }
     drawer.dataset.diffState = diffState;
     const controls = reader.controls(info, isChange);
-    // The selected file finished loading. Keep the whole-change toolbar,
-    // copy feedback, focus and the moving selection in the file list.
+    // Keep the whole-change toolbar, copy feedback, focus and the moving
+    // selection in the file list.
     if (samePreview) {
-      const content = drawer.querySelector(".drawer-content");
-      content.querySelector(":scope > .artifact-preview-note")?.remove();
-      if (change.truncated) content.insertAdjacentHTML("afterbegin", previewNotice(true));
-      content.querySelector(".drawer-change-main").innerHTML = renderSelectedDiff(change, changePath);
-      if (info.ready) {
-        // Loading kept the header and file list alive, but had no reading tools yet.
-        drawer.querySelector(".drawer-actions").insertAdjacentHTML("afterbegin", controls.find);
-        const bar = drawer.querySelector(".reader-bar");
-        bar.insertAdjacentHTML("beforeend", reader.toolbar(info));
-        bar.hidden = false;
-        bar.insertAdjacentHTML("afterend", reader.findBar(info));
-        reader.mount(info, {});
-      }
+      fillSelectedChange(drawer, { change, changePath, info, controls });
       return;
     }
     const sameTab = drawer.dataset.tab === tab.id;
@@ -753,82 +878,23 @@ export function createArtifactController({
     drawer.dataset.tab = tab.id;
     const files = changedFiles();
     const changed = files.find((entry) => entry.path === tab.path);
-    const totalAdds = files.reduce((sum, entry) => sum + Number(entry.additions || 0), 0);
-    const totalDels = files.reduce((sum, entry) => sum + Number(entry.deletions || 0), 0);
     const commit = String(getDelivery()?.view?.diff?.candidateCommit || "").slice(0, 8);
-    const title =
-      tab.kind === "diff"
-        ? [ui("改动"), commit].filter(Boolean).join(" · ")
-        : tab.kind === "attachment"
-          ? artifact.displayName || tab.label
-          : tab.label;
-    const meta =
-      tab.kind === "diff"
-        ? ""
-        : tab.kind === "change"
-          ? [
-              tab.path === tab.label ? "" : tab.path,
-              changed ? `+${changed.additions} −${changed.deletions}` : ""
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          : tab.kind === "choose"
-            ? ui`${choosing.matches.length} 个同名文件`
-            : [
-                tab.kind === "project"
-                  ? tab.path
-                  : tab.kind === "upload"
-                    ? uploads.get(tab.path)?.reference
-                      ? ui("本机引用")
-                      : ui("我的上传")
-                    : ui("交付物"),
-                tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory"
-                  ? ui("文件夹")
-                  : fileLanguage(path),
-                file.size != null ? formatArtifactSize(file.size) : ""
-              ]
-                .filter(Boolean)
-                .join(" · ");
+    const { title, meta } = describeTab(tab, { file, path, commit, changed });
     const urls = file?.urls ?? { previewUrl: "", rawUrl: "", downloadUrl: "" };
     const downloadHref = urls.downloadUrl;
-    const canCopy = isFile && cached?.status === "ready" && ["text", "office"].includes(cached.previewKind);
-    const copyAction =
-      tab.kind === "diff" || canCopy
-        ? `<button type="button" class="drawer-action is-icon" data-copy-drawer aria-label="${ui(
-            "复制内容"
-          )}" title="${ui("复制内容")}">${icon("copy")}</button>`
-        : "";
-    const downloadAction = isChange
-      ? `<button type="button" class="drawer-action is-icon" data-download-diff aria-label="${ui(
-          "下载"
-        )}" title="${ui("下载")}">${icon("download")}</button>`
-      : isFile && !(tab.kind === "upload" && uploads.get(tab.path)?.kind === "directory")
-        ? `<a class="drawer-action is-icon" href="${esc(downloadHref)}" download="${esc(
-            fileBaseName(path)
-          )}" aria-label="${ui("下载")}" title="${ui("下载")}">${icon("download")}</a>`
-        : "";
-    let content;
-    if (tab.kind === "diff") content = renderWholeChange(files, change, totalAdds, totalDels);
-    else if (tab.kind === "change") content = renderChangeTab(tab, change);
-    else if (tab.kind === "choose") content = renderChoices();
-    else if (!cached || cached.status === "loading")
-      content = `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
-        title
-      )}`}</strong></div>`;
-    else if (cached.status === "error" || cached.mediaError)
-      content = `<div class="drawer-state is-error" role="alert"><strong>${ui("文件读取失败")}</strong><p>${esc(
-        cached.mediaError || cached.error || ui("未知错误")
-      )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
-    else if (["video", "audio", "notebook"].includes(cached.previewKind))
-      content = "<div data-attachment-inspector></div>";
-    else if (pdf) content = renderPdf(pdfState, info.position.page + 1, title);
-    else
-      content = renderArtifactDocument(
-        cached,
-        path,
-        { ...urls, rawUrl: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl) },
-        { drawOffice, source: info.raw }
-      );
+    const actions = renderTabActions(tab, { isChange, isFile, cached, path, downloadHref });
+    const content = renderTabContent(tab, {
+      files,
+      change,
+      cached,
+      title,
+      path,
+      urls,
+      info,
+      pdf,
+      pdfState,
+      drawOffice
+    });
     const partial = isChange
       ? view === "content"
         ? change?.content?.truncated
@@ -843,26 +909,9 @@ export function createArtifactController({
     )}</span></div><span class="rp-spacer"></span><div class="drawer-actions">${controls.find}${controls.expand}${openWith.markup(
       state.selected,
       target
-    )}${copyAction}${downloadAction}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
+    )}${actions}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
       "关闭预览"
-    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><div class="reader-bar"${tabs.length === 1 && !tools ? " hidden" : ""}><nav class="drawer-tabs" ${tabs.length === 1 ? "hidden" : ""} role="tablist" aria-label="${ui(
-      "预览内容"
-    )}">${tabs
-      .map(
-        (entry) =>
-          `<span class="drawer-tab${entry.id === tab.id ? " active" : ""}"><button type="button" role="tab" aria-selected="${
-            entry.id === tab.id
-          }" data-drawer-tab="${esc(entry.id)}" ${
-            entry.kind === "attachment" || entry.kind === "project" || entry.kind === "change"
-              ? `data-drawer-file="${esc(entry.path)}"`
-              : ""
-          } title="${esc(entry.kind === "upload" ? entry.label : (entry.path ?? entry.label))}">${esc(entry.label)}</button><button type="button" class="drawer-tab-close" data-close-tab="${esc(
-            entry.id
-          )}" aria-label="${esc(ui`关闭 ${entry.label}`)}" title="${ui("关闭")}">${icon("close")}</button></span>`
-      )
-      .join(
-        ""
-      )}</nav>${tools}</div>${reader.findBar(info)}<div class="artifact-drawer-body"><div class="drawer-content ${
+    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><div class="reader-bar"${tabs.length === 1 && !tools ? " hidden" : ""}>${renderDrawerTabs(tabs, tab)}${tools}</div>${reader.findBar(info)}<div class="artifact-drawer-body"><div class="drawer-content ${
       pdf ? "is-pdf" : ""
     }">${previewNote}${content}</div></div>`;
     if (control)
@@ -872,20 +921,7 @@ export function createArtifactController({
     bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);
     attachResize(drawer);
-    const inspector = drawer.querySelector("[data-attachment-inspector]");
-    if (inspector)
-      unmountInspector = mountInspector(inspector, {
-        kind: cached.previewKind,
-        initial: cached,
-        source: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl),
-        read: (params, signal) =>
-          api(urls.previewUrl + (urls.previewUrl.includes("?") ? "&" : "?") + new URLSearchParams(params), {
-            signal,
-            cache: "no-store"
-          })
-      });
-    const officeSlot = drawer.querySelector("[data-office-view]");
-    const officeDraw = officeSlot ? office?.mount(officeSlot, { key: urls.rawUrl, path }) : undefined;
+    const officeDraw = mountViews(drawer, { cached, urls, path });
     reader.mount(info, { preview: cached, officeDraw, download: downloadHref });
     if (view === "content" || isFile) revealLine();
   }

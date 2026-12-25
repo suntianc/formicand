@@ -16,6 +16,7 @@ import {
   edgePaths,
   layoutFlow
 } from "./flow-layout.js";
+import { EASE_EXIT, EASE_STANDARD } from "./shared.js";
 
 export const FLOW_STATES = ["done", "current", "wait", "error", "todo", "skip"];
 const STATE_NAMES = {
@@ -30,8 +31,6 @@ const MARKS = { done: "check", error: "close", skip: "minus", wait: "pause" };
 const SHAPES = ["step", "decision", "terminal"];
 const MAX_NODES = 60;
 const SVG = "http://www.w3.org/2000/svg";
-const EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
-const EASE_EXIT = "cubic-bezier(0.4, 0, 1, 1)";
 let popovers = 0;
 
 const svgElement = (tag, className) => {

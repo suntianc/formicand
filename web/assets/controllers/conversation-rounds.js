@@ -157,408 +157,372 @@ export function createConversationRounds({
     return value;
   }
 
-  function render({
-    task,
-    rounds,
-    windows,
-    windowDividers,
-    resendActive,
-    currentExchangeIndex,
-    failure,
-    paused,
-    editing,
-    virtualizeEnabled,
-    virtualWindow,
-    measuredHeights
-  }) {
-    let inlineEditorRendered = false;
-    const nextHistoryMarkup = new Map();
-    const nextVirtualShellCache = new Map();
-    const roundPartSignatures = [];
-    const exchangeKeys = [];
-    const exchangeVirtualized = [];
-    let activeStreamingCandidate;
-    // Only settled historical rounds can be reused. Current/retry/edit state
-    // remains live, and replaced history is checked by compact structural hash.
-    const historyContext = computeHistoryContext(task.taskId, state.detail, windows);
+  /** One frame of the conversation: its rounds as markup, and what the next frame can reuse. */
+  function render(input) {
     const lifecycleEvents = state.detail?.events;
-    const lifecycleEventsLen = lifecycleEvents?.length ?? 0;
-    const recentStart = Math.max(0, rounds.length - RECENT_LIVE_EXCHANGES);
-
-    const renderUserBubble = (message, viewKey, extraClass = "") => {
-      const text = visibleText(message.content);
-      if (!text.trim() && !message.localUploads?.length) return "";
-      if (message.delivery === "followUp" && message.pending) return "";
-      // An answer the person gave to Formicand's own question is not a new
-      // request. It has to travel to the model as a user turn for the run to
-      // continue, but showing it as one made the transcript read as if they
-      // had asked for something twice. It is rendered where it belongs:
-      // attached to the question it answers.
-      const answered = answeredRequestFor(message, state.detail?.humanRequests);
-      if (answered) {
-        const key = `${task.taskId}:human-answer:${answered.requestId}`;
-        return ui`<article class="chat-message human-answer" data-view-key="${esc(key)}"><div class="message-copy"><details class="human-answer-details" data-activity-key="${esc(key)}"><summary title="已回答，点击查看问题和回复">${icon("help")}<span>回答问题</span>${icon("check", "human-answer-check")}<span class="sr-only">已回答</span></summary><div class="human-answer-content"><div class="human-answer-question">${esc(answered.question)}</div><div class="human-answer-value markdown-body">${markdown(answered.answer)}</div></div></details></div></article>`;
-      }
-      const editor = messageEdit?.markup(task.taskId, message.id) || "";
-      if (editor) inlineEditorRendered = true;
-      const editable = message.id && message.id === state.detail?.editableMessage?.messageId;
-      const typed = renderUserText(text, markdown, viewKey + ":attachments", message.localUploads);
-      // Upload IDs already exist before the request and survive its acknowledgement.
-      // Keep the decoded thumbnails and any expanded list when the message ID arrives.
-      if (typed.uploadKey) viewKey = `${task.taskId}:uploads:${typed.uploadKey}`;
-      // An attachment-only message has no words, so no empty bubble under its cards.
-      const bubble = editor
-        ? `<div class="markdown-body">${typed.body}</div>${editor}${messageEdit.actions?.(task.taskId, message.id) || ""}`
-        : typed.body && `<div class="markdown-body">${typed.body}</div>`;
-      const cls = `chat-message user${editor ? " is-editing" : ""}${extraClass ? ` ${extraClass}` : ""}`;
-      return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${editor ? "" : browserQuotes(message.browserSources?.filter((page) => page.selection))}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
+    const frame = {
+      ...input,
+      inlineEditorRendered: false,
+      activeStreamingCandidate: undefined,
+      nextHistoryMarkup: new Map(),
+      nextVirtualShellCache: new Map(),
+      // Only settled historical rounds can be reused. Current/retry/edit state
+      // remains live, and replaced history is checked by compact structural hash.
+      historyContext: computeHistoryContext(input.task.taskId, state.detail, input.windows),
+      lifecycle: { lifecycleEventsRef: lifecycleEvents, lifecycleEventsLen: lifecycleEvents?.length ?? 0 }
     };
-
-    const renderFinalBubble = (message, active, round, receipt = "") => {
-      const text = visibleText(message.content);
-      if (!text.trim()) return "";
-      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}${task.browserSession ? pageLinks(browserReads(round)) : ""}<div class="markdown-body">${markdown(text)}</div>${browserQuotes(message.browserSources)}${receipt}${active ? "" : replyActions(message, round)}</div></article>`;
-    };
-
-    const parts = rounds.map((round, roundIndex) => {
-      const isCurrent = round.isCurrent;
-      const cacheKey = `${task.taskId}:${round.key}`;
-      exchangeKeys.push(cacheKey);
-      const historyOpen = hasOpenHistory(cacheKey);
-      const cacheable =
-        !isCurrent &&
-        !(
-          editing &&
-          round.exchanges.some((exchange) =>
-            exchange.messages.some((message) => message.id === messageEdit.editingMessageId)
-          )
-        ) &&
-        !round.exchanges.some((entry) => entry.awaitingDelivery) &&
-        !historyOpen;
-      const inLiveWindow =
-        !virtualizeEnabled ||
-        (virtualWindow.end < 0 && roundIndex >= recentStart) ||
-        (roundIndex >= virtualWindow.start && roundIndex <= virtualWindow.end);
-      const canVirtualize =
-        cacheable &&
-        round.exchanges.length === 1 &&
-        !inLiveWindow &&
-        !round.lead.messages.some(
-          (message) =>
-            windowDividers.has(message) ||
-            (message.role === "user" && answeredRequestFor(message, state.detail?.humanRequests))
-        );
-      if (canVirtualize) {
-        const exchange = round.lead;
-        const execution = exchangeExecutionState(exchange.events);
-        const interrupted = ["cancelled", "failed", "paused", "waiting"].includes(execution.terminal);
-        const finalIndex = interrupted ? -1 : finalAnswerIndex(exchange.messages, state.detail, false);
-        if (finalIndex >= 0) {
-          exchangeVirtualized.push(true);
-          const measured = measuredHeights.get(cacheKey);
-          const userIndex = exchange.messages.findIndex(
-            (message) =>
-              message.role === "user" &&
-              !(message.delivery === "followUp" && message.pending) &&
-              visibleText(message.content).trim()
-          );
-          const userMessage = userIndex >= 0 ? exchange.messages[userIndex] : undefined;
-          const finalMessage = exchange.messages[finalIndex];
-          const userH = userMessage
-            ? measured?.userH || estimateUserHeight(visibleText(userMessage.content))
-            : 0;
-          const mainH = measured?.mainH || estimateMainHeight(visibleText(finalMessage.content));
-          const shellKey = `${cacheKey}:${roundIndex}:${userMessage?.id || userIndex}:${finalMessage.id || ""}:${userH}:${mainH}`;
-          let shell = virtualShellCache.get(shellKey);
-          if (!shell) {
-            const userShell = userMessage
-              ? `<article class="chat-message user is-virtual-shell" data-history-message="${esc(`user:${userMessage.id || userMessage.timestamp}`)}" data-view-key="${esc(`${cacheKey}:user:${userMessage.id || userIndex}`)}" data-virtual-exchange="${roundIndex}" style="min-height:${userH}px"></article>`
-              : "";
-            const mainShell = `<article class="chat-message main is-virtual-shell" data-history-message="${esc(`assistant:${finalMessage.id || finalMessage.timestamp}`)}" data-answer-kind="final" data-virtual-exchange="${roundIndex}"${finalMessage.id ? ` data-message-id="${esc(finalMessage.id)}"` : ""} style="min-height:${mainH}px"></article>`;
-            const markup = `${userShell}${mainShell}`;
-            shell = { markup, sig: fingerprint(markup) };
-          }
-          nextVirtualShellCache.set(shellKey, shell);
-          roundPartSignatures.push(shell.sig);
-          return shell.markup;
-        }
-      }
-      exchangeVirtualized.push(false);
-      const cached = historyMarkup.get(cacheKey);
-      const singleExchange = round.exchanges.length === 1 ? round.lead : undefined;
-      // The append-only projector retains historical exchange identities.
-      // Only single-exchange rounds use this shortcut; multi-input rounds
-      // (`singleExchange === undefined`) always compare structural fingerprints.
-      if (
-        cacheable &&
-        singleExchange &&
-        cached?.context === historyContext &&
-        cached.open === historyOpen &&
-        cached.lifecycleEventsRef === lifecycleEvents &&
-        cached.lifecycleEventsLen === lifecycleEventsLen &&
-        sameSingleExchange(cached.exchange, singleExchange)
-      ) {
-        nextHistoryMarkup.set(cacheKey, cached);
-        roundPartSignatures.push(cached.partFingerprint);
-        return cached.markup;
-      }
-      const elapsed = cacheable ? executionElapsedMs(round.events, lifecycleEvents) : undefined;
-      if (
-        cacheable &&
-        singleExchange &&
-        cached?.context === historyContext &&
-        cached.exchange === singleExchange &&
-        cached.open === historyOpen &&
-        cached.elapsed === elapsed
-      ) {
-        const updated = { ...cached, lifecycleEventsRef: lifecycleEvents, lifecycleEventsLen };
-        nextHistoryMarkup.set(cacheKey, updated);
-        roundPartSignatures.push(updated.partFingerprint);
-        return updated.markup;
-      }
-      const signature = cacheable ? fingerprint([round.exchanges, elapsed, historyOpen]) : undefined;
-      if (cacheable && cached?.context === historyContext && cached.signature === signature) {
-        const updated = {
-          ...cached,
-          exchange: singleExchange,
-          lifecycleEventsRef: lifecycleEvents,
-          lifecycleEventsLen
-        };
-        nextHistoryMarkup.set(cacheKey, updated);
-        roundPartSignatures.push(updated.partFingerprint);
-        return updated.markup;
-      }
-      const active =
-        isCurrent &&
-        !state.detail?.parked &&
-        Boolean(state.detail?.runtime?.active || state.submittingTaskId === task.taskId || resendActive);
-
-      // Single-exchange round: standard L0 -> L1 -> L2 -> L3 rendering.
-      if (singleExchange) {
-        const exchange = singleExchange;
-        const execution = exchangeExecutionState(exchange.events);
-        const interrupted = ["cancelled", "failed", "paused", "waiting"].includes(execution.terminal);
-        const waiting = execution.terminal === "waiting" && task.status === "waiting";
-        const finalIndex = interrupted ? -1 : finalAnswerIndex(exchange.messages, state.detail, isCurrent);
-        const finalText = finalIndex >= 0 ? visibleText(exchange.messages[finalIndex].content).trim() : "";
-        const historyKey = `${task.taskId}:${exchange.key}`;
-        const stopped =
-          execution.stopped ??
-          (execution.terminal === "cancelled" && !(isCurrent && failure) ? {} : undefined);
-        const {
-          markup: workflow,
-          streamingAnswer,
-          criteriaRecords = []
-        } = renderLiveActivity(
-          exchange.events,
-          active,
-          finalIndex >= 0,
-          finalText,
-          historyOpen,
-          historyKey,
-          (interrupted && !waiting && !paused) || (isCurrent && Boolean(failure)),
-          isCurrent,
-          stopped
-        );
-        const workflowIndex = !active && finalIndex >= 0 ? finalIndex : -1;
-        if (active && workflowIndex < 0 && streamingAnswer) {
-          activeStreamingCandidate = {
-            roundIndex,
-            exchange,
-            historyKey,
-            expectedKey: streamingAnswer.expectedKey,
-            streaming: streamingAnswer.state
-          };
-        }
-        const rendered =
-          exchange.messages
-            .map((message, index) => {
-              if (message.role === "user")
-                return renderUserBubble(message, `${historyKey}:user:${message.id || index}`);
-              if (index !== finalIndex) return "";
-              return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(message, active, round, index === workflowIndex ? criteriaReceipt(criteriaRecords) : "")}`;
-            })
-            .map((markup, index) => markup + (windowDividers.get(exchange.messages[index]) ?? ""))
-            .join("") +
-          (workflowIndex < 0
-            ? active
-              ? `<article class="chat-message main" data-view-key="${esc(`${historyKey}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${workflow || renderThinkingPlaceholder(historyKey)}</div></article>`
-              : workflow
-            : "");
-        const partFingerprint = fingerprint(rendered);
-        if (cacheable)
-          nextHistoryMarkup.set(cacheKey, {
-            context: historyContext,
-            signature,
-            markup: rendered,
-            partFingerprint,
-            exchange,
-            open: historyOpen,
-            elapsed,
-            lifecycleEventsRef: lifecycleEvents,
-            lifecycleEventsLen
-          });
-        roundPartSignatures.push(partFingerprint);
-        return rendered;
-      }
-
-      // Multi-input round (mid-run interjections or waiting-state follow-ups):
-      // Live while active (chronological L1 around each user bubble). Once the
-      // tail settles with a final answer, one L0 fold summarizes the whole
-      // round above the interjected user bubbles, and expanding L0 interleaves
-      // each segment's L1 back into its exact chronological position.
-      const tail = round.tail;
-      const tailExecution = exchangeExecutionState(tail.events);
-      const tailInterrupted = ["cancelled", "failed", "paused", "waiting"].includes(tailExecution.terminal);
-      const tailWaiting = tailExecution.terminal === "waiting" && task.status === "waiting";
-      const tailStopped =
-        tailExecution.stopped ??
-        (tailExecution.terminal === "cancelled" && !(isCurrent && failure) ? {} : undefined);
-      const finalIndex =
-        tailInterrupted || tail.awaitingDelivery
-          ? -1
-          : finalAnswerIndex(tail.messages, state.detail, isCurrent);
-      const finalText = finalIndex >= 0 ? visibleText(tail.messages[finalIndex].content).trim() : "";
-      const roundKey = cacheKey;
-      const segmentKeyFor = (ex, segIndex) => (segIndex === 0 ? roundKey : `${roundKey}:ex:${ex.key}`);
-      const tailIndex = round.exchanges.length - 1;
-      const tailActive = active && round.indices[tailIndex] === currentExchangeIndex;
-      const tailResult = renderLiveActivity(
-        tail.events,
-        tailActive,
-        finalIndex >= 0,
-        finalText,
-        false,
-        segmentKeyFor(tail, tailIndex),
-        (tailInterrupted && !tailWaiting && !paused) || (isCurrent && Boolean(failure)),
-        isCurrent,
-        tailStopped,
-        { rawL1: true }
-      );
-      const roundCollapsible = !active && tailResult.collapsible && finalIndex >= 0;
-
-      const renderExchangeUsers = (ex, segIndex, extraClass = "") =>
-        ex.messages
-          .map((message, index) => {
-            if (message.role !== "user") return "";
-            const bubble = renderUserBubble(
-              message,
-              `${segmentKeyFor(ex, segIndex)}:user:${message.id || index}`,
-              extraClass
-            );
-            return bubble + (windowDividers.get(message) ?? "");
-          })
-          .join("");
-
-      let rendered = "";
-      if (roundCollapsible) {
-        const segmentResults = round.exchanges.map((ex, segIndex) =>
-          segIndex === tailIndex
-            ? tailResult
-            : renderLiveActivity(
-                ex.events,
-                false,
-                false,
-                "",
-                false,
-                segmentKeyFor(ex, segIndex),
-                false,
-                false,
-                undefined,
-                {
-                  rawL1: true
-                }
-              )
-        );
-        const hasAnyActivity = segmentResults.some((result) => result.hasActivity);
-        const leadUsers = renderExchangeUsers(round.lead, 0);
-        const fold = hasAnyActivity
-          ? renderRoundFold(roundKey, round.events, historyOpen, historyOpen ? segmentResults[0].markup : "")
-          : "";
-        const middle = round.exchanges
-          .slice(1)
-          .map((ex, offset) => {
-            const segIndex = offset + 1;
-            const userMarkup = renderExchangeUsers(ex, segIndex, historyOpen ? "" : "is-round-interjection");
-            const segMarkup =
-              historyOpen && segmentResults[segIndex].hasActivity && segmentResults[segIndex].markup
-                ? `<div class="execution-timeline execution-continuation">${segmentResults[segIndex].markup}</div>`
-                : "";
-            return `${userMarkup}${segMarkup}`;
-          })
-          .join("");
-        const finalMessage = tail.messages[finalIndex];
-        const finalMarkup =
-          renderFinalBubble(
-            finalMessage,
-            false,
-            round,
-            criteriaReceipt(segmentResults.flatMap((result) => result.criteriaRecords ?? []))
-          ) + (windowDividers.get(finalMessage) ?? "");
-        const preview = historyOpen
-          ? ""
-          : (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");
-        rendered = `${leadUsers}${fold}${middle}${preview}${finalMarkup}`;
-      } else {
-        rendered = round.exchanges
-          .map((ex, segIndex) => {
-            const exIndex = round.indices[segIndex];
-            const exActive = active && exIndex === currentExchangeIndex;
-            const exKey = segmentKeyFor(ex, segIndex);
-            const userMarkup = renderExchangeUsers(ex, segIndex);
-            if (ex.awaitingDelivery) return userMarkup;
-            const segResult =
-              segIndex === tailIndex
-                ? tailResult
-                : renderLiveActivity(
-                    ex.events,
-                    exActive,
-                    false,
-                    "",
-                    false,
-                    exKey,
-                    false,
-                    exActive,
-                    undefined,
-                    {
-                      rawL1: true
-                    }
-                  );
-            const body = exActive
-              ? `<article class="chat-message main" data-view-key="${esc(`${exKey}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${segResult.markup || renderThinkingPlaceholder(exKey)}</div></article>`
-              : segResult.markup
-                ? `<article class="chat-message main" data-view-key="${esc(`${exKey}:response`)}" data-answer-kind="continuation"><div class="message-copy">${segResult.markup}</div></article>`
-                : "";
-            return `${userMarkup}${body}`;
-          })
-          .join("");
-      }
-      const partFingerprint = fingerprint(rendered);
-      if (cacheable)
-        nextHistoryMarkup.set(cacheKey, {
-          context: historyContext,
-          signature,
-          markup: rendered,
-          partFingerprint,
-          open: historyOpen,
-          elapsed,
-          lifecycleEventsRef: lifecycleEvents,
-          lifecycleEventsLen
-        });
-      roundPartSignatures.push(partFingerprint);
-      return rendered;
-    });
-    historyMarkup = nextHistoryMarkup;
-    virtualShellCache = nextVirtualShellCache;
+    const drawn = input.rounds.map((round, roundIndex) => renderRound(frame, round, roundIndex));
+    historyMarkup = frame.nextHistoryMarkup;
+    virtualShellCache = frame.nextVirtualShellCache;
     return {
-      parts,
-      roundPartSignatures,
-      exchangeKeys,
-      exchangeVirtualized,
-      activeStreamingCandidate,
-      inlineEditorRendered
+      parts: drawn.map((part) => part.markup),
+      roundPartSignatures: drawn.map((part) => part.signature),
+      exchangeKeys: input.rounds.map((round) => `${input.task.taskId}:${round.key}`),
+      exchangeVirtualized: drawn.map((part) => part.virtual === true),
+      activeStreamingCandidate: frame.activeStreamingCandidate,
+      inlineEditorRendered: frame.inlineEditorRendered
     };
   }
+
+  function renderRound(frame, round, roundIndex) {
+    const { task, historyContext, lifecycle, nextHistoryMarkup } = frame;
+    const cacheKey = `${task.taskId}:${round.key}`;
+    const historyOpen = hasOpenHistory(cacheKey);
+    const cacheable =
+      !round.isCurrent &&
+      !(
+        frame.editing &&
+        round.exchanges.some((exchange) =>
+          exchange.messages.some((message) => message.id === messageEdit.editingMessageId)
+        )
+      ) &&
+      !round.exchanges.some((entry) => entry.awaitingDelivery) &&
+      !historyOpen;
+    if (cacheable && canVirtualize(frame, round, roundIndex)) {
+      const shell = virtualShell(frame, round, roundIndex, cacheKey);
+      if (shell) return { markup: shell.markup, signature: shell.sig, virtual: true };
+    }
+    const cached = historyMarkup.get(cacheKey);
+    const singleExchange = round.exchanges.length === 1 ? round.lead : undefined;
+    const reusable = cacheable && cached?.context === historyContext;
+    const keep = (entry) => {
+      nextHistoryMarkup.set(cacheKey, entry);
+      return { markup: entry.markup, signature: entry.partFingerprint };
+    };
+    // The append-only projector retains historical exchange identities.
+    // Only single-exchange rounds use this shortcut; multi-input rounds
+    // (`singleExchange === undefined`) always compare structural fingerprints.
+    if (
+      reusable &&
+      singleExchange &&
+      cached.open === historyOpen &&
+      cached.lifecycleEventsRef === lifecycle.lifecycleEventsRef &&
+      cached.lifecycleEventsLen === lifecycle.lifecycleEventsLen &&
+      sameSingleExchange(cached.exchange, singleExchange)
+    )
+      return keep(cached);
+    const elapsed = cacheable ? executionElapsedMs(round.events, lifecycle.lifecycleEventsRef) : undefined;
+    if (
+      reusable &&
+      singleExchange &&
+      cached.exchange === singleExchange &&
+      cached.open === historyOpen &&
+      cached.elapsed === elapsed
+    )
+      return keep({ ...cached, ...lifecycle });
+    const signature = cacheable ? fingerprint([round.exchanges, elapsed, historyOpen]) : undefined;
+    if (reusable && cached.signature === signature)
+      return keep({ ...cached, exchange: singleExchange, ...lifecycle });
+    const active =
+      round.isCurrent &&
+      !state.detail?.parked &&
+      Boolean(state.detail?.runtime?.active || state.submittingTaskId === task.taskId || frame.resendActive);
+    const markup = singleExchange
+      ? renderSingleRound(frame, round, roundIndex, { active, historyOpen })
+      : renderCombinedRound(frame, round, cacheKey, { active, historyOpen });
+    const partFingerprint = fingerprint(markup);
+    if (cacheable)
+      nextHistoryMarkup.set(cacheKey, {
+        context: historyContext,
+        signature,
+        markup,
+        partFingerprint,
+        exchange: singleExchange,
+        open: historyOpen,
+        elapsed,
+        ...lifecycle
+      });
+    return { markup, signature: partFingerprint };
+  }
+
+  /** Whether a settled round is far enough from what is being read to be only its height. */
+  function canVirtualize(frame, round, roundIndex) {
+    const { rounds, virtualizeEnabled, virtualWindow, windowDividers } = frame;
+    const recentStart = Math.max(0, rounds.length - RECENT_LIVE_EXCHANGES);
+    const inLiveWindow =
+      !virtualizeEnabled ||
+      (virtualWindow.end < 0 && roundIndex >= recentStart) ||
+      (roundIndex >= virtualWindow.start && roundIndex <= virtualWindow.end);
+    return (
+      round.exchanges.length === 1 &&
+      !inLiveWindow &&
+      !round.lead.messages.some(
+        (message) =>
+          windowDividers.has(message) ||
+          (message.role === "user" && answeredRequestFor(message, state.detail?.humanRequests))
+      )
+    );
+  }
+
+  /** Empty messages as tall as the real ones; undefined for a round without a final answer. */
+  function virtualShell(frame, round, roundIndex, cacheKey) {
+    const exchange = round.lead;
+    const execution = exchangeExecutionState(exchange.events);
+    const interrupted = ["cancelled", "failed", "paused", "waiting"].includes(execution.terminal);
+    const finalIndex = interrupted ? -1 : finalAnswerIndex(exchange.messages, state.detail, false);
+    if (finalIndex < 0) return undefined;
+    const measured = frame.measuredHeights.get(cacheKey);
+    const userIndex = exchange.messages.findIndex(
+      (message) =>
+        message.role === "user" &&
+        !(message.delivery === "followUp" && message.pending) &&
+        visibleText(message.content).trim()
+    );
+    const userMessage = userIndex >= 0 ? exchange.messages[userIndex] : undefined;
+    const finalMessage = exchange.messages[finalIndex];
+    const userH = userMessage ? measured?.userH || estimateUserHeight(visibleText(userMessage.content)) : 0;
+    const mainH = measured?.mainH || estimateMainHeight(visibleText(finalMessage.content));
+    const shellKey = `${cacheKey}:${roundIndex}:${userMessage?.id || userIndex}:${finalMessage.id || ""}:${userH}:${mainH}`;
+    let shell = virtualShellCache.get(shellKey);
+    if (!shell) {
+      const userShell = userMessage
+        ? `<article class="chat-message user is-virtual-shell" data-history-message="${esc(`user:${userMessage.id || userMessage.timestamp}`)}" data-view-key="${esc(`${cacheKey}:user:${userMessage.id || userIndex}`)}" data-virtual-exchange="${roundIndex}" style="min-height:${userH}px"></article>`
+        : "";
+      const mainShell = `<article class="chat-message main is-virtual-shell" data-history-message="${esc(`assistant:${finalMessage.id || finalMessage.timestamp}`)}" data-answer-kind="final" data-virtual-exchange="${roundIndex}"${finalMessage.id ? ` data-message-id="${esc(finalMessage.id)}"` : ""} style="min-height:${mainH}px"></article>`;
+      const markup = `${userShell}${mainShell}`;
+      shell = { markup, sig: fingerprint(markup) };
+    }
+    frame.nextVirtualShellCache.set(shellKey, shell);
+    return shell;
+  }
+
+  function renderUserBubble(frame, message, viewKey, extraClass = "") {
+    const { task } = frame;
+    const text = visibleText(message.content);
+    if (!text.trim() && !message.localUploads?.length) return "";
+    if (message.delivery === "followUp" && message.pending) return "";
+    // An answer the person gave to Formicand's own question is not a new
+    // request. It has to travel to the model as a user turn for the run to
+    // continue, but showing it as one made the transcript read as if they
+    // had asked for something twice. It is rendered where it belongs:
+    // attached to the question it answers.
+    const answered = answeredRequestFor(message, state.detail?.humanRequests);
+    if (answered) {
+      const key = `${task.taskId}:human-answer:${answered.requestId}`;
+      return ui`<article class="chat-message human-answer" data-view-key="${esc(key)}"><div class="message-copy"><details class="human-answer-details" data-activity-key="${esc(key)}"><summary title="已回答，点击查看问题和回复">${icon("help")}<span>回答问题</span>${icon("check", "human-answer-check")}<span class="sr-only">已回答</span></summary><div class="human-answer-content"><div class="human-answer-question">${esc(answered.question)}</div><div class="human-answer-value markdown-body">${markdown(answered.answer)}</div></div></details></div></article>`;
+    }
+    const editor = messageEdit?.markup(task.taskId, message.id) || "";
+    if (editor) frame.inlineEditorRendered = true;
+    const editable = message.id && message.id === state.detail?.editableMessage?.messageId;
+    const typed = renderUserText(text, markdown, viewKey + ":attachments", message.localUploads);
+    // Upload IDs already exist before the request and survive its acknowledgement.
+    // Keep the decoded thumbnails and any expanded list when the message ID arrives.
+    if (typed.uploadKey) viewKey = `${task.taskId}:uploads:${typed.uploadKey}`;
+    // An attachment-only message has no words, so no empty bubble under its cards.
+    const bubble = editor
+      ? `<div class="markdown-body">${typed.body}</div>${editor}${messageEdit.actions?.(task.taskId, message.id) || ""}`
+      : typed.body && `<div class="markdown-body">${typed.body}</div>`;
+    const cls = `chat-message user${editor ? " is-editing" : ""}${extraClass ? ` ${extraClass}` : ""}`;
+    return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${editor ? "" : browserQuotes(message.browserSources?.filter((page) => page.selection))}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
+  }
+
+  function renderFinalBubble(task, message, active, round, receipt = "") {
+    const text = visibleText(message.content);
+    if (!text.trim()) return "";
+    return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}${task.browserSession ? pageLinks(browserReads(round)) : ""}<div class="markdown-body">${markdown(text)}</div>${browserQuotes(message.browserSources)}${receipt}${active ? "" : replyActions(message, round)}</div></article>`;
+  }
+
+  /** One request and its reply: standard L0 -> L1 -> L2 -> L3 rendering. */
+  function renderSingleRound(frame, round, roundIndex, { active, historyOpen }) {
+    const { task, windowDividers, failure, paused } = frame;
+    const { isCurrent, lead: exchange } = round;
+    const execution = exchangeExecutionState(exchange.events);
+    const interrupted = ["cancelled", "failed", "paused", "waiting"].includes(execution.terminal);
+    const waiting = execution.terminal === "waiting" && task.status === "waiting";
+    const finalIndex = interrupted ? -1 : finalAnswerIndex(exchange.messages, state.detail, isCurrent);
+    const finalText = finalIndex >= 0 ? visibleText(exchange.messages[finalIndex].content).trim() : "";
+    const historyKey = `${task.taskId}:${exchange.key}`;
+    const stopped =
+      execution.stopped ?? (execution.terminal === "cancelled" && !(isCurrent && failure) ? {} : undefined);
+    const {
+      markup: workflow,
+      streamingAnswer,
+      criteriaRecords = []
+    } = renderLiveActivity(
+      exchange.events,
+      active,
+      finalIndex >= 0,
+      finalText,
+      historyOpen,
+      historyKey,
+      (interrupted && !waiting && !paused) || (isCurrent && Boolean(failure)),
+      isCurrent,
+      stopped
+    );
+    const workflowIndex = !active && finalIndex >= 0 ? finalIndex : -1;
+    if (active && workflowIndex < 0 && streamingAnswer) {
+      frame.activeStreamingCandidate = {
+        roundIndex,
+        exchange,
+        historyKey,
+        expectedKey: streamingAnswer.expectedKey,
+        streaming: streamingAnswer.state
+      };
+    }
+    return (
+      exchange.messages
+        .map((message, index) => {
+          if (message.role === "user")
+            return renderUserBubble(frame, message, `${historyKey}:user:${message.id || index}`);
+          if (index !== finalIndex) return "";
+          return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(task, message, active, round, index === workflowIndex ? criteriaReceipt(criteriaRecords) : "")}`;
+        })
+        .map((markup, index) => markup + (windowDividers.get(exchange.messages[index]) ?? ""))
+        .join("") +
+      (workflowIndex < 0
+        ? active
+          ? `<article class="chat-message main" data-view-key="${esc(`${historyKey}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${workflow || renderThinkingPlaceholder(historyKey)}</div></article>`
+          : workflow
+        : "")
+    );
+  }
+
+  /**
+   * A round with mid-run interjections or waiting-state follow-ups. Live while
+   * active, with chronological L1 around each user bubble. Once the tail settles
+   * with a final answer, one L0 fold summarizes the whole round above the
+   * interjected user bubbles, and expanding it interleaves each segment's L1 back
+   * into its exact chronological position.
+   */
+  function renderCombinedRound(frame, round, roundKey, { active, historyOpen }) {
+    const { task, windowDividers, failure, paused, currentExchangeIndex } = frame;
+    const { isCurrent } = round;
+    const tail = round.tail;
+    const tailExecution = exchangeExecutionState(tail.events);
+    const tailInterrupted = ["cancelled", "failed", "paused", "waiting"].includes(tailExecution.terminal);
+    const tailWaiting = tailExecution.terminal === "waiting" && task.status === "waiting";
+    const tailStopped =
+      tailExecution.stopped ??
+      (tailExecution.terminal === "cancelled" && !(isCurrent && failure) ? {} : undefined);
+    const finalIndex =
+      tailInterrupted || tail.awaitingDelivery
+        ? -1
+        : finalAnswerIndex(tail.messages, state.detail, isCurrent);
+    const finalText = finalIndex >= 0 ? visibleText(tail.messages[finalIndex].content).trim() : "";
+    const segmentKeyFor = (ex, segIndex) => (segIndex === 0 ? roundKey : `${roundKey}:ex:${ex.key}`);
+    const tailIndex = round.exchanges.length - 1;
+    const tailActive = active && round.indices[tailIndex] === currentExchangeIndex;
+    const tailResult = renderLiveActivity(
+      tail.events,
+      tailActive,
+      finalIndex >= 0,
+      finalText,
+      false,
+      segmentKeyFor(tail, tailIndex),
+      (tailInterrupted && !tailWaiting && !paused) || (isCurrent && Boolean(failure)),
+      isCurrent,
+      tailStopped,
+      { rawL1: true }
+    );
+    const roundCollapsible = !active && tailResult.collapsible && finalIndex >= 0;
+
+    const renderExchangeUsers = (ex, segIndex, extraClass = "") =>
+      ex.messages
+        .map((message, index) => {
+          if (message.role !== "user") return "";
+          const bubble = renderUserBubble(
+            frame,
+            message,
+            `${segmentKeyFor(ex, segIndex)}:user:${message.id || index}`,
+            extraClass
+          );
+          return bubble + (windowDividers.get(message) ?? "");
+        })
+        .join("");
+
+    if (roundCollapsible) {
+      const segmentResults = round.exchanges.map((ex, segIndex) =>
+        segIndex === tailIndex
+          ? tailResult
+          : renderLiveActivity(
+              ex.events,
+              false,
+              false,
+              "",
+              false,
+              segmentKeyFor(ex, segIndex),
+              false,
+              false,
+              undefined,
+              {
+                rawL1: true
+              }
+            )
+      );
+      const hasAnyActivity = segmentResults.some((result) => result.hasActivity);
+      const leadUsers = renderExchangeUsers(round.lead, 0);
+      const fold = hasAnyActivity
+        ? renderRoundFold(roundKey, round.events, historyOpen, historyOpen ? segmentResults[0].markup : "")
+        : "";
+      const middle = round.exchanges
+        .slice(1)
+        .map((ex, offset) => {
+          const segIndex = offset + 1;
+          const userMarkup = renderExchangeUsers(ex, segIndex, historyOpen ? "" : "is-round-interjection");
+          const segMarkup =
+            historyOpen && segmentResults[segIndex].hasActivity && segmentResults[segIndex].markup
+              ? `<div class="execution-timeline execution-continuation">${segmentResults[segIndex].markup}</div>`
+              : "";
+          return `${userMarkup}${segMarkup}`;
+        })
+        .join("");
+      const finalMessage = tail.messages[finalIndex];
+      const finalMarkup =
+        renderFinalBubble(
+          task,
+          finalMessage,
+          false,
+          round,
+          criteriaReceipt(segmentResults.flatMap((result) => result.criteriaRecords ?? []))
+        ) + (windowDividers.get(finalMessage) ?? "");
+      const preview = historyOpen
+        ? ""
+        : (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");
+      return `${leadUsers}${fold}${middle}${preview}${finalMarkup}`;
+    }
+    return round.exchanges
+      .map((ex, segIndex) => {
+        const exIndex = round.indices[segIndex];
+        const exActive = active && exIndex === currentExchangeIndex;
+        const exKey = segmentKeyFor(ex, segIndex);
+        const userMarkup = renderExchangeUsers(ex, segIndex);
+        if (ex.awaitingDelivery) return userMarkup;
+        const segResult =
+          segIndex === tailIndex
+            ? tailResult
+            : renderLiveActivity(ex.events, exActive, false, "", false, exKey, false, exActive, undefined, {
+                rawL1: true
+              });
+        const body = exActive
+          ? `<article class="chat-message main" data-view-key="${esc(`${exKey}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${segResult.markup || renderThinkingPlaceholder(exKey)}</div></article>`
+          : segResult.markup
+            ? `<article class="chat-message main" data-view-key="${esc(`${exKey}:response`)}" data-answer-kind="continuation"><div class="message-copy">${segResult.markup}</div></article>`
+            : "";
+        return `${userMarkup}${body}`;
+      })
+      .join("");
+  }
+
   function clear() {
     historyMarkup.clear();
     virtualShellCache.clear();
