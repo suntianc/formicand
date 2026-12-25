@@ -3,6 +3,41 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { providerText, sessionContextFixture, withoutMainState } from "./fixtures/session-context-pi.mjs";
+import { searchHistoryEntries } from "../dist/src/runtime/session-history.js";
+
+test("history links only the matched call to a unique result in the same turn and branch", async () => {
+  const call = (id, path) => ({ type: "toolCall", name: "read", id, arguments: { path } });
+  const turn = (id, parentId, ...content) => ({
+    type: "message",
+    id,
+    parentId,
+    message: { role: "assistant", content }
+  });
+  const result = (id, parentId, toolCallId) => ({
+    type: "message",
+    id,
+    parentId,
+    message: { role: "toolResult", toolName: "read", toolCallId, content: [{ type: "text", text: "data" }] }
+  });
+  const entries = [
+    turn("one", null, { type: "text", text: "look here" }, call("a", "first.log"), call("b", "second.log")),
+    result("B", "one", "b"),
+    result("A", "B", "a"),
+    turn("two", "A", call("a", "later.log")),
+    result("later", "two", "a"),
+    turn("sibling", null, call("a", "other.log")),
+    result("other", "sibling", "a")
+  ];
+  const lookup = async (query, history = entries) => {
+    const [match] = await searchHistoryEntries("", history, { query, role: "assistant", limit: 1 });
+    return match.resultId;
+  };
+  assert.equal(await lookup("first.log"), "A");
+  assert.equal(await lookup("second.log"), "B");
+  assert.equal(await lookup("look here"), undefined);
+  assert.equal(await lookup("later.log", entries.slice(0, 4)), undefined);
+  assert.equal(await lookup("first.log", [...entries, result("ambiguous", "one", "a")]), undefined);
+});
 
 test(
   "topic notes follow the selected work through restart without leaking into the other topic",
@@ -43,6 +78,61 @@ function lastToolText(body) {
     providerText({ messages: [body.messages.filter((message) => message.role === "tool").at(-1)] })
   );
 }
+
+test(
+  "a note can lead back to a cleared log by the original call, even beyond page one",
+  { timeout: 60000 },
+  async (t) => {
+    const path = "suite-173.log";
+    const note = `Check integration coverage in ${path}`;
+    const log = "152 passed, 0 failed\n" + "run detail\n".repeat(1600) + "Integration tests disabled";
+    let id;
+    const fixture = await sessionContextFixture(
+      t,
+      (body, step) => {
+        if (step === 1) return { name: "read", arguments: { path } };
+        if (step === 2) {
+          assert.match(lastToolText(body), /Integration tests disabled/);
+          return { name: "session_notes", arguments: { action: "append", text: note } };
+        }
+        if (step <= 6)
+          return { name: "read", arguments: { path: "small.txt" }, usage: step === 6 ? 57000 : 1000 };
+        if (step === 7) {
+          const calls = body.messages.flatMap((m) => m.tool_calls ?? []);
+          assert.equal(JSON.parse(calls[0].function.arguments).path, path);
+          assert.equal(JSON.parse(calls[1].function.arguments).text, note);
+          const output = body.messages.find((m) => m.role === "tool" && m.tool_call_id === calls[0].id);
+          id = /^\[Old tool result content cleared; read_history id (\w+)\]$/.exec(
+            providerText({ messages: [output] })
+          )[1];
+          assert.doesNotMatch(providerText(body), /152 passed|Integration tests disabled/);
+          return { name: "search_history", arguments: { query: path, role: "assistant" } };
+        }
+        if (step === 8) {
+          const match = JSON.parse(lastToolText(body)).find((hit) => hit.snippet.includes("[read call "));
+          assert.equal(match.resultId, id);
+          assert.notEqual(match.id, id);
+          return { name: "read_history", arguments: { id: match.resultId } };
+        }
+        if (step === 9) {
+          const first = lastToolText(body);
+          assert.match(first, /152 passed/);
+          assert.doesNotMatch(first, /Integration tests disabled/);
+          const end = Number(/Characters 0–(\d+) of/.exec(first)[1]);
+          return { name: "read_history", arguments: { id, start: end } };
+        }
+        assert.match(lastToolText(body), /Integration tests disabled/);
+        return { text: "The integration suite was disabled." };
+      },
+      { compaction: { enabled: true, reserveTokens: 8000, keepRecentTokens: 1 } }
+    );
+    await writeFile(join(fixture.project, path), log);
+    await writeFile(join(fixture.project, "small.txt"), "ok");
+    await fixture.launch("Check the test run.");
+    assert.equal(fixture.requests.length, 10);
+    assert.equal(fixture.summaries.length, 0);
+  }
+);
 
 test(
   "real Pi reads original archived and edited results and retains notes after a pause and restart",
