@@ -11,8 +11,8 @@ import {
   checkProvider,
   leaveSettings,
   openModelParams,
-  openModelSettings,
   saveProviderEdits,
+  selectProvider,
   setupDialog,
   windowRequest
 } from "./model-provider-ui.js";
@@ -22,6 +22,7 @@ for (const reasoningEffort of ["off", "max"]) {
     test.setTimeout(120_000);
     const root = await mkdtemp(join(tmpdir(), "formicand-protocol-desktop-"));
     const executablePath = await developmentExecutable();
+    const providerName = "协议测试服务";
     const env = {
       ...process.env,
       FORMICAND_DESKTOP_DATA: root,
@@ -61,6 +62,7 @@ for (const reasoningEffort of ["off", "max"]) {
           await page.locator('[data-first-use="model"]').click();
           await expect(setupDialog(page)).toBeVisible();
           await addProviderThroughUi(page, {
+            name: providerName,
             baseUrl: provider.baseUrl,
             api,
             model: "protocol-fixture",
@@ -68,7 +70,7 @@ for (const reasoningEffort of ["off", "max"]) {
           });
         } else {
           // The same provider moves to another address and format; a new address needs its key again.
-          const panel = await openModelSettings(page);
+          const panel = await selectProvider(page, providerName);
           await panel.locator('[data-edit-provider][aria-expanded="false"]').click();
           await panel.locator('[data-field="baseUrl"]').fill(provider.baseUrl);
           await panel.locator('[data-field="apiKey"]').fill("local-desktop-fixture");

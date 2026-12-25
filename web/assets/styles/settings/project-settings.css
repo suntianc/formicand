@@ -171,7 +171,7 @@
   border: 1px solid var(--color-line-strong);
   border-radius: 9px;
   outline: 0;
-  background: var(--color-card);
+  background: var(--control-fill);
   color: var(--color-text);
   font: 400 13px/1.5 var(--ui-font);
 }
@@ -806,15 +806,11 @@
 /* The directory and the overview share the same bound model control. */
 .settings-panel.agent-settings {
   --agent-selected: light-dark(#eaeae9, #27282a);
-  --radius-search: 9px;
 }
 html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"]) .agent-settings {
   --color-text-3: #73757c;
   --color-line: #e4e4e2;
   --color-line-strong: #dadbdd;
-}
-.agent-settings .settings-page-title {
-  font-size: clamp(20px, 2.1vw, 28px);
 }
 .agent-settings .agent-directory-toggle {
   gap: 7px;
@@ -990,13 +986,11 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
 .agent-settings .app-button.is-secondary {
   color: var(--color-text);
   border-color: var(--color-line-strong);
-  background: var(--color-raised);
 }
 .agent-settings .settings-project {
   position: relative;
 }
-.agent-settings .settings-project-picker,
-.agent-settings .skill-list-pane > .search-field {
+.agent-settings .settings-project-picker {
   min-height: 38px;
   height: 38px;
   border-radius: 9px;
