@@ -509,11 +509,6 @@ html[data-theme="dark"] .office-doc {
 .drawer-lines {
   padding: 8px 0 28px;
 }
-.drawer-diff-file > header {
-  padding: 10px 20px 4px;
-  color: var(--color-text-3);
-  font-size: 12px;
-}
 .drawer-hunk {
   padding: 2px 20px;
   color: var(--color-text-3);

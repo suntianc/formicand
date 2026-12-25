@@ -8,11 +8,6 @@
   border-bottom: 0;
   gap: 8px;
 }
-.workflow-heading strong {
-  color: var(--ui-muted);
-  font: 400 var(--ui-type-control)/1.6 var(--ui-font);
-}
-.workflow-heading span,
 .live-caption {
   color: var(--ui-faint);
   font: var(--ui-type-caption)/1.6 var(--ui-font);
@@ -39,55 +34,10 @@
   border-color: transparent;
   background: transparent;
 }
-.activity-marker,
-.tool-step .activity-marker,
-.tool-step .tool-marker,
-.reasoning-marker {
-  width: 20px;
-  height: 24px;
-  flex: 0 0 20px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ui-muted);
-}
-.activity-marker .ui-icon {
-  width: var(--ui-icon-size);
-  height: var(--ui-icon-size);
-}
 .tool-step {
   min-height: 48px;
   align-items: flex-start;
   padding: 12px 0;
-}
-.tool-group-details > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-  list-style: none;
-  cursor: pointer;
-  color: var(--ui-muted);
-  font: var(--ui-type-control)/1.6 var(--ui-font);
-}
-.tool-group-details > summary::-webkit-details-marker {
-  display: none;
-}
-.tool-group-details > summary:focus-visible {
-  outline: 1px solid var(--ui-accent);
-  outline-offset: 4px;
-}
-.tool-group-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.tool-group-details[open] > summary .tool-chevron {
-  transform: rotate(90deg);
-}
-.tool-group-body {
-  margin-top: 6px;
-  padding-left: 14px;
-  border-left: 1px solid var(--ui-border);
 }
 .tool-details > summary {
   display: flex;
@@ -102,7 +52,6 @@
   display: none;
 }
 .tool-details > summary:focus-visible,
-.activity-raw > summary:focus-visible,
 .execution-history > summary:focus-visible {
   outline: 1px solid var(--ui-accent);
   outline-offset: 4px;
@@ -167,7 +116,6 @@
   transition: transform var(--motion-fast);
 }
 .tool-chevron .ui-icon,
-.reasoning-chevron .ui-icon,
 .history-chevron .ui-icon {
   width: var(--ui-icon-small);
   height: var(--ui-icon-small);
@@ -269,45 +217,10 @@
 .execution-history[open] > summary .history-chevron {
   transform: rotate(180deg);
 }
-.reasoning-details summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 24px;
-  list-style: none;
-  cursor: pointer;
-  color: var(--ui-muted);
-  font-size: var(--ui-type-control);
-  line-height: 24px;
-  border-radius: 4px;
-}
-.reasoning-details summary::-webkit-details-marker {
-  display: none;
-}
-.reasoning-details summary:focus-visible {
-  outline: 1px solid var(--ui-accent);
-  outline-offset: 4px;
-}
-.reasoning-preview {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ui-secondary);
-}
 .reasoning-state {
   flex: 0 0 auto;
   color: var(--ui-faint);
   font-size: var(--ui-type-caption);
-}
-.reasoning-chevron {
-  flex: 0 0 12px;
-  text-align: center;
-  font-size: var(--ui-type-heading);
-  line-height: 20px;
-  transition: transform var(--motion-fast);
 }
 .chat-pane .reasoning-copy.markdown-body {
   max-height: 320px;
@@ -343,27 +256,12 @@
 .reasoning-copy.markdown-body :is(pre, code) {
   font-size: var(--ui-type-caption);
 }
-.activity-raw {
-  margin-top: 8px;
-  color: var(--ui-faint);
-  font-size: var(--ui-type-caption);
-}
-.activity-raw > summary {
-  cursor: pointer;
-  padding: 3px 0;
-}
 .activity-raw-copy {
   margin-top: 6px;
-}
-.reasoning-details[open] .reasoning-chevron {
-  transform: rotate(90deg);
 }
 @container conversation-pane (max-width: 380px) {
   .reasoning-state {
     font-size: var(--ui-type-caption);
-  }
-  .reasoning-details summary {
-    gap: 5px;
   }
   .tool-step .activity-step-head .tool-action {
     flex-direction: column;

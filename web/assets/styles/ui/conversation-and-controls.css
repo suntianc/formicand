@@ -30,15 +30,8 @@ textarea {
   font-weight: var(--ui-weight-regular);
   line-height: var(--ui-line-body);
 }
-.chat-message.main > .message-avatar {
-  display: none;
-}
 
 /* Restrained weight and natural spacing for Chinese and Latin text. */
-.brand-lockup strong {
-  font-weight: var(--ui-weight-emphasis);
-}
-.chat-pane .chat-header h1,
 .artifact-drawer-title h2,
 .attachment-preview-card header strong {
   font-weight: var(--ui-weight-medium);
@@ -119,10 +112,6 @@ textarea {
 .agent-pane {
   font-size: var(--panel-type-body);
 }
-.agent-pane .panel-view {
-  padding-right: 24px;
-  padding-left: 24px;
-}
 /* The center surface meets one continuous toolbar and sidebar background. */
 .app-layout {
   background: var(--ui-bg);
@@ -138,33 +127,6 @@ textarea {
   border: 0;
   border-radius: 0;
 }
-.agent-pane .panel-add {
-  flex: 0 0 32px;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-}
-.workspace-start {
-  padding: 32px 0;
-  color: var(--ui-muted);
-  line-height: 1.75;
-}
-.workspace-start strong {
-  display: block;
-  color: var(--ui-text);
-  font-size: var(--panel-type-body);
-  font-weight: var(--ui-weight-medium);
-}
-.workspace-start p {
-  margin: 12px 0;
-}
-.workspace-start small {
-  font-size: var(--ui-type-caption);
-}
-.workspace-view.is-empty-task > :not(.workspace-start),
-.workspace-view:not(.is-empty-task) > .workspace-start {
-  display: none;
-}
 /* Component roles set their sizes; body remains the shared reading baseline. */
 body {
   font-size: var(--ui-type-body);
@@ -172,9 +134,6 @@ body {
 html,
 body {
   background: var(--ui-bg);
-}
-.chat-header {
-  background: rgba(0, 0, 0, 0.32);
 }
 .chat-message.user {
   background: rgba(28, 28, 28, 0.9);
@@ -530,50 +489,11 @@ formicand-user-text:defined .user-text:has(+ [aria-expanded="false"]) {
   color: var(--ui-secondary);
   background: light-dark(#24242c06, #ffffff06);
 }
-.account-row .account-name {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 400;
-}
-.account-row .account-icon {
-  width: var(--ui-icon-size);
-  height: var(--ui-icon-size);
-}
-.account-row .account-more {
-  display: flex;
-  color: var(--ui-faint);
-  opacity: 0;
-}
-.conversation-sidebar .account-more .ui-icon {
-  width: var(--ui-icon-small);
-  height: var(--ui-icon-small);
-}
-.account-row:hover .account-more,
-.account-row:focus-visible .account-more {
-  opacity: 1;
-}
-.profile-card .profile-heading {
-  gap: 10px;
-  margin-bottom: 20px;
-}
-.profile-card .profile-heading > .ui-icon {
-  width: var(--ui-icon-size);
-  height: var(--ui-icon-size);
-  color: var(--ui-muted);
-}
-.profile-card .profile-setting small {
-  color: var(--ui-muted);
-}
 
 :is(.app-topbar, .conversation-sidebar, .composer) .ui-icon {
   stroke-width: 1.6;
 }
-.conversation-sidebar .sidebar-section-label,
-.conversation-sidebar .conversation-item-meta,
-.chat-pane .message-meta {
+.conversation-sidebar .sidebar-section-label {
   color: var(--ui-muted);
   font-weight: 400;
 }

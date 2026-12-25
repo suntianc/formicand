@@ -65,8 +65,7 @@ html[data-theme] body :is(.modal-backdrop:not(.settings-backdrop), .search-overl
   font: 500 18px/1.4 var(--ui-font);
   letter-spacing: normal;
 }
-.app-dialog .dialog-description,
-.app-dialog .dialog-help {
+.app-dialog .dialog-description {
   margin: 0;
   color: var(--ui-muted);
   font: 400 var(--ui-type-caption)/1.65 var(--ui-font);

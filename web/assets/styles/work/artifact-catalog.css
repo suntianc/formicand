@@ -181,8 +181,7 @@
     height: 38px;
     margin-bottom: 4px;
   }
-  .catalog-path,
-  .catalog-columns {
+  .catalog-path {
     margin: 3px 0;
   }
 }

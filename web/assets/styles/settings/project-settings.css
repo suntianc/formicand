@@ -1,24 +1,5 @@
-/* Shared by the Skill, MCP and Agent pages: the note beside the page title,
-   the project picker above a project list, tags with icons and the pager. */
-.settings-head-note {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  color: var(--color-text-3);
-  font: 400 12px/1.4 var(--ui-font);
-  white-space: nowrap;
-}
-.settings-head-note > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.settings-head-note .ui-icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
+/* Shared by the Skill, MCP and Agent pages: the project picker above a project
+   list, tags with icons and the pager. */
 .settings-project {
   display: flex;
   flex-direction: column;
@@ -566,10 +547,6 @@
   margin-left: auto;
 }
 @media (max-width: 760px) {
-  .skill-project-bar {
-    flex-wrap: wrap;
-    padding-inline: 16px;
-  }
   .skill-body {
     grid-template-columns: minmax(0, 1fr);
   }

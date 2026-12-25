@@ -19,14 +19,6 @@
   width: 17px;
   height: 17px;
 }
-.context-icon {
-  width: 20px;
-  height: 20px;
-}
-.topbar-button .ui-icon {
-  width: 17px;
-  height: 17px;
-}
 .sidebar-icon .ui-icon {
   width: 18px;
   height: 18px;
@@ -81,27 +73,6 @@
   font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.process-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 39px;
-  color: #ddd;
-  font-size: 13px;
-}
-.process-row small {
-  margin-left: auto;
-  color: #aaa;
-}
-.panel-add .ui-icon {
-  width: 18px;
-  height: 18px;
-}
-.process-icon .ui-icon,
-.source-icon .ui-icon {
-  width: 18px;
-  height: 18px;
 }
 
 .search-overlay {
@@ -229,56 +200,12 @@
   flex: 0 0 auto;
   padding: 0 0 18px;
 }
-
-.panel-add {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  line-height: 0;
-}
-
-.process-empty,
-.source-row {
-  min-height: 44px;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.process-row {
-  min-height: 46px;
-  padding: 8px 6px;
-  gap: 10px;
-}
-.process-row > span:nth-child(2) {
-  font-size: 12px;
-}
-.process-row small {
-  font-size: 10px;
-}
-.process-icon,
-.source-icon {
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
-  border: 1px solid #3f3f3f;
-  border-radius: 7px;
-  color: #c8c8c8;
-  background: #2a2a2a;
-}
-.process-icon .ui-icon,
-.source-icon .ui-icon {
-  width: 15px;
-  height: 15px;
-}
 .ui-icon {
   flex: 0 0 auto;
   vertical-align: middle;
 }
-.topbar-button,
 .window-nav,
 .sidebar-icon,
-.icon-action,
 .attach-button,
 .send-button {
   display: inline-flex;
@@ -306,37 +233,7 @@
   }
 }
 
-/* Session controls and reliable collapsible columns. */
-.session-workspace {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  max-width: 190px;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid #3e3e3e;
-  border-radius: 8px;
-  color: #bdbdbd;
-  background: #242424;
-  cursor: pointer;
-  font-size: 12px;
-}
-.session-workspace:hover {
-  color: #f2f2f2;
-  border-color: #646464;
-  background: #2d2d2d;
-}
-.session-workspace .ui-icon {
-  width: 15px;
-  height: 15px;
-  color: #aaa;
-}
-#workspace-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* Collapsible columns. */
 .sidebar-collapsed .app-layout {
   grid-template-columns: 0 minmax(560px, 1fr) 380px;
 }
@@ -406,23 +303,6 @@
 .account-row:hover {
   background: #333;
 }
-.account-name strong {
-  color: #ececec;
-  font-size: 13px;
-}
-.account-name small {
-  color: #818181;
-  font-size: 10px;
-}
-.topbar-actions {
-  min-width: 230px;
-}
-.chat-actions {
-  gap: 8px;
-}
-.session-workspace {
-  max-width: 220px;
-}
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -459,35 +339,6 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.modal-eyebrow {
-  color: #858585;
-  font: 10px var(--ui-font);
-  letter-spacing: 0.12em;
-}
-.modal-field {
-  display: block;
-  color: #a8a8a8;
-  font-size: 11px;
-}
-.modal-field span {
-  display: block;
-  margin-bottom: 7px;
-}
-.modal-field input {
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  outline: 0;
-  border: 1px solid #474747;
-  border-radius: 8px;
-  color: #efefef;
-  background: #1c1c1c;
-  font-size: 13px;
-}
-.modal-field input:focus {
-  border-color: #8b8b8b;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07);
-}
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -499,27 +350,6 @@
   padding: 0 14px;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 12px;
-}
-.modal-secondary {
-  border: 1px solid #484848;
-  color: #bcbcbc;
-  background: #303030;
-}
-.modal-primary {
-  border: 1px solid #d3d3d3;
-  color: #1e1e1e;
-  background: #e1e1e1;
-}
-.profile-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.profile-heading .account-avatar {
-  width: 38px;
-  height: 38px;
   font-size: 12px;
 }
 .profile-setting {
@@ -542,34 +372,6 @@
   margin-top: 3px;
   color: #888;
   font-size: 10px;
-}
-.setting-value {
-  color: #aaa;
-  font-size: 11px;
-}
-.details-list {
-  border-top: 1px solid #3b3b3b;
-}
-.details-list div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 11px 0;
-  border-bottom: 1px solid #373737;
-}
-.details-list span {
-  color: #8c8c8c;
-  font-size: 11px;
-}
-.details-list strong {
-  max-width: 260px;
-  overflow: hidden;
-  color: #ddd;
-  font-size: 11px;
-  font-weight: 500;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .session-menu {
   position: fixed;

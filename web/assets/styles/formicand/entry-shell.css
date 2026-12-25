@@ -482,10 +482,6 @@ html[data-theme] .sidebar-bottom .account-row:hover {
   color: var(--color-text);
   background: var(--color-surface-3);
 }
-html[data-theme] .sidebar-bottom .account-icon {
-  width: 16px;
-  height: 16px;
-}
 /* Settings is one round glass button floating at the foot's right edge. */
 html[data-theme] {
   --settings-glass-fill: linear-gradient(180deg, #ffffff24, #ffffff0a);
@@ -557,13 +553,6 @@ html[data-theme] .sidebar-settings .ui-icon {
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.session-header-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
 }
 .session-header-button {
   display: inline-flex;

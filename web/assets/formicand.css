@@ -274,7 +274,6 @@ html[data-theme] .sidebar-bottom {
   border-top-color: var(--color-line);
 }
 html[data-theme] :is(.sidebar-section-label, .nav-item, .conversation-item, .project-row),
-html[data-theme] .sidebar-header .brand-lockup strong,
 html[data-theme] .welcome-empty h2 {
   color: var(--color-text);
 }
@@ -299,9 +298,7 @@ html[data-theme] :is(.sidebar-section-label, .welcome-empty p, .composer-foot) {
     inset 0 0 0 1px var(--selected-edge),
     var(--selected-shadow);
 }
-.welcome-empty p,
-.composer-foot,
-.conversation-item-meta {
+.welcome-empty p {
   color: var(--color-text-3);
 }
 html[data-theme] .welcome-empty h2 {
@@ -309,49 +306,10 @@ html[data-theme] .welcome-empty h2 {
   font-weight: 600;
 }
 
-/* Brand */
-html[data-theme] .brand-lockup {
-  gap: 10px;
-  padding: 4px 6px;
-}
-html[data-theme] .sidebar-header .brand-lockup strong {
-  font-size: var(--type-brand);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-.brand-mark,
-.brand-symbol {
-  display: block;
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--color-text);
-}
-html[data-theme] .welcome-symbol {
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--color-text);
-}
-.welcome-mark {
-  width: 42px;
-  height: 42px;
-}
 html[data-theme] .model-logo {
   border: 0;
   background: transparent;
   color: var(--color-text-2);
-}
-.model-logo .brand-symbol {
-  width: 16px;
-  height: 16px;
 }
 /* Queen can use custom art. Delegates retain their portrait across themes. */
 .agent-avatar {
@@ -480,11 +438,6 @@ html[data-theme] .toast {
   backdrop-filter: none;
   box-shadow: var(--panel-shadow);
 }
-.ui-card {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
 .ui-segmented {
   position: relative;
   isolation: isolate;
@@ -540,8 +493,7 @@ html[data-theme] .toast {
 }
 
 .ui-panel,
-.ui-drawer,
-.ui-list {
+.ui-drawer {
   transition:
     opacity var(--motion-base) var(--ease-standard),
     transform var(--motion-base) var(--ease-standard);

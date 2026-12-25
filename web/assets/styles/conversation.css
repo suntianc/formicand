@@ -434,24 +434,6 @@ html[data-theme] .tool-step.is-failed .tool-status-dot {
 html[data-theme] .tool-step.is-stopped .tool-status-dot {
   background: var(--mark-stopped);
 }
-html[data-theme] .tool-group-details > summary {
-  min-height: 26px;
-  color: var(--color-text-2);
-}
-html[data-theme] .tool-group-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 2px;
-  margin-left: 7px;
-}
-/* A folded batch opens onto the same rhythm as the rail around it. Its calls
-   otherwise kept the old 48px tool row, twice the rail's step. */
-html[data-theme] .tool-group-body > .tool-step {
-  min-height: 0;
-  padding: 4px 0;
-}
-
 /* A thought renders directly as muted narrative prose inside the workflow rail
    without a secondary fold, behind the thought mark in the same column as a
    tool's status; interrupted thoughts keep a quiet amber marker instead. */

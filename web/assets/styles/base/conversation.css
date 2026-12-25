@@ -11,25 +11,12 @@ body {
 .conversation-item-title {
   font-size: 15px;
 }
-.conversation-item-meta {
-  font-size: 11px;
-}
 .chat-message .message-copy {
   font-size: 16px;
   line-height: 1.72;
 }
-.message-meta {
-  font-size: 11px;
-}
-.model-select,
-.permission-chip {
+.model-select {
   font-size: 14px;
-}
-
-.process-empty,
-.source-row,
-.process-row > span:nth-child(2) {
-  font-size: 13px;
 }
 .toast {
   top: 82px;
@@ -52,27 +39,12 @@ body {
   .conversation-item-title {
     font-size: 16px;
   }
-  .conversation-item-meta {
-    font-size: 12px;
-  }
   .project-row {
     font-size: 17px;
   }
   .chat-message .message-copy {
     font-size: 17px;
   }
-  .message-meta {
-    font-size: 12px;
-  }
-
-  .process-empty,
-  .source-row,
-  .process-row > span:nth-child(2) {
-    font-size: 14px;
-  }
-}
-.permission-chip {
-  display: none;
 }
 .formicand-avatar {
   display: grid;
@@ -111,56 +83,13 @@ body {
   border-radius: 20px;
   background: #383838;
 }
-.chat-message.user .message-avatar {
-  display: none;
-}
 .chat-message.user .message-copy {
   width: 100%;
-}
-.chat-message.main .message-meta {
-  margin-bottom: 7px;
 }
 .live-workflow {
   width: 100%;
   max-width: none;
   margin: 18px 0 28px;
-}
-
-/* The session folder belongs beside attachments in the composer. */
-.workspace-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 220px;
-  height: 30px;
-  padding: 0 9px;
-  overflow: hidden;
-  border: 1px solid #424242;
-  border-radius: 8px;
-  color: #bdbdbd;
-  background: #242424;
-  cursor: pointer;
-  font-size: 12px;
-}
-.workspace-button:hover {
-  color: #f2f2f2;
-  border-color: #646464;
-  background: #2d2d2d;
-}
-.workspace-button .ui-icon {
-  width: 15px;
-  height: 15px;
-  color: #aaa;
-}
-.workspace-button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.user-avatar {
-  color: #262626;
-  background: #ddd;
 }
 
 /* Streamed agent transcript: reasoning stays quiet and collapsible, while
@@ -303,57 +232,6 @@ body {
   background: #d4d4d4;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.07);
 }
-.workflow-turn {
-  margin-top: 5px;
-}
-.reasoning-block,
-.tool-call-card {
-  overflow: hidden;
-  border: 0;
-  border-top: 1px solid #303030;
-  border-radius: 0;
-  background: transparent;
-}
-.reasoning-block + .tool-call-card,
-.tool-call-card + .tool-call-card,
-.tool-call-card + .live-answer,
-.reasoning-block + .live-answer {
-  margin-top: 0;
-}
-.reasoning-block summary,
-.tool-call-card summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding: 9px 4px;
-  color: #aaa;
-  cursor: pointer;
-  list-style: none;
-}
-.reasoning-block summary::-webkit-details-marker,
-.tool-call-card summary::-webkit-details-marker {
-  display: none;
-}
-.reasoning-block summary::before,
-.tool-call-card summary::before {
-  content: "›";
-  color: #777;
-  font-size: 18px;
-  line-height: 1;
-  transform: rotate(0deg);
-  transition: transform var(--motion-disclosure);
-}
-.reasoning-block[open] summary::before,
-.tool-call-card[open] summary::before {
-  transform: rotate(90deg);
-}
-.reasoning-block summary small,
-.tool-call-card summary small {
-  margin-left: auto;
-  color: #777;
-  font-size: 11px;
-}
 .reasoning-copy {
   max-height: 340px;
   overflow: auto;
@@ -362,21 +240,6 @@ body {
   font: 14px/1.7 var(--ui-text-font);
   white-space: pre-wrap;
 }
-.tool-call-kind {
-  min-width: 62px;
-  color: #898989;
-  font: 11px var(--ui-font);
-  letter-spacing: 0.08em;
-}
-.tool-call-card summary strong {
-  color: #d0d0d0;
-  font: 14px var(--ui-font);
-  font-weight: 500;
-}
-.tool-call-body {
-  padding: 0 14px 14px 31px;
-}
-.tool-call-body pre,
 .tool-result pre {
   max-height: 190px;
   overflow: auto;
@@ -454,9 +317,4 @@ body {
 }
 .execution-history .live-workflow {
   margin: 0 0 16px;
-}
-.tool-call-source {
-  margin: 0 0 7px;
-  color: #727272;
-  font: 11px var(--ui-font);
 }

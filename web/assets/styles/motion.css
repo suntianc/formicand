@@ -397,8 +397,7 @@ formicand-thinking[data-native-motion="gravity"] > i,
   }
 }
 
-.thinking-spinner,
-.workflow-progress-spinner {
+.thinking-spinner {
   animation: ui-spin var(--motion-spin-thinking) linear infinite;
 }
 
@@ -491,8 +490,7 @@ formicand-spinner.action-spinner {
 .ui-drawer {
   animation: formicand-drawer-in var(--motion-base) var(--ease-standard);
 }
-.project-list,
-.ui-list {
+.project-list {
   animation: formicand-list-in var(--motion-base) var(--ease-standard);
 }
 .add-project-state.is-progress .ui-icon {

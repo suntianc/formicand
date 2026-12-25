@@ -1238,21 +1238,6 @@ input::placeholder {
   border-top: 1px solid var(--color-line);
 }
 
-.save-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: auto;
-  color: var(--color-ok);
-  font-size: var(--type-caption);
-  font-weight: var(--ui-weight-medium);
-}
-
-.save-note .icon {
-  width: 13px;
-  height: 13px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .request[open],
   .request::backdrop {

@@ -961,7 +961,6 @@ html[data-theme] .observe-view[data-observe-panel="runs"] {
     left: calc(var(--runs-label) + 6px);
     right: calc(var(--runs-end) + 6px);
   }
-  .runs-header,
   .runs-controls {
     margin-left: 0;
     gap: 4px;

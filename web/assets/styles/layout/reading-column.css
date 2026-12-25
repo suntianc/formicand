@@ -70,16 +70,6 @@
   .welcome-empty {
     min-height: 410px;
   }
-  .welcome-symbol {
-    width: 58px;
-    height: 58px;
-    margin-bottom: 20px;
-    border-radius: 14px;
-  }
-  .welcome-symbol img {
-    width: 45px;
-    height: 45px;
-  }
   .welcome-empty h2 {
     margin-bottom: 10px;
     font-size: 30px;
@@ -87,29 +77,16 @@
   .welcome-empty p {
     font-size: 15px;
   }
-  .welcome-empty .starter-prompts {
-    gap: 10px;
-    margin-top: 26px;
-  }
-  .starter-prompts button {
-    gap: 8px;
-    padding: 10px 13px;
-    font-size: 13px;
-  }
   .chat-message .message-copy {
     font-size: var(--ui-type-body);
     line-height: var(--ui-line-body);
-  }
-  .message-meta {
-    font-size: var(--ui-type-caption);
   }
   .composer textarea {
     min-height: 44px;
     height: 54px;
     font-size: 17px;
   }
-  .model-select,
-  .permission-chip {
+  .model-select {
     font-size: 15px;
   }
   .sidebar-section-label {
@@ -121,18 +98,9 @@
   .conversation-item-title {
     font-size: 16px;
   }
-  .conversation-item-meta {
-    font-size: 12px;
-  }
   .nav-item,
   .new-conversation {
     font-size: 16px;
-  }
-  .account-name strong {
-    font-size: 14px;
-  }
-  .account-name small {
-    font-size: 11px;
   }
 }
 /* Global history is grouped by project/workspace in the left rail. Each
@@ -163,16 +131,6 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.project-chevron {
-  margin-left: 7px;
-  color: light-dark(var(--ui-secondary), #858585);
-  font-size: 16px;
-  line-height: 1;
-  transition: transform var(--motion-fast);
-}
-.project-group.collapsed .project-chevron {
-  transform: rotate(-90deg);
-}
 .project-group.collapsed .conversation-list {
   display: none;
 }
@@ -185,149 +143,6 @@
 }
 .project-group .conversation-item {
   width: 100%;
-}
-/* Artifact files open into a small, persistent editor rather than replacing
-   the whole workspace with a one-shot text preview. */
-
-.artifact-browser-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 4px 0 10px;
-  color: var(--panel-secondary);
-  font-size: var(--panel-type-body);
-}
-.artifact-browser-head small {
-  color: var(--panel-faint);
-  font-size: var(--panel-type-caption);
-}
-.agent-pane .artifact-row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  gap: 9px;
-  padding: 10px 5px;
-  border: 0;
-  border-bottom: 1px solid var(--panel-border);
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.agent-pane .artifact-row.is-open {
-  background: var(--panel-surface);
-}
-.agent-pane .artifact-row.is-open .artifact-icon {
-  color: var(--panel-text);
-  border-color: light-dark(var(--ui-border), #5a5a5a);
-}
-.agent-pane .artifact-row .artifact-copy {
-  min-width: 0;
-  flex: 1;
-}
-.artifact-open-label {
-  flex: 0 0 auto;
-  color: var(--panel-faint);
-  font-size: var(--panel-type-caption);
-}
-.artifact-row.is-open .artifact-open-label {
-  color: var(--panel-secondary);
-}
-.file-viewer {
-  display: flex;
-  min-height: 290px;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--panel-border);
-  border-radius: 9px;
-  background: light-dark(var(--ui-raised), #1e1e1e);
-}
-.file-tabs {
-  display: flex;
-  min-height: 35px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--panel-border);
-  background: light-dark(var(--ui-raised), #252525);
-  scrollbar-width: thin;
-}
-.file-tab {
-  display: flex;
-  align-items: stretch;
-  min-width: 0;
-  flex: 0 0 auto;
-  border-right: 1px solid var(--panel-border);
-  background: transparent;
-}
-.file-tab.active {
-  background: light-dark(var(--ui-raised), #1e1e1e);
-  box-shadow: inset 0 2px #aaa;
-}
-.file-tab-main,
-.file-tab-close {
-  border: 0;
-  color: var(--panel-muted);
-  background: transparent;
-  cursor: pointer;
-}
-.file-tab-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 150px;
-  padding: 8px 6px 8px 10px;
-  overflow: hidden;
-  font-size: 10px;
-}
-.file-tab-main .ui-icon {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 13px;
-}
-.file-tab-main span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.file-tab-close {
-  width: 25px;
-  padding: 0;
-  color: light-dark(var(--ui-secondary), #777);
-  font-size: 15px;
-  line-height: 1;
-}
-.file-tab-main:hover,
-.file-tab-close:hover {
-  color: var(--panel-text);
-}
-.file-tab.active .file-tab-main {
-  color: var(--panel-text);
-}
-.file-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 32px;
-  padding: 0 9px;
-  border-bottom: 1px solid light-dark(var(--ui-border), #303030);
-  color: var(--panel-muted);
-  background: light-dark(var(--ui-raised), #202020);
-}
-.file-breadcrumb {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: light-dark(var(--ui-secondary), #aaa);
-  font: 10px var(--ui-font);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.file-language {
-  flex: 0 0 auto;
-  color: light-dark(var(--ui-secondary), #777);
-  font-size: 9px;
 }
 .file-copy {
   flex: 0 0 auto;
@@ -342,12 +157,6 @@
 .file-copy:hover {
   color: light-dark(var(--ui-text), #eee);
   border-color: light-dark(var(--ui-border), #666);
-}
-.file-editor {
-  min-height: 220px;
-  flex: 1;
-  overflow: auto;
-  background: light-dark(var(--ui-raised), #1e1e1e);
 }
 .code-editor {
   min-width: max-content;
@@ -456,24 +265,18 @@
   .chat-message.user {
     width: min(760px, 84%);
   }
-  .chat-message.main .message-meta {
-    font-size: var(--ui-type-caption);
-    letter-spacing: 0.1em;
-  }
   .chat-message.main .markdown-body {
     padding-right: 0;
   }
   .live-workflow-head {
     padding-top: 10px;
   }
-  .execution-history > summary strong,
-  .workflow-heading strong {
+  .execution-history > summary strong {
     font-size: 15px;
   }
   .execution-history > summary small,
   .execution-history > summary em,
-  .live-caption,
-  .workflow-turn-label {
+  .live-caption {
     font-size: 12px;
   }
   .reasoning-copy {
@@ -481,9 +284,6 @@
     line-height: 1.75;
   }
   .tool-step .activity-step-head strong {
-    font-size: 13px;
-  }
-  .activity-preview {
     font-size: 13px;
   }
 }

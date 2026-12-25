@@ -76,7 +76,6 @@
     justify-content: center;
     border-radius: 10px;
   }
-  html[data-theme] body:not(.sidebar-collapsed) .project-disclosure .project-chevron,
   html[data-theme] body:not(.sidebar-collapsed) .project-heading .project-name,
   html[data-theme]
     body:not(.sidebar-collapsed)

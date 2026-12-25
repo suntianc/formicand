@@ -559,9 +559,6 @@ html[data-theme] .add-project-backdrop {
   font-size: 12px;
   line-height: 17px;
 }
-.add-project-optional {
-  color: var(--color-text-3);
-}
 .add-project-input-row {
   display: flex;
   align-items: center;

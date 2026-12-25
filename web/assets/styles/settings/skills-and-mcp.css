@@ -5,23 +5,6 @@
   width: 14px;
   height: 14px;
 }
-.skill-project-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 28px;
-  border-bottom: 1px solid var(--color-line);
-}
-.skill-project-bar[hidden] {
-  display: none;
-}
-.skill-trust {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-text-2);
-  font: 400 13px/1.4 var(--ui-font);
-}
 .skill-body {
   display: grid;
   flex: 1 1 auto;

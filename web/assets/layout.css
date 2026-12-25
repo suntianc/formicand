@@ -53,62 +53,10 @@ body {
   background: var(--panel-bg);
   border-bottom: 1px solid var(--panel-border);
 }
-
-.agent-pane .panel-add {
-  width: 28px;
-  height: 28px;
-  color: var(--panel-muted);
-  border-radius: 7px;
-}
-.agent-pane .panel-add:hover {
-  color: var(--panel-text);
-  background: var(--panel-hover);
-}
 .agent-pane button:focus-visible,
 .agent-pane summary:focus-visible {
   outline: 2px solid light-dark(var(--ui-border-hover), #b6b6b6);
   outline-offset: 3px;
-}
-.panel-view {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 22px 22px;
-}
-
-.workspace-view .output-list {
-  display: grid;
-  gap: 12px;
-}
-
-.agent-pane .detail-heading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 24px 0 12px;
-  padding: 24px 0 0;
-  border: 0;
-  border-top: 1px solid var(--panel-border);
-  color: var(--panel-text);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.agent-pane .detail-heading span:last-child {
-  color: var(--panel-muted);
-  font: var(--panel-type-caption) var(--ui-font);
-}
-.agent-pane .right-body {
-  display: block;
-  margin: 0;
-  padding: 0;
-  min-height: 0;
-  border: 0;
-  background: transparent;
-}
-.agent-pane .timeline-row {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--panel-border);
 }
 .agent-pane .timeline-copy strong {
   color: var(--panel-secondary);
@@ -122,19 +70,6 @@ body {
   color: var(--panel-faint);
   font-size: var(--panel-type-caption);
 }
-.agent-pane .timeline-dot {
-  border-color: light-dark(var(--ui-border), #505050);
-  background: var(--panel-bg);
-}
-.agent-pane .timeline-row:not(:last-child) .timeline-dot::after {
-  background: var(--panel-border);
-}
-.agent-pane .artifact-row {
-  border-color: var(--panel-border);
-}
-.agent-pane .artifact-row:hover {
-  background: var(--panel-surface);
-}
 .agent-pane .artifact-copy strong {
   color: var(--panel-secondary);
   font-size: var(--panel-type-body);
@@ -142,37 +77,6 @@ body {
 .agent-pane .artifact-copy span {
   color: var(--panel-muted);
   font-size: var(--panel-type-caption);
-}
-.agent-pane .artifact-icon,
-.agent-pane .empty-icon {
-  color: var(--panel-muted);
-  background: var(--panel-surface);
-}
-.agent-pane .empty-detail {
-  color: var(--panel-muted);
-  min-height: 130px;
-  font-size: var(--panel-type-body);
-}
-.agent-pane .empty-detail strong {
-  color: var(--panel-secondary);
-}
-.agent-pane .preview-box {
-  color: var(--panel-secondary);
-  background: var(--panel-surface);
-  padding: 14px;
-  overflow-wrap: anywhere;
-}
-.agent-pane .focus-empty {
-  color: var(--panel-muted);
-  min-height: 120px;
-}
-.agent-pane .focus-empty p {
-  font-size: var(--panel-type-body);
-  color: var(--panel-muted);
-}
-.agent-pane .focus-glyph {
-  background: var(--panel-surface);
-  color: var(--panel-muted);
 }
 /* Main's question and confirmation forms share the composer edge. */
 .human-questions {

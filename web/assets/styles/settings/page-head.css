@@ -8,14 +8,12 @@
   letter-spacing: -0.45px;
 }
 .settings-intro,
-.settings-panel > .settings-title-row,
 .skill-head,
 .model-settings-head {
   flex: none;
   margin: 0;
   padding: 0;
 }
-.settings-panel > .settings-title-row,
 .skill-head,
 .model-settings-head {
   display: flex;

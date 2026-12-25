@@ -137,8 +137,6 @@ html[data-theme] .observe-header {
        margin; the rail must not clip that bridge. */
     overflow: visible;
   }
-  html[data-theme] .account-name,
-  html[data-theme] .account-more,
   html[data-theme] #recover-drafts {
     display: none;
   }

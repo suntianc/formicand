@@ -229,18 +229,10 @@ html[data-theme] .project-disclosure :is(.project-folder, .project-chevron) {
   flex: 0 0 auto;
   opacity: 1;
 }
-html[data-theme] .project-disclosure .project-chevron .ui-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--color-text-3);
-}
 html[data-theme] .project-disclosure .project-folder .ui-icon {
   width: 16px;
   height: 16px;
   color: var(--color-text-2);
-}
-html[data-theme] .project-group.collapsed .project-chevron .ui-icon {
-  transform: rotate(-90deg);
 }
 html[data-theme] .project-name {
   min-width: 0;

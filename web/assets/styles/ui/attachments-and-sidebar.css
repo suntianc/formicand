@@ -260,12 +260,6 @@ details.message-attachments img {
 .conversation-item.is-unread .conversation-item-title {
   font-weight: var(--ui-weight-medium);
 }
-.chat-actions .icon-action[hidden] {
-  display: none;
-}
-.app-runtime-tile {
-  min-width: 0;
-}
 
 .queued-messages {
   margin: 0 0 10px;
@@ -276,22 +270,6 @@ details.message-attachments img {
 }
 .queued-messages[hidden] {
   display: none;
-}
-.queued-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-text);
-  font-size: 12px;
-  margin-bottom: 6px;
-}
-.queued-heading > span {
-  color: var(--ui-muted);
-}
-.queued-heading small {
-  margin-left: auto;
-  color: var(--ui-muted);
-  font-size: 11px;
 }
 .queued-message {
   display: flex;

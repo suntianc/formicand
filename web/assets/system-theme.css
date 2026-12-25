@@ -47,26 +47,18 @@ html[data-theme] {
   --codex-text: var(--ui-text);
   --codex-muted: var(--ui-muted);
   --codex-faint: var(--ui-faint);
-  .brand-lockup strong,
   .search-dialog-head input,
   .search-result,
   .conversation-sidebar,
-  .topbar-context,
-  .breadcrumb,
   .new-conversation,
   .conversation-item-title,
   .account-row,
-  .account-name strong,
   .modal-card h2,
   .profile-setting strong {
     color: var(--ui-text);
   }
   .project-row,
   .project-folder,
-  .brand-chevron,
-  .breadcrumb-folder,
-  .icon-action,
-  .account-more,
   .window-nav,
   .sidebar-footer,
   .sidebar-footer button,
@@ -74,30 +66,18 @@ html[data-theme] {
   .nav-item,
   .nav-icon,
   .conversation-item,
-  .topbar-actions .topbar-button,
   .attach-button,
-  .permission-chip,
-  .modal-field,
   .modal-card p,
-  .modal-eyebrow,
   .shortcut {
     color: var(--ui-secondary);
   }
   .sidebar-icon:hover,
-  .icon-action:hover,
   .project-row:hover,
   .window-nav:hover:not(:disabled),
   .nav-item.active,
-  .nav-item:hover,
-  .topbar-actions .topbar-button:hover {
+  .nav-item:hover {
     color: var(--ui-text);
     background: var(--ui-hover);
-  }
-  .modal-field input,
-  .modal-secondary {
-    color: var(--ui-text);
-    background: var(--control-fill);
-    border-color: var(--ui-border);
   }
   .conversation-item:hover,
   .account-row:hover,
@@ -109,8 +89,7 @@ html[data-theme] {
   }
   .search-dialog-head input::placeholder,
   .search-dialog-head .ui-icon,
-  .search-no-results,
-  .account-name small {
+  .search-no-results {
     color: var(--ui-muted);
   }
   .search-dialog-head button {
@@ -120,10 +99,6 @@ html[data-theme] {
   }
   .profile-setting {
     border-color: var(--ui-border);
-  }
-  .modal-field input:focus {
-    border-color: var(--ui-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent), transparent 94%);
   }
   .agent-pane {
     --panel-bg: var(--ui-bg);
@@ -175,7 +150,6 @@ html[data-theme] {
   }
   .modal-backdrop:not(.settings-backdrop),
   .search-overlay,
-  .artifact-drawer-scrim,
   .attachment-preview {
     background: var(--color-veil);
   }
@@ -195,13 +169,9 @@ html[data-theme] {
     caret-color: var(--ui-accent);
   }
   .composer textarea::placeholder,
-  .composer-foot,
-  .message-meta,
   .welcome-empty p,
   .sidebar-section-label,
-  .conversation-sidebar .sidebar-section-label,
-  .conversation-item-meta,
-  .app-topbar .context-icon {
+  .conversation-sidebar .sidebar-section-label {
     color: var(--ui-muted);
   }
   .welcome-empty h2 {
@@ -210,20 +180,6 @@ html[data-theme] {
   .message-copy {
     color: var(--ui-reading);
   }
-  .workspace-button,
-  .workspace-button.has-workspace {
-    color: var(--ui-secondary);
-    background: var(--ui-panel);
-    border-color: var(--ui-border);
-  }
-  .starter-prompts button,
-  .welcome-empty .starter-prompts button {
-    color: var(--ui-secondary);
-    background: var(--control-fill);
-    border-color: transparent;
-  }
-  .starter-prompts button:hover,
-  .welcome-empty .starter-prompts button:hover,
   .model-option:hover,
   .model-option.active,
   .session-menu button:hover,
@@ -244,12 +200,8 @@ html[data-theme] {
     opacity: 0.55;
   }
   .model-select,
-  .model-select .model-name,
-  .prompt-icon {
+  .model-select .model-name {
     color: var(--ui-secondary);
-  }
-  .prompt-icon {
-    background: var(--control-fill);
   }
   .chat-pane .chat-message.user {
     background: transparent;
@@ -259,7 +211,6 @@ html[data-theme] {
     box-shadow: none;
   }
   .app-button.is-primary,
-  .modal-card .modal-primary,
   .send-button {
     color: var(--ui-on-accent);
     background: var(--ui-accent);
@@ -283,7 +234,6 @@ html[data-theme] {
     border-color: var(--ui-border-hover);
     border-radius: 0 6px 6px 0;
   }
-  .tool-call-body pre,
   .tool-result pre {
     background: var(--control-fill);
     color: var(--ui-text);
@@ -332,10 +282,6 @@ html[data-theme] {
 html[data-theme] .chat-pane {
   background: var(--ui-bg);
 }
-html[data-theme] .chat-header {
-  background: var(--ui-bg);
-  border-color: var(--ui-border);
-}
 @media (prefers-reduced-transparency: reduce) {
   html[data-theme="light"] {
     .app-topbar,
@@ -344,23 +290,10 @@ html[data-theme] .chat-header {
     .sidebar-bottom {
       background: var(--ui-bg);
     }
-    .chat-pane,
-    .chat-header {
+    .chat-pane {
       background: var(--ui-bg);
     }
   }
-}
-.appearance-setting {
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.appearance-setting select {
-  color: var(--ui-text);
-  background: var(--ui-panel);
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  color-scheme: inherit;
 }
 #appearance-status {
   flex-basis: 100%;

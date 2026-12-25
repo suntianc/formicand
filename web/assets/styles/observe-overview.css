@@ -119,13 +119,6 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
 
 /* -------------------------------------------------------- middle panels */
 
-.oo-middle {
-  display: flex;
-  align-items: stretch;
-  gap: 16px;
-  min-width: 0;
-}
-
 .oo-panel {
   display: flex;
   flex-direction: column;
@@ -381,17 +374,6 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
   white-space: nowrap;
 }
 
-.oo-attention-chevron {
-  display: flex;
-  flex: 0 0 auto;
-}
-
-.oo-attention-chevron .ui-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--color-text-3);
-}
-
 /* ---------------------------------------------------------- running table */
 
 .oo-table {
@@ -533,10 +515,6 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
 
 /* A narrow window stacks the middle row instead of squeezing both to nothing. */
 @media (max-width: 1180px) {
-  .oo-middle {
-    flex-direction: column;
-  }
-
   .oo-attention {
     flex-basis: auto;
   }
@@ -553,9 +531,6 @@ html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header 
 @media (max-width: 639px) {
   html[data-theme] .app-layout[data-observe-view-name="overview"] .observe-header {
     padding: 0 16px;
-  }
-  html[data-theme] .oo-middle {
-    gap: 12px;
   }
   html[data-theme] .oo-matrix-row {
     flex-wrap: wrap;

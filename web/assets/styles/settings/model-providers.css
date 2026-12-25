@@ -214,10 +214,6 @@
   color: var(--color-text-3);
   font: 400 12px/1.4 var(--ui-font);
 }
-.provider-toggle-label {
-  color: var(--color-text-2);
-  font: 400 13px/1.4 var(--ui-font);
-}
 .provider-head .settings-icon-button.is-confirming {
   color: var(--ui-danger);
 }
