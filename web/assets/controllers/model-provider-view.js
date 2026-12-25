@@ -1,4 +1,3 @@
-import { ROLE_NAMES } from "../agent-names.js";
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -18,7 +17,7 @@ const formatTokens = (value) =>
   !value ? "" : value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1000)}K`;
 
 /** What a model can do, in columns: what one lacks still takes its place, so a list of them lines up. */
-export function capabilityTags(model) {
+export function capabilityTags(model, compact = false) {
   const reasoning =
     model.reasoning ??
     (model.supportsReasoningEffort || (model.reasoningLevels || []).some((l) => l !== "off"));
@@ -29,44 +28,33 @@ export function capabilityTags(model) {
     present
       ? `<span class="model-tag is-${kind}">${label}</span>`
       : `<span class="model-tag is-${kind}" data-absent="${esc(label)}"></span>`;
-  return `<span class="model-tags">${tag("reasoning", ui("推理"), reasoning)}${tag("images", ui("视觉"), model.supportsImages ?? model.images)}${tag("context", `${esc(context)} ${ui("上下文")}`, context)}</span>`;
+  const unit = compact ? `<span class="sr-only">${ui("上下文")}</span>` : ui("上下文");
+  return `<span class="model-tags">${tag("reasoning", ui("推理"), reasoning)}${tag("images", ui("视觉"), model.supportsImages ?? model.images)}${tag("context", `${esc(context)} ${unit}`, context)}</span>`;
 }
 
-function emptyProviderMarkup() {
+export function emptyProviderMarkup(locked) {
+  const disabled = locked ? " disabled" : "";
   const quick = ["deepseek", "anthropic", "openai"]
     .map((id) => PROVIDER_PRESETS.find((preset) => preset.id === id))
     .filter(Boolean);
-  return `<div class="provider-empty">
-    <img src="/assets/brand/overview.webp" alt="" class="provider-empty-art" width="305" height="305" draggable="false">
+  return `<div class="provider-empty" data-view-key="setup">
+    <img src="/assets/brand/overview.webp" alt="" class="provider-empty-art" width="200" height="200" draggable="false">
     <h2>${ui("连接第一个模型")}</h2>
-    <p>${ui("配置服务商后，主助手和子助手即可开始工作。")}</p>
+    <h3>${ui("用 API Key 连接")}</h3>
     <div class="provider-quick">${quick
-      .map((preset) => `<button type="button" data-preset="${preset.id}">${esc(ui(preset.name))}</button>`)
+      .map(
+        (preset) =>
+          `<button type="button" data-preset="${preset.id}"${disabled}>${providerLogo({ preset: preset.id }, 16)}${esc(ui(preset.name))}</button>`
+      )
       .join("")}
-      <button type="button" data-preset="custom" data-provider-add>${ui("自定义")}</button>
-    </div></div>`;
+      <button type="button" data-preset="custom" data-provider-add${disabled}>${ui("自定义")}</button>
+    </div>
+    <h3>${ui("子助手还可以用这台电脑上的程序")}</h3>
+    <div data-setup-programs data-ui-owned="setup-programs"></div>
+  </div>`;
 }
 
-function defaultModelRows(snapshot, locked) {
-  if (!snapshot?.providers.some((provider) => provider.models.length)) return "";
-  const models = snapshot.providers.flatMap((provider) => provider.models);
-  return `<div class="provider-defaults">
-    <h2 class="settings-group-title">${ui("默认模型")}</h2>
-    ${Object.entries(ROLE_NAMES)
-      .map(([role, label]) => {
-        const entry = snapshot.modelRoles?.roles?.find((item) => item.role === role);
-        const current = entry?.host?.profileId;
-        const model = models.find((model) => current && model.profileId === current);
-        const fallback = role === "main" ? ui("第一个可用模型") : ui("沿用 Maestro 的模型");
-        const name = model?.name || model?.id || current || fallback;
-        return `<button type="button" class="provider-default" data-role-model="${role}" aria-haspopup="listbox" ${locked || !entry ? "disabled" : ""}>
-       <span>${label}</span><span title="${esc(name)}">${esc(name)}</span>${icon("chevron-down")}</button>`;
-      })
-      .join("")}</div>`;
-}
-
-export function providerDetailMarkup(provider, draft, locked, snapshot, editing) {
-  if (!provider) return emptyProviderMarkup();
+export function providerDetailMarkup(provider, draft, locked, editing) {
   const value = (field) => draft[field] ?? provider[field];
   const api = value("api");
   const baseUrl = value("baseUrl");
@@ -79,6 +67,7 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
     off: ui("未启用")
   }[state];
   return `
+    <div class="api-provider" data-view-key="api:${esc(provider.id)}">
     <div class="provider-head">
       ${providerLogo(provider, 36)}
       <div class="provider-head-text">
@@ -89,6 +78,10 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
       <button type="button" class="ui-switch" role="switch" data-provider-enabled aria-checked="${provider.enabled}" aria-label="${esc(ui("启用供应商"))}"${locked ? " disabled" : ""}></button>
       <button type="button" class="settings-icon-button" data-edit-provider aria-expanded="${editing}" aria-controls="provider-connection" aria-label="${esc(ui("连接设置"))}" title="${esc(ui("连接设置"))}">${icon("more")}</button>
     </div>
+    <div class="provider-summary">
+      <span>API Key</span><code>${provider.configured ? "•••• •••• ••••" : ui("缺少 API Key")}</code>
+      <button type="button" class="app-button is-secondary" data-edit-key${locked ? " disabled" : ""}>${ui("修改")}</button>
+    </div>
     <div class="provider-card" id="provider-connection" ${editing ? "" : "hidden"}>
       <div class="provider-connection-bar">
         <h2 class="settings-group-title">${ui("连接设置")}</h2>
@@ -98,7 +91,6 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
         <span class="provider-field-label">API Key<small>${ui("保存在执行主机的私有配置中")}</small></span>
         <span class="provider-input-row">
           <span class="provider-input"><input type="password" data-field="apiKey" autocomplete="off" spellcheck="false" value="${esc(draft.apiKey || "")}" placeholder="${esc(keyPlaceholder(provider.configured && !movesServer(provider.baseUrl, baseUrl)))}"${locked ? " disabled" : ""}><button type="button" class="provider-input-icon" data-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
-          <button type="button" class="app-button is-secondary" data-provider-check${locked ? " disabled" : ""}>${icon("plug")}<span>${ui("检查")}</span></button>
         </span>
       </label>
       <label class="provider-field">
@@ -117,7 +109,7 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
           )
           .join("")}</div>
       </div>
-      <details class="provider-advanced">
+      <details class="provider-advanced" data-activity-key="advanced">
         <summary>${ui("高级")}${icon("chevron-down")}</summary>
         <div class="provider-advanced-body">
           <div class="provider-field is-inline"><span>${ui("会话缓存键（prompt_cache_key）")}<small>${ui("仅在服务商确认支持时开启")}</small></span>
@@ -130,35 +122,66 @@ export function providerDetailMarkup(provider, draft, locked, snapshot, editing)
         <button type="button" class="app-button is-secondary" data-provider-discard>${ui("放弃")}</button>
         <button type="button" class="app-button is-primary" data-provider-save${locked ? " disabled" : ""}>${ui("保存")}</button>
       </div>
-      <p class="provider-check-result" data-check-result role="status"></p>
     </div>
-    ${defaultModelRows(snapshot, locked)}
+    <div class="provider-summary">
+      <span>${ui("连接")}</span><p class="provider-check-result" data-check-result role="status"></p>
+      <button type="button" class="app-button is-secondary" data-provider-check${locked ? " disabled" : ""}>${ui("检查")}</button>
+    </div>
     <div class="provider-models">
       <div class="provider-models-head">
         <h2 class="settings-group-title">${ui("模型")}</h2><span class="model-count">${provider.models.length}</span>
         <span class="settings-row-spacer"></span>
-        <div data-configured-search></div>
-        <button type="button" class="app-button is-secondary" data-models-fetch${locked || !provider.configured ? " disabled" : ""}>${icon("refresh")}<span>${ui("获取模型列表")}</span></button>
         <button type="button" class="settings-icon-button" data-models-add aria-label="${esc(ui("手动添加"))}" title="${esc(ui("手动添加"))}" ${locked ? " disabled" : ""}>${icon("plus")}</button>
+        <div data-configured-search data-ui-owned="search"></div>
+        <button type="button" class="app-button is-secondary" data-models-fetch${locked || !provider.configured ? " disabled" : ""}>${ui("获取模型")}</button>
       </div>
-      <div data-configured-models></div>
-    </div>`;
+      <div data-configured-models data-ui-owned="models"><div class="settings-rows provider-model-rows"></div></div>
+      <button type="button" class="provider-show-all" data-models-all hidden>${ui`查看全部 ${provider.models.length} 项`}</button>
+    </div></div>`;
 }
 
-export function modelRowsMarkup(provider, models, locked) {
-  return `<div class="settings-rows provider-model-rows">${
-    models.length
-      ? models
-          .map((model) => {
-            return `<div class="provider-model-row" data-model-id="${esc(model.id)}">
-                  ${providerLogo(provider, 16, model.id)}
-                  <span class="provider-model-text" title="${esc(model.id)}"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name && model.name !== model.id ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>
-                  ${capabilityTags(model)}
-                  <button type="button" class="settings-icon-button" data-model-settings="${esc(model.id)}" aria-label="${esc(ui`${model.id} 的参数`)}" title="${esc(ui("模型参数"))}"${locked ? " disabled" : ""}><span>${ui("参数")}</span>${icon("sliders")}</button>
-                  <button type="button" class="settings-icon-button" data-model-remove="${esc(model.id)}" aria-label="${esc(ui`移除 ${model.id}`)}" title="${esc(ui("移除模型"))}"${locked ? " disabled" : ""}>${icon("minus")}</button>
-                </div>`;
-          })
-          .join("")
-      : `<div class="settings-row"><span class="settings-row-meta">${provider.models.length ? ui("没有匹配的模型") : provider.configured ? ui("还没有模型，点「获取模型列表」从服务商读取，或手动添加。") : ui("填写 API Key 并保存后即可获取模型列表。")}</span></div>`
-  }</div>`;
+export function configuredModelRow(model) {
+  return `<div class="provider-model-row" data-model-id="${esc(model.id)}">
+    <span class="provider-model-text" title="${esc(model.id)}"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name && model.name !== model.id ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>
+    ${capabilityTags(model, true)}
+    <button type="button" class="settings-icon-button" data-model-settings="${esc(model.id)}" aria-label="${esc(ui`${model.id} 的参数`)}" title="${esc(ui("模型参数"))}"><span>${ui("参数")}</span>${icon("sliders")}</button>
+    <button type="button" class="settings-icon-button" data-model-remove="${esc(model.id)}" aria-label="${esc(ui`移除 ${model.id}`)}" title="${esc(ui("移除模型"))}">${icon("minus")}</button>
+  </div>`;
+}
+
+export function noConfiguredModels(provider) {
+  const message = provider.models.length
+    ? ui("没有匹配的模型")
+    : provider.configured
+      ? ui("点「获取模型」读取供应商的模型，或手动添加。")
+      : ui("填写 API Key 并保存后即可获取模型列表。");
+  return `<div class="settings-row"><span class="settings-row-meta">${message}</span></div>`;
+}
+
+// Lists keep the same order while filtering. Parse only new models, and keep
+// both their DOM nodes and native checkbox state when a filter hides them.
+const rows = new WeakMap();
+export function filterModelRows(list, models, draw) {
+  let cache = rows.get(list);
+  if (!cache) {
+    cache = new WeakMap();
+    rows.set(list, cache);
+  }
+  const missing = models.filter((model) => !cache.has(model));
+  if (missing.length) {
+    const template = list.ownerDocument.createElement("template");
+    template.innerHTML = missing.map(draw).join("");
+    let next = template.content.firstElementChild;
+    for (const model of missing) {
+      cache.set(model, next);
+      next = next.nextElementSibling;
+    }
+  }
+  const shown = new Set(models.map((model) => cache.get(model)));
+  for (const node of [...list.children]) if (!shown.has(node)) node.remove();
+  let at = list.firstElementChild;
+  for (const node of shown) {
+    if (at === node) at = at.nextElementSibling;
+    else list.insertBefore(node, at);
+  }
 }

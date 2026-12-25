@@ -670,6 +670,13 @@ export function createAgentSettings({
 
   return {
     refresh: load,
+    openDirectory() {
+      follow();
+      showCatalog(true);
+      if (view.selected === NEW) return;
+      Object.assign(view, { scope: "global", query: "", page: 1 });
+      $("[data-agent-search]").value = "";
+    },
     /** Open a definition Main proposed, to finish it here instead of in the conversation. */
     openProposal(proposal) {
       follow();

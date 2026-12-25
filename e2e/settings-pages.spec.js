@@ -169,7 +169,8 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await expect(section(page, "models")).toBeVisible();
 
     // An empty host shows where a provider is added, never a fake one.
-    await expect(section(page, "models").locator(".list-empty")).toHaveText("还没有供应商");
+    await expect(section(page, "models").locator(".provider-empty h2")).toHaveText("连接第一个模型");
+    await expect(section(page, "models").locator("[data-provider-id]")).toHaveCount(0);
 
     await addProviderThroughUi(page, {
       name: "验收供应商",
@@ -182,8 +183,9 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await expect(page.locator('[data-field="apiKey"]')).toHaveValue("");
     expect(await page.locator("#settings-entry").innerText()).not.toContain("test-key-not-echoed");
 
-    // The model page has no role section; Main, Executor and Reviewer pick on the Agent page.
-    await expect(section(page, "models").locator("[data-model-tab]")).toHaveCount(0);
+    // Models and the Agent editor share the same role bindings.
+    await section(page, "models").locator("[data-model-defaults]").click();
+    await expect(section(page, "models").locator("[data-role-model]")).toHaveCount(4);
     await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
     await chooseRoleModel(page, "executor", "acceptance-model");
     for (const role of ["main", "executor", "reviewer"])

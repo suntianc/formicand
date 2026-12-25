@@ -2,10 +2,18 @@ import { ui } from "../ui/language.js";
 import { installWebSearchSettings } from "./web-search-settings.js";
 import { createSettingsBackend } from "./settings-backend.js";
 import { installModelProviders } from "./model-providers.js";
-import { installGeneralModelSettings } from "./utility-model-settings.js";
 
 /** Both hosts share one settings UI; keys are submitted once and never read back. */
-export function installDesktopSettings({ showToast, onSaved, host, api, identity = () => location.origin }) {
+export function installDesktopSettings({
+  showToast,
+  onSaved,
+  host,
+  api,
+  programs,
+  recent,
+  manageAgents,
+  identity = () => location.origin
+}) {
   const desktop = window.formicandDesktop;
   const errorMessage = (error) => {
     const message = typeof error?.message === "string" ? error.message : ui("模型设置暂时不可用，请稍后重试");
@@ -49,12 +57,13 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
     ...modelSettingsRequests(),
     showToast,
     onSaved,
+    programs,
+    recent,
+    manageAgents,
     errorMessage,
     identity
   });
-  host?.onSection?.("models", () => void models.refresh());
-  const general = installGeneralModelSettings({ ...modelSettingsRequests(), showToast, errorMessage });
-  host?.onSection?.("general", general.refresh);
+  host?.onSection?.("models", models.enter);
   installWebSearchSettings({ showToast, host, api, identity });
   return {
     /** Open settings on the model page; without providers the add dialog opens too. */

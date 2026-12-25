@@ -16,7 +16,13 @@ const localModel = {
   levels: ["low", "high"],
   defaultEffort: "low"
 };
-const ready = { program: "codex", status: "ready", models: [localModel], limits: [{ usedPercent: 85 }] };
+const ready = {
+  program: "codex",
+  status: "ready",
+  loggedIn: true,
+  models: [localModel],
+  limits: [{ usedPercent: 85 }]
+};
 const api = apiSources({
   providers: [
     {
@@ -204,6 +210,8 @@ test("a redetection keeps the last result and quota, ignores a stale response an
   await retry;
   assert.equal(catalog.current()[0].models[0].name, "Updated");
   assert.equal(catalog.current()[0].refreshing, false);
+  assert.equal(catalog.current()[0].limits, undefined);
+  assert.equal(catalog.list()[0].limits, undefined);
   assert.deepEqual(failures, ["disconnected"]);
   catalog.changed();
   backend = "second";
@@ -213,4 +221,38 @@ test("a redetection keeps the last result and quota, ignores a stale response an
   close();
   catalog.changed();
   assert.equal(requests.length, 6);
+});
+
+test("a late program save and queued edits stay on the computer that supplied the settings", async () => {
+  let backend = "A";
+  const held = Promise.withResolvers();
+  const writes = [];
+  const failures = [];
+  const response = (plan) => ({
+    programs: [
+      { ...ready, plan, settings: { enabled: true, inheritUserConfig: true, runPermission: "auto" } }
+    ]
+  });
+  const catalog = createProgramCatalog({
+    identity: () => backend,
+    showToast: (message) => failures.push(message),
+    api(path, options) {
+      if (path === "/api/local-programs") return Promise.resolve(response(backend));
+      writes.push([backend, options.json]);
+      return held.promise;
+    }
+  });
+  await catalog.refresh();
+  const save = catalog.save("codex", (settings) => ({ ...settings, runPermission: "full" }));
+  await catalog.save("codex", (settings) => ({ ...settings, enabled: false }));
+  assert.deepEqual(catalog.current(), []);
+  backend = "B";
+  await catalog.refresh();
+  held.resolve(response("A"));
+  await save;
+  assert.deepEqual(writes, [["A", { program: "codex", settings: { runPermission: "full" } }]]);
+  assert.deepEqual(failures, []);
+  assert.equal(catalog.list()[0].plan, "B");
+  assert.equal(catalog.list()[0].settings.runPermission, "auto");
+  assert.equal(catalog.current()[0].models[0].id, "shared");
 });

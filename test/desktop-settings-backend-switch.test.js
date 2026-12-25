@@ -189,10 +189,12 @@ function modelFixture(t, intercept) {
     modelRoles: { projectId: null, roles: [] }
   });
   const modelSettings = installDesktopSettings({
+    programs: { list: () => [], current: () => [], watch: () => () => {} },
     showToast() {},
     host: { close: () => true, open() {}, onSection: () => () => {} },
     identity: () => backend,
     async api(path, options) {
+      if (path === "/api/agents?scope=global") return { agents: [] };
       const target = backend;
       const body = options.body ? JSON.parse(options.body) : undefined;
       requests.push({ target, path, method: options.method, body });
@@ -211,7 +213,7 @@ function modelFixture(t, intercept) {
     requests,
     saved,
     field,
-    shown: () => panel.querySelector(".provider-item-name")?.textContent,
+    shown: () => panel.querySelector("[data-provider-id] .provider-item-name")?.textContent,
     switchBackend(value) {
       backend = value;
     },

@@ -58,6 +58,7 @@ test("changing role defaults in Models preserves independent Agent settings", as
       expect(result.status).toBe(200);
       await leaveSettings(page);
       const models = await openModelSettings(page);
+      await models.locator("[data-model-defaults]").click();
       const trigger = models.locator(`[data-role-model="${name}"]`);
       await expect(trigger).not.toContainText("task-model");
       await trigger.click();
@@ -65,7 +66,10 @@ test("changing role defaults in Models preserves independent Agent settings", as
         (response) =>
           new URL(response.url()).pathname === "/api/agents/builtin" && response.request().method() === "POST"
       );
-      await page.locator(".role-menu:not([hidden]) .role-menu-item", { hasText: "task-model" }).click();
+      const menu = page.locator("#default-model-menu");
+      await menu.getByRole("searchbox").fill("task-model");
+      await menu.locator('[data-model="task-model"]').click();
+      await page.keyboard.press("Escape");
       expect((await save).ok()).toBe(true);
       await expect(trigger).toContainText("task-model");
       const saved = (await status()).modelRoles.roles.find((item) => item.role === name);
@@ -793,6 +797,7 @@ test("a model list keeps its columns whatever each model can do", async ({ page 
     );
     await page.goto(dashboard.base);
     await openModelSettings(page);
+    await page.locator('[data-provider-id="a"]').click();
     const configured = page.locator("[data-configured-models] [data-model-id]");
     for (const width of [1440, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -844,6 +849,8 @@ test("large provider and model directories scroll and keep keyboard selections t
     await page.locator("[data-provider-search]").fill("Aurora");
     await page.locator('[data-provider-id="service-13"]').click();
     const configured = page.locator("[data-configured-models] [data-model-id]");
+    await expect(configured).toHaveCount(6);
+    await page.locator("[data-models-all]").click();
     await expect(configured).toHaveCount(80);
     const scroll = page.locator("[data-configured-models] .provider-model-rows");
     expect(await scroll.evaluate(overflows)).toBe(true);

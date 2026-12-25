@@ -21,10 +21,10 @@ For installers, first launch and a first task, see the [product page](../../READ
 
 ### Connect a model
 
-1. On the welcome screen, choose **Open settings** next to **Connect model**, or go to **Settings → Models → Add provider**.
-2. Choose a provider and enter an API key if needed. For a local model or another compatible service, choose **Custom** and enter the endpoint and API format.
+1. On the welcome screen, choose **Open settings** next to **Connect model**, or go to **Settings → Models**.
+2. Under **Connect with an API key**, choose a provider and enter an API key if needed. Choose **Custom** for the full list or to enter the endpoint and API format yourself. If you already have a provider, click **Add** next to **API providers**.
 3. Select **Add and fetch models**, pick a model that supports **streaming and tool calls**, then choose **Add models**. If the list is empty, choose **Add manually** in the provider details and enter a model ID.
-4. Select **Check** in the provider details. Look for “Connection OK · tool calls work.” The check sends a real request to the first model in the list and may incur a small charge. You can [assign different models to each role](#configuration).
+4. Select **Check** in the provider details. Look for “Connected, tool calls available.” The check sends a real request to the first model in the list and may incur a small charge. You can [assign different models to each role](#models-and-roles).
 
 ### First task
 
@@ -289,13 +289,14 @@ If you reach a spend limit, the error tells you whether it applies to the API ke
 
 </details>
 
-| What to change                                        | Where to change it                                                                                                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                                  |
-| Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                                     |
-| Prompt polishing, automatic titles and summaries      | All three share the **Utility model** in **Settings → General**. The default follows the conversation model.                          |
-| Appearance and language                               | In **Settings → General**, choose System, Light, Dark, Ecosia or Yuna and switch between English and Simplified Chinese.              |
-| Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%. |
+| What to change                                        | Where to change it                                                                                                                                                      |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                                                                    |
+| Default models for all projects                       | In **Settings → Models → Default models**, click the model beside a role. Maestro uses API providers. Executor, Reviewer and custom agents can also use local programs. |
+| Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                                                                       |
+| Prompt polishing, automatic titles and summaries      | In **Settings → Models → Default models → Utility model**, keep **Same as the session** or choose an API model. There is no reasoning effort setting here.              |
+| Appearance and language                               | In **Settings → General**, choose System, Light, Dark, Ecosia or Yuna and switch between English and Simplified Chinese.                                                |
+| Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%.                                   |
 
 <details>
 <summary>Switch models and reasoning effort</summary>
@@ -304,7 +305,21 @@ Click the model at the lower right of the composer. The picker opens at your cur
 
 Click or drag the slider to change reasoning effort. When switching models, a manual choice moves to the nearest supported level. The slider is hidden when the model has one level or no adjustable effort. Changes take effect immediately and the picker stays open. Use Tab to move between controls, the arrow keys to navigate, Enter to select and Esc to close.
 
-In **Settings → Agent**, click **Model** to see which model an inherited setting uses. Executor, Reviewer and custom agents can also use **Local programs**. The usage bar changes color above 80% when a quota is available. Choose **Sign in via terminal** or **Installation guide** as needed, then **Check again**. Click **Save** to keep the changes.
+**Default models** saves changes to the model and effort immediately. Choose the inherited option to reset a role. For project overrides, open **Settings → Agent**, select a project, edit the role and click **Save**.
+
+</details>
+
+<details>
+<summary>Manage local programs and API providers</summary>
+
+In **Settings → Models**, choose Claude, Codex or Antigravity on the left. Switching computers shows the programs on the selected computer.
+
+- Choose **Sign in via terminal** or **Installation guide** as needed, then **… → Check again**. When the program reports usage, you can see the percentage used and any reset times. The bar changes color above 80%.
+- Use the switch at the top to enable or disable a program. Each model has a **Default effort** and a **Show** switch. Turn off **Show** to hide it from the picker. Choose **… → Change program path** to enter an absolute executable path or return to **Detect automatically**.
+- The program’s **Default permissions** apply unless a role overrides them. **Automatic** checks operations against Formicand’s rules. **Full access** skips those checks. Local skills and MCP servers are enabled by default.
+- Claude subscribers can turn on **Run under the Formicand name**. It is off by default and unavailable with API key sign-in. Click the info icon for details.
+
+Under **API providers**, search by provider or model, or filter for disabled providers. Open a provider to switch it on or off. Click **Edit** to change the connection and save. Choose **Fetch models** or **Add manually** beside the model list. For long lists, show all models or search directly.
 
 </details>
 

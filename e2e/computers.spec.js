@@ -847,12 +847,15 @@ test("a message still on its way keeps the page where it is, also from another c
 
 test("settings name the computer they change, and keep nothing of the one left", async ({ page }) => {
   const computers = await twoComputers(page);
-  const marked = page.locator('[data-settings-panel="general"] [data-settings-computer]');
+  const marked = page.locator("#settings-computer");
   const section = (name) => page.locator(`[data-settings-section="${name}"]`).click();
   try {
     await page.goto(computers.here.base);
     await expect(tab(page, "公司电脑")).toBeVisible();
     await page.locator("#user-menu-button").click();
+    await expect(marked).toBeHidden();
+    await section("models");
+    await expect(marked).toBeVisible();
     await expect(marked).toHaveText("MacBook Pro");
     await section("skills");
     const skills = page.locator('[data-settings-panel="skills"]');
@@ -871,6 +874,9 @@ test("settings name the computer they change, and keep nothing of the one left",
     await expect(agents.locator('input[value="half-written"]')).toHaveCount(0);
     await expect(agents.getByLabel("名称").first()).not.toHaveValue("half-written");
     await section("general");
+    await expect(marked).toBeHidden();
+    await section("models");
+    await expect(marked).toBeVisible();
     await expect(marked).toHaveText("公司电脑");
     await section("skills");
     await expect(skills.locator('[data-skill-scope-value="global"]')).toHaveAttribute("aria-checked", "true");

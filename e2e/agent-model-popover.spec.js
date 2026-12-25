@@ -393,6 +393,7 @@ for (const theme of ["light", "dark"]) {
       const local = {
         program: "claude",
         status: "ready",
+        loggedIn: true,
         models: many,
         limits: [
           { windowMinutes: 300, usedPercent: 80 },

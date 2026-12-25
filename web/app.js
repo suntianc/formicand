@@ -601,8 +601,14 @@ async function humanAction(taskId, action, body) {
 }
 
 const backendId = () => management.state().backendId;
+const settingsIdentity = () => {
+  const current = management.state();
+  return current.status === "connected"
+    ? JSON.stringify([current.backendId, current.baseUrl, current.pid, current.startedAt])
+    : null;
+};
 const recent = createRecentModels(draftStorage, backendId);
-const programs = createProgramCatalog({ api, identity: backendId, showToast });
+const programs = createProgramCatalog({ api, identity: settingsIdentity, showToast });
 const composerModel = createComposerModel({
   recent,
   $,
@@ -1092,14 +1098,12 @@ installDesktopUpdates({
 });
 const modelSettings = installDesktopSettings({
   host: observation.settingsPages.host,
+  manageAgents: observation.openAgentDirectory,
   showToast,
   api,
-  identity: () => {
-    const current = management.state();
-    return current.status === "connected"
-      ? JSON.stringify([current.backendId, current.baseUrl, current.pid, current.startedAt])
-      : null;
-  },
+  programs,
+  recent,
+  identity: settingsIdentity,
   onSaved: onModelChanged
 });
 $("#model-setup-button").addEventListener("click", () => void modelSettings.open());

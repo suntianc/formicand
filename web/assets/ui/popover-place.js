@@ -13,7 +13,7 @@ export function placePopover(
   panel,
   anchor,
   maxHeight,
-  { gap = GAP, align = "start", verticalBounds, preferAbove = false } = {}
+  { gap = GAP, align = "start", offsetX = 0, verticalBounds, preferAbove = false } = {}
 ) {
   const { innerWidth, innerHeight } = panel.ownerDocument.defaultView;
   const control = anchor.getBoundingClientRect();
@@ -26,7 +26,7 @@ export function placePopover(
   const room = Math.min(maxHeight, Math.max(LEAST, up ? above : below));
   panel.style.maxHeight = `${Math.round(room)}px`;
   // Its width once it scrolls, bar and all.
-  const x = align === "end" ? control.right - panel.offsetWidth : control.left;
+  const x = (align === "end" ? control.right - panel.offsetWidth : control.left) + offsetX;
   const left = Math.min(Math.max(EDGE, x), innerWidth - EDGE - panel.offsetWidth);
   panel.style.left = `${Math.round(Math.max(EDGE, left))}px`;
   panel.style.top = `${Math.round(up ? box.top - gap - Math.min(natural, room) : box.bottom + gap)}px`;

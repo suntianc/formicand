@@ -205,6 +205,10 @@ export function createObservationSettings({
       observeRequirements.applyEntry(next);
     },
     openAgentProposal,
+    openAgentDirectory() {
+      agentSettings.openDirectory();
+      settingsPages.open("agents");
+    },
     /** The conversation list changed: an open archive page follows it. */
     renderArchived: archivedConversations.render,
     dispose() {

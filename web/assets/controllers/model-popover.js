@@ -70,6 +70,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     return page.sources.find((source) => source.key === key);
   }
   function railLevels(entry) {
+    if (page.effort === false) return [];
     return (entry?.levels ?? []).filter((value) => page.allowOff || value !== "off");
   }
   function quotaFocus() {
@@ -109,8 +110,10 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
           previous = group;
         }
       }
-    } else if (history) rows = recent.list(page.sources, { allowOff: page.allowOff });
-    else if (source) rows = source.models.map((entry) => ({ entry }));
+    } else if (history) {
+      rows = recent.list(page.sources, { allowOff: page.allowOff });
+      if (page.effort === false) rows = rows.map(({ entry }) => ({ entry }));
+    } else if (source) rows = source.models.map((entry) => ({ entry }));
     const usage = !searching && !unavailable && source?.program ? quotaRows(source.limits) : "";
     quotas.hidden = !usage;
     reconcileMarkup(quotas, usage);
@@ -149,6 +152,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     const awaitingCatalog = !page?.sources.length;
     const previous = active;
     page = view();
+    panel.setAttribute("aria-label", page.effort === false ? ui("选择模型") : ui("模型与推理强度"));
     const { sources, inherit, selection } = page;
     const selected = inherit?.selected ? inherit : selection;
     active = findModel(sources, selected);
@@ -168,7 +172,10 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     reconcileMarkup(inheritance, inherit ? inheritRow(inherit, sources) : "");
     reconcileMarkup(sidebar, sourceRows(sources, key));
     const chosen = selection.thinkingLevel;
-    level = modelEffort(active, chosen ?? (inherit?.selected ? inherit.thinkingLevel : selection.fallback));
+    level =
+      page.effort === false
+        ? null
+        : modelEffort(active, chosen ?? (inherit?.selected ? inherit.thinkingLevel : selection.fallback));
     if (remember && active) {
       const explicitOff = page.allowOff && chosen === "off";
       recent.remember(active, level === "off" && !explicitOff ? null : level);
@@ -188,7 +195,7 @@ export function createModelPopover({ id, view, choose, recent, programs, onClose
     choose({ entry, thinkingLevel, inherited, levelOnly });
     // An unprofiled environment connection is still a deliberate choice when
     // picked directly. The inheritance row itself never creates a recent item.
-    render({ open: inherited && !levelOnly, remember: !inherited });
+    render({ open: inherited && !levelOnly, remember: !inherited && !page.rememberOnSave });
     announcement.textContent = [active?.name, active?.source.name, level && levelLabel(level)]
       .filter(Boolean)
       .join(" · ");

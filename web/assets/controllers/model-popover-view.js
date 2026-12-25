@@ -53,7 +53,7 @@ export function effortContent(levels, level, chosen) {
   </div>${effortRailMarkup({ levels, level, effort, levelLabel, esc, unselected })}`;
 }
 
-function statusTitle(source) {
+export function statusTitle(source) {
   const { name, status } = source;
   switch (status) {
     case "not_logged_in":
@@ -92,15 +92,22 @@ export function programState(source) {
     ${status === "unknown" ? "" : `<div class="model-program-actions">${primary}<button type="button" data-program-refresh aria-disabled="${refreshing}">${refreshing ? spinner + ui("检测中") : ui("重新检测")}</button></div>`}`;
 }
 
-export function quotaRows(limits = []) {
+export function quotaSummary(limits = []) {
   return limits
     .filter(({ usedPercent }) => Number.isFinite(usedPercent))
-    .map(({ name, usedPercent, windowMinutes }) => {
+    .map(({ name, usedPercent, windowMinutes, resetsAt }) => {
       const period = windowMinutes === 10080 ? ui("每周额度") : windowMinutes === 300 ? ui("5 小时额度") : "";
       const label = [name, period].filter(Boolean).join(" · ") || ui("额度");
       const percent = Math.min(100, Math.max(0, Math.round(usedPercent * 10) / 10));
+      return { label, percent, resetsAt, windowMinutes, warning: usedPercent > 80 };
+    });
+}
+
+export function quotaRows(limits) {
+  return quotaSummary(limits)
+    .map(({ label, percent, warning }) => {
       return `<div class="model-quota"><span title="${esc(label)}">${esc(label)}</span>
-      <span role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" class="model-quota-track${usedPercent > 80 ? " is-warning" : ""}"><span style="width:${percent}%"></span></span>
+      <span role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" class="model-quota-track${warning ? " is-warning" : ""}"><span style="width:${percent}%"></span></span>
       <span>${ui`已用 ${percent}%`}</span></div>`;
     })
     .join("");

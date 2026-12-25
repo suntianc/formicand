@@ -86,6 +86,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
       expect(status.providers[0].supportsPromptCacheKey).toBe(true);
       await openModelSettings(page);
+      await page.locator("[data-provider-id]").first().click();
       await page.locator("[data-edit-provider]").click();
       await advanced.click();
       await expect(cacheKey).toHaveAttribute("aria-checked", "true");

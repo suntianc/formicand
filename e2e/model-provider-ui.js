@@ -132,6 +132,9 @@ export async function connectModelThroughUi(page, options) {
 /** Run the selected provider's check and return its result line. */
 export async function checkProvider(page) {
   const panel = await openModelSettings(page);
+  await expect(panel.locator("[data-provider-id]").first()).toBeVisible();
+  if (!(await panel.locator("[data-provider-check]").isVisible()))
+    await panel.locator("[data-provider-id]").first().click();
   const editor = panel.locator('[data-edit-provider][aria-expanded="false"]');
   if (await editor.isVisible()) await editor.click();
   await panel.locator("[data-provider-check]").click();
@@ -143,7 +146,7 @@ export async function checkProvider(page) {
 /** Select a provider in the list by its name. */
 export async function selectProvider(page, name) {
   const panel = await openModelSettings(page);
-  await panel.locator(".provider-item", { hasText: name }).first().click();
+  await panel.locator("[data-provider-id]", { hasText: name }).first().click();
   await expect(panel.locator(".provider-name-input")).toHaveValue(name);
   return panel;
 }

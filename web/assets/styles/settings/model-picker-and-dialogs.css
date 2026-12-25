@@ -53,71 +53,6 @@
 .role-picker-text .agent-model-source {
   margin-left: auto;
 }
-.role-menu {
-  position: fixed;
-  z-index: 1200;
-  display: flex;
-  width: 340px;
-  max-width: calc(100vw - 16px);
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--popover-edge, var(--color-line));
-  border-radius: calc(var(--radius-search) + 6px);
-  background: var(--popover-fill, var(--ui-panel));
-  box-shadow: var(--popover-shadow, 0 12px 32px #0006);
-}
-.role-menu[hidden] {
-  display: none;
-}
-.role-menu .search-field {
-  flex: none;
-  margin-bottom: 4px;
-}
-.role-menu-items {
-  overflow-y: auto;
-}
-.role-menu-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 8px 4px;
-  color: var(--color-text-3);
-  font: 500 11px/1.4 var(--ui-font);
-}
-.role-menu-group small {
-  margin-left: auto;
-  color: var(--ui-warning);
-}
-.role-menu-group.is-disabled > :not(small) {
-  opacity: 0.5;
-}
-.role-menu-item {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--color-text);
-  font: 400 13px/1.4 var(--ui-font);
-  text-align: left;
-  cursor: pointer;
-}
-.role-menu-item:hover:not(:disabled),
-.role-menu-item[aria-selected="true"] {
-  background: var(--color-surface-2);
-}
-.role-menu-item:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.role-menu-item .ui-icon {
-  width: 14px;
-  height: 14px;
-}
 /* Dialogs */
 .provider-dialog.modal-card {
   display: flex;
@@ -575,35 +510,6 @@
   height: 14px;
 }
 @media (max-width: 860px) {
-  .provider-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .provider-layout {
-    overflow-y: auto;
-  }
-  /* Above the provider it opens; a long directory scrolls in about four rows. */
-  .provider-list {
-    padding: 14px 16px;
-    overflow: visible;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-line);
-  }
-  .provider-items {
-    flex: none;
-    max-height: 188px;
-  }
-  .provider-detail {
-    padding: 20px 16px;
-    overflow: visible;
-  }
-  .model-settings-head {
-    flex-wrap: wrap;
-  }
-  .model-settings-hint {
-    flex: 1 0 100%;
-    margin: 0;
-    text-align: left;
-  }
   .preset-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   }

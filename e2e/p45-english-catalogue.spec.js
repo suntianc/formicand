@@ -203,6 +203,7 @@ test("the settings sections and their dialogs read English", async ({ page }) =>
     await add.locator("[data-dialog-close]").click();
     await expect(add).toBeHidden();
 
+    await models.locator("[data-provider-id]").first().click();
     await models.locator('[data-model-settings="browser-fixture"]').click();
     const params = page.locator(".provider-dialog.is-model");
     await expect(params.locator("[data-model-save]")).toHaveText("Save");

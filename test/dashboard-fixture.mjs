@@ -49,6 +49,18 @@ export async function startDashboard({
   const root = await mkdtemp(join(tmpdir(), "formicand-dashboard-test-"));
   const workspaceRoot = existingWorkspace ?? join(root, "workspace");
   await mkdir(workspaceRoot, { recursive: true });
+  // Opening Models starts discovery. Browser fixtures without fake executables
+  // must not probe the developer's installed programs or accounts.
+  if (process.env.TEST_WORKER_INDEX !== undefined && !config.localPrograms) {
+    config = {
+      ...config,
+      localPrograms: {
+        claude: { enabled: false },
+        codex: { enabled: false },
+        antigravity: { enabled: false }
+      }
+    };
+  }
   await writeFile(join(root, "config.json"), JSON.stringify(config));
   let port = requestedPort ?? (await availableLocalHttpPort());
   const isolatedEnv = Object.fromEntries(
