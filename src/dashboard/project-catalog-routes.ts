@@ -1,4 +1,4 @@
-import { deletionOptions } from "./development-route-scope.js";
+import { directDeletion } from "./development-route-scope.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { type LocalPrincipal } from "./local-access.js";
@@ -19,26 +19,10 @@ export async function handleProjectCatalogRequest(
     | "updateProject"
     | "archiveProject"
     | "deleteProject"
-    | "directDrafts"
     | "events"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
-  const draft = /^\/api\/direct-drafts(?:\/([a-f0-9]{64}))?$/.exec(url.pathname);
-  if (draft && ports.directDrafts) {
-    deletionOptions(request, url);
-    const id = draft[1];
-    response.setHeader("cache-control", "no-store");
-    if (request.method === "GET")
-      sendJson(
-        response,
-        200,
-        id ? await ports.directDrafts.preview(id) : { drafts: await ports.directDrafts.list() }
-      );
-    else if (request.method === "DELETE" && id) sendJson(response, 200, await ports.directDrafts.discard(id));
-    else throw new HttpError(405, "method not allowed");
-    return true;
-  }
   if (request.method === "POST" && url.pathname === "/api/projects") {
     const body = await readJsonBody(request);
     sendCommandOutcome(
@@ -118,15 +102,11 @@ export async function handleProjectCatalogRequest(
   }
   // Deleting removes the project's conversations and app data; its folder stays.
   if (request.method === "DELETE" && projectMatch) {
-    const options = deletionOptions(request, url);
-    const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]), options);
+    const deletion = directDeletion(request, url);
+    const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]), deletion);
     for (const taskId of deleted.taskIds) await ports.events?.taskDeleted(taskId);
     await ports.events?.projectDeleted(deleted.projectId);
-    sendJson(response, 200, {
-      projectId: deleted.projectId,
-      deleted: true,
-      ...(options.saved.length ? { savedDirect: options.saved } : {})
-    });
+    sendJson(response, 200, { projectId: deleted.projectId, deleted: true });
     return true;
   }
   return false;

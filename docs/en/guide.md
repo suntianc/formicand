@@ -343,11 +343,11 @@ The main app stores model and search keys in plaintext in `credentials.json` on 
 For multi-computer setups, update Queen and Formicand on each computer. If you installed an early test build with the same version number, install the newer build manually. See the [beta.2 upgrade notes](../releases/0.1.0-beta.2.md#升级前) for older reviews (Chinese).
 
 <details>
-<summary>Archive a project, delete it or keep a draft</summary>
+<summary>Archive or delete a project</summary>
 
 Archiving hides the project and its conversations. Add the original folder again to restore them. Restore individually archived conversations in **Settings → Archived conversations**.
 
-**Deleting a project permanently removes its conversations, requirement records, development worktrees and project memory.** Files in the original project folder stay in place. When deleting a conversation or project, you can keep undelivered drafts and find them later in **Settings → General → Manage drafts**.
+**Deleting a project permanently removes its conversations, requirement records, development worktrees and project memory.** Files in the original project folder stay in place. If a conversation or project still has undelivered drafts, you are asked first. Once you confirm, they are deleted and cannot be restored. To keep them, have Maestro deliver them first, or archive instead of deleting.
 
 </details>
 

@@ -2,12 +2,11 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createComputerHost } = require("./computer-host.cjs");
 
-/** Keep bootstrap credentials in the host and bind authorization to a selected local data root. */
+/** Keep bootstrap credentials in the host and bind authorization to the backend of a local data root. */
 function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }) {
   let selected;
   let activeSession;
   let generation = 0;
-  const preparedSelections = new WeakMap();
   const publicIdentity = ({ backendId, url, pid, startedAt }) => ({ backendId, url, pid, startedAt });
   const matches = (left, right) =>
     left &&
@@ -16,16 +15,15 @@ function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }
     left.url === right.url &&
     left.pid === right.pid &&
     left.startedAt === right.startedAt;
+  const processIdentity = () =>
+    import(pathToFileURL(path.join(appRoot, "dist/src/runtime/process-identity.js")).href);
+  const backendInstance = () =>
+    import(pathToFileURL(path.join(appRoot, "dist/src/dashboard/backend-instance.js")).href);
   async function inspect(home) {
     if (typeof home !== "string" || !path.isAbsolute(home) || home.length > 4096 || home.includes("\0"))
       throw new Error("无效的后端数据目录");
-    const entry = path.join(appRoot, "dist/src/dashboard/backend-instance.js");
-    const { backendPaths, readBackendInstance, readBackendIdentity } = await import(
-      pathToFileURL(entry).href
-    );
-    const { processIsAlive } = await import(
-      pathToFileURL(path.join(appRoot, "dist/src/runtime/process-identity.js")).href
-    );
+    const { backendPaths, readBackendInstance, readBackendIdentity } = await backendInstance();
+    const { processIsAlive } = await processIdentity();
     const paths = backendPaths(home);
     const instance = (await readBackendInstance(paths)).value;
     const identity = (await readBackendIdentity(paths)).value;
@@ -61,35 +59,31 @@ function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }
     return { ...instance, protocol: info.protocol };
   }
   return {
-    async prepare(home) {
+    async select(home) {
       const before = selected;
       const instance = await inspect(home);
-      if (selected !== before) throw new Error("后端已切换，请重新选择");
-      const candidate = Object.freeze({ home, ...publicIdentity(instance) });
-      preparedSelections.set(candidate, before ?? null);
-      return candidate;
-    },
-    commit(candidate) {
-      if (!candidate || typeof candidate !== "object" || !preparedSelections.has(candidate))
-        throw new Error("无效的后端选择");
-      const previous = preparedSelections.get(candidate);
-      preparedSelections.delete(candidate);
-      if ((selected ?? null) !== previous) throw new Error("后端已切换，请重新选择");
-      selected = candidate;
+      if (selected !== before) throw new Error("后端已切换，请重试");
+      selected = Object.freeze({ home, ...publicIdentity(instance) });
       activeSession = undefined;
       generation += 1;
-      return publicIdentity(candidate);
+      return publicIdentity(selected);
     },
-    async select(home) {
-      return this.commit(await this.prepare(home));
+    /** Whether the selected backend's process has ended: it was stopped or restarted outside this App. */
+    async selectedStopped() {
+      const { goneSince } = await processIdentity();
+      return selected !== undefined && (await goneSince(selected.pid, selected.startedAt));
     },
-    async verifySelected(expected) {
+    /**
+     * Whether it ended by itself: a backend that is stopped removes its record as its last step.
+     * Asked at every failed read, so a number another program has by now counts as still running.
+     */
+    async selectedCrashed() {
       const selection = selected;
-      if (!matches(selection, expected)) throw new Error("后端身份已改变，请重新连接");
-      const instance = await inspect(selection.home);
-      if (selection !== selected || !matches(instance, selection))
-        throw new Error("后端身份已改变，请重新连接");
-      return publicIdentity(instance);
+      if (!selection) return false;
+      const { backendPaths, readBackendInstance } = await backendInstance();
+      const { processIsAlive } = await processIdentity();
+      const { value } = await readBackendInstance(backendPaths(selection.home));
+      return selection === selected && Boolean(matches(value, selection)) && !processIsAlive(selection.pid);
     },
     async reference(expected, path) {
       const selection = selected;
@@ -153,7 +147,7 @@ function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }
       activeSession = undefined;
       const current = () => selected === selection && generation === attempt;
       const instance = await inspect(selection.home);
-      if (!current() || !matches(instance, selection)) throw new Error("后端身份或地址已经改变，请重新选择");
+      if (!current() || !matches(instance, selection)) throw new Error("后端身份或地址已经改变，请重试");
       if (sessionStore && input.reuse) {
         let saved;
         try {

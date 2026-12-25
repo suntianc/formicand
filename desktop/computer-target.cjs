@@ -33,7 +33,8 @@ function createComputerTargetCoordinator({ openPermissionSettings }) {
     return target.initializing;
   };
   return {
-    async beginSwitch({ waitForNavigationRelease = false } = {}) {
+    /** `stopped`: the old backend's process has ended, and its sessions with it, so none can be released. */
+    async beginSwitch({ waitForNavigationRelease = false, stopped = false } = {}) {
       if (waitForNavigationRelease && navigationRelease) {
         try {
           await navigationRelease;
@@ -47,7 +48,7 @@ function createComputerTargetCoordinator({ openPermissionSettings }) {
       transition = change;
       try {
         await change.old?.initializing;
-        if (change.old?.ready) {
+        if (change.old?.ready && !stopped) {
           await change.old.controller.request({ operation: "release-sessions" });
           await change.old.backend.computer.revoke?.();
         }

@@ -6,7 +6,6 @@ import { createComposerService } from "./composer-service.js";
 import { createProjectFileIndex } from "../workspace/project-file-index.js";
 import { createAgentService } from "./agent-service.js";
 import { createMemoryService } from "./memory-service.js";
-import { createDirectDrafts } from "./direct-drafts.js";
 import { closeDirect } from "./direct-workspace-service.js";
 import { createProjectDeletion } from "./project-deletion.js";
 import { leaveLine } from "./task-lifecycle.js";
@@ -461,8 +460,8 @@ export function createDashboardApplication(options: DashboardOptions) {
       ? () => {}
       : (location: TaskLocation) => sessionTitles.afterRun(location);
   const runs = createDashboardRunService({
-    closeDirect: (projectId, taskId, options) =>
-      closeDirect({ developmentRoot, storageRoot: workspaceRoot }, projectId, taskId, options),
+    closeDirect: (projectId, taskId, deletion) =>
+      closeDirect({ developmentRoot }, projectId, taskId, deletion),
     onTurnSettled: nameConversation,
     onRunFinalized: async (location, runId, status) => {
       nameConversation(location);
@@ -737,7 +736,6 @@ export function createDashboardApplication(options: DashboardOptions) {
       await nodeJobs.leaveProject(projectId, { deleted: false });
       return archived;
     },
-    directDrafts: createDirectDrafts(developmentRoot, workspaceRoot),
     deleteProject: createProjectDeletion({
       workspaces,
       runs,

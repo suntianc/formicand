@@ -1,4 +1,4 @@
-import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { fixtureRequest, holdRendererAuthorization, test, expect } from "./renderer-test.js";
 import { dismissModelSetup } from "./model-provider-ui.js";
 import { splitUploadedFiles } from "../web/assets/uploaded-files.js";
 import { createServer } from "node:http";
@@ -68,6 +68,89 @@ test("composer drafts and complete attachments survive conversations, refresh an
     expect(task.taskId).toBe("draft-task");
     expect(errors).toEqual([]);
   } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a window its own backend refuses can ask again from the banner", async ({ page }) => {
+  const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
+  const banner = page.locator("#connection-state");
+  const action = page.locator("[data-backend-banner-action]");
+  try {
+    await page.goto(dashboard.base);
+    await expect(page.locator("#composer-input")).toBeVisible();
+    await expect(banner).toBeHidden();
+    await page.locator("#composer-input").fill("断开时的草稿");
+    await page.evaluate(() => {
+      const { backend } = window.formicandDesktop;
+      const authorize = backend.authorize;
+      backend.authorize = async () => ({ error: { message: "后端身份与实例记录不一致" } });
+      window.fixtureAcceptAgain = () => (backend.authorize = authorize);
+    });
+    const refuse = (route) => route.fulfill({ status: 401, json: { error: "会话已撤销" } });
+    await page.route("**/api/**", refuse);
+    await page.locator("#user-menu-button").click();
+    await page.locator('[data-settings-section="models"]').click();
+    await page.locator("#settings-back").click();
+    await expect(banner).toContainText("本地会话已失效");
+    await page.unroute("**/api/**", refuse);
+
+    await expect(action).toHaveText("重新授权");
+    await action.click();
+    await expect(banner).toContainText("后端身份与实例记录不一致");
+    await expect(action).toHaveText("重试");
+    await page.evaluate(() => window.fixtureAcceptAgain());
+    await action.click();
+    await expect(banner).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("已连接");
+    await expect(page.locator("#composer-input")).toHaveValue("断开时的草稿");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a first connection that failed is reported usable once the banner's retry succeeds", async ({
+  page
+}) => {
+  const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
+  const banner = page.locator("#connection-state");
+  await page.addInitScript(() => {
+    window.fixtureReady = [];
+    window.formicandDesktop = { rendererReady: (backendId) => window.fixtureReady.push(backendId) };
+    const authorize = window.authorizeTestRenderer;
+    let refused = false;
+    window.authorizeTestRenderer = async (input) => {
+      if (refused) return authorize(input);
+      refused = true;
+      throw new Error("首次连接失败");
+    };
+  });
+  try {
+    await page.goto(dashboard.base);
+    await expect(banner).toContainText("首次连接失败");
+    expect(await page.evaluate(() => window.fixtureReady)).toEqual([]);
+    await banner.getByRole("button", { name: "重试" }).click();
+    await expect(banner).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.fixtureReady.length)).toBe(1);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a first connection still being made offers no retry that would discard it", async ({ page }) => {
+  const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
+  const banner = page.locator("#connection-state");
+  const authorization = holdRendererAuthorization(page);
+  try {
+    await page.goto(dashboard.base);
+    await authorization.entered;
+    await expect(banner).toContainText("连接中断", { timeout: 15_000 });
+    await expect(banner.getByRole("button")).toBeHidden();
+    authorization.release();
+    await expect(banner).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator("#composer-input")).toBeEditable();
+  } finally {
+    authorization.release();
     await dashboard.stop();
   }
 });

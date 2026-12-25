@@ -178,7 +178,6 @@ test("the page works in another computer and comes back, each with its own sessi
     // Settings say whose they are, and only where they are that computer's.
     await page.locator("#user-menu-button").click();
     await expect(page.locator("#settings-computer")).toBeHidden();
-    await expect(page.locator("[data-backend-open]")).toBeHidden();
     await page.locator('[data-settings-section="skills"]').click();
     await expect(page.locator("#settings-computer")).toHaveText("公司电脑");
     await page.locator("#settings-back").click();
@@ -854,7 +853,7 @@ test("settings name the computer they change, and keep nothing of the one left",
     await page.goto(computers.here.base);
     await expect(tab(page, "公司电脑")).toBeVisible();
     await page.locator("#user-menu-button").click();
-    await expect(marked).toHaveText(["MacBook Pro", "MacBook Pro"]);
+    await expect(marked).toHaveText("MacBook Pro");
     await section("skills");
     const skills = page.locator('[data-settings-panel="skills"]');
     await skills.locator('[data-skill-scope-value="project"]').click();
@@ -872,7 +871,7 @@ test("settings name the computer they change, and keep nothing of the one left",
     await expect(agents.locator('input[value="half-written"]')).toHaveCount(0);
     await expect(agents.getByLabel("名称").first()).not.toHaveValue("half-written");
     await section("general");
-    await expect(marked).toHaveText(["公司电脑", "公司电脑"]);
+    await expect(marked).toHaveText("公司电脑");
     await section("skills");
     await expect(skills.locator('[data-skill-scope-value="global"]')).toHaveAttribute("aria-checked", "true");
     await skills.locator('[data-skill-scope-value="project"]').click();

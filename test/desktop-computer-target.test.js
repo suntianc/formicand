@@ -47,6 +47,28 @@ function intercept(backend, request) {
   });
 }
 
+test("a backend that already ended is left without asking it to release anything", async () => {
+  const f = fixtures(),
+    a = f.control("a"),
+    b = f.control("b");
+  await f.coordinator.beginSwitch();
+  await f.coordinator.activate("/a", a);
+  f.coordinator.endSwitch();
+  f.calls.length = 0;
+  intercept(a, async () => {
+    throw new Error("connection refused");
+  });
+  await assert.rejects(f.coordinator.beginSwitch(), /connection refused/);
+  await f.coordinator.beginSwitch({ stopped: true });
+  f.coordinator.invalidateStopped("a", 101);
+  f.coordinator.endSwitch();
+  assert.deepEqual(f.calls, []);
+  await f.coordinator.beginSwitch();
+  assert.deepEqual(await f.coordinator.activate("/b", b), { ok: true });
+  f.coordinator.endSwitch();
+  assert.equal(f.coordinator.status().backendId, "b");
+});
+
 test("target switch rejects while an operation is in flight and does not move it", async () => {
   const f = fixtures(),
     a = f.control("a"),

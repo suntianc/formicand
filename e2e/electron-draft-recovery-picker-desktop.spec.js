@@ -38,7 +38,6 @@ test("desktop lets users recover separate unbound drafts to chosen projects", as
     page = await native.firstWindow();
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.locator("#composer-input")).toBeAttached();
-    await expect(page.locator("[data-backend-status]")).not.toContainText("正在连接", { timeout: 30_000 });
     await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible({ timeout: 30_000 });
     await dismissModelSetup(page);

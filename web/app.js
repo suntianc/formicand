@@ -14,6 +14,7 @@ import { createResponsiveShell } from "./assets/controllers/responsive-shell.js"
 import { createSidebarRail } from "./assets/controllers/sidebar-rail.js";
 import { createSidebarFold } from "./assets/controllers/sidebar-fold.js";
 import { createConversationHistory } from "./assets/controllers/conversation-history.js";
+import { visibleDialog } from "./assets/ui/modal.js";
 import { installSelectMenus } from "./assets/ui/select-menu.js";
 import { installDesktopSettings } from "./assets/controllers/desktop-settings.js";
 import { installDesktopUpdates } from "./assets/controllers/desktop-updates.js";
@@ -1013,11 +1014,17 @@ function repliesSaved() {
 observation.data.start();
 backendConnection = createBackendConnection({
   management,
-  settingsHost: observation.settingsPages.host,
+  // Messages keep their drafts; settings, dialogs and a key typed into a request from Queen do not.
+  holdsUnsavedText: () =>
+    observation.settingsPages.state().open ||
+    Boolean(visibleDialog()) ||
+    [...document.querySelectorAll("[data-pa-secret]")].some((field) => field.value),
   showToast,
   onReady: async ({ backendId }) => {
     await loadBackend(backendId);
     await refresh();
+    // The first connection may have failed; the host waits for this one to call the window usable.
+    window.formicandDesktop?.rendererReady?.(backendId);
   }
 });
 railDock = createRailDock({

@@ -1,4 +1,4 @@
-import { deletionOptions } from "./development-route-scope.js";
+import { directDeletion } from "./development-route-scope.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -135,14 +135,9 @@ export async function handleTaskLifecycleRequest(
     return;
   }
   if (request.method === "DELETE") {
-    const options = deletionOptions(request, url, taskId);
-    await taskLifecycle.deleteTask(taskId, options);
+    await taskLifecycle.deleteTask(taskId, directDeletion(request, url, taskId));
     await ports.events?.taskDeleted(taskId);
-    sendJson(response, 200, {
-      taskId,
-      deleted: true,
-      ...(options.saved.length ? { savedDirect: options.saved } : {})
-    });
+    sendJson(response, 200, { taskId, deleted: true });
     return;
   }
   if (request.method === "PATCH") {

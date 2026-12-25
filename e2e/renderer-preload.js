@@ -55,6 +55,7 @@
     ...host,
     transportNonce: nonce,
     backend: {
+      async recover() {},
       ...host?.backend,
       async authorize(input) {
         const result = await window.authorizeTestRenderer(input);

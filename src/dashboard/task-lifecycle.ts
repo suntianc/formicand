@@ -7,7 +7,7 @@ import type { TaskPatch } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
 
 interface TaskLifecyclePorts {
-  closeDirect?(projectId: string, taskId: string, options?: DirectDeletion): Promise<void>;
+  closeDirect?(projectId: string, taskId: string, deletion?: DirectDeletion): Promise<void>;
   locateTask(taskId: string): Promise<TaskLocation>;
   serialize<T>(taskId: string, action: () => Promise<T>): Promise<T>;
   coordinator: Pick<CoordinatorRuntime, "waitForSubagents">;
@@ -104,13 +104,13 @@ export function createTaskLifecycle({
     });
   }
 
-  function deleteTask(taskId: string, options?: DirectDeletion) {
+  function deleteTask(taskId: string, deletion?: DirectDeletion) {
     return serialize(taskId, async () => {
       const location = await locateTask(taskId);
       const refusal = "请先停止任务，再删除会话";
       if ((await hasIdleMainToClose(location, refusal)) && !(await closeIdleMain(taskId)))
         throw new RequestInputError(refusal);
-      if (location.projectId) await closeDirect?.(location.projectId, taskId, options);
+      if (location.projectId) await closeDirect?.(location.projectId, taskId, deletion);
       await location.store.deleteTask(taskId);
       // It may have been in line for a slot.
       await mainCapacity?.cancelTask(taskId);

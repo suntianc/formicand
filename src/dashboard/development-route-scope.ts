@@ -31,7 +31,7 @@ export function reply(response: ServerResponse, status: number, body: unknown): 
   return true;
 }
 
-export function deletionOptions(request: IncomingMessage, url: URL, taskId?: string): DirectDeletion {
+export function directDeletion(request: IncomingMessage, url: URL, taskId?: string): DirectDeletion {
   const owner = request.headers["x-formicand-task-id"];
   if (
     readOnlyRead(request) ||
@@ -39,8 +39,7 @@ export function deletionOptions(request: IncomingMessage, url: URL, taskId?: str
     (owner !== undefined && owner !== taskId)
   )
     throw new HttpError(403, "删除操作需要所属会话或项目的可写入口", "delete_scope_denied");
-  const mode = url.searchParams.get("direct") ?? "ask";
-  if (mode !== "ask" && mode !== "save" && mode !== "discard")
-    throw new HttpError(400, "无效的 Direct 清理选项");
-  return { mode, saved: [] };
+  const deletion = url.searchParams.get("direct") ?? "ask";
+  if (deletion !== "ask" && deletion !== "discard") throw new HttpError(400, "无效的 Direct 清理选项");
+  return deletion;
 }

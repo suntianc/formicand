@@ -298,8 +298,8 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     return () => ipcRenderer.removeListener("formicand:prepare-close", listener);
   },
   backend: {
-    choose: () => ipcRenderer.invoke("formicand:choose-backend"),
-    authorize: (input) => ipcRenderer.invoke("formicand:authorize-backend", input)
+    authorize: (input) => ipcRenderer.invoke("formicand:authorize-backend", input),
+    recover: () => ipcRenderer.invoke("formicand:recover-backend")
   },
   // Global policy mutation and human resume stay on the trusted main-frame IPC surface.
   computerUse: (input) => ipcRenderer.invoke("formicand:computer-use", input),

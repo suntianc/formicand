@@ -117,7 +117,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 ## 进程与生命周期
 
-**后端按数据目录复用。** 关闭桌面客户端后，后端和工作中的 Agent 可以继续运行。重新连接时，[宿主](../desktop/backend.cjs)核对实例身份与构建号。同一安装位置的旧后端空闲时可替换，有活在跑或安装位置不同时提示用户处理。启动问题见[定位故障](#定位故障)。
+**后端按数据目录复用。** 关闭桌面客户端后，后端和工作中的 Agent 可以继续运行。重新连接时，[宿主](../desktop/backend.cjs)核对实例身份与构建号。同一安装位置的旧后端空闲时可替换，有活在跑或安装位置不同时提示用户处理。后端在使用中崩溃（进程没了，实例记录还在）时，页面读取失败会请宿主自动重启它，5 分钟内最多一次。后端正常停止会删掉实例记录，宿主不会自动拉起，由用户在横幅点「重试」；停止超时被强制结束或收尾出错的会留下记录，按崩溃处理。设置页或对话框开着、Queen 的审批卡片里填了密钥时先不恢复，窗口隐藏时也要等它再次显示。启动问题见[定位故障](#定位故障)。
 
 **一次 Run 的消息如何送达**
 
@@ -175,7 +175,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 - **选择草稿。** `direct` 默认接续当前草稿。`draftId: "new"` 另开独立工作树，`"list"` 只列出草稿，传具体编号切回已有草稿。[本地索引](../src/dashboard/direct-draft-index.ts)按项目和会话维护归属，恢复时核对工作树、分支和起始提交。
 - **预览和移交。** `preview_direct` 用临时 Git 索引收集起始提交以来的提交、工作区修改和未忽略的新文件，保留真实暂存区。展示可截断，审查规则使用完整路径。要求合入时，`promote_direct` 携带需求、目标和完成条件移交原工作树。移交中断先核对来源草稿编号和两端记录，已有派单执行时不能移动工作树。
-- **删除与保留。** 删除会话或项目遇到 `direct_changes` 时，可取消、保留完整工作树（`direct=save`）或明确放弃（`direct=discard`）。放弃会删除本地副本，包括原仓库失联时的副本。保留位置见响应的 `savedDirect`，从「设置 → 通用 → 管理草稿」查看。[草稿服务](../src/dashboard/direct-drafts.ts)删除前在锁内复核目录身份与会话归属。
+- **删除。** 删除会话或项目遇到 `direct_changes` 时，可取消或明确放弃（`direct=discard`）。放弃会删除本地副本。原仓库失联时无法判断有没有修改，同样先询问。旧版本保留的草稿仍在 `direct/` 下，[清理残留登记](../src/dashboard/direct-workspace-service.ts)时跳过 `saved-XXXXXX` 里的副本。
 
 回归从 [Direct 流程](../test/direct-workflow.test.js)和[预览交互](../e2e/direct-preview.spec.js)开始。
 
@@ -248,7 +248,6 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 | `/api/projects`、`/api/project-clones`                           | [本机目录](../src/dashboard/project-catalog-routes.ts)、[克隆与重试](../src/dashboard/project-clone-routes.ts)                                                                                                                   |
 | `/api/project-data`、`/api/projects/:id/ledger`                  | [共享记录、绑定、台账与看板](../src/dashboard/project-data-routes.ts)                                                                                                                                                            |
 | `/api/tasks/:id/developments`                                    | [开发记录](../src/dashboard/project-development-routes.ts)、[审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts)、[交付](../src/dashboard/development-delivery-routes.ts) |
-| `/api/direct-drafts`                                             | [已保留的草稿](../src/dashboard/direct-drafts.ts)，列表、预览和删除                                                                                                                                                              |
 | `/api/composer`、`/api/uploads`                                  | [补全和润色](../src/dashboard/composer-routes.ts)、[附件上传与下载](../src/dashboard/upload-routes.ts)                                                                                                                           |
 | `/api/tasks/:id/project-files`、`…/project-file`                 | [目录分页、路径搜索与单文件读取](../src/dashboard/task-file-routes.ts)                                                                                                                                                           |
 | `/api/browser-sidebar`、`/api/tasks/:id/browser-project`         | [浏览器会话](../src/dashboard/browser-sidebar-routes.ts)和空闲临时会话的项目归属                                                                                                                                                 |

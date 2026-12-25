@@ -396,16 +396,6 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   flex: 0 0 auto;
   margin-left: auto;
 }
-/* A failed connection is told in a sentence, which wraps rather than push the button out. */
-#settings-local-data .settings-row-state {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-#settings-local-data .app-button {
-  flex: 0 0 auto;
-  margin-left: auto;
-}
 .settings-row-name {
   font-weight: 500;
 }

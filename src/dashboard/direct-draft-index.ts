@@ -76,9 +76,6 @@ export function directDrafts(ports: Root, projectId: string, taskId: string) {
   return {
     read,
     directory,
-    async directories() {
-      return (await read()).drafts.map(directory);
-    },
     // Recovery through ensure_workspace happens outside the promotion lock.
     // Retire only the recorded source, without changing a newer selection.
     async retire(draftId: string) {

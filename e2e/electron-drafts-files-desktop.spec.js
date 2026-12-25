@@ -7,12 +7,10 @@ import { join, resolve } from "node:path";
 import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
-test("desktop keeps drafts and selected file bytes with their backend", async () => {
+test("desktop keeps drafts, selected file bytes and downloads intact across restarts", async () => {
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-native-drafts-"));
   const profile = join(root, "profile");
-  const otherHome = join(root, "other-backend");
-  const otherWorkspace = join(root, "other-workspace");
   const evidence = process.env.P2_NATIVE_EVIDENCE;
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -28,31 +26,13 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1"
   };
-  const otherEnv = {
-    ...inherited,
-    HOME: env.HOME,
-    FORMICAND_HOME: otherHome,
-    PI_CODING_AGENT_DIR: join(root, "other-pi"),
-    PI_OFFLINE: "1",
-    PI_TELEMETRY: "0",
-    FORMICAND_HARNESS_ROOT: resolve("."),
-    FORMICAND_WORKSPACE: otherWorkspace,
-    FORMICAND_CONFIG: join(root, "other-config.json"),
-    FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-    FORMICAND_DISABLE_SESSION_TITLES: "1"
-  };
-  const { startBackend, stopBackend } = await import("../dist/src/cli/backend.js");
+  const { stopBackend } = await import("../dist/src/cli/backend.js");
   await mkdir(env.HOME, { recursive: true });
-  await mkdir(otherWorkspace, { recursive: true });
-  await writeFile(otherEnv.FORMICAND_CONFIG, "{}");
-  const otherStarted = await startBackend(otherEnv, resolve("."), process.execPath);
-  const other = JSON.parse(await readFile(join(otherHome, "runtime/backend-instance.json"), "utf8"));
-  expect(otherStarted.pid).toBe(other.pid);
   let restoreDrafts;
   let native;
   let primary;
   let page;
-  const pids = { other: other.pid };
+  const pids = {};
   const errors = [];
   const installDownloadCapture = () =>
     native.evaluate(({ session }, directory) => {
@@ -75,10 +55,9 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     return readFile(record.target);
   };
   const closeModel = async () => {
-    // First use opens model setup once the window learns there is no model, which
-    // can land after navigation; give it a moment, then make sure nothing covers
-    // the page before the next click.
-    await dismissModelSetup(page, { wait: 5_000 });
+    // First use opens model setup once the window is connected and learns there
+    // is no model; make sure nothing covers the page before the next click.
+    await dismissModelSetup(page, { wait: 30_000 });
   };
   const launch = async () => {
     native = await launchDesktop({
@@ -93,7 +72,6 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await expect(page.locator("#composer-input")).toBeAttached();
     await expect(page.locator(".mic-button, #i-mic")).toHaveCount(0);
     expect(await page.evaluate(() => "voiceInput" in window.formicandDesktop)).toBe(false);
-    await expect(page.locator("[data-backend-status]")).not.toContainText("正在连接", { timeout: 30_000 });
     await closeModel();
     primary ??= JSON.parse(await readFile(join(profile, "runtime/backend-instance.json"), "utf8"));
     pids.primary = primary.pid;
@@ -123,32 +101,10 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await mkdir(artifacts, { recursive: true });
     await writeFile(join(artifacts, "report.txt"), `artifact ${label}`);
   };
-  const selectBackend = async (directory, instance) => {
-    await native.evaluate(({ dialog }, chosen) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] });
-    }, directory);
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="general"]').click();
-    await page.locator("[data-backend-open]").click();
-    await page.locator("[data-backend-choose]").click();
-    await page.waitForURL(`${instance.url}/**`, { timeout: 30_000 });
-    // A switched backend without a connection shows the first-use dialog; close it
-    // before reading the backend row again.
-    await dismissModelSetup(page, { wait: 10_000 });
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="general"]').click();
-    await expect(page.locator("[data-backend-status]")).toContainText(
-      instance.backendId.replace(/^backend_/, "").slice(0, 8),
-      { timeout: 30_000 }
-    );
-    await page.locator("#settings-back").click();
-    await closeModel();
-  };
   try {
     await launch();
     await installDownloadCapture();
     await seed(primary, join(profile, "workspace"), "A");
-    await seed(other, otherWorkspace, "B");
     await page.reload();
     await dismissModelSetup(page);
     await page.locator('.conversation-item[data-task="shared-task"]').click();
@@ -162,7 +118,6 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     if (evidence) {
       await writeFile(join(evidence, "input-a1.txt"), "native file A1");
       await writeFile(join(evidence, "input-a2.txt"), "native file A2");
-      await writeFile(join(evidence, "input-b.txt"), "native file B");
     }
     const selection = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "添加文件" }).click();
@@ -189,28 +144,14 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await page.locator("#artifact-drawer [data-close-drawer]").click();
     if (evidence) await page.screenshot({ path: join(evidence, "draft-a.png") });
 
-    await selectBackend(otherHome, other);
-    await page.locator('.conversation-item[data-task="shared-task"]').click();
-    await expect(page.locator("#composer-input")).toHaveValue("");
-    await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(0);
-    await page.locator("#composer-input").fill("draft B belongs to B");
-    await page.locator("#file-input").setInputFiles({
-      name: "same.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("native file B")
-    });
-    await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(1);
-    await page.locator("#attachment-strip [data-upload-preview]").click();
-    await expect(page.locator("#artifact-drawer .drawer-content")).toContainText("native file B");
-    await page.locator("#artifact-drawer [data-close-drawer]").click();
     await page.locator("#output-pane-toggle").click();
     await page.locator('[data-artifact="report.txt"]').click();
     const drawer = page.locator("#artifact-drawer");
-    await expect(drawer).toContainText("artifact B");
+    await expect(drawer).toContainText("artifact A");
     await drawer.getByRole("link", { name: "下载", exact: true }).click();
     const bytes = await downloadedFile(0);
-    expect(bytes.toString()).toBe("artifact B");
-    if (evidence) await writeFile(join(evidence, "download-artifact-b.txt"), bytes);
+    expect(bytes.toString()).toBe("artifact A");
+    if (evidence) await writeFile(join(evidence, "download-artifact-a.txt"), bytes);
     console.log(
       JSON.stringify({ event: "download", sha256: createHash("sha256").update(bytes).digest("hex") })
     );
@@ -230,11 +171,9 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
       expect(local.toString()).toBe(`local ${kind} export`);
       if (evidence) await writeFile(join(evidence, `download-${kind}.txt`), local);
     }
-    if (evidence) await page.screenshot({ path: join(evidence, "artifact-b.png") });
+    if (evidence) await page.screenshot({ path: join(evidence, "artifact-a.png") });
 
     await drawer.getByRole("button", { name: "关闭预览" }).click();
-    await selectBackend(profile, primary);
-    await page.locator('.conversation-item[data-task="shared-task"]').click();
     await expect(page.locator("#composer-input")).toHaveValue("draft A survives restart");
     await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(2);
     await native.close();
@@ -280,7 +219,5 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
       const result = await stopBackend({ ...env, FORMICAND_HOME: profile }, primary);
       console.log(JSON.stringify({ event: "primary-stop", state: result.state, pid: primary.pid }));
     }
-    const result = await stopBackend(otherEnv, other);
-    console.log(JSON.stringify({ event: "other-stop", state: result.state, pid: other.pid }));
   }
 });

@@ -236,7 +236,7 @@ test("deleting a project removes its app data, checkouts and branches but not th
   );
 });
 
-test("saving an interrupted Direct transfer survives rejoining and deleting a shared project", async (t) => {
+test("an interrupted Direct transfer is deleted only once confirmed, and the shared project can be rejoined", async (t) => {
   const f = await fixture(t);
   const input = { projectName: "Shared draft", projectDirectory: f.repository };
   const { projectId } = await f.directory.createProject(input);
@@ -264,17 +264,16 @@ test("saving an interrupted Direct transfer survives rejoining and deleting a sh
     state: "failed",
     error: "Direct 移交未完成"
   });
-  const saved = [];
-  await f.deleteProject(projectId, { mode: "save", saved });
-  assert.equal(saved.length, 1);
-  assert.match(git(saved[0], "branch", "--show-current"), /^formicand\/saved\//);
+  await assert.rejects(f.deleteProject(projectId), { code: "direct_changes" });
+  assert.equal(await readFile(join(directory, "draft"), "utf8"), "unique");
+  assert.equal((await f.directory.listProjects()).length, 1);
+  await f.deleteProject(projectId, "discard");
+  assert.equal(await exists(directory), false);
   await f.directory.createProject({ ...input, projectId });
   await service.ensureProject({ ...input, projectId, backendId: BACKEND });
   git(f.repository, "worktree", "add", "-q", "-b", branch, directory);
-  await f.deleteProject(projectId);
+  await f.deleteProject(projectId, "discard");
   assert.equal(await exists(directory), false);
-  assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "unique");
-  assert.equal(git(saved[0], "rev-parse", "HEAD"), commit);
 });
 
 test("a project another backend still uses keeps its ledger; only this backend lets go", async (t) => {

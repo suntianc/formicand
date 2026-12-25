@@ -1,10 +1,9 @@
 import { directDirectory, directDrafts } from "./direct-draft-index.js";
 import { HttpError } from "./http.js";
 import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
-import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { basename, join, dirname, resolve } from "node:path";
-import { atomicWriteDurable } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { reviewChecks } from "../domain/development-review.js";
 import { independentReviewReason, parseReviewRules } from "../domain/review-rules.js";
@@ -43,24 +42,17 @@ function prefixFor(directory: string, target: string, length = 24) {
 }
 
 // Recognise both the short ref and checkouts created before the Windows path fix.
-function directBranch(branch: string, directory?: string) {
+function directBranch(branch: string, directory: string) {
   const match =
     /^formicand\/direct\/([0-9a-f]{24}|[0-9a-f]{64})-([0-9a-f]+)-([0-9a-f]{40}|[0-9a-f]{64})$/.exec(branch);
-  if (
-    !match ||
-    match[1].length !== match[2].length ||
-    (directory !== undefined && !basename(directory).startsWith(match[1]))
-  )
+  if (!match || match[1].length !== match[2].length || !basename(directory).startsWith(match[1]))
     return undefined;
   return match;
 }
-export function originalCommit(directory: string | undefined, branch: string, target?: string) {
+function originalCommit(directory: string, branch: string, target?: string) {
   const match = directBranch(branch, directory);
   if (!match) throw stale();
-  if (
-    target !== undefined &&
-    (!directory || branch !== prefixFor(directory, target, match[1].length) + match[3])
-  )
+  if (target !== undefined && branch !== prefixFor(directory, target, match[1].length) + match[3])
     throw stale();
   return match[3];
 }
@@ -84,10 +76,8 @@ export async function directoryExists(directory: string) {
   if (stat && !stat.isDirectory()) throw stale();
   return Boolean(stat);
 }
-export interface DirectDeletion {
-  mode: "ask" | "save" | "discard";
-  saved: string[];
-}
+/** Undelivered edits stop a deletion until the user agrees to lose them. */
+export type DirectDeletion = "ask" | "discard";
 
 export const DIRECT_TRANSFER = "Direct 移交未完成";
 export function transferPending(record: DevelopmentRecord) {
@@ -95,17 +85,16 @@ export function transferPending(record: DevelopmentRecord) {
 }
 
 /** Use the same decision for a draft in its original directory or in transit. */
-function preserveDraft(directory: string, options?: DirectDeletion) {
-  if (options?.mode === "save") return true;
-  if (options?.mode === "discard") return false;
+function requireDiscard(directory: string, deletion: DirectDeletion) {
+  if (deletion === "discard") return;
   throw new HttpError(
     400,
-    "会话仍有未交付的 Direct 修改。请先交付、保留工作树或放弃修改：" + directory,
+    "会话仍有未交付的 Direct 修改。请先交付，或确认放弃修改：" + directory,
     "direct_changes"
   );
 }
 
-export async function directAdmin(directory: string) {
+async function directAdmin(directory: string) {
   // Only a missing Git administrative directory means the original repository
   // is gone. Permission errors, locks and timeouts must not authorize removal.
   const file = await readFile(join(directory, ".git"), "utf8").catch((e: NodeJS.ErrnoException) => {
@@ -117,60 +106,22 @@ export async function directAdmin(directory: string) {
   return resolve(directory, file.slice(8).trim());
 }
 
-export async function disconnected(directory: string) {
+async function disconnected(directory: string) {
   const admin = await directAdmin(directory);
   return !admin || !(await directoryExists(admin));
 }
 
-async function archiveDraft(root: string, directory: string, options?: DirectDeletion, repository?: string) {
-  const folder = join(root, "direct");
-  if (!(await directoryExists(folder))) await mkdir(folder, { recursive: true, mode: 0o700 });
-  const saved = await mkdtemp(join(folder, "saved-"));
-  const destination = join(saved, basename(directory));
-  if (repository) {
-    await git(repository, ["worktree", "move", directory, destination], "utility");
-    // A crash after the original rename left the formal branch checked out.
-    // Free that name for reattachment without changing the saved revision.
-    const branch = "formicand/development/" + basename(directory);
-    try {
-      if ((await git(destination, ["branch", "--show-current"])) === branch)
-        await git(destination, ["branch", "-m", branch, "formicand/saved/" + randomUUID()]);
-    } catch (error) {
-      // The move already succeeded. Always return the recovery path.
-      console.warn("[formicand] 草稿已保留，未能释放开发分支", destination, error);
-    }
-  } else await rename(directory, destination);
-  options?.saved.push(destination);
-}
-
-/** A shared development may be reattached after its local workspace record is
- * released. Never leave a saved draft under that development's reusable id. */
-export async function savePendingTransfer(root: string, developmentId: string, options?: DirectDeletion) {
+/** An interrupted transfer may leave the only copy of a draft under its development's id. */
+export async function confirmPendingTransfer(root: string, developmentId: string, deletion: DirectDeletion) {
   const directory = join(root, developmentId);
-  if (!(await directoryExists(directory)) || !preserveDraft(directory, options)) return false;
-  let repository: string | undefined;
-  if (!(await disconnected(directory))) {
-    repository = (await gitWorktrees(directory))[0]?.directory;
-    if (!repository || !(await isRegisteredWorktree(repository, directory))) throw stale();
-  }
-  await archiveDraft(root, directory, options, repository);
-  return true;
-}
-
-// The same data home can be used with several workspace indexes. An absent
-// conversation alone never proves that its worktree was saved for cleanup.
-export async function savedStamp(directory: string, storageRoot: string) {
-  const info = await lstat(directory);
-  return createHash("sha256")
-    .update(JSON.stringify([storageRoot, directory, info.dev, info.ino, info.birthtimeMs]))
-    .digest("hex");
+  if (await directoryExists(directory)) requireDiscard(directory, deletion);
 }
 
 export async function closeDirect(
-  ports: Pick<Ports, "developmentRoot"> & { storageRoot: string },
+  ports: Pick<Ports, "developmentRoot">,
   projectId: string,
   taskId: string,
-  options?: DirectDeletion,
+  deletion: DirectDeletion = "ask",
   preflight = false
 ) {
   await directDrafts(ports, projectId, taskId).close(preflight, async (directory, preflight) => {
@@ -179,11 +130,9 @@ export async function closeDirect(
       if (!(await directoryExists(dirname(directory))) || !(await directoryExists(directory))) return;
       if (await disconnected(directory)) {
         // Without Git, a clean checkout and the last copy of someone's edits
-        // cannot be told apart. Preserve files unless the user chose discard.
-        if (preflight) return;
-        if (options?.mode === "discard") await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-        else await archiveDraft(ports.developmentRoot, directory, options);
-        await rm(directory + ".saved", { force: true });
+        // cannot be told apart, so the user decides.
+        requireDiscard(directory, deletion);
+        if (!preflight) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
         return;
       }
       const branch = await git(directory, ["branch", "--show-current"]);
@@ -197,18 +146,9 @@ export async function closeDirect(
           ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
           "utility"
         ));
-      if (dirty && preserveDraft(directory, options)) {
-        if (!preflight) {
-          await atomicWriteDurable(directory + ".saved", await savedStamp(directory, ports.storageRoot), {
-            mode: 0o600
-          });
-          options?.saved.push(directory);
-        }
-        return preflight ? undefined : repository;
-      }
+      if (dirty) requireDiscard(directory, deletion);
       if (preflight) return;
       await removeDirectCheckout(repository, directory, branch);
-      await rm(directory + ".saved", { force: true });
       return repository;
     });
     if (reachable) await pruneDirectLeftovers(ports.developmentRoot, reachable);
@@ -224,6 +164,7 @@ async function present(path: string) {
   );
 }
 
+/** Earlier versions could move a kept draft into a `saved-XXXXXX` folder; its owner may still need it. */
 async function archivedCopy(root: string, name: string) {
   for (const bundle of await readdir(root, { withFileTypes: true }))
     if (
@@ -236,13 +177,12 @@ async function archivedCopy(root: string, name: string) {
 }
 
 /**
- * Clear Git registrations of Direct checkouts deleted or archived while their
- * repository was unreachable. Only a missing `direct/<hash>` path on its own
- * Direct branch qualifies, never while an archived copy still uses it. The
- * branch goes too unless it holds commits; `discarded` names the checkout the
- * user just chose to delete together with its commits.
+ * Clear Git registrations of Direct checkouts deleted while their repository
+ * was unreachable. Only a missing `direct/<hash>` path on its own Direct branch
+ * qualifies, never while an archived copy still uses it. The branch goes too
+ * unless it holds commits.
  */
-export async function pruneDirectLeftovers(developmentRoot: string, repository: string, discarded?: string) {
+async function pruneDirectLeftovers(developmentRoot: string, repository: string) {
   const root = join(developmentRoot, "direct");
   if (!(await present(root))) return;
   // Git lists checkouts by their real path.
@@ -260,7 +200,7 @@ export async function pruneDirectLeftovers(developmentRoot: string, repository: 
       if ((await present(site.directory)) || (await archivedCopy(root, name))) return;
       try {
         await git(repository, ["worktree", "remove", "--force", site.directory]);
-        if (name === discarded || (await branchTip(repository, branch)) === match[3])
+        if ((await branchTip(repository, branch)) === match[3])
           await removeDevelopmentSites(repository, { directories: [], branches: [branch] });
       } catch (error) {
         if (!(error instanceof GitCommandError)) throw error;
@@ -270,7 +210,7 @@ export async function pruneDirectLeftovers(developmentRoot: string, repository: 
   }
 }
 
-export async function removeDirectCheckout(repository: string, directory: string, branch: string) {
+async function removeDirectCheckout(repository: string, directory: string, branch: string) {
   // A clean initialized submodule still needs --force. Give dependency
   // trees the longer maintenance timeout. Never force through a worktree lock.
   const remove = ["worktree", "remove", "--force", directory];

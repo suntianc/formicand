@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { createDirectDrafts } from "../dist/src/dashboard/direct-drafts.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 import { createProjectDevelopmentTool } from "../dist/src/runtime/project-development-tool.js";
@@ -307,17 +306,19 @@ test("Cancelling deletion keeps the clean selected draft in front of a dirty sib
   assert.equal(await readFile(join(b.directory, "tracked"), "utf8"), "pending");
 });
 
-test("Deleting a task accounts for inactive drafts and preserves both dirty worktrees on save", async (t) => {
+test("Deleting a task accounts for inactive drafts and removes them only on discard", async (t) => {
   const { create, remove } = await directFixture(t);
   const { dir, taskId, tool } = await create();
   await writeFile(join(dir, "tracked"), "first");
   const { direct } = await tool.execute({ action: "direct", draftId: "new" });
   assert.equal((await remove(taskId)).ok, false);
   await writeFile(join(direct.directory, "tracked"), "second");
-  const response = await remove(taskId, "save");
-  assert.ok(response.ok);
+  assert.equal((await remove(taskId)).ok, false);
   assert.equal(await readFile(join(dir, "tracked"), "utf8"), "first");
   assert.equal(await readFile(join(direct.directory, "tracked"), "utf8"), "second");
+  assert.ok((await remove(taskId, "discard")).ok);
+  for (const directory of [dir, direct.directory])
+    await assert.rejects(readFile(join(directory, "tracked")), { code: "ENOENT" });
 });
 
 test("Direct accepts descendant commits, previews from the initial base and preserves it on promotion", async (t) => {
@@ -370,97 +371,37 @@ test("Direct reopens legacy refs and cleans up initialized submodules without lo
   assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(dir));
 });
 
-test("deleting a draft requires a choice and retains all files on save", async (t) => {
+test("deleting a draft requires confirmation and loses nothing until then", async (t) => {
   const { repo, create, remove } = await directFixture(t);
-  const saved = await create();
-  await writeFile(join(saved.dir, "draft"), "saved");
+  const one = await create();
+  await writeFile(join(one.dir, "draft"), "first");
   for (const headers of [{ "x-formicand-read-only": "1" }, { "x-formicand-task-id": "other" }]) {
-    assert.equal((await remove(saved.taskId, "discard", headers)).status, 403);
+    assert.equal((await remove(one.taskId, "discard", headers)).status, 403);
     assert.equal((await remove(undefined, "discard", headers)).status, 403);
   }
-  const kept = await remove(saved.taskId, "save");
-  assert.equal(kept.status, 200);
-  const data = await kept.json();
-  assert.equal(await readFile(join(data.savedDirect[0], "draft"), "utf8"), "saved");
   const other = await create();
-  await writeFile(join(other.dir, "tracked"), "draft");
-  const refused = await remove();
-  assert.equal((await refused.json()).code, "direct_changes");
+  await writeFile(join(other.dir, "tracked"), "second");
+  for (const target of [one.taskId, undefined]) {
+    assert.equal((await (await remove(target)).json()).code, "direct_changes");
+    // An earlier client may still ask to keep the draft; it must not be deleted instead.
+    assert.equal((await remove(target, "save")).status, 400);
+  }
+  assert.equal(await readFile(join(one.dir, "draft"), "utf8"), "first");
+  assert.equal(await readFile(join(other.dir, "tracked"), "utf8"), "second");
+  assert.equal((await remove(one.taskId, "discard")).status, 200);
+  assert.equal(await readFile(join(other.dir, "tracked"), "utf8"), "second");
   assert.equal((await remove(undefined, "discard")).status, 200);
   const trees = await git(repo, "worktree", "list", "--porcelain");
-  assert.ok(trees.includes(saved.dir));
-  assert.ok(!trees.includes(other.dir));
+  for (const { dir } of [one, other]) {
+    assert.ok(!trees.includes(dir));
+    await assert.rejects(readFile(join(dir, "tracked")), { code: "ENOENT" });
+  }
   assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
-});
-
-test("discard removes disconnected files and saved drafts remain manageable after project removal", async (t) => {
-  const { root, repo, create, remove, dashboard } = await directFixture(t);
-  const drafts = (path = "", method = "GET", headers) =>
-    fixtureFetch(dashboard.base + "/api/direct-drafts" + path, { method, headers });
-  const active = await create();
-  const kept = await create();
-  await writeFile(join(kept.dir, "tracked"), "edit");
-  await writeFile(join(kept.dir, "draft"), "new");
-  assert.ok((await remove(kept.taskId, "save")).ok);
-  await dashboard.restart();
-  const { drafts: list } = await (await drafts()).json();
-  assert.deepEqual(
-    list.map((d) => d.directory),
-    [kept.dir]
-  );
-  const otherWorkspace = createDirectDrafts(dirname(dirname(kept.dir)), join(root, "other-workspace"));
-  assert.deepEqual(await otherWorkspace.list(), []);
-  const path = "/" + list[0].id;
-  const preview = await (await drafts(path)).json();
-  assert.deepEqual(preview.files, ["draft", "tracked"]);
-  assert.match(preview.patch, /\+edit/);
-  for (const headers of [
-    { "x-formicand-read-only": "1" },
-    { "x-formicand-task-id": active.taskId },
-    { "x-formicand-backend-id": "other" }
-  ])
-    assert.equal((await drafts(path, "DELETE", headers)).status, 403);
-  assert.equal((await drafts("/" + basename(active.dir), "DELETE")).status, 404);
-  const { symlink, rename } = await import("node:fs/promises");
-  const broken = join(dirname(kept.dir), "saved-012345", "c".repeat(64));
-  await mkdir(broken, { recursive: true });
-  await writeFile(join(broken, ".git"), "damaged");
-  const link = join(kept.dir, "..", "f".repeat(64));
-  await symlink(root, link, "junction");
-  assert.equal((await (await drafts()).json()).drafts.length, 1);
-  await git(repo, "worktree", "lock", kept.dir);
-  assert.equal((await drafts(path, "DELETE")).ok, false);
-  await git(repo, "worktree", "unlock", kept.dir);
-  assert.ok((await drafts(path, "DELETE")).ok);
-  assert.equal((await drafts(path, "DELETE")).status, 404);
-  assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(kept.dir));
-  assert.equal(await readFile(join(active.dir, "tracked"), "utf8"), "before\n");
-
-  await writeFile(join(active.dir, "draft"), "keep");
-  await rename(repo, repo + "-moved");
-  const { savedDirect } = await (await remove()).json();
-  const { drafts: saved } = await (await drafts()).json();
-  assert.deepEqual(
-    saved.map((d) => d.directory),
-    savedDirect
-  );
-  const archived = "/" + saved[0].id;
-  assert.ok((await (await drafts(archived)).json()).files.includes("draft"));
-  await rename(repo + "-moved", repo);
-  const restored = "/" + (await (await drafts()).json()).drafts[0].id;
-  assert.ok((await (await drafts(restored)).json()).files.includes("draft"));
-  assert.ok((await drafts(restored, "DELETE")).ok);
-  await assert.rejects(readFile(join(savedDirect[0], "draft")), { code: "ENOENT" });
-  assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
-  assert.deepEqual((await (await drafts()).json()).drafts, []);
-  assert.equal(await readFile(join(broken, ".git"), "utf8"), "damaged");
 });
 
 test("registrations left while the repository was away are cleared once it returns", async (t) => {
   const { repo, create, remove, dashboard } = await directFixture(t);
   const { rename } = await import("node:fs/promises");
-  const drafts = (path = "", method = "GET") =>
-    fixtureFetch(dashboard.base + "/api/direct-drafts" + path, { method });
   const branchOf = (dir) => git(dir, "branch", "--show-current");
   const branches = async () =>
     (await git(repo, "branch", "--list", "formicand/direct/*", "--format=%(refname:short)"))
@@ -479,16 +420,15 @@ test("registrations left while the repository was away are cleared once it retur
   await git(committed.dir, "add", "draft");
   await git(committed.dir, "commit", "-m", "draft");
   const kept = await branchOf(committed.dir);
-  assert.ok((await remove(committed.taskId, "save")).ok);
   const archived = await create();
   await writeFile(join(archived.dir, "draft"), "archived");
   const archivedBranch = await branchOf(archived.dir);
   await rename(repo, repo + "-away");
-  assert.ok((await remove(discarded.taskId, "discard")).ok);
-  const [inPlace] = (await (await drafts()).json()).drafts;
-  assert.equal(inPlace.directory, committed.dir);
-  assert.ok((await drafts("/" + inPlace.id, "DELETE")).ok);
-  assert.ok((await remove(archived.taskId)).ok);
+  for (const { taskId } of [discarded, committed]) assert.ok((await remove(taskId, "discard")).ok);
+  // Earlier versions moved a kept draft aside like this, without Git.
+  const copy = join(dirname(archived.dir), "saved-abc123", basename(archived.dir));
+  await mkdir(dirname(copy));
+  await rename(archived.dir, copy);
   await rename(repo + "-away", repo);
   assert.equal(await registered(), 3);
 
@@ -497,31 +437,40 @@ test("registrations left while the repository was away are cleared once it retur
   assert.equal(await registered(), 2);
   assert.deepEqual(await branches(), [kept, archivedBranch, await branchOf(next.dir)].sort());
   assert.equal(await git(repo, "log", "-1", "--format=%s", kept), "draft");
+  assert.equal(await readFile(join(copy, "draft"), "utf8"), "archived");
 
-  // Deleting the archived copy removes its old registration and branch.
-  const [copy] = (await (await drafts()).json()).drafts;
-  assert.ok((await drafts("/" + copy.id, "DELETE")).ok);
-  assert.equal(await registered(), 1);
-  assert.deepEqual(await branches(), [kept, await branchOf(next.dir)].sort());
+  // They also left a kept draft in place, marked beside it, once its conversation was gone.
+  const inPlace = await create();
+  await writeFile(join(inPlace.dir, "draft"), "in place");
+  await writeFile(inPlace.dir + ".saved", "marked by an earlier version");
+  await rm(inPlace.dir + ".drafts.json", { force: true });
+  await rename(inPlace.dir, inPlace.dir + ".moved");
+  assert.ok((await remove(inPlace.taskId)).ok);
+  await rename(inPlace.dir + ".moved", inPlace.dir);
+  await dashboard.restart();
+  await create();
+  assert.ok((await remove(undefined, "discard")).ok);
+  assert.equal(await readFile(join(inPlace.dir, "draft"), "utf8"), "in place");
+  assert.equal(await readFile(join(copy, "draft"), "utf8"), "archived");
+  assert.ok((await git(repo, "worktree", "list", "--porcelain")).includes(inPlace.dir));
 });
 
-test("a moved repository cannot block deleting a conversation or project and its drafts survive", async (t) => {
+test("a moved repository asks before a conversation or project loses its drafts", async (t) => {
   const { repo, create, remove } = await directFixture(t);
   const a = await create();
   const b = await create();
-  const discard = await create();
   await writeFile(join(b.dir, "draft"), "unique");
   const { rename } = await import("node:fs/promises");
   await rename(repo, repo + "-moved");
-  const discarded = await remove(discard.taskId, "discard");
-  assert.equal(discarded.status, 200);
-  assert.equal((await discarded.json()).savedDirect, undefined);
-  await assert.rejects(readFile(join(discard.dir, "tracked")), { code: "ENOENT" });
-  assert.equal((await remove(a.taskId)).status, 200);
-  const res = await remove();
-  assert.equal(res.status, 200);
-  const saved = (await res.json()).savedDirect;
-  assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "unique");
+  // Without the repository, an untouched checkout looks the same as an edited one.
+  for (const target of [a.taskId, b.taskId, undefined])
+    assert.equal((await (await remove(target)).json()).code, "direct_changes");
+  assert.equal(await readFile(join(a.dir, "tracked"), "utf8"), "before\n");
+  assert.equal(await readFile(join(b.dir, "draft"), "utf8"), "unique");
+  assert.equal((await remove(a.taskId, "discard")).status, 200);
+  await assert.rejects(readFile(join(a.dir, "tracked")), { code: "ENOENT" });
+  assert.equal((await remove(undefined, "discard")).status, 200);
+  await assert.rejects(readFile(join(b.dir, "draft")), { code: "ENOENT" });
 });
 
 test(
@@ -605,24 +554,14 @@ exec "${stdout.trim()}" "$@"
       await rm(marker);
       if (scenario === "delete") {
         assert.equal((await (await remove()).json()).code, "direct_changes");
-        const res = await remove(undefined, "save");
-        assert.equal(res.status, 200);
-        const saved = (await res.json()).savedDirect;
-        assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "keep");
-        const drafts = createDirectDrafts(dirname(dirname(dirname(saved[0]))), dashboard.workspaceRoot);
-        const [entry] = await drafts.list();
-        const branch = await git(saved[0], "branch", "--show-current");
-        await git(saved[0], "switch", "-c", "formicand/direct/manual");
-        await assert.rejects(drafts.discard(entry.id));
-        const [changed] = await drafts.list();
-        if (changed) await assert.rejects(drafts.discard(changed.id));
-        assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "keep");
-        await git(saved[0], "switch", branch);
-        await drafts.discard((await drafts.list())[0].id);
-        assert.equal(
-          await git(repo, "branch", "--list", "formicand/direct/manual"),
-          "formicand/direct/manual"
-        );
+        const site = (await git(repo, "worktree", "list", "--porcelain"))
+          .split("\n")
+          .filter((line) => line.startsWith("worktree "))[1]
+          .slice("worktree ".length);
+        assert.equal(await readFile(join(site, "draft"), "utf8"), "keep");
+        assert.equal((await remove(undefined, "discard")).status, 200);
+        await assert.rejects(readFile(join(site, "draft")), { code: "ENOENT" });
+        assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(site));
         return;
       }
       if (scenario === "reopen") {

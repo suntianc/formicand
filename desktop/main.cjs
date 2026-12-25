@@ -40,7 +40,6 @@ const {
   revealWindow
 } = require("./background-mode.cjs");
 const path = require("node:path");
-const fs = require("node:fs/promises");
 const { createApplicationUpdateHost } = require("./update-host.cjs");
 const { prepareDesktopChange } = require("./update-lifecycle.cjs");
 const { selectApplicationIcon, refreshDockIcon } = require("./application-icon.cjs");
@@ -62,7 +61,6 @@ const { connectRenderer } = require("./renderer-connection.cjs");
 const { connectBackend, replaceOutdatedBackend } = require("./backend.cjs");
 const { createStartupTrace, launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
 const { createBackendAuthorization } = require("./backend-authorization.cjs");
-const { createSettingsTargetGuard } = require("./settings-target.cjs");
 const { installBundledWeb } = require("./bundled-web.cjs");
 const { installBrowserHandoff } = require("./browser-handoff.cjs");
 const { connectBrowserSidebar } = require("./browser-sidebar.cjs");
@@ -91,13 +89,7 @@ let backend,
   backendAuthorization,
   desktopTray,
   browserSidebar,
-  selectedBackend,
-  selectedRoot;
-const settingsTarget = createSettingsTargetGuard({
-  getOwner: () => backend,
-  getSelected: () => selectedBackend,
-  verifySelected: (selected) => backendAuthorization.verifySelected(selected)
-});
+  selectedBackend;
 const sessionTransport = createSessionTransport({
   getSelected: () => selectedBackend,
   requestToken: (selected) => backendAuthorization?.requestToken(selected)
@@ -206,26 +198,10 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
         appRoot: paths.appRoot,
         sessionStore: clientSessions
       });
-    if (!selectedRoot) {
-      try {
-        const preference = JSON.parse(
-          await fs.readFile(path.join(paths.userData, "desktop-backend.json"), "utf8")
-        );
-        if (typeof preference.home === "string") selectedRoot = preference.home;
-      } catch (error) {
-        if (error.code !== "ENOENT") console.warn("无法读取上次后端选择", error.message);
-      }
-    }
-    try {
-      selectedBackend = await backendAuthorization.select(selectedRoot || paths.userData);
-    } catch (error) {
-      console.warn("上次选择的后端不可用，连接本地后端", error.message);
-      selectedRoot = paths.userData;
-      selectedBackend = await backendAuthorization.select(selectedRoot);
-    }
-    reportBackendVersion(backend.outdated && selectedBackend.backendId === backend.backendId);
+    selectedBackend = await backendAuthorization.select(paths.userData);
+    reportBackendVersion(backend.outdated);
     const target = await computerTargets.activate(
-      selectedRoot || paths.userData,
+      paths.userData,
       backendAuthorization.computerBackend(selectedBackend)
     );
     reportComputerConnection(target);
@@ -597,37 +573,27 @@ ipcMain.handle("formicand:restart-backend", async (event) => {
     restarting = false;
   }
 });
-ipcMain.handle("formicand:choose-backend", async (event) => {
-  trust(event);
-  return settingsTarget.select(async () => {
-    if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
-    const choice = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory"] });
-    if (choice.canceled) return;
-    if (!Array.isArray(choice.filePaths) || choice.filePaths.length !== 1)
-      throw new Error("请选择一个本地后端数据目录");
-    await computerTargets.beginSwitch();
-    try {
-      if (!(await documents.request())) throw new Error("文档或草稿尚未保存，请保存后再切换后端");
-      const home = choice.filePaths[0];
-      const prepared = await backendAuthorization.prepare(home);
-      await fs.writeFile(path.join(paths.userData, "desktop-backend.json"), JSON.stringify({ home }), {
-        mode: 0o600
-      });
-      const selected = backendAuthorization.commit(prepared);
-      selectedRoot = home;
-      selectedBackend = selected;
-      const target = await computerTargets.activate(home, backendAuthorization.computerBackend(selected));
-      reportComputerConnection(target);
-      setTimeout(() => {
-        void connectSelectedRenderer(selected).catch((error) =>
-          dialog.showErrorBox("无法连接后端", error.message)
-        );
-      }, 0);
-    } finally {
-      computerTargets.endSwitch();
-    }
-  });
-});
+/** The backend of this window ended outside the App: load the page from the one its data directory has now. */
+async function replaceStoppedBackend() {
+  if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
+  restarting = true;
+  try {
+    if (!(await documents.request())) throw new Error("文档或草稿尚未保存，请保存后再重试");
+    await computerTargets.beginSwitch({ stopped: true });
+    computerTargets.invalidateStopped(selectedBackend.backendId, selectedBackend.pid);
+    computerTargets.endSwitch();
+  } catch (error) {
+    restarting = false;
+    throw error;
+  }
+  const window = mainWindow;
+  startupPromise = startupPromise
+    .then(() => launchWindowBackend(window))
+    .catch((failure) => dialog.showErrorBox("Formicand 无法连接本地服务", failure.message))
+    .finally(() => {
+      restarting = false;
+    });
+}
 ipcMain.handle("formicand:authorize-backend", async (event, input) => {
   trust(event);
   if (!input || typeof input !== "object" || Array.isArray(input) || input.baseUrl !== "")
@@ -644,8 +610,30 @@ ipcMain.handle("formicand:authorize-backend", async (event, input) => {
       reuse: input.reuse
     });
   } catch (error) {
-    return { error: { message: error.message, code: error.code, status: error.status } };
+    let failure = error;
+    // Without `reuse` the user asked to connect again; the same process may no longer be there to answer.
+    if (!input.reuse && (await backendAuthorization?.selectedStopped()))
+      try {
+        await replaceStoppedBackend();
+        failure = new Error("正在重新连接本地服务…");
+      } catch (refusal) {
+        failure = refusal;
+      }
+    return { error: { message: failure.message, code: failure.code, status: failure.status } };
   }
+});
+/** A backend that ends again this soon after it was brought back is left for the person to retry. */
+const RECOVERY_INTERVAL_MS = 5 * 60_000;
+let recoveredAt = -Infinity;
+// The page lost its own backend. One that crashed is started again; one stopped on purpose stays stopped.
+ipcMain.handle("formicand:recover-backend", async (event) => {
+  trust(event);
+  if (closing || quitting || restarting || performance.now() - recoveredAt < RECOVERY_INTERVAL_MS) return;
+  if (!(await backendAuthorization?.selectedCrashed())) return;
+  recoveredAt = performance.now();
+  await replaceStoppedBackend();
+  // The page asking is replaced by then, unless this failed.
+  await startupPromise;
 });
 ipcMain.handle("formicand:save-composer-drafts", async (event, entries) => {
   trust(event);

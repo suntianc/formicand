@@ -267,6 +267,39 @@ test(
   }
 );
 
+test("a backend that crashed is told apart from one that was stopped", { timeout: 120_000 }, async (t) => {
+  const root = await createRoot("formicand-crashed-");
+  t.after(async () => {
+    await stopRoot(root);
+    await rm(root.base, { recursive: true, force: true });
+  });
+  const { createBackendAuthorization } = require("../desktop/backend-authorization.cjs");
+  const host = createBackendAuthorization({ appRoot: repositoryRoot });
+  assert.equal(await host.selectedCrashed(), false);
+  const ended = async (pid) => {
+    const until = Date.now() + 20_000;
+    while (alive(pid)) {
+      if (Date.now() > until) throw new Error("后端没有退出");
+      await delay(25);
+    }
+  };
+
+  await desktopConnect(root);
+  const crashed = await host.select(root.home);
+  assert.equal(await host.selectedCrashed(), false);
+  process.kill(crashed.pid, "SIGKILL");
+  await ended(crashed.pid);
+  assert.equal(await host.selectedCrashed(), true);
+
+  await desktopConnect(root);
+  assert.equal(await host.selectedCrashed(), false, "the record names the backend started since");
+  const stopped = await host.select(root.home);
+  await stopRoot(root);
+  await ended(stopped.pid);
+  assert.equal(await host.selectedStopped(), true);
+  assert.equal(await host.selectedCrashed(), false);
+});
+
 test("desktop waits for host authorization before business requests", { timeout: 120_000 }, async (t) => {
   const root = await createRoot("formicand-auth-gate-");
   t.after(async () => {

@@ -1,16 +1,15 @@
 import { blockDraftSave } from "./draft-save-failure.js";
 import { test, expect } from "@playwright/test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { developmentExecutable, launchDesktop } from "./desktop-runtime-helper.js";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
-test("desktop draft migration, switching and recovery survive restart", async () => {
+test("desktop draft migration and recovery survive restart", async () => {
   test.setTimeout(180_000);
   const root = await mkdtemp(join(process.env.P2_NATIVE_ROOT || tmpdir(), "draft-rework-"));
   const profile = join(root, "profile");
-  const otherHome = join(root, "other-backend");
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/^(?:FORMICAND_|FORMICAND_|PI_|ELECTRON_|NODE_OPTIONS$)/.test(name)
@@ -25,36 +24,17 @@ test("desktop draft migration, switching and recovery survive restart", async ()
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
     FORMICAND_DISABLE_SESSION_TITLES: "1"
   };
-  const otherEnv = {
-    ...inherited,
-    HOME: env.HOME,
-    FORMICAND_HOME: otherHome,
-    PI_CODING_AGENT_DIR: join(root, "other-pi"),
-    PI_OFFLINE: "1",
-    PI_TELEMETRY: "0",
-    FORMICAND_HARNESS_ROOT: resolve("."),
-    FORMICAND_WORKSPACE: join(root, "other-workspace"),
-    FORMICAND_CONFIG: join(root, "other-config.json"),
-    FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-    FORMICAND_DISABLE_SESSION_TITLES: "1"
-  };
   await mkdir(env.HOME, { recursive: true });
-  await mkdir(otherEnv.FORMICAND_WORKSPACE, { recursive: true });
-  await writeFile(otherEnv.FORMICAND_CONFIG, "{}");
-  const { startBackend, stopBackend } = await import("../dist/src/cli/backend.js");
-  const started = await startBackend(otherEnv, resolve("."), process.execPath);
-  const other = JSON.parse(await readFile(join(otherHome, "runtime/backend-instance.json"), "utf8"));
-  expect(started.pid).toBe(other.pid);
+  const { stopBackend } = await import("../dist/src/cli/backend.js");
   let restoreDrafts;
   let native;
   let primary;
   let page;
   const errors = [];
   const closeModel = async () => {
-    // First use opens model setup once the window learns there is no model, which
-    // can land after navigation; give it a moment, then make sure nothing covers
-    // the page before the next click.
-    await dismissModelSetup(page, { wait: 5_000 });
+    // First use opens model setup once the window is connected and learns there
+    // is no model; make sure nothing covers the page before the next click.
+    await dismissModelSetup(page, { wait: 30_000 });
   };
   const launch = async () => {
     native = await launchDesktop({
@@ -66,7 +46,6 @@ test("desktop draft migration, switching and recovery survive restart", async ()
     page = await native.firstWindow();
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.locator("#composer-input")).toBeAttached();
-    await expect(page.locator("[data-backend-status]")).not.toContainText("正在连接", { timeout: 30_000 });
     await closeModel();
     primary ??= JSON.parse(await readFile(join(profile, "runtime/backend-instance.json"), "utf8"));
     console.log(
@@ -75,40 +54,13 @@ test("desktop draft migration, switching and recovery survive restart", async ()
         root,
         candidate: process.env.P2_CANDIDATE_SHA,
         electron: native.process().pid,
-        primary: primary.pid,
-        other: other.pid
+        primary: primary.pid
       })
     );
-  };
-  const selectBackend = async (directory, instance) => {
-    await native.evaluate(({ dialog }, chosen) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] });
-    }, directory);
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="general"]').click();
-    await page.locator("[data-backend-open]").click();
-    await page.locator("[data-backend-choose]").click();
-    await page.waitForURL(`${instance.url}/**`, { timeout: 30_000 });
-    // A switched backend without a connection shows the first-use dialog; close it
-    // before reading the backend row again.
-    await dismissModelSetup(page, { wait: 10_000 });
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="general"]').click();
-    await expect(page.locator("[data-backend-status]")).toContainText(
-      instance.backendId.replace(/^backend_/, "").slice(0, 8),
-      { timeout: 30_000 }
-    );
-    await page.locator("#settings-back").click();
-    await closeModel();
   };
   try {
     await launch();
     await page.locator("#composer-input").fill("native draft A");
-    await selectBackend(otherHome, other);
-    await expect(page.locator("#composer-input")).toHaveValue("");
-    await page.locator("#composer-input").fill("native draft B");
-    await selectBackend(profile, primary);
-    await expect(page.locator("#composer-input")).toHaveValue("native draft A");
 
     // Exercise the production session in the real renderer and native profile.
     // Only the first project destination write is faulted; all other storage and
@@ -244,8 +196,5 @@ test("desktop draft migration, switching and recovery survive restart", async ()
           pid: primary.pid
         })
       );
-    console.log(
-      JSON.stringify({ event: "other-stop", ...(await stopBackend(otherEnv, other)), pid: other.pid })
-    );
   }
 });

@@ -122,7 +122,6 @@ export interface DashboardRoutePorts {
   listProjects: WorkspaceDirectory["listProjects"];
   availableModels(): Promise<Array<{ id: string } & ModelLevels>>;
   resolveWorkspacePath(value: unknown): Promise<string>;
-  directDrafts?: ReturnType<typeof import("./direct-drafts.js").createDirectDrafts>;
   createProject: WorkspaceDirectory["createProject"];
   moveBrowserTask(taskId: string, projectId: string): ReturnType<WorkspaceDirectory["moveBrowserTask"]>;
   updateProject(
@@ -133,7 +132,7 @@ export interface DashboardRoutePorts {
   /** Delete a project and everything the app keeps for it; its folder stays. */
   deleteProject(
     projectId: string,
-    options?: import("./direct-workspace-service.js").DirectDeletion
+    deletion?: import("./direct-workspace-service.js").DirectDeletion
   ): Promise<{ projectId: string; taskIds: string[] }>;
   createProjectTask: WorkspaceDirectory["createProjectTask"];
   createTemporaryTask: WorkspaceDirectory["createTemporaryTask"];

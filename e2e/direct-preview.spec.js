@@ -80,6 +80,7 @@ test("Direct keeps its inline preview and self-check after refresh without start
     expect(
       (await post("/api/tasks/" + taskId + "/developments", { action: "query" })).developments
     ).toHaveLength(0);
+    const wide = page.viewportSize();
     const row = page.locator(`.conversation-item[data-task="${taskId}"]`);
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: /^(删除|Delete)$/ }).click();
@@ -87,19 +88,17 @@ test("Direct keeps its inline preview and self-check after refresh without start
       .getByRole("dialog", { name: /删除会话|Delete conversation/ })
       .getByRole("button", { name: /^(删除|Delete)$/ })
       .click();
-    const choice = page.getByRole("dialog", { name: /保留未交付|Keep undelivered/ });
+    const choice = page.getByRole("dialog", { name: /放弃未交付|Discard undelivered/ });
     await expect(choice).toBeVisible();
-    await choice.getByRole("button", { name: /保留修改并删除|Keep edits/ }).click();
-    await expect(page.getByRole("dialog", { name: /已保留工作树|Saved worktrees/ })).toContainText(directory);
-    await expect(row).toHaveCount(0);
+    await page.setViewportSize({ width: 360, height: 740 });
+    expect(await choice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+    await page.setViewportSize(wide);
+    await choice.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+    await expect(row).toBeVisible();
     expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
-    await page
-      .getByRole("dialog", { name: /已保留工作树|Saved worktrees/ })
-      .getByRole("button")
-      .click();
 
-    // A second draft belongs to the remaining project. Cancellation keeps the
-    // confirmation usable, then explicit discard leaves the first saved copy alone.
+    // Deleting the project covers the drafts of all its conversations.
+    // Cancellation keeps the confirmation usable; only discarding removes them.
     const other = await post("/api/tasks", { projectId: project.projectId, goal: "另一次试改" });
     const { direct } = await post("/api/tasks/" + other.taskId + "/developments", { action: "direct" });
     await writeFile(join(direct.directory, "preview.txt"), "discard me\n");
@@ -119,27 +118,8 @@ test("Direct keeps its inline preview and self-check after refresh without start
     await confirm.click();
     await choice.getByRole("button", { name: /放弃修改并删除|Discard edits/ }).click();
     await expect(trigger).toHaveCount(0);
-    await expect(readFile(join(direct.directory, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
-    expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
-    expect(await readFile(join(root, "preview.txt"), "utf8")).toBe("original\n");
-
-    await page.reload();
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="general"]').click();
-    await page.locator("#manage-direct-drafts").click();
-    const drafts = page.getByRole("dialog", { name: /已保留的 Direct 草稿|Saved Direct drafts/ });
-    await drafts.locator("summary").click();
-    await expect(drafts.locator("code")).toHaveText(directory);
-    await expect(drafts.locator("pre")).toContainText("+green preview");
-    await page.setViewportSize({ width: 360, height: 740 });
-    expect(await drafts.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
-    await drafts.getByRole("button", { name: /删除草稿|Delete draft/ }).click();
-    await drafts.getByRole("button", { name: /取消|Cancel/ }).click();
-    expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
-    await drafts.getByRole("button", { name: /删除草稿|Delete draft/ }).click();
-    await drafts.getByRole("button", { name: /永久删除|Delete permanently/ }).click();
-    await expect(drafts).toContainText(/没有已保留的草稿|No saved drafts/);
-    await expect(readFile(join(directory, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
+    for (const draft of [directory, direct.directory])
+      await expect(readFile(join(draft, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
     expect(await readFile(join(root, "preview.txt"), "utf8")).toBe("original\n");
   } finally {
     await dashboard?.stop();

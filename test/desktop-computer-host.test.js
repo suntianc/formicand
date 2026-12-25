@@ -104,7 +104,7 @@ test(
 );
 
 test(
-  "choosing a second host binds computer control to that host and invalidates old handles",
+  "selecting another host binds computer control to that host and invalidates old handles",
   { timeout: 90000 },
   async (t) => {
     const base = await mkdtemp(join(tmpdir(), "formicand-computer-target-"));
@@ -135,22 +135,18 @@ test(
     assert.equal(a.pid, hosts[0].pid);
     assert.equal(a.startedAt, hosts[0].startedAt);
     const aHandle = authorization.computerBackend(a);
-    const candidate = await authorization.prepare(join(base, "b"));
-    assert.equal((await authorization.verifySelected(a)).backendId, a.backendId);
-    const staleCandidate = await authorization.prepare(join(base, "b"));
     await aHandle.computer.connectWindows();
     assert.equal((await access(hosts[0])).connected, true);
     await aHandle.computer.revoke();
     assert.equal((await access(hosts[1])).connected, false);
-    const b = authorization.commit(candidate);
-    assert.throws(() => authorization.commit(staleCandidate), /切换/);
+    const b = await authorization.select(join(base, "b"));
     const bHandle = authorization.computerBackend(b);
     await assert.rejects(aHandle.computer({ operation: "status" }), /切换/);
     await bHandle.computer.connectWindows();
     assert.equal((await access(hosts[1])).connected, true);
     assert.equal((await access(hosts[0])).connected, false);
     await bHandle.computer.revoke();
-    await assert.rejects(authorization.verifySelected(a), /身份/);
+    assert.throws(() => authorization.computerBackend(a), /身份/);
 
     let release, started;
     const held = new Promise((done) => {

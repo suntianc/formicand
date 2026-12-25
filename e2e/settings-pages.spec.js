@@ -218,41 +218,12 @@ test("providers are edited on the model page and the built-in Agents pick from t
   }
 });
 
-test("the backend row and the tools show only the information each section owns", async ({ page }) => {
+test("the tools show only their own information", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
     await openSettings(page);
-
-    await expect(page.locator("#settings-local-data [data-backend-open]")).toHaveCount(1);
-    await page.locator("#settings-local-data").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath("local-data.png") });
-    // A failed connection's long message leaves the switch in reach on a narrow window.
-    const wide = page.viewportSize();
-    await page.setViewportSize({ width: 390, height: 800 });
-    const status = page.locator("#settings-local-data [data-backend-status]");
-    const connected = await status.textContent();
-    await status.evaluate((node) => (node.textContent = "无法联系后端，请确认本机后端仍在运行。".repeat(2)));
-    const row = await page.locator("#settings-local-data").boundingBox();
-    const change = await page.locator("#settings-local-data [data-backend-open]").boundingBox();
-    expect(change.x + change.width).toBeLessThanOrEqual(row.x + row.width);
-    await status.evaluate((node, text) => (node.textContent = text), connected);
-    await page.setViewportSize(wide);
-    await page.locator("#settings-local-data [data-backend-open]").click();
-    await expect(page.getByRole("dialog", { name: "后端" })).toBeVisible();
-    // Closing returns to settings, so the page has no back button of its own.
-    await expect(
-      page.getByRole("dialog", { name: "后端" }).locator(".settings-heading").getByRole("button")
-    ).toHaveCount(1);
-    const address = page.getByRole("dialog", { name: "后端" }).getByRole("textbox");
-    await address.press("Enter");
-    await expect(page).toHaveURL(dashboard.base + "/");
-    await expect(address).toBeFocused();
-    await page.locator("[data-backend-close]").click();
-    await expect(page.getByRole("dialog", { name: "后端" })).toBeHidden();
-    await expect(page.locator("#settings-entry")).toBeVisible();
-    await expect(page.locator("#settings-local-data [data-backend-open]")).toBeFocused();
 
     await navItem(page, "tools").click();
     const tools = page.locator("#profile-settings-tools");

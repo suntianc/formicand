@@ -1,6 +1,6 @@
 import {
   closeDirect,
-  savePendingTransfer,
+  confirmPendingTransfer,
   transferPending,
   type DirectDeletion
 } from "./direct-workspace-service.js";
@@ -85,7 +85,7 @@ export function createProjectDeletion(ports: {
   deliveryRoot: string;
 }) {
   /** This backend's development checkouts of the project, their work items and merge sites. */
-  async function removeDevelopments(project: ProjectRecord, taskIds: string[], options?: DirectDeletion) {
+  async function removeDevelopments(project: ProjectRecord, taskIds: string[], deletion: DirectDeletion) {
     const service = await ports.projectData.service();
     let developments: DevelopmentRecord[];
     let mergeIds: string[];
@@ -103,17 +103,13 @@ export function createProjectDeletion(ports: {
     // naming another directory or branch cannot widen what is removed.
     // A crash or failed rollback may leave the only draft under the new id.
     // Derive its location locally, never from a remote workspace path.
-    const pending = developments.filter(
-      (record) =>
+    for (const record of developments)
+      if (
         transferPending(record) &&
         NAME.test(record.developmentId) &&
         record.workspace?.backendId === ports.backendId
-    );
-    const saved = new Set<string>();
-    for (const record of pending)
-      if (await savePendingTransfer(ports.developmentRoot, record.developmentId, options))
-        saved.add(record.developmentId);
-    developments = developments.filter((record) => !saved.has(record.developmentId));
+      )
+        await confirmPendingTransfer(ports.developmentRoot, record.developmentId, deletion);
     const ids = developments.map((development) => development.developmentId).filter((id) => NAME.test(id));
     const calls = await projectCalls(ports.storageRoot, taskIds);
     const legacyPrefixes = ids.map((id) => `main-${id}-`);
@@ -139,14 +135,14 @@ export function createProjectDeletion(ports: {
     await removeDevelopmentSites(repository ?? project.projectDirectory, { directories, branches });
   }
 
-  async function purge(project: ProjectRecord, taskIds: string[], options?: DirectDeletion) {
+  async function purge(project: ProjectRecord, taskIds: string[], deletion: DirectDeletion) {
     // Ask about all drafts before removing even the first clean checkout.
-    if (!options || options.mode === "ask")
-      for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options, true);
+    if (deletion === "ask")
+      for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, deletion, true);
     // Left in line, each would fail to start and keep its place there for good.
     await ports.mainCapacity.cancelProject(project.projectId);
-    await removeDevelopments(project, taskIds, options);
-    for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options);
+    await removeDevelopments(project, taskIds, deletion);
+    for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, deletion);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);
     await rm(memoryDirectory(ports.home, { scope: "project", projectId: project.projectId }), {
       recursive: true,
@@ -155,7 +151,7 @@ export function createProjectDeletion(ports: {
     await (await ports.projectData.service()).releaseProject(project.projectId, ports.backendId);
   }
 
-  return async function deleteProject(projectId: string, options?: DirectDeletion) {
+  return async function deleteProject(projectId: string, deletion: DirectDeletion = "ask") {
     // Close what may be working before the idle check, which would refuse it;
     // closing takes each conversation's own queue, as the check does after it.
     for (const taskId of await ports.workspaces.projectTaskIds(projectId)) {
@@ -165,7 +161,7 @@ export function createProjectDeletion(ports: {
     const deleted = await ports.workspaces.deleteProject(
       projectId,
       (taskIds, action) => ports.runs.withIdleProjectTasks(taskIds, action, "删除项目"),
-      (project, taskIds) => purge(project, taskIds, options)
+      (project, taskIds) => purge(project, taskIds, deletion)
     );
     await ports.forgetJobs(projectId);
     return deleted;

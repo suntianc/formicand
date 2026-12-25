@@ -91,7 +91,7 @@ export function deferredMainLaunch(
 }
 
 export interface RunServicePorts {
-  closeDirect?(projectId: string, taskId: string, options?: DirectDeletion): Promise<void>;
+  closeDirect?(projectId: string, taskId: string, deletion?: DirectDeletion): Promise<void>;
   uploads?: InputStore;
   projectRoot: string;
   dashboardUrl: string;
