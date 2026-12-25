@@ -203,7 +203,9 @@ Section "Formicand Agent" SecAgent
   WriteRegDWORD HKCU "${AGENT_KEY}" "NoRepair" 1
   CreateShortCut "$SMPROGRAMS\${AGENT_NAME}.lnk" "${MENU_EXE}"
   ; Opens at login with only the tray icon; the tray menu can turn this off.
+  ReadRegStr $0 HKCU "${RUN_KEY}" "${AGENT_NAME}"
   ${If} $2 == ""
+  ${OrIf} $0 != ""
     WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
   ${EndIf}
   ${If} $agentPrevious != ""
@@ -231,15 +233,15 @@ SectionEnd
 
 ; The Agent is registered in its new folder; take the old one and what points to it away.
 Function removePreviousAgent
-  ReadRegStr $0 HKCU "${RUN_KEY}" "${AGENT_NAME}"
-  ${If} $0 != ""
-    WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
-  ${EndIf}
   ; Before the programs are stopped, or the browser starts its host again. The section registers the new one.
   !insertmacro removeHost "Google\Chrome" "$agentPrevious"
   !insertmacro removeHost "Microsoft\Edge" "$agentPrevious"
   ; Also takes the old folder with the queen command off PATH; the new service adds its own.
   !insertmacro agentScript '-Destination "$agentPrevious" -StopOnly'
+  ; Its owner may have deleted it without the uninstaller.
+  ${IfNot} ${FileExists} "$agentPrevious\app\*.*"
+    Return
+  ${EndIf}
   !insertmacro removeAgentFiles "$agentPrevious"
   Delete "$agentPrevious\Uninstall Formicand Agent.exe"
   RMDir "$agentPrevious"
@@ -267,10 +269,16 @@ Function agentFolder
       StrCpy $INSTDIR "$INSTDIR\Formicand Agent"
     !endif
   ${EndIf}
-  ; Stays in its place, or was removed without its uninstaller.
+  StrLen $0 "$agentPrevious\"
+  StrCpy $0 "$INSTDIR\" $0
   ${If} $agentPrevious == $INSTDIR
-  ${OrIfNot} ${FileExists} "$agentPrevious\app\*.*"
     StrCpy $agentPrevious ""
+  ${ElseIf} $agentPrevious != ""
+  ${AndIf} $0 == "$agentPrevious\"
+    ; The new files would go with the old ones. The window does not offer such a folder.
+    !insertmacro formicandSetupLog "$INSTDIR is inside $agentPrevious"
+    SetErrorLevel 1
+    Quit
   ${EndIf}
 FunctionEnd
 

@@ -107,6 +107,13 @@
   !ifndef FORMICAND_INSTALL_SECTION
     !error "The NSIS install section did not load the Formicand installer include."
   !endif
+  ; First, as the old folder is gone: trying again after a failure below is no longer a move.
+  ${If} $formicandPrevious != ""
+    !insertmacro formicandRedirectShortcut "$newStartMenuLink"
+    !insertmacro formicandRedirectShortcut "$newDesktopLink"
+    !insertmacro formicandRedirectShortcut "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${SHORTCUT_NAME}.lnk"
+    System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+  ${EndIf}
   ; An installer started from PowerShell 7 passes on its module path, which
   ; hides Windows PowerShell's own cmdlets such as Get-FileHash.
   System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
@@ -123,12 +130,6 @@
     MessageBox MB_OK|MB_ICONSTOP "Formicand browser host registration failed ($0).$\r$\n$1" /SD IDOK
     SetErrorLevel 1
     Quit
-  ${EndIf}
-  ${If} $formicandPrevious != ""
-    !insertmacro formicandRedirectShortcut "$newStartMenuLink"
-    !insertmacro formicandRedirectShortcut "$newDesktopLink"
-    !insertmacro formicandRedirectShortcut "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${SHORTCUT_NAME}.lnk"
-    System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
   ${EndIf}
 !macroend
 

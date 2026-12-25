@@ -179,8 +179,9 @@ namespace FormicandSetup
     static class Place
     {
         /// <summary>
-        /// The longest folder a product can go in: its files' names inside it are up to 160 characters
-        /// long, and parts of Windows and of the setup programs stop at 260.
+        /// The longest folder a product can go in: its files' names inside it, with the folder that
+        /// install-agent.ps1 unpacks in, are up to 160 characters long, and parts of Windows and of
+        /// the setup programs stop at 260.
         /// </summary>
         const int Longest = 96;
 
@@ -261,9 +262,9 @@ namespace FormicandSetup
             if (system.Any(name => Inside(folder, Environment.GetEnvironmentVariable(name))) || !Writable(folder))
                 return Say.It("这里需要管理员权限，请换一个位置", "This needs administrator rights. Choose another folder");
             // Uninstalling removes the whole folder, so it must hold nothing of the owner's.
-            if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+            if (File.Exists(folder) || Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
                 return string.Format(
-                    Say.It("这里已经有「{0}」文件夹，请换一个位置", "There is already a folder {0} here. Choose another place"),
+                    Say.It("这里已经有「{0}」，请换一个位置", "There is already a {0} here. Choose another place"),
                     IOPath.GetFileName(folder));
             return null;
         }
@@ -632,6 +633,10 @@ namespace FormicandSetup
                 return Product.Moves
                     ? Say.It("没移成，还在原来的位置，原因见日志", "Did not move. See the log")
                     : Say.It("没装上，原因见日志", "Did not install. See the log");
+            if (Product.Moves)
+                return Product.Key == "queen"
+                    ? Say.It("没移成，还在原来的位置，请先从托盘退出 Queen", "Did not move. Quit Queen from its tray icon first")
+                    : Say.It("没移成，还在原来的位置，请先退出 Formicand", "Did not move. Quit Formicand first");
             return Product.Key == "queen"
                 ? Say.It("没装上，请先从托盘退出 Queen", "Did not install. Quit Queen from its tray icon first")
                 : Say.It("没装上，请先退出 Formicand", "Did not install. Quit Formicand first");
@@ -870,6 +875,10 @@ namespace FormicandSetup
             long own;
             needs.TryGetValue(temporary, out own);
             needs[temporary] = own + chosen.Max(product => product.Temporary);
+            // System tar cannot open a path with such letters, so the archive is copied beside the new files.
+            if (IOPath.GetTempPath().Any(letter => letter > 127))
+                foreach (var drive in chosen.GroupBy(product => DriveOf(product.Target)))
+                    needs[drive.Key] += drive.Max(product => product.Temporary);
             foreach (var need in needs)
             {
                 var missing = need.Value - (Place.Connected(need.Key) ? FreeSpace(need.Key) : 0);
@@ -1574,6 +1583,11 @@ namespace FormicandSetup
                 Set(products.Last(), State.Failed, 0);
                 products.Last().ExitCode = Setup.StillRunning;
             };
+            Action<List<Product>> stayed = delegate(List<Product> products)
+            {
+                move(products);
+                failed(products);
+            };
             foreach (var chinese in new[] { true, false })
             {
                 Say.Chinese = chinese;
@@ -1594,6 +1608,7 @@ namespace FormicandSetup
                     Draw(folder, "move" + suffix, "both", dark, true, move);
                     Draw(folder, "move-running" + suffix, "both", dark, true, moveRunning);
                     Draw(folder, "moved" + suffix, "both", dark, false, moved);
+                    Draw(folder, "stayed" + suffix, "both", dark, false, stayed);
                     Draw(folder, "apart" + suffix, "both", dark, true, delegate(List<Product> products)
                     {
                         foreach (var product in products) product.Installed = "0.1.0";
@@ -1607,6 +1622,7 @@ namespace FormicandSetup
                         Draw(folder, which + "-choose" + suffix, which, dark, true, nothing);
                         Draw(folder, which + "-move" + suffix, which, dark, true, moveRunning);
                         Draw(folder, which + "-moved" + suffix, which, dark, false, moved);
+                        Draw(folder, which + "-stayed" + suffix, which, dark, false, stayed);
                         Draw(folder, which + "-full" + suffix, which, dark, true, delegate
                         {
                             Setup.FreeSpace = delegate { return 483183820; };

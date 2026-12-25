@@ -32,9 +32,11 @@ if ($StopOnly) {
   $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
   $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
   $bin = $Destination.TrimEnd('\') + '\bin'
-  $new = @($old -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $bin }) -join ';'
-  if ($new -ne $old -and ($old -split ';') -contains $bin) {
-    $key.SetValue('Path', $new, 'ExpandString')
+  $kept = @($old -split ';' | Where-Object { $_.TrimEnd('\') -ne $bin })
+  if ($kept.Count -ne ($old -split ';').Count) {
+    $key.SetValue('Path', (@($kept | Where-Object { $_ }) -join ';'), 'ExpandString')
+    # The registry class tells no one; this method does, and new terminals read PATH again.
+    [Environment]::SetEnvironmentVariable('FORMICAND_PATH_CHANGED', $null, 'User')
   }
   exit 0
 }
@@ -125,8 +127,9 @@ if (!$changed.Count) {
   exit 0
 }
 
-# Extract on the destination volume before stopping a working installation.
-$stage = Join-Path $Destination ('.install-' + [guid]::NewGuid().ToString('N'))
+# Extract on the destination volume before stopping a working installation. The
+# name is short: it adds to paths that Windows PowerShell reads up to 260 characters.
+$stage = Join-Path $Destination ('.install-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 [void][IO.Directory]::CreateDirectory($stage)
 $keepBackup = $false
 try {

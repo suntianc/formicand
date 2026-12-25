@@ -164,25 +164,35 @@ function Assert-Place([string]$Place, [string[]]$Left = @()) {
     for ($i = 0; $i -lt 120 -and !(Test-Path -LiteralPath "$folder\bin\queen.cmd"); $i++) { Start-Sleep -Milliseconds 500 }
     $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
     if ("$folder\bin" -notin $path) { throw "PATH misses $folder\bin: $path" }
-    if ($stale = $path | Where-Object { $_ -like '*\Formicand Agent\bin' -and $_ -ne "$folder\bin" }) { throw "PATH still has $stale" }
+    if ($stale = $path | Where-Object { $_.TrimEnd('\') -like '*\Formicand Agent\bin' -and $_ -ne "$folder\bin" }) { throw "PATH still has $stale" }
   }
-  $manifest = (Get-Item 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.formicand.browser_handoff').GetValue('')
-  if (!(Test-Path -LiteralPath $manifest) -or !$manifest.StartsWith("$Place\", [StringComparison]::OrdinalIgnoreCase)) {
-    throw "The browser's host is registered at $manifest"
+  foreach ($vendor in 'Google\Chrome', 'Microsoft\Edge') {
+    $manifest = (Get-Item "HKCU:\Software\$vendor\NativeMessagingHosts\com.formicand.browser_handoff").GetValue('')
+    if (!(Test-Path -LiteralPath $manifest) -or !$manifest.StartsWith("$Place\", [StringComparison]::OrdinalIgnoreCase)) {
+      throw "The browser's host is registered at $manifest"
+    }
+    if (!(Test-Path -LiteralPath (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).path)) { throw 'The registered browser host is missing' }
   }
-  if (!(Test-Path -LiteralPath (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).path)) { throw 'The registered browser host is missing' }
   foreach ($folder in $Left) {
     if (Test-Path -LiteralPath $folder) { throw "Left in ${folder}: $((Get-ChildItem -LiteralPath $folder -Recurse -Force | Select-Object -First 5).FullName)" }
   }
 }
 
+# Runs the setup program without its window, as an update or a script does.
+function Invoke-Setup([string]$Arguments) {
+  $run = Start-Process -FilePath $Installer -ArgumentList ("/S $Arguments".Trim()) -PassThru
+  $null = $run.Handle
+  if (!$run.WaitForExit(300000)) { Save-Screen 'silent-timeout'; throw "The setup program did not finish: $Arguments" }
+  return $run.ExitCode
+}
+
 $done = if ($Products -eq 'queen') { @('Pair a device', '开始配对') } else { @('Open Formicand', '打开 Formicand') }
-# Another drive when there is one. First a name that needs care, with a space and letters beyond the
-# system's language, then the drive itself.
+# Another drive when there is one. First a name that needs care, with a space, letters beyond the
+# system's language and the most characters the window takes, then the drive itself.
 $drive = Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' |
   Where-Object { $_.DeviceID -ne $env:SystemDrive -and $_.FreeSpace -gt 4GB } | Select-Object -First 1
 $second = if ($drive) { $drive.DeviceID } else { $env:SystemDrive }
-$first = "$second\我的 Apps"
+$first = "$second\我的 Apps".PadRight(95 - ($chosen | ForEach-Object { $own[$_].Length } | Measure-Object -Maximum).Maximum, 'x')
 Write-Host "Places: $first, $second\"
 
 if ($Previous) {
@@ -233,14 +243,25 @@ if (!$Previous -and $Products -eq 'formicand') {
   $whole = & $files
   $lock = [IO.File]::Open("$($before[0])\resources\app\package.json", 'Open', 'Read', 'None')
   try {
-    $move = Start-Process -FilePath $Installer -ArgumentList "/S /D=$second\Formicand" -PassThru
-    $null = $move.Handle
-    if (!$move.WaitForExit(240000)) { Save-Screen 'locked'; throw 'The move did not give up on a file in use' }
+    $code = Invoke-Setup "/D=$second\Formicand"
   } finally { $lock.Dispose() }
-  if ($move.ExitCode -eq 0) { throw 'The move succeeded with a file in use' }
+  if ($code -eq 0) { throw 'The move succeeded with a file in use' }
   Assert-Place $first "$second\Formicand"
   if ((& $files) -ne $whole) { throw "The move that gave up left $(& $files) of $whole files" }
-  Write-Host "A file in use: exit $($move.ExitCode), all $whole files are still there"
+  Write-Host "A file in use: exit $code, all $whole files are still there"
+
+  # The browser's host is registered last, when the old folder is gone. If that fails the shortcuts
+  # open the new one all the same, and installing again completes it.
+  $lock = [IO.File]::Open("$env:LOCALAPPDATA\Formicand\BrowserHandoff\extension\manifest.json", 'Open', 'ReadWrite', 'None')
+  try {
+    if ((Invoke-Setup "/D=$second\Formicand") -eq 0) { throw 'The setup program hid that the browser host was not registered' }
+  } finally { $lock.Dispose() }
+  $target = Get-LinkTarget (Join-Path ([Environment]::GetFolderPath('Programs')) 'Formicand.lnk')
+  if ($target -ne "$second\Formicand\Formicand.exe") { throw "After the failure the Start menu opens $target" }
+  if ($code = Invoke-Setup) { throw "Installing again exited $code" }
+  Assert-Place $second $before
+  if ($code = Invoke-Setup "/D=$($before[0])") { throw "Moving back exited $code" }
+  Assert-Place $first "$second\Formicand"
 }
 
 # Move it. Queen runs now, so the window says that it closes it.
@@ -266,13 +287,30 @@ if ($Previous -and 'formicand' -in $chosen) {
 $stale = "$second\Formicand\before-update.txt"
 if ('formicand' -in $chosen) { Set-Content -LiteralPath $stale -Value 'x' }
 $timer = [Diagnostics.Stopwatch]::StartNew()
-$update = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
-$null = $update.Handle
-if (!$update.WaitForExit(300000) -or $update.ExitCode -ne 0) { throw "The update did not finish ($($update.ExitCode))" }
+if ($code = Invoke-Setup) { throw "The update exited $code" }
 Write-Host ('{0}: updated in place in {1:N1}s' -f $Products, $timer.Elapsed.TotalSeconds)
 Assert-Place $second $before
 if (Test-Path -LiteralPath $stale) { throw 'The update did not replace the files' }
 if (Get-ChildItem -LiteralPath "$second\" -Filter '*.removing') { throw 'The update left the renamed old folder' }
+
+$last = $second
+if ($Products -eq 'queen') {
+  $folder = "$second\$($own.queen)"
+  # The old files go after a move, and a folder among them would go too.
+  if ((Invoke-Setup "/D=$folder\app\inside") -eq 0) { throw 'Queen went into the folder that she moves out of' }
+  Assert-Place $second
+  # Deleted by hand and installed elsewhere: nothing may still name the old folder.
+  $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+  [Environment]::SetEnvironmentVariable('Path', "$path;$folder\bin\", 'User')
+  for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath $folder); $i++) {
+    Get-Process | Where-Object { $_.Path -like "$folder\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if ($code = Invoke-Setup "/D=$first\$($own.queen)") { throw "Installing after the folder was deleted exited $code" }
+  Assert-Place $first $folder
+  $last = $first
+}
 
 foreach ($key in $keys) {
   $command = (Get-Item -LiteralPath $key).GetValue('QuietUninstallString')
@@ -284,7 +322,7 @@ foreach ($key in $keys) {
   if (Test-Path -LiteralPath $key) { throw "Uninstall left $key" }
 }
 foreach ($product in $chosen) {
-  $folder = Join-Path $second $own[$product]
+  $folder = Join-Path $last $own[$product]
   for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $folder); $i++) { Start-Sleep -Milliseconds 500 }
   if (Test-Path -LiteralPath $folder) { throw "Uninstall left $folder" }
 }
