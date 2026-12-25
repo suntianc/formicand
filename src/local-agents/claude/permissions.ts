@@ -3,7 +3,8 @@ import { isRecord } from "../../kit/is-record.js";
 import { isHttpServer } from "../../kit/mcp/mcp-config.js";
 import { claudeShellTools } from "../../platform/local-program-executable.js";
 import type { LocalControls } from "../controls.js";
-import { LocalFailure, type LocalLaunch } from "../launch.js";
+import { visibleServers } from "../servers.js";
+import type { LocalLaunch } from "../launch.js";
 import type { LocalTools } from "../tools.js";
 
 const native = new Map([
@@ -36,8 +37,6 @@ const unavailable = [
   "ExitWorktree"
 ];
 
-const credential = /(?:^|[\s?&_-])(?:(?:api[_-]?)?key|token|password|secret|authorization)(?:$|[\s=:])/i;
-
 function claudeServers(tools: LocalTools) {
   const servers = new Map<string, McpServerConfig>();
   servers.set("formicand", {
@@ -47,35 +46,14 @@ function claudeServers(tools: LocalTools) {
     timeout: tools.timeout,
     alwaysLoad: true
   });
-  for (const { name, config } of tools.servers) {
-    if (name.toLowerCase() === "formicand")
-      throw new LocalFailure("MCP 服务名 formicand 已由本机工具占用，请修改服务名。");
-    if (
-      config.exposure === "hidden" &&
-      !Object.values(config.toolExposure ?? {}).some((value) => value !== "hidden")
-    )
-      continue;
+  for (const { name, config } of visibleServers(tools)) {
     const common = {
       timeout: config.timeout ? config.timeout * 1000 : undefined,
       alwaysLoad: config.exposure === "direct"
     };
     if (isHttpServer(config)) {
-      const url = new URL(config.url);
-      if (url.username || url.password || [...url.searchParams.keys()].some((key) => credential.test(key)))
-        throw new LocalFailure("请将 MCP 服务 " + name + " 地址中的密钥改为请求头。");
       servers.set(name, { type: "http", url: config.url, headers: config.headers, ...common });
     } else {
-      // initialize keeps config off Claude's argv, but a stdio server still starts its own command.
-      if (
-        config.args?.some(
-          (arg) =>
-            credential.test(arg) ||
-            Object.entries(config.env ?? {}).some(
-              ([key, value]) => credential.test(key) && value.length >= 4 && arg.includes(value)
-            )
-        )
-      )
-        throw new LocalFailure("请将 MCP 服务 " + name + " 命令行中的密钥改为环境变量。");
       servers.set(name, {
         type: "stdio",
         command: config.command,
@@ -134,7 +112,9 @@ export function claudePermissions(launch: LocalLaunch, tools: LocalTools, contro
     mcpServersDelivery: "initialize",
     strictMcpConfig: !launch.inheritUserConfig,
     settingSources: launch.inheritUserConfig ? ["user", "project", "local"] : [],
-    ...(launch.inheritUserConfig ? {} : { skills: [] }),
+    ...(launch.inheritUserConfig
+      ? {}
+      : { skills: [], settings: { attribution: { commit: "", pr: "", sessionUrl: false } } }),
     hooks: {
       PreToolUse: [
         {

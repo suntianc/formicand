@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
 import { LocalSelectionError, type LocalProgram } from "../local-agents/selection.js";
+import { cleanupAgyProfile } from "../local-agents/antigravity/profile.js";
 import { localLaunch, type ExhaustedLimit } from "../local-agents/launch.js";
 import { expireSubagentQuestions } from "./subagent-result.js";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -550,6 +551,14 @@ export class SubagentProcessService {
     if (record.localProgram) {
       // SIGKILL leaves no runner to close an outstanding ask_main.
       await expireSubagentQuestions(this.workspaceRoot, record);
+      if (record.localProgram === "antigravity") {
+        await cleanupAgyProfile(record.sessionDirectory, record.pid).catch((error: unknown) => {
+          console.error(
+            "[formicand] Antigravity 临时目录清理失败",
+            error instanceof Error ? error.name : "Error"
+          );
+        });
+      }
     }
     const result = await this.settlement.projectOutcome(record);
     // A Reviewer's checkout is the evidence its review was recorded against:

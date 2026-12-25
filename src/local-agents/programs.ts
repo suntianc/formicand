@@ -90,7 +90,19 @@ async function inspect(
     info.executablePath = found.executablePath;
     cwd = await mkdtemp(join(tmpdir(), "formicand-program-"));
     const context = { ...found, cwd, signal };
-    const output = await readCommand(context, ["--version"]);
+    const versionContext =
+      program === "antigravity"
+        ? {
+            ...context,
+            env: {
+              ...context.env,
+              GEMINI_HOME: cwd,
+              ANTIGRAVITY_HOME: join(cwd, "antigravity-cli"),
+              AGY_CLI_DISABLE_AUTO_UPDATE: "true"
+            }
+          }
+        : context;
+    const output = await readCommand(versionContext, ["--version"]);
     const version = /(?:^|[^\d.])(\d+\.\d+\.\d+)(?!\d)/.exec(output)?.[1];
     if (!version) throw new ProbeFailure();
     info.version = version;
@@ -105,7 +117,7 @@ async function inspect(
             }
           })
         : program === "codex"
-          ? await probeCodex(context)
+          ? await probeCodex(context, settings.inheritUserConfig)
           : await probeAntigravity(context, version);
     if (result.loggedIn !== true)
       throw new ProbeFailure(result.loggedIn === false ? "not_logged_in" : "error");

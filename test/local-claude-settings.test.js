@@ -6,6 +6,18 @@ import { test } from "node:test";
 import { InputStore } from "../dist/src/workspace/input-store.js";
 import { localAgent } from "./fixtures/local-agent.mjs";
 
+for (const inheritUserConfig of [false, true])
+  test("Claude commit and PR attribution follows inheritUserConfig=" + inheritUserConfig, async (t) => {
+    const f = await localAgent(t, { settings: { inheritUserConfig } });
+    const reply = await f.callback(await f.dispatch("work"));
+    assert.equal(reply.status, "succeeded", reply.error);
+    const launch = await f.wait("run");
+    assert.deepEqual(
+      launch.attribution,
+      inheritUserConfig ? undefined : { commit: "", pr: "", sessionUrl: false }
+    );
+  });
+
 for (const [name, flag, settings, fields, reason] of [
   ["disabled", undefined, { enabled: false }, {}, /Claude.*停用/],
   ["missing", "missing", {}, {}, /找不到 Claude/],
@@ -20,6 +32,17 @@ for (const [name, flag, settings, fields, reason] of [
     await assert.rejects(f.dispatch("work", fields), reason);
     assert.equal((await f.scheduler.list()).length, 0);
     assert.ok(!(await f.calls()).some((e) => e.kind === "run"));
+  });
+
+for (const flag of ["omit-mcp", "reject-mcp"])
+  test(flag + " stops Claude before it receives a prompt without confirmed MCP servers", async (t) => {
+    const f = await localAgent(t);
+    await f.release(flag);
+    const reply = await f.callback(await f.dispatch("work"));
+    assert.equal(reply.status, "failed");
+    assert.match(reply.error, /工具.*更新 Claude/);
+    assert.ok((await f.wait("run")).servers.includes("formicand"));
+    assert.ok(!(await f.calls()).some((item) => item.kind === "prompt"));
   });
 
 test("admission shares one bounded probe, then launches both requests while that probe is still pending", async (t) => {

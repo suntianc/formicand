@@ -13,10 +13,21 @@ export function localProgramCommand(
 ) {
   const batch = platform === "win32" && /\.(?:cmd|bat)$/i.test(file);
   if (batch) {
-    // Only fixed CLI switches pass through cmd. Claude SDK arguments use its native launcher instead.
-    if (/["%\r\n]/.test(file) || args.some((arg) => !/^[a-zA-Z0-9_./-]+$/.test(arg)))
+    // agy needs absolute scratch paths. Keep everything else to fixed switches,
+    // and reject percent expansion even inside quotes.
+    if (/["%\r\n]/.test(file)) throw new Error("Invalid Windows command argument");
+    const quoted = args.map((arg, index) => {
+      if (/^[a-zA-Z0-9_./=-]+(?:\[\])?$/.test(arg)) return arg;
+      if (
+        ((args[0] === "acp" && ["--gemini-dir", "--log-file"].includes(args[index - 1])) ||
+          (index === 1 && args[0] === "--log-file" && ["usage", "-p"].includes(args[2]))) &&
+        win32.isAbsolute(arg) &&
+        !/["%\r\n\0]/.test(arg)
+      )
+        return '"' + arg + '"';
       throw new Error("Invalid Windows command argument");
-    args = ["/d", "/s", "/v:off", "/c", '""' + file + '" ' + args.join(" ") + '"'];
+    });
+    args = ["/d", "/s", "/v:off", "/c", '""' + file + '" ' + quoted.join(" ") + '"'];
     file = win32.join(env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe");
   }
   return { file, args, batch };

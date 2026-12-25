@@ -16,6 +16,10 @@ if (args[0] === "--version") {
 }
 const session_id = option("--resume") || randomUUID();
 const send = (msg) => process.stdout.write(JSON.stringify({ uuid: randomUUID(), session_id, ...msg }) + "\n");
+function sessionState(state) {
+  if (process.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS === "1")
+    send({ type: "system", subtype: "session_state_changed", state });
+}
 const promptMode = args.includes("--include-partial-messages");
 const usage = {
   input_tokens: 8,
@@ -124,8 +128,11 @@ async function handle(msg) {
     if (request.subtype === "initialize") {
       init = request;
       const servers = request.mcpServers ?? {};
+      const settings =
+        option("--settings") ?? (args.includes("--settings") && args[args.indexOf("--settings") + 1]);
       record(promptMode ? "run" : "probe", {
         args,
+        attribution: (request.settings ?? (settings && JSON.parse(settings)))?.attribution,
         session_id,
         cwd: process.cwd(),
         home,
@@ -165,7 +172,7 @@ async function handle(msg) {
           : flag("no-plan")
             ? { tokenSource: "claude.ai" }
             : { subscriptionType: "max", tokenSource: "claude.ai" },
-        mcp_servers_applied: true
+        mcp_servers_applied: flag("omit-mcp") ? undefined : !flag("reject-mcp")
       });
     }
     if (request.subtype === "get_usage")
@@ -226,6 +233,29 @@ async function handle(msg) {
     });
     return;
   }
+  if (mode.startsWith("overage-")) {
+    const limit = { status: "rejected", rateLimitType: "five_hour", resetsAt: 2000000000 };
+    if (mode === "overage-network") {
+      send({ type: "rate_limit_event", rate_limit_info: { ...limit, isUsingOverage: true } });
+      send({
+        type: "assistant",
+        error: "unknown",
+        message: { role: "assistant", content: [{ type: "text", text: "connection reset" }] }
+      });
+    } else if (mode === "overage-server") {
+      send({ type: "rate_limit_event", rate_limit_info: { ...limit, overageStatus: "allowed" } });
+      send({ type: "rate_limit_event", rate_limit_info: { status: "allowed" } });
+      send({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["overloaded"] });
+    } else {
+      send({
+        type: "assistant",
+        error: "max_output_tokens",
+        rate_limit_info: { ...limit, overageInUse: true },
+        message: { role: "assistant", content: [] }
+      });
+    }
+    return;
+  }
   if (mode === "quota-assistant") {
     send({
       type: "assistant",
@@ -255,17 +285,79 @@ async function handle(msg) {
     });
     return;
   }
-  if (mode === "background") {
+  if (mode === "foreground" || mode === "watchers") {
+    sessionState("running");
+    if (mode === "watchers") {
+      // The full inventory can reclassify a previously announced task as ambient.
+      send({ type: "system", subtype: "task_started", task_id: "watch", is_backgrounded: true });
+      send({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: [{ task_id: "watch", ambient: true }]
+      });
+      send({ type: "system", subtype: "task_started", task_id: "live", ambient: true });
+      send({ type: "system", subtype: "task_started", task_id: "hidden", skip_transcript: true });
+      send({ type: "system", subtype: "task_updated", task_id: "hidden", patch: { is_backgrounded: true } });
+      for (const reason of ["worker_restart", "unfinished_at_resume"])
+        send({ type: "system", subtype: "task_notification", task_id: reason, status: "stopped", reason });
+      send({
+        type: "system",
+        subtype: "task_notification",
+        task_id: "old",
+        status: "completed",
+        ambient: true
+      });
+    }
+    result("Foreground complete.", msg.uuid);
+    // No idle event. Any extra read after this ordinary result would consume the next turn.
+    result("Unrelated later turn.", randomUUID());
+    return;
+  }
+  if (mode.startsWith("background")) {
+    if (mode === "background" || mode === "background-idle") sessionState("running");
     send({
       type: "system",
       subtype: "background_tasks_changed",
-      tasks: [{ task_id: "bg", task_type: "local_bash" }]
+      tasks: [
+        { task_id: "bg", task_type: "local_bash" },
+        { task_id: "watch", ambient: true }
+      ]
     });
-    result("Waiting for build.", msg.uuid);
+    const noFollowUp = mode === "background-silent" || mode === "background-idle";
+    result(noFollowUp ? "Build dispatched." : "Waiting for build.", msg.uuid);
     record("background");
     await wait("finish");
+    if (noFollowUp) {
+      send({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: [{ task_id: "watch", ambient: true }]
+      });
+      if (mode === "background-idle") {
+        sessionState("idle");
+        result("Unrelated later turn.", randomUUID());
+      } else {
+        // An unrelated watcher keeps reporting even after the last real task exits.
+        const watch = () => send({ type: "system", subtype: "task_progress", task_id: "watch" });
+        setInterval(watch, 500).unref();
+      }
+      return;
+    }
     send({ type: "system", subtype: "task_notification", task_id: "bg", status: "completed" });
+    if (mode === "background") {
+      send({ type: "system", subtype: "init", claude_code_version: version, model: "sonnet" });
+      send({ type: "system", subtype: "status", status: "requesting" });
+      sessionState("running");
+    }
+    if (mode === "background-requesting") {
+      send({ type: "system", subtype: "status", status: "requesting" });
+      await delay(5500);
+    } else await delay(450);
     result("Build finished.", msg.uuid);
+    if (mode === "background") {
+      await wait("idle");
+      sessionState("idle");
+    }
     return;
   }
   if (mode === "stream") {
@@ -331,6 +423,13 @@ async function handle(msg) {
     record("before");
     await hook("Read", { file_path: "AGENTS.md" });
     record("after");
+  }
+  if (mode === "question-budget") {
+    const ask = (question, assumption) => call("ask_main", { question, assumption });
+    const blankQuestion = await ask("  ", "Keep the export.");
+    const blankAssumption = await ask("Which export?", "\t");
+    const answers = await Promise.all([ask("Which export?", "Keep it."), ask("Which path?", "Use src.")]);
+    record("budget", { blankQuestion, blankAssumption, answers });
   }
   if (["review", "inspect", "skill", "ask", "omit-review", "attachment"].includes(mode)) {
     const denied = await mcp("tools/list", {}, false);

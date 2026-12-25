@@ -57,7 +57,7 @@ export function defineSubagentTools(
 ): void {
   // Bounds a Subagent that would rather ask than decide; per attempt, so a
   // rework turn starts with a fresh budget.
-  let asked = 0;
+  const budget = { maxQuestions: configuredSubagentMaxQuestions(runtimeEnv), asked: 0 };
   // The question lifecycle is a Run fact every reader agrees on: Main's tools,
   // the status view and completion gating read these events, not this process.
   const events = new JsonlEventStore(
@@ -110,9 +110,7 @@ export function defineSubagentTools(
         question: params.question,
         assumption: params.assumption,
         timeoutMs: configuredSubagentQuestionTimeout(runtimeEnv),
-        maxQuestions: configuredSubagentMaxQuestions(runtimeEnv),
-        // Reserve the slot before a parallel MCP call can claim it too.
-        asked: asked++,
+        budget,
         signal,
         onRaised: async (question) => {
           await recordQuestion("question.raised", {

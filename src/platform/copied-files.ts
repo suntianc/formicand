@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import type { Stats } from "node:fs";
-import { chmod, stat, utimes } from "node:fs/promises";
+import { chmod, link, stat, symlink, utimes } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 
@@ -19,6 +19,20 @@ export async function likeOriginalFolder(copy: string, original: Stats): Promise
 
 /** Not even its owner may list it or get to what it holds; Windows has no such permissions. */
 export const isClosedFolder = ({ mode }: Stats) => process.platform !== "win32" && (mode & 0o500) !== 0o500;
+
+/** Refer to a CLI's login file without opening or copying it. A Windows
+ * file symlink needs special privileges. A same-volume hard link does not. */
+export async function referenceFile(source: string, target: string) {
+  if (process.platform !== "win32") {
+    try {
+      await symlink(source, target, "file");
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    }
+  }
+  await link(source, target);
+}
 
 /** Windows tells links to folders apart, and lets everyone make only the kind that names a full path. */
 export async function linkKind(

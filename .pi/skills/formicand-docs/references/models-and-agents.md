@@ -48,7 +48,7 @@ OpenAI 官方 API 建议选 Responses。对 `https://api.openai.com/v1` 上的 G
 
 Executor 和 Reviewer 的 `profileId`、自定义 Agent 的 `profile` 可以保存 `local:程序#模型编号`。程序名用 `claude`、`codex` 或 `antigravity`。遇到这类引用，先检查后端所在电脑上程序是否启用、能否找到可执行文件、是否已登录，以及它还提供哪些模型。隐藏模型只影响选择列表。请用户在对应终端完成登录，避免在对话中索取凭据。主对话、路由和辅助模型都要选 API 供应商的模型。
 
-`runPermission` 选择 `auto`（自动处理）或 `full`（完全访问），与角色的只读或可写职责分开。内置角色先看项目，再看全局。角色或自定义 Agent 未指定时沿用程序的 `runPermission`，程序默认使用 `auto`。
+`runPermission` 选择 `auto`（自动处理）或 `full`（完全访问），与角色的只读或可写职责分开。内置角色先看项目，再看全局。角色或自定义 Agent 未指定时沿用程序的 `runPermission`，程序默认使用 `auto`。例如，检测结果里有 `gpt-5.4-mini` 时，Executor 可以使用 `local:codex#gpt-5.4-mini`。
 
 手动配置时，先[确认后端使用的配置文件](settings-data-troubleshooting.md#先看谁启动了后端)。在 `localPrograms` 下分别设置 `claude`、`codex` 或 `antigravity`。
 
@@ -56,9 +56,19 @@ Executor 和 Reviewer 的 `profileId`、自定义 Agent 的 `profile` 可以保�
 - `hiddenModels` 列出要隐藏的模型编号。`modelEfforts` 按模型编号指定默认推理强度，须选该模型支持的档位。
 - 只有 Claude 支持 `formicandEntrypoint`，默认关闭。开启且检测到订阅时，Claude 以 Formicand 标识运行。
 
-Claude 子助手使用后端所在电脑的 Claude Code 登录。启动后可在会话的派活行核对程序和模型。自动处理会检查受保护路径和工作副本，完全访问跳过这些检查。两档都可接收途中消息，暂停在下次工具调用前生效。关闭沿用本机配置后，项目指令和分配给 Agent 的技能及 MCP 服务仍可用。
+Claude、Codex 和 Antigravity 使用后端所在电脑的登录。派活行会显示程序和模型。自动处理会检查受保护路径和其他工作副本。Codex 可以联网，可写范围包括当前工作区、对应的 Git 目录和产出目录。权限请求由 Formicand 自动回答。完全访问会跳过可写角色的沙箱和写入检查，只推荐用于可信任务。Codex 的内置 Reviewer 能在临时检出运行测试、生成缓存并写入产出目录，不能改原项目或共享 Git 目录。自定义只读 Agent 保持只读。
 
-派活失败时把程序名、原因和操作建议转告用户，额度用完时一并转告已报告的恢复时间，别自动重试或替换模型。返工只能续接原程序的原会话。若程序已经更换，或原来用 Pi、现在改用 Claude，改派新任务，把修改要点、工作位置和验证结果写进任务书。
+Antigravity 需要 `agy` 1.5.1 或更高版本。在终端用 `agy acp --login` 登录后，到设置重新检测。列表里有 `gemini-4-neon` 时可用 `local:antigravity#gemini-4-neon`。每次检测和派活使用独立的临时目录，返工会话保存在 Formicand 的子助手会话目录中。检测和派活应使用同一个系统账号和登录方式。
+
+两档都能接收途中指导。暂停时，Claude 在下次工具调用前停下，Codex 和 Antigravity 中断当前轮，恢复后在原会话继续。Antigravity 在当前轮和后台工作结束后逐条接收指导和同伴消息。Codex 子助手关闭个人通知和自定义钩子，并使用派活选择的推理强度。Antigravity 等待模型回复超过 15 秒时会提示。Codex 和 Antigravity 自动重试时，进度会提示模型繁忙、网络连接中断或请求过于频繁等原因。连续重试时，同一原因只显示一次。
+
+`inheritUserConfig` 默认开启，署名跟随各程序设置。关闭后仍能读取项目指令和分配的技能、MCP 服务。Claude 不自动给提交和拉取请求加署名或会话链接。Codex 关闭 `config.toml` 中的个人 MCP、插件、应用、技能和自定义指令，自动去掉 Codex 的标准合著者尾注。已有的项目信任选择会保留，派活不会新增信任记录。Antigravity 跳过个人技能、MCP 服务和全局指令，去掉自己的标准合著者尾注。
+
+沿用本机配置时，Codex 为分配给子助手的同名 MCP 服务使用会话别名，保留个人服务的名称和设置。关闭继承并使用临时配置目录时，个人配置损坏不会阻止派活，无法读取的信任记录按缺失处理。
+
+仅用系统钥匙串登录或无法创建文件链接时，无需开启继承。Codex 自动使用原 `CODEX_HOME` 并在会话中关闭上述设置。会话仍存入本机 Codex 目录，全局 `AGENTS.md` 或 `AGENTS.override.md`、模型供应商和网络设置仍可能生效。
+
+派活失败时把程序名、原因和操作建议转告用户，额度耗尽时一并转告已报告的恢复时间，别自动重试或替换模型。返工只能续接原程序的原会话。切换程序或在 Pi 和本机程序之间切换时，改派新任务，把修改要点、工作位置和验证结果写进任务书。
 
 ## 模型连接排查
 

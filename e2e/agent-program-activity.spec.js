@@ -5,7 +5,7 @@ import { test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { waitForMarkedDelegations } from "../test/fixtures/delegation-wait.mjs";
-import { installClaudeFixture } from "../test/fixtures/local-agent.mjs";
+import { installFixture } from "../test/fixtures/local-agent.mjs";
 
 async function withDelegation(page, mode, check) {
   const home = await mkdtemp(join(tmpdir(), "formicand-agent-activity-"));
@@ -25,7 +25,7 @@ async function withDelegation(page, mode, check) {
   page.on("pageerror", (error) => errors.push(error.message));
   let dashboard;
   try {
-    await installClaudeFixture(executablePath);
+    await installFixture("claude", executablePath);
     if (mode !== "hold") await writeFile(join(home, mode), "");
     dashboard = await startDashboard({
       modelEndpoint: model.baseUrl,

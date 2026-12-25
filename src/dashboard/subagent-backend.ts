@@ -37,7 +37,7 @@ import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
 import { createFailureLog } from "./failure-log.js";
 import { createLocalPrograms, type LocalPrograms } from "../local-agents/programs.js";
-import { LocalSelectionError, PROGRAM_LABELS, type LocalSelection } from "../local-agents/selection.js";
+import { PROGRAM_LABELS } from "../local-agents/selection.js";
 import type { LocalLaunch } from "../local-agents/launch.js";
 import { fitLevel } from "../kit/model/model-levels.js";
 
@@ -124,13 +124,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       },
       async changed() {}
     });
-  async function checkLocal(selection: LocalSelection) {
-    if (selection.program !== "claude")
-      throw new LocalSelectionError(
-        PROGRAM_LABELS[selection.program] + " 尚不支持在此版本运行，请在设置中选择其他程序"
-      );
-    return programs.forDispatch(selection);
-  }
+  const checkLocal = programs.forDispatch;
   const services = new Map<string, SubagentDispatchService>();
   const tracked = new Map<string, TrackedRun>();
   // Discovery repeats every few seconds; a lasting failure is logged once.

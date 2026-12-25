@@ -203,6 +203,19 @@ test("ask_main waits for Maestro's durable reply on the loopback service", async
   assert.ok((await f.events()).some((e) => e.type === "question.answered"));
 });
 
+test("blank ask_main arguments leave the last question available to exactly one parallel request", async (t) => {
+  const f = await localAgent(t, { config: { subagentMaxQuestions: 1, subagentQuestionTimeoutMs: 300 } });
+  await success(f, await f.dispatch("question-budget"));
+  const { blankQuestion, blankAssumption, answers } = await f.wait("budget");
+  assert.match(blankQuestion.content[0].text, /requires question/);
+  assert.match(blankAssumption.content[0].text, /requires the assumption/);
+  assert.deepEqual(answers.map((answer) => JSON.parse(answer.content[0].text).status).sort(), [
+    "refused",
+    "timeout"
+  ]);
+  assert.equal((await f.events()).filter((event) => event.type === "question.raised").length, 1);
+});
+
 test("a second local agent can inspect the shared workspace and steer a peer over MCP", async (t) => {
   const f = await localAgent(t);
   const target = await f.dispatch("steer");
@@ -287,7 +300,16 @@ for (const permission of ["auto", "full"])
     );
   });
 
-test("a foreground result stays open while Claude reports background tasks", async (t) => {
+for (const mode of ["foreground", "watchers"])
+  test(
+    mode + " returns the first result without waiting for an idle event or reading another turn",
+    async (t) => {
+      const f = await localAgent(t, { config: { subagentTimeoutMs: 3000 } });
+      assert.match((await success(f, await f.dispatch(mode))).response, /^Foreground complete\./);
+    }
+  );
+
+test("Claude waits through a slow automatic turn and its final idle event after a background task", async (t) => {
   const f = await localAgent(t);
   const call = await f.dispatch("background");
   await f.wait("background");
@@ -295,5 +317,38 @@ test("a foreground result stays open while Claude reports background tasks", asy
   await delay(300);
   assert.equal((await f.record(call)).settledAt, undefined);
   await f.release("finish");
+  await eventually(
+    async () =>
+      (await f.record(call)).settledAt ||
+      (await f.trace(call)).filter((e) => e.type === "message_end").length === 2
+  );
+  await delay(350);
+  const beforeIdle = await f.record(call);
+  await f.release("idle");
   assert.match((await success(f, call)).response, /Build finished/);
+  assert.equal(beforeIdle.settledAt, undefined);
+});
+
+test("a Claude CLI without session state can deliver a delayed result after task_notification", async (t) => {
+  const f = await localAgent(t);
+  await f.release("finish");
+  assert.match((await success(f, await f.dispatch("background-legacy"))).response, /Build finished/);
+});
+
+test("requesting keeps a slow model call alive beyond the legacy fallback even without session state", async (t) => {
+  const f = await localAgent(t);
+  await f.release("finish");
+  assert.match((await success(f, await f.dispatch("background-requesting"))).response, /Build finished/);
+});
+
+test("Claude idle finishes a cleared inventory without reading an unrelated later turn", async (t) => {
+  const f = await localAgent(t);
+  await f.release("finish");
+  assert.match((await success(f, await f.dispatch("background-idle"))).response, /^Build dispatched\./);
+});
+
+test("a legacy CLI without another turn finishes even if a watcher keeps sending progress", async (t) => {
+  const f = await localAgent(t, { config: { subagentTimeoutMs: 9000 } });
+  await f.release("finish");
+  assert.match((await success(f, await f.dispatch("background-silent"))).response, /^Build dispatched\./);
 });

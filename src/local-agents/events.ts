@@ -103,11 +103,11 @@ export class LocalEvents {
     this.updates.set(id, text);
     this.defer();
   }
-  toolEnd(id: string, text: string, isError: boolean) {
+  toolEnd(id: string, text: string, isError: boolean, details?: Record<string, unknown>) {
     const tool = this.running.get(id);
     if (!tool) return;
     this.flush();
-    this.write("tool_execution_end", { ...tool, result: result(text), isError });
+    this.write("tool_execution_end", { ...tool, result: { ...result(text), details }, isError });
     this.running.delete(id);
     this.ended.add(id);
   }

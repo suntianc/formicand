@@ -38,7 +38,6 @@ export function claudeError(detail: string, model: string, limit?: ExhaustedLimi
   )
     return new LocalFailure("Claude 上下文过长，请精简任务书和附件。" + NEW_WORK);
   if (
-    limit ||
     /rate[_ -]?limit|usage[_ -]?limit|hit your .*limit|out of credits|quota|billing_error|\b429\b/i.test(
       detail
     )

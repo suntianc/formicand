@@ -374,11 +374,19 @@ Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默
 
 Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，自定义 Agent 使用 `profile`。内置子助手的 `localTools` 只控制三个附加工具，省略时全部可用，空数组关闭全部三项。自定义 Agent 的 `tools` 是完整的工具清单，包含允许的文件和命令工具。`runPermission` 可选 `auto`（自动处理）或 `full`（完全访问）。内置角色的项目设置逐项继承全局设置，角色或自定义 Agent 未选权限时采用该程序的默认值，默认为 `auto`。Maestro、路由和辅助模型只接受 API 供应商的模型。
 
-例如，在后端所在电脑上登录 Claude Code，确认它提供 `sonnet` 后，可给 Executor 设置 `"profileId": "local:claude#sonnet"`。派活沿用本机登录，子助手无需另配 API 密钥。启动后，会话的派活行会显示程序和模型名。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。关闭 `inheritUserConfig` 后，仍可读取项目里的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。
+在后端所在电脑上登录 Claude Code、Codex 或 Antigravity，检测程序提供的模型。例如，Codex 列出 `gpt-5.4-mini` 时，可给 Executor 设置 `"profileId": "local:codex#gpt-5.4-mini"`。Claude 提供 `sonnet` 时，使用 `"profileId": "local:claude#sonnet"`。子助手沿用本机登录，无需另配 API 密钥。派活后可在会话里核对程序和模型。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。
 
-自动处理会拦截对受保护路径和其他工作副本的写入。完全访问会跳过 Claude 的权限询问和这些写入检查，请只用于可信任务。两档都支持途中指导和暂停，暂停在下次调用工具前生效。Reviewer 和只读 Agent 都没有文件编辑工具。
+Antigravity 需要 `agy` 1.5.1 或更高版本。在终端运行 `agy acp --login` 登录，再到设置中重新检测。如果列表中有 `gemini-4-neon`，可用 `"profileId": "local:antigravity#gemini-4-neon"`。检测和每次派活各用独立的临时目录。返工需要的会话保留在 Formicand 的子助手会话目录中。
 
-程序不可用时，Maestro 会收到原因。额度用完时可按程序报告的恢复时间再派活。返工会续接原来的 Claude 会话。更换程序后，请新派任务，并把原任务要点写进任务书。
+关闭 `inheritUserConfig` 后，子助手仍可读取项目的 `AGENTS.md`、`CLAUDE.md` 和分配给 Agent 的技能、MCP 服务。Claude 不自动添加提交署名、拉取请求署名或会话链接。Codex 关闭 `config.toml` 中的个人 MCP、插件、应用、技能和自定义指令，提交时去掉 Codex 的标准合著者尾注。Antigravity 跳过个人技能、MCP 服务和全局指令，提交时去掉 Antigravity 的标准合著者尾注。开启时沿用各程序的署名设置。
+
+沿用本机配置时，Codex 保留个人 MCP 服务的名称和设置。分配给子助手的同名服务使用会话别名，两者的命令和请求头分开。派活和返工都会尊重已有的项目信任或不信任设置，不会向 `config.toml` 添加信任记录。
+
+关闭继承时，Codex 优先使用临时配置目录，通过链接共用本机的登录文件和登录锁。使用临时目录时，即使本机配置损坏，子助手也能继续工作。无法读取的信任记录按缺失处理。仅用系统钥匙串登录或系统不允许创建文件链接时，子助手会自动使用原 `CODEX_HOME`，在会话内关闭上述个人设置。此时会话保存在本机 Codex 目录，全局 `AGENTS.md` 或 `AGENTS.override.md`、模型供应商和网络设置仍可能生效。
+
+自动处理会检查受保护路径和其他工作副本。Codex 可以联网，写入范围包括当前工作区、对应的 Git 目录和产出目录。Formicand 自动回答权限请求。完全访问会跳过可写角色的沙箱和写入检查，请只用于可信任务。Codex 的内置 Reviewer 可以在独立的临时检出里运行测试、生成缓存并写入产出目录。它没有编辑工具，也不能写入原项目和共享的 Git 目录。自定义只读 Agent 保持只读。
+
+两档都支持途中指导和暂停。Claude 在下次调用工具前暂停。Codex 和 Antigravity 中断当前轮，恢复后在原会话继续。Antigravity 会等当前轮及后台工作结束，再把途中指导和同伴消息逐条发到原会话。Codex 子助手关闭个人通知和自定义钩子，使用派活选定的推理强度。Antigravity 等待模型回复超过 15 秒时会提示。Codex 和 Antigravity 自动重试时，进度会提示模型繁忙、网络连接中断或请求过于频繁等原因。连续重试时，同一原因只显示一次。程序不可用时，Maestro 会收到原因。额度耗尽时可按程序报告的恢复时间再派活。返工会续接原来的会话。更换程序后，请新派任务，并把原任务要点写进任务书。
 
 联网搜索会把搜索词同时发给已开启的服务，并合并结果。默认开启免密钥的 [Exa](https://exa.ai)、[Tavily](https://tavily.com)、[Firecrawl](https://www.firecrawl.dev)、[AnySearch](https://www.anysearch.com) 和 [Keenable](https://app.keenable.ai/)。[DeepSeek](https://api-docs.deepseek.com) 填了密钥（或沿用 DeepSeek 模型连接的密钥）才能开。某家当天免费次数用完会休息到世界时零点，填了自己密钥的账户额度用完，一小时后再试。读网页先在本机读，读不到再交给 Firecrawl 等服务。密钥用环境变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_KEENABLE_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY` 指定，`FORMICAND_WEB_SEARCH_SERVICES=exa,tavily` 指定只用哪几家，设 `webSearch.enabled` 为 `false` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。
 

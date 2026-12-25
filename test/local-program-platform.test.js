@@ -10,6 +10,7 @@ import {
   commonCliDirectories,
   createProgramLocator
 } from "../dist/src/platform/local-program-executable.js";
+import { appServerArgs } from "../dist/src/local-agents/codex/launch.js";
 import { localProgramCommand } from "../dist/src/platform/local-program-command.js";
 import { loginTerminal } from "../dist/src/platform/local-program-login.js";
 import { dependencyClosure, unusedDependencyFile } from "../scripts/stage-app.mjs";
@@ -142,11 +143,46 @@ test("Windows npm wrappers accept fixed switches with a space in the executable 
   const path = "C:\\Program Files\\npm\\codex.cmd";
   const launch = localProgramCommand(path, ["app-server"], {}, "win32");
   assert.equal(launch.batch, true);
+  const server = localProgramCommand(path, appServerArgs(), {}, "win32");
+  assert.ok(
+    server.args
+      .at(-1)
+      .includes("app-server -c thread_unload_delay_secs=0 -c notify=[] -c features.hooks=false")
+  );
   assert.equal(launch.file, "C:\\Windows\\System32\\cmd.exe");
   assert.equal(launch.args.at(-1), '""' + path + '" app-server"');
   assert.equal(localProgramCommand("C:\\apps\\codex.exe", ["login"], {}, "win32").batch, false);
   assert.throws(() => localProgramCommand(path, ["login & echo evil"], {}, "win32"));
   assert.throws(() => localProgramCommand("C:\\%PATH%\\agy.cmd", ["acp"], {}, "win32"));
+});
+
+test("Windows agy wrappers quote private profile paths without interpreting expansions", () => {
+  const file = "C:\\Program Files\\agy.cmd";
+  const dir = "D:\\Temp folder\\x & y!";
+  const args = [
+    "acp",
+    "--gemini-dir",
+    dir,
+    "--app-data-dir",
+    "antigravity-cli",
+    "--log-file",
+    dir + "\\agy.log",
+    "--include-default-customizations=false"
+  ];
+  const command = localProgramCommand(file, args, {}, "win32");
+  assert.equal(command.batch, true);
+  assert.ok(command.args.includes("/v:off"));
+  assert.ok(command.args.at(-1).includes('--gemini-dir "' + dir + '"'));
+  assert.ok(command.args.at(-1).includes('--log-file "' + dir + '\\agy.log"'));
+  const usage = localProgramCommand(
+    file,
+    ["--log-file", dir + "\\usage.log", "usage", "--json"],
+    {},
+    "win32"
+  );
+  assert.ok(usage.args.at(-1).includes('--log-file "' + dir + '\\usage.log" usage --json'));
+  for (const path of ["..\\bad", "C:\\%TEMP%", 'C:\\quote"', "C:\\line\nnext"])
+    assert.throws(() => localProgramCommand(file, ["acp", "--gemini-dir", path], {}, "win32"));
 });
 
 test("macOS, Windows and Linux launch only the fixed sign-in commands, keeping the executable path out of script text", async (t) => {

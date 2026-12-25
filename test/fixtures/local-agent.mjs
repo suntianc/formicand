@@ -33,9 +33,12 @@ export async function lines(path) {
   }
 }
 
-export async function installClaudeFixture(executablePath) {
-  const script = await readFile(new URL("claude-run.cjs", import.meta.url), "utf8");
-  if (process.platform === "win32") {
+export async function installFixture(program, executablePath) {
+  const script = await readFile(new URL(program + "-run.cjs", import.meta.url), "utf8");
+  if (process.platform === "win32" && program !== "claude") {
+    await writeFile(executablePath + ".cjs", script);
+    await writeFile(executablePath, '@"' + process.execPath + '" "%~f0.cjs" %*\r\n');
+  } else if (process.platform === "win32") {
     const dir = join(dirname(executablePath), "node_modules", "@anthropic-ai", "claude-code");
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "cli.js"), script);
@@ -53,16 +56,28 @@ export async function localAgent(t, options = {}) {
   const project = join(root, "project");
   const home = join(root, "data");
   const configPath = join(home, "config.json");
-  const executablePath = join(root, "fake bin", process.platform === "win32" ? "claude.cmd" : "claude");
+  const program = options.program ?? "claude";
+  const profileId = {
+    codex: "local:codex#mini",
+    claude: "local:claude#sonnet",
+    antigravity: "local:antigravity#pro"
+  }[program];
+  const command = program === "antigravity" ? "agy" : program;
+  const executablePath = join(root, "fake bin", command + (process.platform === "win32" ? ".cmd" : ""));
   const taskRoot = join(workspaceRoot, "task");
   const runRoot = join(taskRoot, "runs", "run");
   const log = join(root, "calls.jsonl");
   const scheduler = new DurableScheduler(join(runRoot, "queue.json"));
   const main = new InboxStore(join(runRoot, "agents", "main", "inbox-store.json"));
   const old = { ...process.env };
+  if (program === "antigravity") {
+    for (const name of Object.keys(process.env))
+      if (/^(AGY_|ANTIGRAVITY_|GEMINI_|SSH_(CLIENT|TTY|CONNECTION))/i.test(name)) delete process.env[name];
+  }
   Object.assign(process.env, {
     HOME: root,
     USERPROFILE: root,
+    CODEX_HOME: join(root, "own codex"),
     FORMICAND_HOME: home,
     FORMICAND_CONFIG: configPath,
     FORMICAND_API_KEY: "fixture-host-key",
@@ -86,15 +101,16 @@ export async function localAgent(t, options = {}) {
     ANDROID_HOME: "android",
     NVM_DIR: "nvm",
     SSH_AUTH_SOCK: "sock",
-    GIT_TRACE_SETUP: "0"
+    GIT_TRACE_SETUP: "0",
+    ...options.env
   });
   const config = {
-    localPrograms: { claude: { executablePath, ...options.settings } },
+    localPrograms: { [program]: { executablePath, ...options.settings } },
     roleModels: {
       version: 1,
       host: {
-        executor: { profileId: "local:claude#sonnet", thinkingLevel: "high", ...options.executor },
-        reviewer: { profileId: "local:claude#sonnet" }
+        executor: { profileId, thinkingLevel: "high", ...options.executor },
+        reviewer: { profileId, ...options.reviewer }
       }
     },
     ...options.config
@@ -137,7 +153,12 @@ export async function localAgent(t, options = {}) {
     ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture"]
   ])
     await promisify(execFile)("git", args, { cwd: project });
-  await installClaudeFixture(executablePath);
+  if (program === "codex") {
+    await mkdir(process.env.CODEX_HOME);
+    await writeFile(join(process.env.CODEX_HOME, "auth.json"), "fixture-only");
+    await writeFile(join(process.env.CODEX_HOME, "config.toml"), 'model_reasoning_effort = "persistent"\n');
+  }
+  await installFixture(program, executablePath);
   const store = new LocalWorkspaceStore(workspaceRoot);
   await store.createTask("task", { projectDirectory: project });
   await store.createRun("task", "run");

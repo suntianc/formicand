@@ -326,9 +326,8 @@ export interface AskMainInput {
   question: string;
   assumption: string;
   timeoutMs: number;
-  /** The per-attempt question budget and how many this attempt already used. */
-  maxQuestions: number;
-  asked: number;
+  /** Shared by all ask_main calls in this attempt. */
+  budget: { maxQuestions: number; asked: number };
   isCancelled?: () => Promise<boolean> | boolean;
   signal?: AbortSignal;
   cancellationWatchPaths?: string[];
@@ -362,13 +361,16 @@ export async function askMain(input: AskMainInput): Promise<AskMainOutcome> {
   if (!question) throw new Error("ask_main requires question");
   if (!assumption)
     throw new Error("ask_main requires the assumption you will follow if the question goes unanswered");
-  if (input.asked >= input.maxQuestions) {
+  const { budget } = input;
+  if (budget.asked >= budget.maxQuestions) {
     return {
       status: "refused",
-      reason: `this attempt has already used its ${input.maxQuestions} question(s)`,
+      reason: `this attempt has already used its ${budget.maxQuestions} question(s)`,
       instruction: "Decide for yourself, state the assumption you made in your final summary, and continue."
     };
   }
+  // Reserve a valid question before the first await so parallel MCP calls cannot claim the same slot.
+  budget.asked++;
   const store = new SubagentQuestionStore(input.workspaceRoot);
   // Unique per question rather than derived from the attempt: a retried
   // dispatch must be able to ask again, and a stale question from an

@@ -130,7 +130,11 @@ test("Antigravity reads model-specific ACP efforts, restores the initial model a
     ["pro", "flash"]
   );
   assert.deepEqual(
-    calls.filter((item) => item.args).map((item) => item.args),
+    calls
+      .filter((item) => item.args)
+      .map(({ args }) =>
+        args[0] === "acp" ? args.slice(0, 1) : args[0] === "--log-file" ? args.slice(2) : args
+      ),
     [["--version"], ["acp"], ["usage", "--json"]]
   );
 });
@@ -146,7 +150,7 @@ test("Antigravity checks 1.5.1 before starting ACP and uses /usage only on versi
   const supported = await run(f, "antigravity", "ready", "1.5.21");
   assert.equal(supported.limits.length, 3);
   assert.deepEqual(
-    (await f.calls()).filter((item) => item.args?.[0] === "-p").map((item) => item.args),
+    (await f.calls()).filter((item) => item.args?.[2] === "-p").map((item) => item.args.slice(2)),
     [["-p", "/usage", "--output-format", "json"]]
   );
 });
@@ -284,6 +288,8 @@ for (const [mode, expected] of [
   ["crash", "error"],
   ["garbled", "error"],
   ["old-rpc", "outdated"],
+  ["missing-handshake", "outdated"],
+  ["missing-account-type", "error"],
   ["unsupported", "outdated"],
   ["bad-page", "error"],
   ["loop", "error"],
@@ -295,6 +301,10 @@ for (const [mode, expected] of [
     assert.equal(state.status, expected);
     assert.doesNotMatch(JSON.stringify(state), /private-|secret|example.invalid/);
     assert.deepEqual(state.models, []);
+    if (mode === "missing-handshake") {
+      const { pid } = (await f.calls()).find((row) => row.method === "initialize");
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    }
   });
 }
 
@@ -330,6 +340,51 @@ function assertCleanedUp({ pid, cwd }) {
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   assert.equal(existsSync(cwd), false, "the probe's temporary directory was removed");
 }
+
+for (const [mode, expected] of [
+  ["missing-handshake", "outdated"],
+  ["missing-version", "outdated"],
+  ["missing-http", "outdated"],
+  ["missing-mode", "outdated"],
+  ["login-hang", "not_logged_in"],
+  ["missing-commands", "timeout"]
+])
+  test("Antigravity reaps a stuck " + mode + " probe before returning and retrying", async (t) => {
+    const f = await fakePrograms(t);
+    await f.set("antigravity", mode);
+    const { client, ready } = f.service(["antigravity"], 1600);
+    client.refresh("antigravity");
+    assert.equal((await ready("antigravity")).status, expected);
+    const child = await protocolChild(f, "antigravity");
+    assertCleanedUp(child);
+    assert.equal(existsSync(child.args[child.args.indexOf("--gemini-dir") + 1]), false);
+    await f.set("antigravity", "ready");
+    await delay(760);
+    client.refresh("antigravity");
+    assert.equal((await ready("antigravity")).status, "ready");
+  });
+
+test("Antigravity omits a model the CLI refuses to apply", async (t) => {
+  const f = await fakePrograms(t);
+  const state = await run(f, "antigravity", "ignored-model");
+  assert.deepEqual(
+    state.models.map((m) => m.id),
+    ["flash"]
+  );
+});
+
+test("Antigravity keeps the ACP plan and skips default-account limits for another profile", async (t) => {
+  const f = await fakePrograms(t);
+  f.env.GEMINI_HOME = join(f.home, "other-profile");
+  const state = await run(f, "antigravity", "plan");
+  assert.equal(state.status, "ready");
+  assert.equal(state.plan, "Basic");
+  assert.equal(state.limits, undefined);
+  assert.equal(
+    (await f.calls()).some((c) => c.args?.includes("usage")),
+    false
+  );
+});
 
 for (const program of ["claude", "antigravity"]) {
   for (const mode of ["hang", "garbled"]) {
@@ -419,7 +474,9 @@ test("shutdown waits for a hung standalone Antigravity quota process to exit", a
   await f.set("antigravity", "hang-usage");
   const { client } = f.service(["antigravity"]);
   client.refresh();
-  const { pid } = await eventually(async () => (await f.calls()).find((call) => call.args?.[0] === "usage"));
+  const { pid } = await eventually(async () =>
+    (await f.calls()).find((call) => call.args?.includes("usage"))
+  );
   await client.stop();
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });

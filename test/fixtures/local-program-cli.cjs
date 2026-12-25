@@ -1,7 +1,7 @@
 // Copied into an isolated executable directory by local-programs.mjs.
 // Only the read-only discovery protocols are implemented. An unexpected prompt fails the probe.
-const { readFileSync, appendFileSync } = require("node:fs");
-const { join, basename } = require("node:path");
+const { readFileSync, appendFileSync, realpathSync } = require("node:fs");
+const { join, basename, dirname } = require("node:path");
 const { createInterface } = require("node:readline");
 const home = process.env.HOME ?? process.env.USERPROFILE;
 const command = basename(process.argv[1])
@@ -61,7 +61,13 @@ if (mode === "unsupported") {
 }
 const loggedIn = mode !== "login" && mode !== "login-hang";
 if (command === "agy" && args[0] !== "acp") {
-  if (!["usage --json", "-p /usage --output-format json"].includes(args.join(" "))) unexpected();
+  if (
+    args[0] !== "--log-file" ||
+    basename(args[1]) !== "usage.log" ||
+    realpathSync(dirname(args[1])) !== realpathSync(process.cwd()) ||
+    !["usage --json", "-p /usage --output-format json"].includes(args.slice(2).join(" "))
+  )
+    unexpected();
   if (mode === "hang-usage") return hang();
   if (mode === "no-usage") return console.log("unsupported");
   send({
@@ -93,8 +99,12 @@ if (command === "agy" && args[0] !== "acp") {
   });
   return;
 }
-if (command === "codex" && args.join(" ") !== "app-server") unexpected();
-if (command === "agy" && args.join(" ") !== "acp") unexpected();
+if (
+  command === "codex" &&
+  (args[0] !== "app-server" || !args.includes("notify=[]") || !args.includes("features.hooks=false"))
+)
+  unexpected();
+if (command === "agy" && (args[0] !== "acp" || !args.includes("--gemini-dir"))) unexpected();
 
 const option = (id, currentValue, values) => ({
   id,
@@ -104,6 +114,7 @@ const option = (id, currentValue, values) => ({
   options: values.map((value) => ({ value, name: value.toUpperCase() }))
 });
 const options = (model) => [
+  option("mode", "default", ["default", "auto"]),
   option("model", model, ["flash", "pro"]),
   model === "flash"
     ? option("thought_level", "low", ["low", "high"])
@@ -123,10 +134,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     switch (method) {
       case "initialize":
         send({ method: "account/updated", params: { ignored: true } });
+        if (mode === "missing-handshake") {
+          hang();
+          return success({});
+        }
         return success({ userAgent: "fixture" });
       case "initialized":
         return;
       case "account/read":
+        if (mode === "missing-account-type") return success({ account: {} });
         if (mode === "old-rpc") return fail(-32601, "missing");
         if (mode === "abrupt") return process.exit(1);
         if (mode === "delayed-account" || mode === "available-delayed") {
@@ -191,16 +207,32 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (command === "agy") {
     switch (method) {
       case "initialize":
+        if (mode === "missing-handshake" || mode === "missing-http" || mode === "missing-version") hang();
         return success({
-          protocolVersion: 1,
-          agentCapabilities: {},
+          protocolVersion: mode === "missing-handshake" ? undefined : 1,
+          agentCapabilities: { mcpCapabilities: { http: mode === "missing-http" ? undefined : true } },
           authMethods: [],
-          agentInfo: { name: "agy", version }
+          agentInfo: { name: "agy", version: mode === "missing-version" ? undefined : version },
+          _meta: mode === "plan" ? { plan: "Basic" } : undefined
         });
       case "session/new":
+        if (mode === "login-hang" || mode === "missing-mode") hang();
         if (!loggedIn) return fail(-32000, "Authentication required");
-        return success({ sessionId: "probe", configOptions: options("flash") });
+        success({
+          sessionId: "probe",
+          configOptions: options("flash").filter((o) => mode !== "missing-mode" || o.id !== "mode")
+        });
+        if (mode === "missing-commands") return hang();
+        return send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: "probe",
+            update: { sessionUpdate: "available_commands_update", availableCommands: [] }
+          }
+        });
       case "session/set_config_option":
+        if (mode === "ignored-model") return success({ configOptions: options("flash") });
         return success({ configOptions: options(msg.params.value) });
       default:
         return unexpected();

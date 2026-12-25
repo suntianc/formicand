@@ -2,11 +2,23 @@
 // AntigravityConfig.ts and Drivers/AntigravityDriver.ts (MIT). Usage buckets from Paseo
 // 41b6cfdc, antigravity-provider/server/usage.ts (Apache-2.0, Copyright (c) 2025-present
 // Mohamed Boudra). See THIRD_PARTY_NOTICES.md.
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
-import { Readable, Writable } from "node:stream";
+import { join } from "node:path";
+import { isRecord } from "../kit/is-record.js";
+import { AgyFailure } from "./antigravity/errors.js";
+import { agyProfile } from "./antigravity/profile.js";
+import { AgyClient } from "./antigravity/protocol.js";
+import {
+  changeOption,
+  compareAntigravityVersions,
+  initialize,
+  modeOption,
+  select,
+  sessionIdentity
+} from "./antigravity/session.js";
 import { z } from "zod";
 import { isLocalModelId } from "./selection.js";
 import {
+  ProbeFailure,
   displayText,
   optionalUsage,
   programModel,
@@ -18,14 +30,7 @@ import {
   type UsageWindow
 } from "./probe.js";
 
-export function compareAntigravityVersions(version: string, right: readonly number[]) {
-  const left = version.split(".").map(Number);
-  for (let index = 0; index < 3; index++) {
-    const difference = left[index] - right[index];
-    if (difference !== 0) return difference;
-  }
-  return 0;
-}
+export { compareAntigravityVersions };
 
 const usageSchema = z.object({
   status: z.literal("SUCCESS"),
@@ -60,7 +65,7 @@ async function readUsage(context: ProbeContext, version: string) {
     compareAntigravityVersions(version, [1, 5, 22]) >= 0
       ? ["usage", "--json"]
       : ["-p", "/usage", "--output-format", "json"];
-  const text = await readCommand(context, args);
+  const text = await readCommand(context, ["--log-file", join(context.cwd, "usage.log"), ...args]);
   const { groups, plan } = usageSchema.parse(JSON.parse(text)).command.data;
   const limits: UsageWindow[] = [];
   for (const group of groups) {
@@ -82,90 +87,89 @@ async function readUsage(context: ProbeContext, version: string) {
   return { plan: displayText(plan), limits };
 }
 
-function select(options: SessionConfigOption[], key: string) {
-  const option = options.find((candidate) => candidate.id === key || candidate.category === key);
-  if (option?.type !== "select") return undefined;
-  const entries = option.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options));
-  return { id: option.id, current: option.currentValue, entries };
-}
-
 export async function probeAntigravity(context: ProbeContext, version: string): Promise<ProbeResult> {
-  const { client, ndJsonStream, PROTOCOL_VERSION } = await import("@agentclientprotocol/sdk");
-  const catalog = await withProbeChild(context, async (launch) => {
-    const child = launch(context.executablePath, ["acp"]);
-    const stream = ndJsonStream(
-      Writable.toWeb(child.stdin),
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>
-    );
-    const app = client({ name: "formicand" });
-    return app.connectWith(stream, async (agent) => {
-      const init = await agent.request("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {},
-        clientInfo: { name: "formicand", version: "1" }
-      });
-      const session = await agent.request("session/new", { cwd: context.cwd, mcpServers: [] });
-      const initial = session.configOptions ?? [];
-      const model = select(initial, "model");
-      const plan = displayText(session._meta?.plan ?? init._meta?.plan);
-      if (!model) return { models: [], plan };
-      const models = model.entries.flatMap((entry) =>
-        programModel("antigravity", entry.value, entry.name, [])
-      );
-      const change = async (value: string) =>
-        (
-          await agent.request("session/set_config_option", {
-            sessionId: session.sessionId,
-            configId: model.id,
-            value
-          })
-        ).configOptions;
-      // agy only reports the current model's efforts. Restore that selection before closing.
-      let changed = false;
+  const profile = await agyProfile(context.env);
+  try {
+    const catalog = await withProbeChild(context, async (launch) => {
+      const child = launch(context.executablePath, profile.args, profile.env);
+      const client = new AgyClient(child, context.signal, "");
       try {
-        for (const entry of models) {
-          let options = initial;
-          if (entry.id !== model.current) {
-            if (!isLocalModelId(model.current)) continue;
+        const capabilities = await initialize(client);
+        const opened = await client.request("session/new", { cwd: context.cwd, mcpServers: [] });
+        const id = sessionIdentity(opened);
+        await client.initialized(id);
+        const model = select(opened.configOptions, "model");
+        const mode = modeOption(opened);
+        if (
+          !model ||
+          !isLocalModelId(model.current) ||
+          !mode?.entries.some((item) => item.value === "default")
+        )
+          throw new ProbeFailure("outdated");
+        const models = [];
+        let changed = false;
+        // agy reports efforts only for the selected model. A failed switch
+        // must not advertise that model as dispatchable.
+        for (const entry of model.entries) {
+          if (!isLocalModelId(entry.value)) continue;
+          let options = opened.configOptions;
+          if (entry.value !== model.current) {
             try {
-              options = await change(entry.id);
+              options = await changeOption(client, id, model.id, entry.value);
               changed = true;
             } catch (error) {
-              if (context.signal.aborted) throw error;
-              // Some modes cannot be selected in an empty session. Keep the listed model without efforts.
+              if (!(error instanceof AgyFailure && error.kind === "model")) throw error;
               continue;
             }
           }
-          if (select(options, "model")?.current !== entry.id) continue;
+          if (select(options, "model")?.current !== entry.value) continue;
           const thinking = select(options, "thought_level");
-          if (thinking)
-            Object.assign(
-              entry,
-              programModel(
-                "antigravity",
-                entry.id,
-                entry.name,
-                thinking.entries.map((level) => level.value),
-                thinking.current
-              )[0]
-            );
+          models.push(
+            ...programModel(
+              "antigravity",
+              entry.value,
+              entry.name,
+              thinking?.entries.map((level) => level.value),
+              thinking?.current
+            )
+          );
         }
+        if (changed) await changeOption(client, id, model.id, model.current);
+        if (!models.length) throw new ProbeFailure();
+        return {
+          models,
+          version: capabilities.version,
+          plan:
+            displayText(isRecord(opened._meta) ? opened._meta.plan : undefined) ??
+            displayText(capabilities.plan)
+        };
       } finally {
-        if (changed && !context.signal.aborted) await change(model.current);
+        client.close();
       }
-      return { models, plan };
     });
-  });
-  const usage = await optionalUsage(
-    (signal) => readUsage({ ...context, signal }, version),
-    context.signal,
-    10_000
-  );
-  const plan = catalog.plan ?? usage?.plan;
-  return {
-    loggedIn: true,
-    models: catalog.models,
-    ...(plan ? { plan } : {}),
-    ...(usage?.limits.length ? { limits: usage.limits } : {})
-  };
+    const usage =
+      profile.usage && catalog.version === version
+        ? await optionalUsage(
+            (signal) => readUsage({ ...context, env: profile.env, signal }, version),
+            context.signal,
+            10_000
+          )
+        : undefined;
+    const plan = catalog.plan ?? usage?.plan;
+    return {
+      loggedIn: true,
+      models: catalog.models,
+      ...(plan ? { plan } : {}),
+      ...(usage?.limits.length ? { limits: usage.limits } : {})
+    };
+  } catch (error) {
+    if (error instanceof AgyFailure) {
+      if (error.kind === "login") throw new ProbeFailure("not_logged_in");
+      if (error.kind === "version" || error.kind === "mcp" || error.kind === "handshake")
+        throw new ProbeFailure("outdated");
+    }
+    throw error;
+  } finally {
+    await profile.close();
+  }
 }
