@@ -60,16 +60,16 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
       return "delivered";
     });
   }
+  const pauseState = () => readSubagentPause(workspaceRoot, taskId, runId);
   async function waitForResume() {
-    const pause = () => readSubagentPause(workspaceRoot, taskId, runId);
-    const paused = await pause();
+    const paused = await pauseState();
     if (!paused) return;
     const heldSince = new Date().toISOString();
     await record("subagent.paused", { pausedAt: paused.pausedAt });
     // Match the Pi step boundary. Only an actual hold needs a recheck.
     do {
       await delay(400, undefined, { signal });
-    } while (await pause());
+    } while (await pauseState());
     await record("subagent.resumed", { heldSince });
   }
 
@@ -83,7 +83,9 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
   }
 
   async function refusal(name: string, input: unknown, cwd = workingDirectory) {
-    const blocked = processKillRefusal(name, input) ?? blockedToolCall(name, input, guard, cwd);
+    // A shell can change where relative writes land, not which project was assigned.
+    const blocked =
+      processKillRefusal(name, input) ?? blockedToolCall(name, input, guard, workingDirectory, cwd);
     if (blocked) return blocked;
     const draft = Boolean(process.env.FORMICAND_DIRECT_DRAFT);
     const site = Boolean(process.env.FORMICAND_LOCAL_DEVELOPMENT);
@@ -126,6 +128,7 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
   }
   return {
     beforeTool,
+    pauseState,
     readOnlyPaths: guard.readOnlyPaths,
     refuse,
     refusalReason: (id: string) => refused.get(id),
@@ -133,7 +136,7 @@ export function localControls(context: SubagentContext, signal: AbortSignal) {
     // that turn on pause and continue in the same thread once Maestro resumes.
     async onPause(interrupt: () => void) {
       const check = async () => {
-        if (!signal.aborted && (await readSubagentPause(workspaceRoot, taskId, runId))) interrupt();
+        if (!signal.aborted && (await pauseState())) interrupt();
       };
       stop.push(
         await watchFiles([subagentPausePath(workspaceRoot, taskId, runId)], () => void check().catch(report))

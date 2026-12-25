@@ -20,12 +20,13 @@ import { select } from "./session.js";
 import { agyOutput, agyTool, mergeCall } from "./tool-calls.js";
 
 type Prompt = { text: string; uuid?: string };
-function operation(id: string, call: Frame) {
+function operation(id: string, call: Frame, hint?: string) {
   const { native, name, files } = agyTool(call);
   const target = files[0] && basename(files[0]);
   return {
     id: id.slice(0, 160),
     tool: native ?? name,
+    hint,
     file: target && /^[\p{L}\p{N}_. -]{1,120}$/u.test(target) ? target : undefined
   };
 }
@@ -270,8 +271,14 @@ export class AgyTurn {
       if (!this.profile.full)
         this.input.tools.setPreToolUse(
           preToolUse(this.sessionId, async (id, call) => {
-            await controls.beforeTool();
-            if (inactive()) return { decision: "deny", reason: "The assignment is not active." };
+            // agy may wait for the hook to exit before acknowledging cancel.
+            // Only the turn loop can wait for resume here.
+            if (!inactive() && (await controls.pauseState())) this.pause();
+            if (inactive())
+              return {
+                decision: "deny",
+                reason: this.pausing ? "The assignment is paused." : "The assignment is not active."
+              };
             return this.permissions.hook(id, call, this.calls.get(id));
           })
         );
@@ -289,7 +296,7 @@ export class AgyTurn {
           );
           if (inactive()) return cancelled;
           if (denied && typeof id === "string") {
-            this.denied.set(id, operation(id, denied));
+            this.denied.set(id, operation(id, denied.call, denied.hint));
             this.messages.discardDraft();
           }
           // agy may report a pending tool in the permission request before
