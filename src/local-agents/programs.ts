@@ -295,7 +295,7 @@ export function createLocalPrograms(options: Options) {
   }
   function snapshot() {
     const programs = LOCAL_PROGRAMS.map(view);
-    return { programs, refreshing: programs.some((item) => item.refreshing) };
+    return { programs, refreshing: programs.some((item) => item.refreshing), serverTime: Date.now() };
   }
   return {
     snapshot,

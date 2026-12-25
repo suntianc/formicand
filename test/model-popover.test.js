@@ -223,6 +223,40 @@ test("a redetection keeps the last result and quota, ignores a stale response an
   assert.equal(requests.length, 6);
 });
 
+test("program quota resets use the remote clock and stop retrying a stale deadline", async (t) => {
+  const start = Date.UTC(2026, 0, 1);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start + 2000 });
+  const reset = start + 1000;
+  const exhaustedLimit = { id: "codex:primary", usedPercent: 100, resetsAt: new Date(reset).toISOString() };
+  let reads = 0;
+  const catalog = createProgramCatalog({
+    identity: () => "remote",
+    async api() {
+      reads++;
+      return {
+        serverTime: reads === 1 ? start : reset,
+        programs: [{ ...ready, models: [{ ...localModel, exhaustedLimit }] }]
+      };
+    }
+  });
+  const close = catalog.watch(() => {});
+  t.after(close);
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await Promise.resolve();
+  };
+  await advance(0);
+  await advance(1000);
+  assert.equal(reads, 1);
+  await advance(1000);
+  assert.equal(reads, 2);
+  await advance(2000);
+  await advance(2000);
+  assert.equal(reads, 4);
+  await advance(60_000);
+  assert.equal(reads, 4);
+});
+
 test("a late program save and queued edits stay on the computer that supplied the settings", async () => {
   let backend = "A";
   const held = Promise.withResolvers();

@@ -82,7 +82,9 @@ test("status, explicit refresh and the delegated picker stay responsive while on
   const f = await backend(t);
   await f.set("codex", "hang-version");
   assert.deepEqual(await f.calls(), []);
+  const requestedAt = Date.now();
   const first = await f.json(root, undefined, 200, 1200);
+  assert.ok(first.serverTime >= requestedAt && first.serverTime <= Date.now());
   assert.equal(first.refreshing, true);
   assert.equal(first.programs.length, 3);
   assert.deepEqual(
@@ -101,6 +103,7 @@ test("status, explicit refresh and the delegated picker stay responsive while on
     )
   );
   assert.ok(repeated.every((status) => status.refreshing));
+  assert.ok(repeated.every((status) => Number.isSafeInteger(status.serverTime)));
   assert.equal((await f.calls()).length, 1);
   const picker = await f.json("/api/models?role=reviewer", undefined, 200, 1500);
   assert.deepEqual(picker.localPrograms, [
@@ -109,6 +112,7 @@ test("status, explicit refresh and the delegated picker stay responsive while on
   assert.equal("localPrograms" in (await f.json("/api/models")), false);
   const updated = await f.json(root + "/settings", { program: "codex", settings: { enabled: false } });
   assert.equal(updated.refreshing, false);
+  assert.ok(Number.isSafeInteger(updated.serverTime));
   await eventually(() => {
     try {
       process.kill(pid, 0);

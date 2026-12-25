@@ -1,6 +1,8 @@
 import { ui } from "../ui/language.js";
 import { PROGRAMS, programSources } from "./model-sources.js";
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 const initial = () =>
   Object.keys(PROGRAMS).map((program) => ({
     program,
@@ -34,6 +36,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
   let writes;
   let reread = false;
   let resetTimer;
+  const resetChecks = new Map();
   const listeners = new Set();
   const notify = () => {
     for (const listener of listeners) listener();
@@ -41,6 +44,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
   function followBackend() {
     if (!reports || backend !== identity()) {
       clearTimeout(resetTimer);
+      resetChecks.clear();
       backend = identity();
       revision++;
       writes = [];
@@ -51,24 +55,37 @@ export function createProgramCatalog({ api, identity, showToast }) {
     }
   }
 
-  // No program event is emitted just because time passed. Ask the backend
-  // for the next applicable limit when the first one expires.
-  function scheduleReset() {
+  // The connected computer owns the clock. Allow one second of slack, then
+  // at most two retries per deadline, even when several models share it.
+  function scheduleReset(serverTime) {
     clearTimeout(resetTimer);
     if (!listeners.size) return;
-    const now = Date.now();
+    const now = Number.isFinite(serverTime) ? serverTime : Date.now();
+    const deadlines = new Set();
     let next = Infinity;
     for (const { models } of reports) {
       for (const { exhaustedLimit } of models) {
         if (!exhaustedLimit?.resetsAt) continue;
         const reset = Date.parse(exhaustedLimit.resetsAt);
-        if (reset > now) next = Math.min(next, reset);
+        if (!Number.isFinite(reset)) continue;
+        deadlines.add(reset);
+        if ((resetChecks.get(reset) ?? 0) < 3) next = Math.min(next, reset);
       }
     }
-    if (Number.isFinite(next)) resetTimer = setTimeout(changed, Math.min(next - now, 2_147_483_647));
+    for (const reset of resetChecks.keys()) if (!deadlines.has(reset)) resetChecks.delete(reset);
+    if (!Number.isFinite(next)) return;
+    const checks = resetChecks.get(next) ?? 0;
+    const delay = checks ? 2000 : Math.max(0, next - now) + 1000;
+    resetTimer = setTimeout(
+      () => {
+        if (delay <= MAX_TIMEOUT_MS) resetChecks.set(next, checks + 1);
+        changed();
+      },
+      Math.min(delay, MAX_TIMEOUT_MS)
+    );
   }
 
-  function accept(next) {
+  function accept(next, serverTime) {
     const retained = new Set();
     reports = next.map((item) => {
       // A real status response must confirm the account before its models,
@@ -117,7 +134,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
       const cached = previous.find((item) => item.key === source.key);
       return cached ? { ...cached, refreshing: true } : source;
     });
-    scheduleReset();
+    scheduleReset(serverTime);
   }
 
   async function read(program) {
@@ -137,7 +154,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
         reread = true;
         return;
       }
-      accept(data.programs);
+      accept(data.programs, data.serverTime);
     } catch (error) {
       if (seq !== revision || backend !== identity()) return;
       const failed = (item) =>
@@ -202,7 +219,10 @@ export function createProgramCatalog({ api, identity, showToast }) {
         const saved = data.programs.find((row) => row.program === change.program);
         if (!saved?.settings) throw new Error(ui("保存未完成"));
         revision++;
-        accept(reports.map((row) => (row.program === change.program ? saved : row)));
+        accept(
+          reports.map((row) => (row.program === change.program ? saved : row)),
+          data.serverTime
+        );
       } catch (error) {
         if (queue !== writes || backend !== identity()) return;
         showToast(error.message || ui("保存未完成"));
@@ -254,7 +274,10 @@ export function createProgramCatalog({ api, identity, showToast }) {
       changed();
       return () => {
         listeners.delete(listener);
-        if (!listeners.size) clearTimeout(resetTimer);
+        if (!listeners.size) {
+          clearTimeout(resetTimer);
+          resetChecks.clear();
+        }
       };
     },
     changed

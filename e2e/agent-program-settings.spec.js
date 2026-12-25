@@ -650,23 +650,38 @@ async function captureModelSheet(page, controls) {
   }
 }
 
-test("the open Agent page clears an exhausted model at reset without a program event", async ({ page }) => {
+test("the open Agent page rechecks an exhausted model when the backend is still 1 ms short of reset", async ({
+  page
+}) => {
   await page.clock.install();
   await withAgents(page, async ({ programs, panel, select, trigger, detail }) => {
     const codex = programs.find((program) => program.program === "codex");
-    const resetsAt = await page.evaluate(() => new Date(Date.now() + 60_000).toISOString());
-    codex.limits = [{ id: "codex:primary", windowMinutes: 300, usedPercent: 100, resetsAt }];
-    codex.models[0].exhaustedLimit = codex.limits[0];
+    let serverTime = await page.evaluate(() => Date.now() - 2000);
+    const reset = serverTime + 60_000;
+    const limit = {
+      id: "codex:primary",
+      windowMinutes: 300,
+      usedPercent: 100,
+      resetsAt: new Date(reset).toISOString()
+    };
+    codex.limits = [limit];
+    await page.route("**/api/local-programs", (route) => {
+      codex.models[0].exhaustedLimit = serverTime < reset ? limit : undefined;
+      return route.fulfill({ json: { programs, serverTime } });
+    });
     await panel.locator("[data-agent-directory]").click();
     await select("builtin:executor");
     await trigger.click();
     const warning = detail.locator(".agent-model-warning");
     await expect(warning).toContainText("5 小时额度已用完");
     await page.keyboard.press("Escape");
-    delete codex.models[0].exhaustedLimit;
-    const updated = page.waitForResponse("**/api/local-programs");
-    await page.clock.fastForward(60_000);
-    await updated;
+    serverTime = reset - 1;
+    const first = page.waitForResponse("**/api/local-programs", { timeout: 3000 });
+    await page.clock.fastForward(61_000);
+    await first;
+    await expect(warning).toContainText("5 小时额度已用完");
+    serverTime = reset + 2000;
+    await page.clock.fastForward(2000);
     await expect(warning).toBeHidden();
     await expect(trigger).toContainText("Codex");
   });
