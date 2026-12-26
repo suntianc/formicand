@@ -187,7 +187,8 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
         const config = ports.config();
         const selection = resolveDelegatedModelRole(config, input.delegation, {});
         if (selection && "kind" in selection) {
-          const { settings, executablePath, version, subscription, offered } = await checkLocal(selection);
+          const { settings, executablePath, version, subscription, offered, modelName } =
+            await checkLocal(selection);
           const requested = selection.thinkingLevel ?? offered?.defaultEffort;
           const effort =
             offered && requested
@@ -219,7 +220,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
             },
             snapshot: {
               ...selection,
-              ...(offered?.name ? { modelName: offered.name } : {}),
+              ...(modelName ? { modelName } : {}),
               thinkingLevel: effort,
               connectionName: PROGRAM_LABELS[selection.program]
             }

@@ -1008,43 +1008,11 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bu
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.subagent-details > summary {
-  cursor: pointer;
-  list-style: none;
-  border-radius: 6px;
-}
-.subagent-details > summary:hover {
-  background: var(--hover-fill);
-}
-.subagent-details > summary::-webkit-details-marker {
-  display: none;
-}
-.subagent-details > summary > .ui-icon,
-.subagent-refusal .ui-icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.subagent-details[open] > summary > .ui-icon {
-  transform: rotate(180deg);
-}
-.subagent-details > div {
-  margin: 6px 0 4px 24px;
-  color: var(--color-text-2);
-  font: 400 13px/1.5 var(--ui-font);
-  overflow-wrap: anywhere;
-}
-.subagent-details > div p {
-  margin: 4px 0;
-}
-.subagent-details > div .subagent-model > span:last-child {
-  white-space: normal;
-}
-.subagent-details > summary .subagent-model {
+.subagent-step .subagent-model {
   flex: 0 1 auto;
   max-width: 38%;
 }
-.subagent-details > summary .tool-subject {
+.subagent-step .subagent-model ~ .tool-subject {
   flex: 1 6 0;
 }
 .subagent-refusal {
@@ -1057,6 +1025,9 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bu
   overflow-wrap: anywhere;
 }
 .subagent-refusal .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
   align-self: flex-start;
   margin-top: 3px;
   color: var(--color-warn);

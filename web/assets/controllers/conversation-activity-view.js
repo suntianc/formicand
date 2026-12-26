@@ -502,13 +502,8 @@ export function createConversationActivityView({
                     : ui("运行中");
       const mark =
         agentAvatar(agent.agentId, taskId) || '<span class="tool-status-dot" aria-hidden="true"></span>';
-      const program = subagentModel(agent);
-      const title = `${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${program}${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(ui(statusText))}</span>`;
-      const row = program
-        ? `<details class="subagent-details" data-activity-key="${esc(item.key)}"${isActivityOpen(item.key) ? " open" : ""}><summary class="activity-step-head">${title}${icon("chevron-down")}</summary>
-          <div>${subagentModel(agent, true)}<p>${esc(agent.instructions)}</p></div></details>`
-        : `<div class="activity-step-head">${title}</div>`;
-      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}">${row}${presentation.dispatchError ? dispatchNotice(presentation.dispatchError) : ""}</div>`;
+      const row = `${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${subagentModel(agent)}${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(ui(statusText))}</span>`;
+      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}"><div class="activity-step-head">${row}</div>${presentation.dispatchError ? dispatchNotice(presentation.dispatchError) : ""}</div>`;
     });
     return `<div class="activity-step subagent-group" data-view-key="${esc(group.key)}">${rows.join("")}</div>`;
   }

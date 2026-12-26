@@ -343,7 +343,9 @@ export function createLocalPrograms(options: Options) {
         executablePath: current.settings.executablePath ?? (known ? current.executablePath : undefined),
         version: known ? current.version : undefined,
         subscription: Boolean(ready && current.plan),
-        offered
+        offered,
+        // A slow recheck leaves the offer unknown. The last list still names the model for display.
+        modelName: current.models.find((row) => row.id === model)?.name
       };
     },
     /** Main has no SSE subscription. Wait for the shared probes and expose only selectable models. */

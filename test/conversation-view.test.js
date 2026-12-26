@@ -881,8 +881,8 @@ test("a delegate row gains its local program and model when the queued work star
     }
   ];
   render();
-  assert.match(document.querySelector(".subagent-details summary").textContent, /Sonnet 5/);
-  assert.equal(document.querySelector(".subagent-details [data-logo]").dataset.logo, "claude");
+  assert.match(document.querySelector(".subagent-step .subagent-model").textContent, /Sonnet 5/);
+  assert.equal(document.querySelector(".subagent-step [data-logo]").dataset.logo, "claude");
 });
 
 test("a delegate row waits for its dispatch to return and then appears whole", () => {

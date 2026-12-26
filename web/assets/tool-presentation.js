@@ -191,7 +191,6 @@ function delegatedAgent(args, data, detail = {}) {
     ...(launch?.program
       ? {
           program: launch.program,
-          instructions: firstString(args.task, entry?.task),
           model: firstString(launch.model),
           modelName: firstString(launch.modelName),
           thinkingLevel: launch.thinkingLevel

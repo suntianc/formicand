@@ -4,13 +4,13 @@ import { PROGRAMS, sourceLogo } from "./model-sources.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 
 /** Show the launch record even when the program has since been disabled, removed or rebound. */
-export function subagentModel(agent, detail = false) {
+export function subagentModel(agent) {
   const program = agent?.program;
   if (!Object.hasOwn(PROGRAMS, program) || !agent.model) return "";
   const name = PROGRAMS[program].name;
   const model = agent.modelName || agent.model;
   const label = [name, model, LEVEL_LABELS[agent.thinkingLevel]].filter(Boolean).join(" · ");
-  return `<span class="subagent-model" title="${esc(label)}">${sourceLogo({ program }, 13)}<span>${detail ? esc(label) : `<span class="sr-only">${esc(name)} </span>${esc(model)}`}</span></span>`;
+  return `<span class="subagent-model" title="${esc(label)}">${sourceLogo({ program }, 13)}<span><span class="sr-only">${esc(name)} </span>${esc(model)}</span></span>`;
 }
 
 // The backend returns this public message only for a refused local selection.

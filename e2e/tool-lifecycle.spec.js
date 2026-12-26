@@ -84,7 +84,7 @@ test("returned async tools retain real work status through progress, callbacks a
       window.lifecycleFixture = { state, render: () => view.renderConversation([user], state.detail.task) };
       window.lifecycleFixture.render();
     });
-    // Subagent rows stay visible in L1. A local program adds expandable launch details.
+    // Subagent rows stay directly visible in L1, one line with no disclosure, whatever runs them.
     const agent = page.locator(".subagent-step").first();
     await expect(page.locator(".subagent-group > .subagent-step")).toHaveCount(2);
     // Each dispatched Subagent takes its own line under the one before.
@@ -94,7 +94,7 @@ test("returned async tools retain real work status through progress, callbacks a
     expect(second.top).toBeGreaterThanOrEqual(first.bottom - 0.5);
     expect(second.left).toBe(first.left);
     await expect(agent.locator(".subagent-status")).toHaveText("运行中");
-    const model = agent.locator("summary .subagent-model");
+    const model = agent.locator(".subagent-model");
     const subject = agent.locator(".tool-subject");
     const task = "独立核验曲轴、活塞和凸轮联动";
     await expect(model.locator('[data-logo="claude"]')).toBeVisible();
@@ -102,8 +102,7 @@ test("returned async tools retain real work status through progress, callbacks a
     await expect(subject).toHaveText(task);
     await expect(agent.locator("formicand-thinking")).toHaveCount(0);
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
-    await expect(agent.locator(".subagent-details")).toHaveJSProperty("open", false);
-    await expect(page.locator(".subagent-step").nth(1).locator("summary")).toHaveCount(0);
+    await expect(page.locator(".subagent-step summary")).toHaveCount(0);
     for (const summary of await page.locator(".process-segment > summary").all()) await summary.click();
     await expect(page.locator(".tool-step .activity-status")).toHaveText(["询问已取消", "已入队"]);
     // Each row's mark sits on the middle of its words, whatever its state.

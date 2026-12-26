@@ -592,6 +592,19 @@ test("Antigravity does not block a different model on another pool's rejection",
   assert.equal(selected.offered.id, "pro");
 });
 
+test("a dispatch during a slow recheck still names the model from the last successful check", async (t) => {
+  const f = await fakePrograms(t);
+  await f.set("antigravity", "mixed-pools");
+  const { client } = f.service(["antigravity"]);
+  assert.equal((await client.forDispatch({ program: "antigravity", model: "pro" })).modelName, "PRO");
+  await f.set("antigravity", "hang");
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 61_000);
+  const late = await client.forDispatch({ program: "antigravity", model: "pro" });
+  assert.equal(late.offered, undefined);
+  assert.equal(late.modelName, "PRO");
+});
+
 test("Antigravity preserves long or qualified model IDs across runner quota settlement", () => {
   const id = "antigravity:model:google/gemini-4.0:" + "v".repeat(100);
   assert.equal(exhaustedLimit.parse({ id }).id, id);

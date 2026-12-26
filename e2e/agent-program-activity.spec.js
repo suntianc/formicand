@@ -64,13 +64,10 @@ test("the running program and launch model appear in the sidebar, activity, obse
     const sidebar = page.locator(".subagent-row .subagent-model");
     await expect(sidebar).toContainText("Sonnet", { timeout: 20000 });
     await expect(sidebar.locator('[data-logo="claude"]')).toBeVisible();
-    const details = page.locator("#conversation .subagent-details");
-    const label = details.locator("summary .subagent-model");
+    const label = page.locator("#conversation .subagent-step .subagent-model");
     await expect(label).toContainText("Sonnet");
     await expect(label.locator('[data-logo="claude"]')).toBeVisible();
-    await details.locator("summary").press("Enter");
-    await expect(details.locator("div .subagent-model")).toContainText("Claude · Sonnet");
-    await expect(details.locator("p")).toHaveText("hold");
+    await expect(label).toHaveAttribute("title", /^Claude · Sonnet/);
     await page.getByRole("tab", { name: "观测", exact: true }).click();
     await page.locator('[data-observe-view="runs"]').click();
     const lane = page.locator("[data-runs-agent] .subagent-model");
