@@ -3,6 +3,10 @@ import { language, ui } from "./ui/language.js";
 import { describeCommand } from "./tool-command.js";
 import { commands, firstString, toolContent, fallbackContent, english } from "./tool-content.js";
 import { explainToolFailure, technicalText, unpackToolResult, record, parse } from "./tool-diagnostics.js";
+import { collaborationContent } from "./tool-collaboration.js";
+import { recordContent } from "./tool-records.js";
+import { controlContent } from "./tool-control.js";
+import { searchContent } from "./tool-search.js";
 import { toolLifecycle } from "./tool-lifecycle.js";
 import { toolExecutionFailed } from "./tool-result.js";
 
@@ -279,21 +283,24 @@ export function presentToolCall(call = {}, options = {}) {
   }
   if (name === "browse_workspace" && args.mode === "search") subject ||= ui("任务文件");
   if (name === "wait_for_subagents" && !subject) subject = ui("已委派的任务");
-  if (name === "computer_act" && record(args.action))
-    subject =
-      {
-        activate: ui("激活窗口"),
-        click: ui("点击窗口"),
-        type: ui("输入文字"),
-        key: ui("发送按键"),
-        scroll: ui("滚动窗口")
-      }[args.action.type] || ui("授权窗口");
+  if (name === "computer_act" && record(args.action)) {
+    const action = {
+      activate: ui("激活窗口"),
+      click: ui("点击窗口"),
+      type: ui("输入文字"),
+      key: ui("发送按键"),
+      scroll: ui("滚动窗口")
+    };
+    subject = Object.hasOwn(action, args.action.type) ? action[args.action.type] : ui("授权窗口");
+  }
   const failureReason =
     status === "failed" ? failurePreview(explainToolFailure(result, { failed: true, command })) : "";
   const asyncWork = name === "start_job" || (name === "call_subagent" && result.data.accepted === true);
   const durationMs = asyncWork
     ? undefined
-    : lifecycle && ["running", "waiting", "recorded"].includes(lifecycle.status)
+    : name !== "wait_for_subagents" &&
+        lifecycle &&
+        ["running", "waiting", "recorded"].includes(lifecycle.status)
       ? undefined
       : measuredDuration(call, options);
   const durationLabel = durationText(durationMs);
@@ -306,11 +313,21 @@ export function presentToolCall(call = {}, options = {}) {
     failed: status === "failed",
     detail: options.detail,
     hint: call.toolSummary,
+    source: call.source,
+    taskId: options.taskId,
+    status,
+    statusLabel: ui(statusLabel),
     omitted: call.detailOmitted,
     preview,
     includeDetails
   };
-  const content = toolContent(context) ?? fallbackContent(context);
+  const content =
+    searchContent(context) ??
+    collaborationContent(context) ??
+    recordContent(context) ??
+    controlContent(context) ??
+    toolContent(context) ??
+    fallbackContent(context);
   const sections = content.sections.filter(Boolean);
   const hasDetails = Boolean(content.hasDetails || sections.length || (call.detailOmitted && !content.flat));
   // Do not serialize either envelope until the reader asks for the original record.

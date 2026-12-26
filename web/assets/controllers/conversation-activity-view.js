@@ -28,7 +28,7 @@ const categoryMeta = activityLabels(language);
 
 function subagentRunState(presentation, detail) {
   const status = presentation.status;
-  const finished = status === "completed" || presentation.statusLabel === "结果待接收";
+  const finished = status === "completed" || presentation.statusLabel === ui("结果待接收");
   // A paused conversation's Subagents are held at their step boundary.
   const held = !finished && ["running", "waiting"].includes(status) && detail?.task?.status === "paused";
   const running = !finished && !held && status === "running";
@@ -547,7 +547,8 @@ export function createConversationActivityView({
       }[presentation.status] || "running";
     const subject = presentation.subject;
     const failed = presentation.status === "failed";
-    const context = failed ? presentation.failureReason : presentation.summary;
+    const reason = presentation.failureReason;
+    const context = failed ? (reason === ui("执行未成功，展开查看详情") ? "" : reason) : presentation.summary;
     const label = [subject, context !== subject && context].filter(Boolean).join(" · ");
     const indicator =
       statusClass === "done"
@@ -556,7 +557,8 @@ export function createConversationActivityView({
     const raw = open && Boolean(preferences?.raw);
     if (open && !raw) toolControls?.prepare(key, presentation.detailSections);
     const body = open ? toolDetailsBody(presentation, resolved, preferences) : "";
-    const action = `<span class="tool-action" title="${esc(label || presentation.title)}"><strong>${esc(presentation.title)}</strong>${label ? `<span class="tool-conclusion">${subject ? `<span class="tool-subject">${esc(subject)}</span>` : ""}${context && context !== subject ? `${subject ? " · " : ""}<span class="tool-context">${esc(context)}</span>` : ""}</span>` : ""}</span>`;
+    const tooltip = [label || presentation.title, presentation.durationLabel].filter(Boolean).join(" · ");
+    const action = `<span class="tool-action" title="${esc(tooltip)}"><strong>${esc(presentation.title)}</strong>${label ? `<span class="tool-conclusion">${subject ? `<span class="tool-subject">${esc(subject)}</span>` : ""}${context && context !== subject ? `${subject ? " · " : ""}<span class="tool-context">${esc(context)}</span>` : ""}</span>` : ""}</span>`;
     const head = `${action}<span class="activity-status ${statusClass}">${indicator}${esc(status)}</span>${presentation.durationLabel ? `<span class="tool-duration">${esc(presentation.durationLabel)}</span>` : ""}`;
     const row = canExpand
       ? `<details class="tool-details" data-activity-key="${esc(key)}"${open ? " open" : ""}><summary class="activity-step-head">${head}<span class="tool-chevron" aria-hidden="true">${icon("chevron-right")}</span></summary>${body}</details>`

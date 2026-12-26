@@ -180,8 +180,9 @@ test("search previews explain the query rather than parameter budgets", () => {
     result: result("a.js:1: TODO\nb.js:2: TODO")
   });
   assert.equal(presentation.title, "搜索文件内容");
-  assert.equal(presentation.subject, "src");
-  assert.equal(presentation.summary, "TODO");
+  assert.equal(presentation.subject, "TODO");
+  assert.equal(presentation.summary, "2 个文件 2 处");
+  assert.match(rawText(presentation), /"path": "src"/);
   assert.equal(presentation.resultSummary, "");
   assert.doesNotMatch(presentation.summary, /limit|100|pattern=/);
 });

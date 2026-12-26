@@ -342,6 +342,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       }
       if (type === "tool_execution_end") {
         if (active && source.toolName === "visit") visits.push(source);
+        if (source.source) call.source = source.source;
         call.rawResult = userFacingResult(source.result);
         call.completed = true;
         call.failed = toolExecutionFailed(source);

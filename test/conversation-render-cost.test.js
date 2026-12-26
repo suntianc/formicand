@@ -448,3 +448,66 @@ test("GET /api/tasks/:taskId omits bulky tool bodies and /tool-call fetches full
     await local.stop();
   }
 });
+
+test("folded activity titles retain the same measurements as the complete tool result", async () => {
+  const { buildLiveActivity } = await import("../web/assets/activity.js");
+  const { presentToolCall } = await import("../web/assets/tool-presentation.js");
+  const data = (details) => ({ content: [{ type: "text", text: JSON.stringify(details) }], details });
+  const padding = "x".repeat(1024);
+  const examples = [
+    [
+      "edit",
+      { path: "demo.ts" },
+      {
+        content: [{ type: "text", text: "done" }],
+        details: { patch: "--- a/demo.ts\n+++ b/demo.ts\n-" + padding + "\n+y\n+z", diff: "…" }
+      },
+      "+2 −1"
+    ],
+    [
+      "grep",
+      { pattern: "foo" },
+      { content: [{ type: "text", text: "app.ts:1: foo " + padding + "\napp.ts:2: foo\nother.ts:9: foo" }] },
+      "2 个文件 3 处"
+    ],
+    [
+      "search",
+      { query: "foo" },
+      data({
+        services: ["local"],
+        sources: [{ title: "page", url: "https://example.test/", snippet: padding }]
+      }),
+      "1 个来源"
+    ],
+    [
+      "get_subagent_status",
+      {},
+      data({
+        agents: [{ name: "Messor", status: "running", task: padding }],
+        summary: { running: 1, succeeded: 0 }
+      }),
+      "1 个进行中"
+    ],
+    [
+      "project_read",
+      { action: "lookup", request: "CSV" },
+      data({ lookup: { candidates: [{ title: "Export", description: padding }] } }),
+      "1 个可能相关"
+    ],
+    ["mcp__tracker__list_issues", { label: "CSV" }, data({ issues: [{ title: padding }] }), "1 项"]
+  ];
+  for (const [toolName, args, result, expected] of examples) {
+    const event = runtime({ type: "tool_execution_end", toolCallId: toolName, toolName, args, result });
+    const projected = viewRuntimeEvent(event);
+    assert.equal(projected.payload.detailOmitted, true);
+    assert.equal(JSON.stringify(projected).includes(padding), false);
+    assert.deepEqual(viewRuntimeEvent(projected), projected);
+    const compact = presentToolCall(buildLiveActivity([projected])[0].calls[0], { includeDetails: false });
+    const shown = presentToolCall(buildLiveActivity([event])[0].calls[0]);
+    assert.equal(compact.summary || compact.subject, expected, toolName);
+    assert.equal(compact.subject, shown.subject, toolName);
+    assert.equal(compact.summary, shown.summary, toolName);
+    assert.equal(compact.hasDetails, true);
+    assert.deepEqual(compact.detailSections, []);
+  }
+});

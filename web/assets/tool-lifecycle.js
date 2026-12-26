@@ -82,7 +82,9 @@ export function toolLifecycle(name, args, data, { completed, active, detail = {}
     return phase("interrupted", "已退出，结果待核实");
   }
   if (name === "wait_for_subagents" && completed) {
-    const watched = new Set([...(data.pending || []), ...(data.callbackPending || [])]);
+    const pending = Array.isArray(data.pending) ? data.pending : [];
+    const callbacks = Array.isArray(data.callbackPending) ? data.callbackPending : [];
+    const watched = new Set([...pending, ...callbacks]);
     const coordination = detail.coordination;
     if (coordination && watched.size) {
       const calls = [...(detail.progress?.agents || []), ...(coordination.calls || [])];
@@ -98,8 +100,8 @@ export function toolLifecycle(name, args, data, { completed, active, detail = {}
         return phase("waiting", "结果待接收");
       return phase("completed", "等待已结束");
     }
-    if (data.pending?.length) return phase("waiting", "协作仍在运行");
-    if (data.callbackPending?.length) return phase("waiting", "结果待接收");
+    if (pending.length) return phase("waiting", "协作仍在运行");
+    if (callbacks.length) return phase("waiting", "结果待接收");
     return phase("completed", "等待已结束");
   }
   if (name === "sleep_until" && completed && data.parked) return phase("waiting", "等待唤醒");

@@ -1,9 +1,8 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
-import { writeTaskRecord } from "../test/task-record-fixture.mjs";
+import { writeToolHistory } from "./tool-history-fixture.js";
 
 const headings = ["核对脚本路径", "检查 Python 语法", "确认执行结果"];
 
@@ -595,73 +594,23 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     const bigOutMarker = "UNIQUE_LARGE_OUT_MARKER_773";
     const bigContent = `${bigArgMarker}\n${"arg-payload-line\n".repeat(400)}`;
     const bigOutput = `${bigOutMarker}\n${"output-payload-line\n".repeat(400)}`;
-    const runDir = join(dashboard.workspaceRoot, taskId, "runs", runId);
-    const contextDir = join(dashboard.workspaceRoot, taskId, "agents", "main", "context");
-    await mkdir(runDir, { recursive: true });
-    await mkdir(contextDir, { recursive: true });
-    await writeFile(join(runDir, "run.json"), JSON.stringify({ createdAt: "2026-11-23T00:00:00Z" }));
-    const userMessage = { role: "user", id: "u-lazy", content: "请生成大文件", timestamp: 1700000001000 };
-    const finalMessage = {
-      role: "assistant",
-      id: "a-lazy",
-      content: [{ type: "text", text: "已经写入完成。" }],
-      timestamp: 1700000005000,
-      stopReason: "stop"
-    };
-    const logLines = [
-      { type: "turn_start" },
-      { type: "message_start", message: userMessage },
-      { type: "message_end", message: userMessage },
-      {
-        type: "message_end",
-        message: {
-          role: "assistant",
-          timestamp: 1700000002000,
-          stopReason: "toolUse",
-          content: [
-            {
-              type: "toolCall",
-              id: "call-lazy-write",
-              name: "write",
-              arguments: { path: "docs/large.md", content: bigContent }
-            }
-          ]
-        }
-      },
-      {
-        type: "tool_execution_start",
-        toolCallId: "call-lazy-write",
-        toolName: "write",
-        args: { path: "docs/large.md", content: bigContent }
-      },
-      {
-        type: "tool_execution_end",
-        toolCallId: "call-lazy-write",
-        toolName: "write",
-        isError: false,
-        result: {
-          content: [{ type: "text", text: "preview" }],
-          details: { archivedOutput: { content: [{ type: "text", text: bigOutput }] } }
-        }
-      },
-      { type: "turn_end", message: { role: "assistant", timestamp: 1700000003000, stopReason: "toolUse" } },
-      { type: "turn_start" },
-      { type: "message_start", message: { role: "assistant", timestamp: 1700000004000, content: [] } },
-      { type: "message_end", message: finalMessage },
-      { type: "turn_end", message: finalMessage }
-    ];
-    await writeFile(join(runDir, "runtime-output.log"), `${logLines.map(JSON.stringify).join("\n")}\n`);
-    await writeFile(join(contextDir, "messages.json"), JSON.stringify([userMessage, finalMessage]));
-    await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+    await writeToolHistory(dashboard, {
       taskId,
-      goal: taskId,
-      projectId: dashboard.projectId,
-      status: "completed",
-      activeRunId: runId,
-      createdAt: "2026-11-23T00:00:00Z",
-      updatedAt: "2026-11-23T00:00:05Z"
+      runId,
+      prompt: "请生成大文件",
+      answer: "已经写入完成。",
+      calls: [
+        {
+          id: "call-lazy-write",
+          name: "write",
+          arguments: { path: "docs/large.md", content: bigContent },
+          rawResult: {
+            content: [{ type: "text", text: "preview" }],
+            details: { archivedOutput: { content: [{ type: "text", text: bigOutput }] } }
+          }
+        }
+      ]
     });
-
     const toolCalls = [];
     page.on("request", (request) => {
       if (request.url().includes("/tool-call?")) toolCalls.push(request.url());
@@ -745,5 +694,126 @@ test("first turn shows duration immediately after finish_task and keeps it while
     releaseTurn2?.();
     await dashboard.stop();
     await provider.close();
+  }
+});
+
+test("expanded tool results scroll, preserve the failed tail, and copy complete output from a preview", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "activity-examples";
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: "导出表格", projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const text = (text, details) => ({ content: [{ type: "text", text }], details });
+    const output = Array.from({ length: 60 }, (_, i) => "test " + i).join("\n");
+    const data = { issues: Array.from({ length: 32 }, (_, i) => ({ title: "Issue " + i, state: "open" })) };
+    const patch = [
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1 +1,60 @@",
+      "-old",
+      ...Array.from({ length: 60 }, (_, i) => "+line " + i)
+    ].join("\n");
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "r1",
+      prompt: "检查导出测试",
+      answer: "有一项测试失败。",
+      calls: [
+        {
+          name: "bash",
+          arguments: { command: "npm test" },
+          isError: true,
+          rawResult: text(output + "\n\nCommand exited with code 1")
+        },
+        { name: "edit", arguments: { path: "a.ts" }, rawResult: text("ok", { diff: "…", patch }) },
+        {
+          name: "mcp__tracker__list_issues",
+          arguments: { label: "导出" },
+          rawResult: text(JSON.stringify(data), data)
+        },
+        { name: "bash", arguments: { command: "git fetch origin" }, rawResult: text("(no output)") }
+      ]
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copied = text;
+          }
+        }
+      });
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const step = page.locator(".tool-step");
+    const command = step.nth(0);
+    await command.locator("summary").click();
+    await expect(command.locator(".terminal-line").first()).toHaveText("test 48");
+    await command.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(output);
+    const more = command.locator("[data-tool-more]");
+    await more.click();
+    const box = command.locator(".terminal-output");
+    await expect(command.locator(".terminal-line")).toHaveCount(60);
+    await expect
+      .poll(() => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(2);
+    await box.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(box).toHaveClass(/has-below/);
+    await more.click();
+    await expect(command.locator(".terminal-line")).toHaveCount(12);
+    const edit = step.nth(1);
+    await expect(edit.locator(".tool-context")).toHaveText("+60 −1");
+    await edit.locator("summary").click();
+    await expect(edit.locator(".diff-row")).toHaveCount(14);
+    await edit.locator('button[data-diff-view="split"]').click();
+    await edit.locator("[data-tool-more]").click();
+    await expect(edit.locator(".diff-split")).toBeVisible();
+    await expect(edit.locator(".diff-split")).toContainText("line 59");
+    const table = step.nth(2);
+    await table.locator("summary").click();
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+    await table.locator("[data-tool-more]").click();
+    await expect(table.locator("tbody tr")).toHaveCount(32);
+    const heading = table.locator("th").first();
+    const top = await heading.evaluate(
+      (el) => el.getBoundingClientRect().top - el.closest(".tool-table").getBoundingClientRect().top
+    );
+    await expect(table.locator(".tool-table")).toHaveClass(/has-below/);
+    await table.locator(".tool-table").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(table.locator(".tool-table")).not.toHaveClass(/has-below/);
+    expect(
+      await heading.evaluate(
+        (el) => el.getBoundingClientRect().top - el.closest(".tool-table").getBoundingClientRect().top
+      )
+    ).toBeCloseTo(top, 0);
+    await table.locator("[data-tool-more]").click();
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+
+    const quiet = step.nth(3);
+    await expect(quiet.locator("summary")).toHaveCount(0);
+    await expect(quiet).toContainText("没有输出");
+    const raw = quiet.getByRole("button", { name: "原始记录" });
+    await table.getByRole("button", { name: "原始记录" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(raw).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(quiet.locator(".is-raw")).toContainText("(no output)");
+    await expect(raw).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(quiet.locator(".is-raw")).toHaveCount(0);
+    await expect(quiet.locator("summary")).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
   }
 });

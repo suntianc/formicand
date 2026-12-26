@@ -156,3 +156,157 @@ test("job progress and simple failures stay on the row; new tool names are bilin
     assert.match(toolLabel(name, "en"), /^[A-Z][^\p{Script=Han}]+$/u);
   }
 });
+
+test("grep groups by path, bounds each group, and treats matches as text rather than a pattern or markup", () => {
+  const files = ["src/a.ts", "test/b.ts", "C:\\work\\c.ts"];
+  const matches = files.flatMap((path) =>
+    [1, 2, 3, 4].map((line) => ({ path, line, text: "foo (.*) <img>" }))
+  );
+  const calls = [
+    view("grep", { pattern: "(.*)" }, text(matches.map((m) => `${m.path}:${m.line}: ${m.text}`).join("\n"))),
+    view("browse_workspace", { mode: "search", query: "(.*)" }, json({ matches }))
+  ];
+  for (const { summary, read } of calls) {
+    assert.equal(summary.summary, "3 个文件 12 处");
+    const preview = read();
+    assert.equal(preview.querySelectorAll(".tool-hit").length, 2);
+    assert.equal(preview.querySelectorAll("mark").length, 6);
+    assert.equal(preview.querySelector("mark").textContent, "(.*)");
+    assert.equal(preview.querySelectorAll("img").length, 0);
+    assert.doesNotMatch(preview.innerHTML, /c\.ts/);
+    assert.match(preview.textContent, /展开其余 6 处/);
+    const full = read([0]);
+    assert.equal(full.querySelectorAll(".tool-line").length, 12);
+    assert.match(full.textContent, /c\.ts/);
+  }
+  const none = view("grep", { pattern: "none" }, text("No matches found"));
+  assert.equal(none.summary.summary, "没有结果");
+  assert.equal(none.summary.hasDetails, false);
+});
+
+test("web sources link only to web addresses, with four visible and a fifth kept when it is the last", () => {
+  const sources = Array.from({ length: 7 }, (_, i) => ({
+    url: "https://example.test/" + i,
+    title: "report " + i,
+    snippet: "short"
+  }));
+  sources[1].url = "javascript:alert(0)";
+  sources[2].url = "https://user@example.test/ignored";
+  const { read, summary } = view("search", { query: "reports" }, json({ sources }));
+  assert.equal(summary.summary, "7 个来源");
+  assert.equal(read().querySelectorAll("li").length, 4);
+  assert.equal(read().querySelectorAll("a").length, 2);
+  assert.equal(read([0]).querySelectorAll("li").length, 7);
+  assert.doesNotMatch(read().textContent, /report 4/);
+  assert.equal(
+    view("search", {}, json({ sources: sources.slice(0, 5) }))
+      .read()
+      .querySelectorAll("li").length,
+    5
+  );
+  const page = view(
+    "visit",
+    { url: "https://example.test" },
+    text("first\n\n**second**", { url: sources[0].url, title: "Report" })
+  );
+  assert.equal(page.summary.subject, "Report");
+  assert.equal(page.read().querySelector("strong").textContent, "second");
+  assert.equal(page.read().querySelector("a").getAttribute("href"), sources[0].url);
+});
+
+test("unfinished and failed collaborators precede completed work without changing the raw order", () => {
+  const agents = Array.from({ length: 8 }, (_, i) => ({
+    name: "agent " + i,
+    status: i === 6 ? "timed_out" : i === 7 ? "running" : "succeeded",
+    agentId: "subagent_" + (i + 1)
+  }));
+  const team = view("get_subagent_status", {}, json({ agents }));
+  assert.equal(team.summary.subject, "1 个进行中 · 1 个失败 · 6 个完成");
+  const preview = team.read();
+  assert.deepEqual(
+    [...preview.querySelectorAll("b")].map((b) => b.textContent),
+    ["agent 7", "agent 6", "agent 0", "agent 1"]
+  );
+  assert.equal(team.read([0]).querySelectorAll("li").length, 8);
+  assert.equal(
+    JSON.parse(team.read([], true).querySelector('[data-reading-key="返回结果"]').textContent).details
+      .agents[0].name,
+    "agent 0"
+  );
+  const wait = view(
+    "wait_for_subagents",
+    {},
+    json({ pending: ["one"], calls: [{ callId: "one", name: "Messor", status: "leased", task: "review" }] })
+  );
+  assert.equal(wait.summary.subject, "Messor 仍在进行");
+  assert.equal(wait.summary.status, "waiting");
+  assert.doesNotMatch(wait.read().textContent, /callId|pending/);
+  const sent = view(
+    "send_subagent_message",
+    { message: "Check the file" },
+    json({ agentId: "subagent_3", callId: "one", status: "queued" })
+  );
+  assert.equal(sent.summary.subject, "发给 Messor");
+  assert.match(sent.read().textContent, /Check the file/);
+});
+
+test("project, notes, computer and Queen records keep user content and hide identifiers", () => {
+  const lookup = view(
+    "project_read",
+    { action: "lookup", request: "fix CSV" },
+    json({ lookup: { candidates: [{ title: "Export", matched: ["CSV"] }] } })
+  );
+  assert.equal(lookup.summary.summary, "1 个可能相关");
+  assert.match(lookup.read().textContent, /Export/);
+  const notes = view(
+    "session_notes",
+    { action: "append", text: "Title\n\n- use local time" },
+    text("Saved session notes.")
+  );
+  assert.equal(notes.summary.subject, "Title");
+  assert.equal(notes.read().querySelector("li").textContent, "use local time");
+  const script = view(
+    "cua_script",
+    { code: "await tab.wait()" },
+    json({
+      calls: [
+        { operation: "open", status: "completed" },
+        { operation: "wait", status: "failed" }
+      ],
+      error: "time ran out",
+      errorCode: "wait_timeout"
+    }),
+    { failed: true }
+  );
+  assert.equal(script.summary.subject, "2 步，第 2 步没有完成");
+  assert.match(script.read().textContent, /time ran out/);
+  assert.match(script.read().textContent, /tab\.wait/);
+  const jobs = view(
+    "read_jobs",
+    {},
+    text(
+      JSON.stringify({
+        jobs: [
+          { id: "job-123", state: "working", computerName: "Studio", title: "Export" },
+          { state: "done", title: "Import" }
+        ]
+      })
+    )
+  );
+  assert.equal(jobs.summary.subject, "1 个进行中");
+  assert.match(jobs.read().textContent, /Studio/);
+  assert.doesNotMatch(jobs.read().textContent, /job-123/);
+  for (const [name, args, data] of [
+    ["finish_task", { summary: "Done" }, { completed: true }],
+    ["clear_context", { action: "inspect" }, { context: { used: 124000, capacity: 200000 } }],
+    ["grant_capabilities", { projectWrite: false }, { ok: true }],
+    ["enable_tools", { groups: ["images"] }, { groups: { images: { enabled: true } } }],
+    ["project_development", { action: "request_merge" }, { pending: true }],
+    ["computer_act", { action: { type: "key", keys: ["Meta", "s"] } }, { completed: true }]
+  ]) {
+    const row = view(name, args, json(data));
+    assert.equal(row.summary.hasDetails, false, name);
+    assert.ok(row.summary.subject);
+    assert.ok(row.read([], true).textContent.includes("参数"));
+  }
+});

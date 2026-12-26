@@ -1,11 +1,13 @@
 import { escapeHtml as esc } from "./html.js";
 import { icon } from "./icons.js";
 import { colourLines } from "./highlight.js";
+import { letterMark } from "./letter-mark.js";
+import { agentAvatar } from "../agent-names.js";
 import { fileIcon } from "./file-icons.js";
 import { ui } from "./language.js";
 import { renderMarkdown } from "../markdown.js";
 import { diffBlock, terminalBlock } from "../rich-blocks.js";
-import { countText, english, linesText, fields } from "../tool-content.js";
+import { countText, english, linesText, fields, shortDate, plural } from "../tool-content.js";
 import { record } from "../tool-diagnostics.js";
 
 export function webUrl(text) {
@@ -21,15 +23,7 @@ function valueMarkup(value, depth = 0) {
     if (link)
       return `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.host + link.pathname + link.search + link.hash)}</a>`;
     if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && Number.isFinite(Date.parse(value)))
-      return esc(
-        new Date(value).toLocaleString(english ? "en-US" : "zh-CN", {
-          month: "short",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false
-        })
-      );
+      return esc(shortDate(value, true));
   }
   if (depth >= 4 && (record(value) || Array.isArray(value))) return "…";
   if (Array.isArray(value)) return value.map((v) => valueMarkup(v, depth + 1)).join(english ? ", " : "、");
@@ -41,11 +35,47 @@ function fieldMarkup(entries, depth = 0) {
   return `<dl class="tool-fields">${entries.map(([key, value]) => `<dt>${esc(key)}</dt><dd>${valueMarkup(value, depth)}</dd>`).join("")}</dl>`;
 }
 
+function linkMarkup(url, body) {
+  return `<a href="${esc(url.href)}" title="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+}
+
 function rowMarkup(row) {
-  const mark = row.file ? fileIcon(row.title, { directory: row.directory }) : icon(row.icon || "file");
-  const description = row.description ? `<p>${esc(row.description)}</p>` : "";
-  const note = row.note ? `<small>${esc(row.note)}</small>` : "";
-  return `<li>${mark}<b title="${esc(row.title)}">${esc(row.title)}${note}</b><em class="${row.tone ? "is-" + esc(row.tone) : ""}">${esc(row.side)}</em>${description}</li>`;
+  const url = webUrl(row.url);
+  const host = url?.hostname.replace(/^www\./, "");
+  let mark = icon(row.icon || "file");
+  if (row.file) mark = fileIcon(row.title, { directory: row.directory });
+  else if (host) mark = letterMark(host);
+  else if (row.agentId) mark = agentAvatar(row.agentId, row.taskId);
+  else if (row.online !== undefined)
+    mark = `<span class="tool-online${row.online ? "" : " is-offline"}"></span>`;
+  const description = row.description
+    ? `<p${row.full ? ' class="is-full"' : ""}>${esc(row.description)}</p>`
+    : "";
+  const label = row.note || host;
+  const note = label ? `<small>${esc(label)}</small>` : "";
+  const title = url ? linkMarkup(url, esc(row.title)) : esc(row.title);
+  const location = row.location ? `<small class="tool-location">${esc(row.location)}</small>` : "";
+  return `<li>${mark}<b title="${esc(row.title)}">${title}${note}</b><em class="${row.tone ? "is-" + esc(row.tone) : ""}">${esc(row.side)}</em>${description}${location}</li>`;
+}
+
+function hitsMarkup({ query, total, groups }, expanded, more) {
+  const files = [...groups];
+  const remaining =
+    total - files.slice(0, 2).reduce((count, [, matches]) => count + Math.min(3, matches.length), 0);
+  const highlight = (text) =>
+    query
+      ? text
+          .split(query)
+          .map(esc)
+          .join(`<mark>${esc(query)}</mark>`)
+      : esc(text);
+  const html = (expanded ? files : files.slice(0, 2))
+    .map(([file, matches]) => {
+      const lines = (expanded ? matches : matches.slice(0, 3)).map(([line, text]) => [line, highlight(text)]);
+      return `<div class="tool-hit"><p>${fileIcon(file)}<span>${esc(file)}</span><em>${countText(matches.length, "处", "match")}</em></p><figure class="code-block">${numberedLines(lines)}</figure></div>`;
+    })
+    .join("");
+  return `<div class="tool-hits">${html}</div>${remaining ? more(remaining, "处", "match") : ""}`;
 }
 
 function tableMarkup(headers, items) {
@@ -92,13 +122,23 @@ function sectionMarkup(section, index, expanded) {
           ? `Show ${linesText(n)} above`
           : `前面还有 ${count}`
         : english
-          ? `Show ${n} more ${noun}${n === 1 ? "" : "s"}`
+          ? `Show ${n} more ${plural(noun, n)}`
           : `展开其余 ${count}`;
     }
     return `<button type="button" class="${framed ? "terminal-more" : "tool-more"}" data-tool-more="${index}" aria-expanded="${expanded}">${icon("chevron-down")}<span>${esc(expanded ? ui("收起") : label)}</span></button>`;
   };
   const content = () => {
     switch (section.kind) {
+      case "hits":
+        return hitsMarkup(section, expanded, more);
+      case "note":
+        return `<p class="tool-note">${esc(section.text)}</p>`;
+      case "link": {
+        const url = webUrl(section.url);
+        if (!url) return esc(section.url);
+        const host = url.hostname.replace(/^www\./, "");
+        return `<div class="tool-link">${linkMarkup(url, letterMark(host) + `<span>${esc(host + url.pathname)}</span>` + icon("arrow-up-right"))}</div>`;
+      }
       case "terminal":
         return terminalBlock(section.text, section.command, {
           expanded,
@@ -128,7 +168,7 @@ function sectionMarkup(section, index, expanded) {
         if (section.kind === "table") return tableMarkup(section.headers, items) + button;
         if (section.kind === "list")
           return `<ul class="tool-list">${items.map((item) => `<li>${valueMarkup(item)}</li>`).join("")}</ul>${button}`;
-        return `<ul class="tool-rows${section.compact ? " is-compact" : ""}">${items.map(rowMarkup).join("")}</ul>${button}`;
+        return `<ul class="tool-rows${section.compact ? " is-compact" : ""}${section.sources ? " is-sources" : ""}">${items.map(rowMarkup).join("")}</ul>${button}`;
       }
     }
   };

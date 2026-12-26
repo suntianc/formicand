@@ -6,7 +6,17 @@ export const english = language === "en";
 export const firstString = (...values) => values.find((v) => typeof v === "string" && v.trim()) || "";
 export const list = (value) => (Array.isArray(value) ? value.filter(record) : []);
 export const countText = (n, unit = "项", noun = "item") =>
-  english ? `${n} ${noun}${n === 1 ? "" : "s"}` : `${n} ${unit}`;
+  english ? `${n} ${plural(noun, n)}` : `${n} ${unit}`;
+export const plural = (noun, n) => (n === 1 ? noun : noun + (noun.endsWith("match") ? "es" : "s"));
+export function shortDate(value, withTime = false) {
+  if ((typeof value !== "string" && typeof value !== "number") || !Number.isFinite(new Date(value).getTime()))
+    return "";
+  return new Date(value).toLocaleString(english ? "en-US" : "zh-CN", {
+    month: "short",
+    day: "numeric",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {})
+  });
+}
 export const linesText = (n) => countText(n, "行", "line");
 export const join = (...values) => values.filter(Boolean).join(" · ");
 export const article = (text) => (firstString(text) ? { kind: "article", text } : undefined);
@@ -235,7 +245,10 @@ function attachmentSections(text) {
   });
 }
 
-function changeContent({ name, args, result, subject, hint, preview }) {
+function changeContent({ name, args, result, subject, hint, preview, omitted }) {
+  if (omitted && !preview && hint?.added != null) {
+    return { summary: `+${hint.added} −${hint.removed}`, sections: [] };
+  }
   const draft = preview ? result.data.direct : result.data;
   const patch = firstString(draft.patch, draft.diff, name === "apply_patch" && args.patch);
   if (preview) {
@@ -262,12 +275,12 @@ function changeContent({ name, args, result, subject, hint, preview }) {
       ]
     };
   }
-  if (!patch && hint?.added == null) return;
-  const added = patch ? (patch.match(/^\+(?!\+\+ )/gm) || []).length : hint.added;
-  const removed = patch ? (patch.match(/^-(?!-- )/gm) || []).length : hint.removed;
+  if (!patch) return;
+  const added = patch.match(/^\+(?!\+\+ )/gm)?.length ?? 0;
+  const removed = patch.match(/^-(?!-- )/gm)?.length ?? 0;
   return {
     summary: `+${added} −${removed}`,
-    sections: patch ? [{ kind: "diff", text: patch, path: subject }] : []
+    sections: [{ kind: "diff", text: patch, path: subject }]
   };
 }
 
@@ -285,7 +298,10 @@ export function toolContent(ctx) {
   }
   if (["read", "read_file", "write", "write_file"].includes(name)) return fileContent(ctx);
   if (preview || name === "edit" || name === "apply_patch") return changeContent(ctx);
-  if (["ls", "list_files", "find"].includes(name) || (name === "browse_workspace" && args.mode !== "search"))
+  if (
+    ["ls", "list_files", "find"].includes(name) ||
+    (name === "browse_workspace" && (!args.mode || args.mode === "tree"))
+  )
     return fileList(ctx);
   if (name === "read_attachment") {
     const file = data.file;

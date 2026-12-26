@@ -72,6 +72,16 @@
   padding-left: 12px;
   border-left: 1px solid var(--ui-border);
 }
+@container conversation-pane (max-width: 440px) {
+  /* Keep a result such as “17 个文件 67 处” visible before the duration. */
+  .tool-step .activity-step-head > span.tool-duration {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @container conversation-pane (max-width: 380px) {
   .tool-step .activity-step-head > span.tool-action {
     align-items: stretch;
@@ -124,6 +134,7 @@
   color: var(--ui-muted);
 }
 .tool-view .tool-line code {
+  color: var(--ui-text);
   padding: 0 14px 0 0;
   border: 0;
   background: none;
@@ -167,6 +178,9 @@
 .tool-view .tool-article {
   color: var(--ui-secondary);
   line-height: 1.7;
+}
+.tool-view .tool-article :is(h1, h2, h3, h4, strong) {
+  color: var(--ui-text);
 }
 .tool-view .tool-article :is(h1, h2, h3, h4) {
   margin: 10px 0 4px;
@@ -213,11 +227,15 @@
   overflow-x: auto;
 }
 .tool-view .tool-table table {
+  display: table;
+  overflow: visible;
+  color: var(--ui-text);
   margin: 0;
   width: 100%;
   border-collapse: collapse;
 }
 .tool-view .tool-table :is(td, th) {
+  color: var(--ui-text);
   padding: 5px 14px 5px 0;
   border: 0;
   border-bottom: 1px solid var(--ui-border);
@@ -310,4 +328,89 @@
 }
 .tool-block .has-below {
   mask-image: linear-gradient(black calc(100% - 36px), transparent);
+}
+
+.tool-hit + .tool-hit {
+  margin-top: 10px;
+}
+.tool-view .tool-hit > p,
+.tool-view .tool-link > a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-secondary);
+  margin: 0 0 4px;
+}
+.tool-view .tool-hit .file-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.tool-view .tool-hit em {
+  color: var(--ui-muted);
+  margin-left: auto;
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.tool-hit .tool-line mark {
+  background: color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  border-radius: 3px;
+  color: inherit;
+}
+.tool-view .tool-hit > figure {
+  margin: 0;
+}
+.tool-view .tool-link > a,
+.tool-view .tool-rows b a {
+  color: var(--ui-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tool-view .tool-link > a {
+  width: fit-content;
+  max-width: 100%;
+  gap: 8px;
+}
+.tool-view .tool-link > a:hover span,
+.tool-view .tool-rows b a:hover {
+  text-decoration: underline;
+}
+.tool-link .ui-icon {
+  color: var(--ui-muted);
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.tool-view :is(.agent-avatar, .letter-mark) {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.tool-view .tool-rows.is-sources p {
+  -webkit-line-clamp: 1;
+}
+.tool-view .tool-rows p.is-full {
+  display: block;
+}
+.tool-view .tool-rows .tool-location {
+  grid-column: 2 / -1;
+  margin-left: 0;
+}
+.tool-online {
+  justify-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark-done);
+}
+.tool-online.is-offline {
+  background: none;
+  border: 1px solid var(--ui-muted);
+}
+
+.tool-view .tool-note {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 12.5px;
 }
