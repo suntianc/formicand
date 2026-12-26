@@ -357,11 +357,14 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
   }
   & > :is(p, ul:not(.reference-list, .task-list), ol):not(:last-child) {
     margin-bottom: var(--reply-paragraph-gap);
+    &:has(+ .code-references) {
+      margin-bottom: 10px;
+    }
   }
-  & > ul:not(.reference-list, .task-list) {
+  & > ul:not(.reference-list, .task-list, .code-references) {
     padding-inline-start: 1.25em;
   }
-  & > :is(ul:not(.reference-list, .task-list), ol) > li {
+  & > :is(ul:not(.reference-list, .task-list, .code-references), ol) > li {
     margin-block: 0;
     & + li {
       margin-top: 10px;
@@ -374,7 +377,14 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
   & > p {
     text-wrap: pretty;
   }
-  & :is(p:not(.standalone-reference), li:not(.reference-list > li), th, td) {
+  &
+    :is(
+      p:not(.standalone-reference),
+      li:not(.reference-list > li, .code-references > li),
+      .code-reference-description,
+      th,
+      td
+    ) {
     & code:not(pre > code) {
       /* Cloning the side padding can push a wrapped line past the column. */
       -webkit-box-decoration-break: slice;
@@ -391,7 +401,14 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
   }
 }
 :is(.chat-message.main .reply-author + .markdown-body, .live-answer > .markdown-body, .artifact-markdown) {
-  & :is(p:not(.standalone-reference), li:not(.reference-list > li), th, td) {
+  &
+    :is(
+      p:not(.standalone-reference),
+      li:not(.reference-list > li, .code-references > li),
+      .code-reference-description,
+      th,
+      td
+    ) {
     /* Inline citations share a baseline with prose. Standalone references
        retain the full file or site details below. */
     & .inline-citation {
@@ -936,6 +953,115 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   color: var(--ui-muted);
 }
 
+/* The path and line share one hit target. Size the column once for all rows,
+   leaving room for the explanation even when a directory is very long. */
+.markdown-body ul.code-references {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  column-gap: 20px;
+  padding: 0;
+  list-style: none;
+
+  & > li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: 40px;
+    margin: 0;
+    padding-block: 6px;
+  }
+  & > li + li {
+    border-top: 1px solid var(--color-line);
+  }
+  & > li > .file-chip {
+    gap: 6px;
+    min-width: 14.5em;
+    height: auto;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--reply-emphasis);
+    font: 600 14px/20px var(--ui-text-font);
+    text-align: start;
+
+    & .file-icon {
+      width: 16px;
+      height: 16px;
+      color: var(--color-action);
+    }
+    & .file-chip-name {
+      align-self: center;
+      min-width: 0;
+      &:has(.file-chip-dir) {
+        display: flex;
+      }
+      & > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      & > span:last-child {
+        flex: none;
+        max-width: 100%;
+      }
+    }
+    & .file-chip-dir {
+      color: var(--reply-muted);
+      font-weight: 400;
+    }
+    & .file-chip-line {
+      flex: none;
+      min-width: 34px;
+      margin-left: auto;
+      padding-inline: 6px;
+      border-radius: 5px;
+      background: var(--color-action-soft);
+      color: color-mix(in srgb, var(--color-action) 85%, var(--reply-emphasis));
+      font: 600 12px/20px var(--ui-mono);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    &:is(a, button):is(:hover, :focus-visible) {
+      background: var(--reply-code-fill);
+    }
+  }
+  & .code-reference-description {
+    min-width: 0;
+    font-size: 15px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    & code {
+      font-size: 14.5px;
+    }
+  }
+  @container (width < 560px) {
+    grid-template-columns: minmax(0, 1fr);
+    & > li {
+      gap: 6px;
+    }
+    & .code-reference-description,
+    & .code-reference-description code {
+      font-size: 14px;
+    }
+    & > li > .file-chip {
+      justify-self: start;
+      min-width: 0;
+      padding: 1px 6px;
+      border: 1px solid var(--color-line-strong);
+      background: var(--color-card);
+      & .file-chip-line {
+        min-width: 0;
+        padding-right: 0;
+        border-left: 1px solid var(--color-line-strong);
+        border-radius: 0;
+        background: transparent;
+      }
+    }
+  }
+}
+
 /* Web links: the site's icon, the page title and its domain. */
 .link-chip {
   display: inline-flex;
@@ -1224,13 +1350,37 @@ html[data-theme="dark"] .link-chip-favicon[data-fit="plate"] {
 .terminal-line[data-mark="fail"] {
   color: var(--color-danger);
 }
+@property --reply-action-gap {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 21px;
+}
+.chat-message.main {
+  --reply-action-size: 30px;
+}
+/* The last streaming answer, the brief wait after text_end and the final
+   toolbar occupy the same space. Earlier steps keep their normal rhythm. */
+.chat-message.main[data-answer-kind="pending"] > .message-copy {
+  & > .live-answer:last-child {
+    padding-bottom: calc(var(--reply-action-gap) + var(--reply-action-size));
+  }
+  & > .live-answer:has(+ .reasoning-step:last-child) {
+    margin-bottom: var(--reply-action-gap);
+  }
+  & > .live-answer + .reasoning-step:last-child {
+    align-items: center;
+    min-height: var(--reply-action-size);
+    line-height: var(--reply-action-size);
+    padding-block: 0;
+  }
+}
 .chat-message.main .reply-actions {
   gap: 8px;
-  margin-top: 21px;
+  margin-top: var(--reply-action-gap);
 }
 .chat-message.main .reply-action {
-  min-width: 30px;
-  min-height: 30px;
+  min-width: var(--reply-action-size);
+  min-height: var(--reply-action-size);
 }
 .chat-message.main .reply-action .ui-icon {
   width: 17px;
@@ -1260,8 +1410,10 @@ html[data-theme="dark"] .link-chip-favicon[data-fit="plate"] {
   .chat-message.main .markdown-body > h3:has(+ .reference-list) {
     font-size: 16px;
   }
-  .chat-message.main:has(.reference-list, .terminal-block) .reply-actions {
-    margin-top: 30px;
+  .chat-message.main:has(.reference-list, .code-references, .terminal-block)
+    > .message-copy
+    > :is(.reply-actions, .live-answer) {
+    --reply-action-gap: 30px;
   }
 }
 @container (max-width:480px) {

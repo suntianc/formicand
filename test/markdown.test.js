@@ -11,6 +11,74 @@ import { assistantDisplayContent, normalizeReasoningDisplay } from "../web/asset
 const documentFor = (source, options) =>
   parseHTML(`<main>${renderMarkdown(source, options)}</main>`).document;
 
+test("a file label that already names its line shows the locator only once", () => {
+  const doc = documentFor(
+    [
+      "见 [src/duration.js:46](src/duration.js#L46) 和 [`duration.js#L21`](bin/duration.js:21)。",
+      "[入口](src/index.js:12) 与 [版本:2](src/index.js:12)。",
+      "[src/a.js:12:5](src/a.js:12:5) 和 [src/a.js#L12-L15](src/a.js#L12-L15)。"
+    ].join("\n"),
+    { resolveFile: () => true }
+  );
+  assert.deepEqual(
+    [...doc.querySelectorAll("button.file-chip")].map((link) => [link.textContent, link.dataset.fileLine]),
+    [
+      ["src/duration.js:46", "46"],
+      ["duration.js:21", "21"],
+      ["入口:12", "12"],
+      ["版本:2:12", "12"],
+      ["src/a.js:12:5", "12"],
+      ["src/a.js#L12-L15", "12"]
+    ]
+  );
+});
+
+test("described source locations keep their targets and inline Markdown separate from ordinary lists", () => {
+  const source = [
+    "- [src/duration.js:46](src/duration.js#L46)：`parseDuration` 函数。",
+    "- `bin/duration.js:21`: CLI 的 **convert**，见 [入口](src/index.js:12)。",
+    "- [报告](/out/report.md#L10)：<script>text</script>",
+    "",
+    "- 一般文字",
+    "- [参数](src/args.js:5)：另见说明。",
+    "",
+    "1. [入口](src/a.js:1)：第一步",
+    "2. [出口](src/b.js:2)：第二步"
+  ].join("\n");
+  const doc = documentFor(source, {
+    codeReferences: true,
+    resolveFile: (path) => path.startsWith("src/"),
+    resolveLocalLink: (path) =>
+      path === "/out/report.md" ? { taskId: "task", artifactPath: "report.md", href: "/download" } : undefined
+  });
+  const rows = doc.querySelectorAll(".code-references > li");
+  assert.equal(rows.length, 3);
+  const link = rows[0].querySelector("button");
+  assert.equal(link.dataset.fileRef, "src/duration.js");
+  assert.equal(link.dataset.fileLine, "46");
+  assert.equal(link.querySelector(".file-chip-name").textContent, "src/duration.js");
+  assert.equal(link.querySelector(".file-chip-line").textContent, "L46");
+  assert.equal(rows[0].querySelector("code").textContent, "parseDuration");
+  assert.equal(rows[1].querySelector("span.file-chip").textContent, "bin/duration.jsL21");
+  assert.equal(rows[1].querySelector("strong").textContent, "convert");
+  assert.equal(rows[1].querySelector("button").dataset.fileRef, "src/index.js");
+  assert.equal(rows[2].querySelector("a").dataset.messageArtifact, "report.md");
+  assert.equal(rows[2].querySelector("a").dataset.fileLine, "10");
+  assert.equal(doc.querySelector("script"), null);
+  assert.equal(doc.querySelectorAll("ul:not(.code-references) li").length, 2);
+  assert.equal(doc.querySelectorAll("ol li").length, 2);
+  assert.equal(documentFor(source).querySelector(".code-references"), null);
+});
+
+test("the next unfinished bullet keeps completed source locations aligned while streaming", () => {
+  const first = "- [a.js:2](src/a.js:2)：入口。\n- [b.js:3](src/b.js:3)：出口。";
+  for (const next of ["[c.js", "[c.js:5](src/c.js:5)", "普通列表项"]) {
+    const doc = documentFor(`${first}\n- ${next}`, { codeReferences: true, streaming: true });
+    assert.equal(doc.querySelectorAll(".code-references > li").length, 2);
+    assert.equal(doc.querySelectorAll("li").length, 3);
+  }
+});
+
 test("consecutive standalone references keep file permissions, labels and web hosts", () => {
   const doc = documentFor(
     "[交付报告](/index/report.md)\n\n[测试目录](./tests/fixtures/)\n[Node](https://nodejs.org/api)\n\n另见 [源码](web/app.js)。",

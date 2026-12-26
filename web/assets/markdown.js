@@ -51,6 +51,7 @@ const BARE_DRIVE_PATH =
  * preview, which makes its chip a button. With `linkify: "sites"`, file
  * previews recognize bare web URLs and only look up each site's icon.
  * `linkify: true` also recognizes local paths and looks up page titles.
+ * `codeReferences` aligns lists of file locations with their explanations.
  * `documentAnchors` enables same-document links for the file reader.
  */
 export function renderMarkdown(source, options = {}) {
@@ -76,12 +77,10 @@ const BOOKMARK = /<a\s+(?:id|name)\s*=\s*(["'])([^\s"'<>\p{Cc}]+)\1\s*>\s*<\/a\s
 const BOOKMARK_LINE = new RegExp(`^\\s*${BOOKMARK.source}\\s*$`, "iu");
 const bookmark = (name) => `<span data-markdown-anchor="${esc(name)}"></span>`;
 
-function renderLine(value, options) {
-  let reference;
-  const html = inlineMarkdown(value, options, (ref) => {
-    reference = ref;
-  });
-  return { html, reference };
+function renderLine(value, options, describe = false) {
+  const row = { describe };
+  row.html = inlineMarkdown(value, options, row);
+  return row;
 }
 
 function referenceMarkup(rows, options) {
@@ -103,20 +102,45 @@ function referenceMarkup(rows, options) {
     : `<ul class="reference-list">${rows.map((row) => `<li>${row.html}</li>`).join("")}</ul>`;
 }
 
+// Group only adjacent locations. An unfinished next bullet must not turn the
+// completed rows back into prose while a reply is still arriving.
+function codeReferenceLists(entries, locations) {
+  const lists = [];
+  let start = 0;
+  for (let index = 0; index < entries.length; index++) {
+    if (!locations[index] || !locations[index + 1]) continue;
+    if (index > start) lists.push(`<ul>${entries.slice(start, index).join("")}</ul>`);
+    const rows = [];
+    while (locations[index]) {
+      const { file, description } = locations[index++];
+      const chip = renderFileChip(file, { ...file, codeReference: true });
+      rows.push(`<li>${chip}<span class="code-reference-description">${description}</span></li>`);
+    }
+    lists.push(`<ul class="code-references">${rows.join("")}</ul>`);
+    start = index;
+  }
+  if (start < entries.length) lists.push(`<ul>${entries.slice(start).join("")}</ul>`);
+  return lists.join("");
+}
+
 function listMarkup(type, items, options) {
   const tasks = items.map((item) => TASK_ITEM.exec(item));
   const isTaskList = tasks.every(Boolean);
   const references = [];
+  const describe = options.codeReferences && type === "ul" && items.length > 1;
+  const locations = [];
   const entries = items.map((item, index) => {
     const task = tasks[index];
     if (!task) {
-      const row = renderLine(item, options);
+      const row = renderLine(item, options, describe);
       if (row.reference) references.push(row);
+      if (row.location) locations[index] = row.location;
       return `<li>${row.html}</li>`;
     }
     const done = task[1] !== " ";
     return `<li class="task-item${done ? " is-done" : ""}"><input type="checkbox" disabled${done ? " checked" : ""} aria-label="${done ? ui("已完成") : ui("未完成")}" /><span>${inlineMarkdown(task[2], options)}</span></li>`;
   });
+  if (locations.length) return codeReferenceLists(entries, locations);
   if (
     type === "ul" &&
     references.length === items.length &&
@@ -308,15 +332,16 @@ function resolveArtifactTarget(path, options) {
 
 const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(?:link|file)-chip"/;
 
-function inlineMarkdown(value, options, onReference) {
+function inlineMarkdown(value, options, row) {
   const fragments = [];
-  let file;
+  // Bare paths can be protected after a later Markdown link in the same line.
+  // Associate each file with its own fragment, independent of parse order.
+  const files = [];
   const fileChip = (reference, display) => {
-    if (onReference)
-      file = {
+    if (row)
+      files[fragments.length] = {
         ...reference,
-        link: display.link,
-        label: display.label,
+        ...display,
         openable: Boolean(display.link || display.openable)
       };
     return renderFileChip(reference, display);
@@ -466,13 +491,8 @@ function inlineMarkdown(value, options, onReference) {
   text = text
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, "<em>$1</em>");
-  if (
-    onReference &&
-    fragments.length === 1 &&
-    text.trim() === "\u00000\u0000" &&
-    REFERENCE_CHIP.test(fragments[0])
-  )
-    onReference(file ?? {});
+  if (row && fragments.length === 1 && text.trim() === "\u00000\u0000" && REFERENCE_CHIP.test(fragments[0]))
+    row.reference = files[0] ?? {};
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
   // Inline-flex references allow a break on either side. Keep parentheses,
@@ -480,10 +500,18 @@ function inlineMarkdown(value, options, onReference) {
   // without changing the text a reader copies.
   // eslint-disable-next-line no-control-regex -- 用 NUL 分隔的编号恢复已转义的内联片段。
   const token = /([（(]?)\u0000(\d+)\u0000([）)]?(?:[。，、！？；：,.!?;:]| ?·(?= *\u0000))?)/g;
-  return text.replace(token, (_match, open, index, close) => {
-    const fragment = fragments[Number(index)] || "";
-    if (!open && !close) return fragment;
-    const content = open + fragment + close;
-    return REFERENCE_CHIP.test(fragment) ? `<span class="inline-citation">${content}</span>` : content;
-  });
+  const restore = (source) =>
+    source.replace(token, (_match, open, index, close) => {
+      const fragment = fragments[Number(index)] || "";
+      if (!open && !close) return fragment;
+      const content = open + fragment + close;
+      return REFERENCE_CHIP.test(fragment) ? `<span class="inline-citation">${content}</span>` : content;
+    });
+  if (row?.describe && files.length) {
+    // eslint-disable-next-line no-control-regex -- Match a protected leading file before restoring inline HTML.
+    const lead = /^\s*\u0000(\d+)\u0000\s*(?:[:：—–]|-\s)\s*(?=\S)/.exec(text);
+    const file = lead && files[Number(lead[1])];
+    if (file?.line) row.location = { file, description: restore(text.slice(lead[0].length)) };
+  }
+  return restore(text);
 }

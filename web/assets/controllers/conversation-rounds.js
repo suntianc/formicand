@@ -199,7 +199,7 @@ export function createConversationRounds({
       !round.exchanges.some((entry) => entry.awaitingDelivery) &&
       !historyOpen;
     if (cacheable && canVirtualize(frame, round, roundIndex)) {
-      const shell = virtualShell(frame, round, roundIndex, cacheKey);
+      const shell = virtualShell(frame, round, cacheKey);
       if (shell) return { markup: shell.markup, signature: shell.sig, virtual: true };
     }
     const cached = historyMarkup.get(cacheKey);
@@ -275,7 +275,7 @@ export function createConversationRounds({
   }
 
   /** Empty messages as tall as the real ones; undefined for a round without a final answer. */
-  function virtualShell(frame, round, roundIndex, cacheKey) {
+  function virtualShell(frame, round, cacheKey) {
     const exchange = round.lead;
     const execution = exchangeExecutionState(exchange.events);
     const interrupted = ["cancelled", "failed", "paused", "waiting"].includes(execution.terminal);
@@ -292,13 +292,13 @@ export function createConversationRounds({
     const finalMessage = exchange.messages[finalIndex];
     const userH = userMessage ? measured?.userH || estimateUserHeight(visibleText(userMessage.content)) : 0;
     const mainH = measured?.mainH || estimateMainHeight(visibleText(finalMessage.content));
-    const shellKey = `${cacheKey}:${roundIndex}:${userMessage?.id || userIndex}:${finalMessage.id || ""}:${userH}:${mainH}`;
+    const shellKey = `${cacheKey}:${userMessage?.id || userIndex}:${finalMessage.id || finalMessage.timestamp}:${userH}:${mainH}`;
     let shell = virtualShellCache.get(shellKey);
     if (!shell) {
       const userShell = userMessage
-        ? `<article class="chat-message user is-virtual-shell" data-history-message="${esc(`user:${userMessage.id || userMessage.timestamp}`)}" data-view-key="${esc(`${cacheKey}:user:${userMessage.id || userIndex}`)}" data-virtual-exchange="${roundIndex}" style="min-height:${userH}px"></article>`
+        ? `<article class="chat-message user is-virtual-shell" data-history-message="${esc(`user:${userMessage.id || userMessage.timestamp}`)}" data-view-key="${esc(`${cacheKey}:user:${userMessage.id || userIndex}`)}" style="min-height:${userH}px"></article>`
         : "";
-      const mainShell = `<article class="chat-message main is-virtual-shell" data-history-message="${esc(`assistant:${finalMessage.id || finalMessage.timestamp}`)}" data-answer-kind="final" data-virtual-exchange="${roundIndex}"${finalMessage.id ? ` data-message-id="${esc(finalMessage.id)}"` : ""} style="min-height:${mainH}px"></article>`;
+      const mainShell = `<article class="chat-message main is-virtual-shell" data-history-message="${esc(`assistant:${finalMessage.id || finalMessage.timestamp}`)}" data-answer-kind="final"${finalMessage.id ? ` data-message-id="${esc(finalMessage.id)}"` : ""} style="min-height:${mainH}px"></article>`;
       const markup = `${userShell}${mainShell}`;
       shell = { markup, sig: fingerprint(markup) };
     }

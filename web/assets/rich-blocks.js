@@ -470,13 +470,33 @@ export function linkedFileReference(url) {
   return { path: dir + match[1], line: Number(line || match[2]) || undefined };
 }
 
+// A labelled link can carry the same line in both the text and destination.
+// Keep an explicit range or column, and never infer an open target from the label.
+function fileCaption(path, line, label, codeReference) {
+  const suffix = line && label && /(?::|#L)(\d+)([-:]L?\d+)?$/i.exec(label);
+  const matching = suffix && suffix.index > 0 && Number(suffix[1]) === line;
+  const name = matching
+    ? label.slice(0, suffix.index)
+    : label || (codeReference && !path.startsWith("/") && !isDrivePath(path) ? path : path.split("/").pop());
+  const slash = codeReference ? Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) : -1;
+  const caption =
+    slash < 0
+      ? esc(name)
+      : `<span class="file-chip-dir">${esc(name.slice(0, slash + 1))}</span><span>${esc(name.slice(slash + 1))}</span>`;
+  const extra = matching && suffix[2];
+  const locator = codeReference ? `L${line}${extra || ""}` : extra ? suffix[0] : `:${line}`;
+  return `<span class="file-chip-name">${caption}</span>${line ? `<span class="file-chip-line">${esc(locator)}</span>` : ""}`;
+}
+
 /**
  * A file as a chip: its mark and name, the full path on hover. `openable`
  * makes it a button that previews the file; `link` makes it the registered
  * artifact's link.
  */
-export function fileChip({ path, line }, { openable = false, label, link, title: hover } = {}) {
-  const name = label || path.split("/").pop();
+export function fileChip(
+  { path, line },
+  { openable = false, label, link, title: hover, codeReference = false } = {}
+) {
   const title = hover || (line ? `${path}:${line}` : path);
   const folder = path.endsWith("/");
   const kindName = folder
@@ -484,7 +504,8 @@ export function fileChip({ path, line }, { openable = false, label, link, title:
     : Number.isFinite(link?.size)
       ? formatArtifactSize(link.size)
       : /\.([a-z0-9]{1,10})$/i.exec(path)?.[1].toUpperCase() || "";
-  const content = `${fileIcon(path, { directory: folder })}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
+  const mark = codeReference ? icon("file-code", "file-icon") : fileIcon(path, { directory: folder });
+  const content = mark + fileCaption(path, line, label, codeReference);
   const kind = ` data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
   if (link)
     return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${line ? ` data-file-line="${Number(line)}"` : ""}${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;

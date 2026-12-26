@@ -66,9 +66,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* A :has() rule ending in span makes Chromium restyle every syntax token
-   across the conversation as the activity and composer change. */
-.program-banner.is-login .model-setting-label > span,
+/* Inherit the title weight. Ending a :has() selector in span makes Chromium
+   revisit the syntax tokens in older replies when the composer changes. */
+.program-banner:has([data-program-login]) .model-setting-label,
 .setup-program .model-setting-label > span {
   font-weight: 600;
 }
