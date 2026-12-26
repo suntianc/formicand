@@ -588,6 +588,7 @@ test(
           ["PUT", `/devices/${boxId}/name`, { name: "x" }],
           ["GET", `/devices/${macId}/resources`],
           ["GET", "/brain/history"],
+          ["GET", "/brain/tool-image?runId=turn&callId=call&index=0"],
           ["GET", "/brain/events"],
           ["POST", "/brain/messages", { text: "hi" }],
           ["GET", "/model"],

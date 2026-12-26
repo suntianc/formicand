@@ -256,7 +256,29 @@
   padding: 0;
   list-style: none;
 }
-.tool-view .tool-rows > li {
+/* Filling a chunk cannot change the height of the transcript. */
+.tool-block.is-paged > :is(.tool-rows, .tool-article),
+.tool-block.is-paged > .code-block > pre {
+  height: min(420px, 50vh);
+  contain: strict;
+}
+.tool-view [data-tool-lines],
+.tool-view [data-tool-lines] [data-chunk] {
+  display: block;
+  --row-height: 1lh;
+}
+.tool-view .terminal-output [data-chunk] {
+  --row-height: max(1.5em, 1lh);
+}
+.tool-view .tool-article [data-chunk] {
+  --row-height: 2lh;
+}
+.tool-view .tool-rows ul[data-chunk] {
+  margin: 0;
+  padding: 0;
+  --row-height: calc(4px + max(16px, 1lh));
+}
+.tool-view .tool-rows li {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) minmax(0, max-content);
   align-items: center;
@@ -264,13 +286,13 @@
   margin: 0;
   padding: 5px 0;
 }
-.tool-view .tool-rows > li::before {
+.tool-view .tool-rows li::before {
   content: none;
 }
 .tool-rows > li + li {
   border-top: 1px solid var(--ui-border);
 }
-.tool-view .tool-rows.is-compact > li {
+.tool-view .tool-rows.is-compact li {
   padding: 2px 0;
   border: 0;
 }
@@ -320,7 +342,8 @@
 }
 
 /* The collapse action stays outside of the scrolling part. */
-.tool-block.is-expanded > :is(.tool-article, .tool-table, .tool-rows, .tool-fields, .tool-list, .tool-hits),
+.tool-block.is-expanded
+  > :is(.tool-article, .tool-table, .tool-rows, .tool-fields, .tool-list, .tool-hits, .tool-pictures),
 .tool-block.is-expanded > .code-block > :is(pre, .diff-body) {
   max-height: min(420px, 50vh);
   overflow: auto;
@@ -413,4 +436,37 @@
   margin: 0;
   color: var(--ui-muted);
   font-size: 12.5px;
+}
+
+.tool-view .tool-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tool-view .tool-pictures figure {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.tool-view .tool-pictures img {
+  display: block;
+  height: 148px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  margin: 0;
+}
+.tool-view .tool-pictures.is-one img {
+  height: auto;
+  width: 420px;
+  max-height: min(420px, 50vh);
+}
+.tool-view .tool-pictures span,
+.tool-view .tool-pictures figcaption {
+  font-size: 12px;
+  color: var(--ui-muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
 }

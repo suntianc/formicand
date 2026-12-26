@@ -106,6 +106,7 @@ export function createConversationView({
             toolDetails.set(detailKey, {
               status: "ready",
               detailKey,
+              runId: data?.runId,
               arguments: data?.arguments,
               result: data?.result
             });

@@ -1,7 +1,7 @@
 import { recordedLocalModel } from "./activity-metrics.js";
 import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "../kit/is-record.js";
 import { visitSource } from "../kit/web/visit-source.js";
@@ -66,10 +66,14 @@ function cacheLog(path: string, entry: ParsedLog) {
  * An ended run's log no longer changes, and a running one changes only at its
  * end; a log read before and unchanged since is not parsed again.
  */
-async function readRuntimeLog(path: string, window?: LogWindow): Promise<PositionedEvent[]> {
+async function readRuntimeLog(
+  path: string,
+  window?: LogWindow,
+  file?: FileHandle
+): Promise<PositionedEvent[]> {
   let parsed: ParsedLog | undefined;
   try {
-    const info = await stat(path);
+    const info = file ? await file.stat() : await stat(path);
     const key = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
     if (window) {
       const tail = await runtimeLogWindow(
@@ -84,7 +88,11 @@ async function readRuntimeLog(path: string, window?: LogWindow): Promise<Positio
     }
     parsed = parsedLogs.get(path);
     if (parsed?.key !== key) {
-      parsed = { key, bytes: info.size, ...runtimeLogEvents(await readFile(path, "utf8")) };
+      parsed = {
+        key,
+        bytes: info.size,
+        ...runtimeLogEvents(file ? await file.readFile("utf8") : await readFile(path, "utf8"))
+      };
       cacheLog(path, parsed);
     } else {
       parsedLogs.delete(path);
@@ -103,10 +111,11 @@ async function readRuntimeLog(path: string, window?: LogWindow): Promise<Positio
 export async function readRunRuntimeEvents(
   workspaceRoot: string,
   taskId: string,
-  runId: string
+  runId: string,
+  file?: FileHandle
 ): Promise<Array<Record<string, unknown>>> {
   const path = join(workspaceRoot, taskId, "runs", runId, "runtime-output.log");
-  const events = await readRuntimeLog(path);
+  const events = await readRuntimeLog(path, undefined, file);
   return events.map(({ index, event }) => runtimeEventRecord(taskId, runId, index, event));
 }
 

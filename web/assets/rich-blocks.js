@@ -215,15 +215,20 @@ export function terminalBlock(code, title = "", tool) {
   const trailingNewline = raw.endsWith("\n");
   const lines = (trailingNewline ? raw.slice(0, -1) : raw).split("\n");
   const hidden = Math.max(0, lines.length - TERMINAL_VISIBLE_LINES);
+  const row = (line) => {
+    // Test runners mark results with ticks and crosses; a leading - or + is a list or package line.
+    const tone = /^\s*[✓✔]\s/.test(line) ? "pass" : /^\s*[✕✖×✗]\s/.test(line) ? "fail" : "";
+    return `<span class="terminal-line"${tone ? ` data-mark="${tone}"` : ""}>${ansiToHtml(line)}</span>`;
+  };
   const body = (from, to) =>
-    lines
-      .slice(from, to)
-      .map((line) => {
-        // Test runners mark results with ticks and crosses; a leading - or + is a list or package line.
-        const tone = /^\s*[✓✔]\s/.test(line) ? "pass" : /^\s*[✕✖×✗]\s/.test(line) ? "fail" : "";
-        return `<span class="terminal-line"${tone ? ` data-mark="${tone}"` : ""}>${ansiToHtml(line)}</span>`;
-      })
-      .join("");
+    tool?.pages && lines.length > 80
+      ? tool.pages(`terminal:\n${raw}`, {
+          count: lines.length,
+          size: 32,
+          tag: "span",
+          row: (i) => row(lines[i])
+        })
+      : lines.slice(from, to).map(row).join("");
   const more = hidden && tool ? tool.more(hidden) : "";
   const first = tool?.tail && !tool.expanded ? hidden : 0;
   const end = tool?.expanded || tool?.tail ? lines.length : TERMINAL_VISIBLE_LINES;

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { parseToolImageQuery, sendToolImage } from "../src/kit/tool-image.js";
 import { attachmentPreview } from "../src/kit/attachments/preview.js";
 import type { ComputerUse } from "../src/kit/computer/computer-use.js";
 import { isLoopback } from "../src/kit/link/listener.js";
@@ -107,6 +108,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["POST", /^\/brain\/files\?/],
   ["GET", /^\/brain\/paths\?/],
   ["GET", /^\/brain\/preview\?/],
+  ["GET", /^\/brain\/tool-image\?/],
   ["POST", /^\/brain\/retry$/],
   ["POST", /^\/brain\/stop$/],
   ["GET", /^\/proposals$/],
@@ -381,6 +383,15 @@ const ROUTES: [string, string | RegExp, Route][] = [
       reply(200, { files: await queenPaths(status.home, query.get("q") ?? "") })
   ],
   ["GET", /^\/brain\/preview\?/, previewFile],
+  [
+    "GET",
+    /^\/brain\/tool-image\?/,
+    ({ brain }, { query, reply, response }) => {
+      const image = brain.toolImage(parseToolImageQuery(query));
+      if (!image) return reply(404, { error: "未找到这次工具调用的图片" });
+      sendToolImage(response, image);
+    }
+  ],
   [
     "POST",
     /^\/brain\/files\?/,

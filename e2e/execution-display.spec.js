@@ -638,8 +638,16 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     await expect(page.locator(".tool-details-body")).toContainText(bigArgMarker);
     await expect(page.locator(".tool-details-body")).not.toContainText(bigOutMarker);
     await page.locator("[data-tool-more]").click();
-    await expect(page.locator(".tool-line")).toHaveCount(401);
-    await expect(page.locator(".tool-lines")).toHaveClass(/has-below/);
+    const code = page.locator(".tool-lines");
+    await expect(code).toHaveClass(/has-below/);
+    await expect(code.locator("[data-chunk][data-pending]").first()).toBeAttached();
+    await expect(code.locator(".tool-line").first().locator("i")).toHaveText("1");
+    await code.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(code.locator(".tool-line").last().locator("i")).toHaveText("401");
+    await expect(code.locator(".tool-line").last().locator("code")).toHaveText("arg-payload-line");
+    await expect(code).not.toHaveClass(/has-below/);
     await page.locator("[data-tool-more]").click();
     await expect(page.locator(".tool-line")).toHaveCount(12);
     await page.locator("[data-tool-raw]").click();
@@ -708,7 +716,7 @@ test("expanded tool results scroll, preserve the failed tail, and copy complete 
     });
     expect(created.status()).toBe(201);
     const text = (text, details) => ({ content: [{ type: "text", text }], details });
-    const output = Array.from({ length: 60 }, (_, i) => "test " + i).join("\n");
+    const output = Array.from({ length: 240 }, (_, i) => "test " + i).join("\n");
     const data = { issues: Array.from({ length: 32 }, (_, i) => ({ title: "Issue " + i, state: "open" })) };
     const patch = [
       "--- a/a.ts",
@@ -754,20 +762,27 @@ test("expanded tool results scroll, preserve the failed tail, and copy complete 
     const step = page.locator(".tool-step");
     const command = step.nth(0);
     await command.locator("summary").click();
-    await expect(command.locator(".terminal-line").first()).toHaveText("test 48");
+    await expect(command.locator(".terminal-line").first()).toHaveText("test 228");
     await command.locator("[data-code-copy]").click();
     await expect.poll(() => page.evaluate(() => window.copied)).toBe(output);
     const more = command.locator("[data-tool-more]");
     await more.click();
     const box = command.locator(".terminal-output");
-    await expect(command.locator(".terminal-line")).toHaveCount(60);
+    await expect(command.locator(".terminal-line").last()).toHaveText("test 239");
+    await expect(box.locator("[data-pending]").first()).toBeAttached();
     await expect
       .poll(() => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
       .toBeLessThan(2);
+    await page.evaluate(() => {
+      window.copied = null;
+    });
     await box.evaluate((el) => {
       el.scrollTop = 0;
     });
     await expect(box).toHaveClass(/has-below/);
+    await expect(command.locator(".terminal-line").first()).toHaveText("test 0");
+    await command.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(output);
     await more.click();
     await expect(command.locator(".terminal-line")).toHaveCount(12);
     const edit = step.nth(1);
@@ -813,6 +828,172 @@ test("expanded tool results scroll, preserve the failed tail, and copy complete 
     await page.keyboard.press("Enter");
     await expect(quiet.locator(".is-raw")).toHaveCount(0);
     await expect(quiet.locator("summary")).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("long file lists and web pages keep both ends readable in a bounded scroll area", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  const taskId = "long-list-and-article";
+  try {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: "查找报告", projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const listing = {
+      entries: Array.from({ length: 200 }, (_, i) => ({ path: `report-${i}.ts`, type: "file" }))
+    };
+    const article = Array.from(
+      { length: 250 },
+      (_, i) => `**Note ${i}** Results of checking the monthly report and downloading the CSV.`
+    ).join("\n\n");
+    const url = "https://docs.example.test/reports";
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "r1",
+      prompt: "查找报告",
+      answer: "已找到报告。",
+      calls: [
+        {
+          name: "browse_workspace",
+          arguments: { mode: "tree" },
+          rawResult: { details: listing, content: [{ type: "text", text: JSON.stringify(listing) }] }
+        },
+        {
+          name: "visit",
+          arguments: { url },
+          rawResult: { details: { url, title: "Reports" }, content: [{ type: "text", text: article }] }
+        }
+      ]
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    for (const [i, selector, first, last] of [
+      [0, ".tool-rows", "report-0.ts", "report-199.ts"],
+      [1, ".tool-article", "Note 0", "Note 249"]
+    ]) {
+      const step = page.locator(".tool-step").nth(i);
+      await step.locator("summary").click();
+      const box = step.locator(selector);
+      await expect(box).toContainText(first);
+      await expect(box).not.toContainText(last);
+      const button = step.locator("[data-tool-more]");
+      await button.click();
+      await expect(box).toHaveClass(/has-below/);
+      await expect(box).not.toContainText(last);
+      await box.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(box).toContainText(last);
+      await box.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(box).toContainText(first);
+      await button.click();
+      await expect(box).not.toContainText(last);
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("only an open tool loads its recorded images; stale and missing pictures never replace another call", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "tool-pictures";
+    const create = await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
+      data: { taskId, goal: "核对截图", projectId: dashboard.projectId }
+    });
+    expect(create.status()).toBe(201);
+    const shot = async (width, height) => {
+      const png = await page.screenshot({ clip: { x: 0, y: 0, width, height } });
+      return { type: "image", mimeType: "image/png", data: png.toString("base64") };
+    };
+    const first = await shot(120, 80);
+    const second = await shot(90, 90);
+    const images = [
+      { path: "chart.png", width: 120, height: 80 },
+      { path: "logo.png", width: 90, height: 90 }
+    ];
+    const picture = (details, parts) => ({
+      details,
+      content: [{ type: "text", text: JSON.stringify(details) }, ...parts]
+    });
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "shots",
+      prompt: "检查报表",
+      answer: "已核对。",
+      calls: [
+        {
+          name: "read_images",
+          id: "compare|1",
+          arguments: { images },
+          rawResult: picture({ images }, [first, second])
+        },
+        {
+          name: "browser_handoff",
+          arguments: { operation: "screenshot" },
+          rawResult: picture({ title: "Report", width: 480, height: 360 }, [{ ...first, data: "invalid" }])
+        },
+        {
+          name: "computer_act",
+          arguments: { action: { type: "click", x: 17, y: 24 } },
+          rawResult: picture({ observation: { target: { application: "Browser", title: "Report" } } }, [
+            second
+          ])
+        }
+      ]
+    });
+    const requested = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/tool-call/image")) requested.push(url);
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const steps = page.locator(".tool-step");
+    const compare = steps.first();
+    await expect(compare.locator("summary")).toContainText("chart.png 等 2 张");
+    await expect(steps.nth(1).locator("summary")).toContainText("Report");
+    expect(requested).toHaveLength(0);
+    await compare.locator("[data-tool-raw]").click();
+    await expect(compare.locator(".is-raw")).toContainText("图片二进制内容");
+    await expect(compare.locator(".is-raw")).not.toContainText(first.data);
+    expect(requested).toHaveLength(0);
+    await compare.locator("[data-tool-raw]").click();
+    const imgs = compare.locator("[data-tool-image]");
+    await expect
+      .poll(() => imgs.evaluateAll((items) => items.map((el) => el.naturalWidth)))
+      .toEqual([120, 90]);
+    await expect(compare.locator("figcaption")).toHaveText(["chart.png · 120 × 80", "logo.png · 90 × 90"]);
+    expect(requested.map((url) => url.searchParams.get("index")).sort()).toEqual(["0", "1"]);
+    for (const url of requested) {
+      expect(url.searchParams.get("runId")).toBe("shots");
+      expect(url.searchParams.get("callId")).toBe("compare|1");
+      expect(url.searchParams.size).toBe(3);
+    }
+    await compare.locator("summary").click();
+    await compare.locator("summary").click();
+    await expect(imgs.first()).toHaveAttribute("src", /^blob:/);
+    expect(requested).toHaveLength(2);
+
+    const damaged = steps.nth(1);
+    await damaged.locator("summary").click();
+    await expect(damaged).toContainText("无法显示这张图片");
+    await expect(damaged).toContainText("480 × 360");
+    const click = steps.nth(2);
+    await click.locator("summary").click();
+    await expect(click.locator("figcaption")).toHaveText("点击 (17, 24) 之后");
+    await expect.poll(() => click.locator("img").evaluate((el) => el.naturalWidth)).toBe(90);
+    expect(requested).toHaveLength(4);
   } finally {
     await dashboard.stop();
   }

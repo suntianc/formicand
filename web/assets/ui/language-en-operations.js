@@ -362,6 +362,8 @@ export default {
   终端: "Terminal",
   结果待接收: "Result pending",
   网页截图: "Page screenshot",
+  没有图片: "No images",
+  无法显示这张图片: "Image unavailable",
   记下笔记: "Save notes",
   记录: "Record",
   读取笔记: "Read notes",

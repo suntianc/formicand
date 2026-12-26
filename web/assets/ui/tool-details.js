@@ -89,29 +89,77 @@ function tableMarkup(headers, items) {
   return `<div class="tool-table"><table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+function numberedLine(number, html) {
+  return `<span class="tool-line"><i>${esc(number)}</i><code>${html || " "}</code></span>`;
+}
 export function numberedLines(lines) {
-  return `<pre class="tool-lines">${lines.map(([number, html]) => `<span class="tool-line"><i>${esc(number)}</i><code>${html || " "}</code></span>`).join("")}</pre>`;
+  return `<pre class="tool-lines">${lines.map(([number, html]) => numberedLine(number, html)).join("")}</pre>`;
 }
 
-function codeMarkup(section, expanded, more) {
+function codeMarkup(section, expanded, more, pages) {
   const lines = section.text.split("\n");
   const visible = expanded ? lines : lines.slice(0, 12);
   const language = section.path.split(".").pop();
+  if (pages && lines.length > 48) {
+    const rows = pages(`code:${section.start}:${language}\n${section.text}`, {
+      count: lines.length,
+      size: 24,
+      tag: "span",
+      colour: { language, code: section.text },
+      row: (i, coloured) => numberedLine(section.start + i, coloured ?? esc(lines[i]))
+    });
+    return `<figure class="code-block tool-code"><pre class="tool-lines">${rows}</pre>${more()}</figure>`;
+  }
   const paint = colourLines(language, visible.join("\n"));
   paint?.advance(visible.length);
   const html = numberedLines(visible.map((line, i) => [section.start + i, paint?.lines[i] ?? esc(line)]));
   return `<figure class="code-block tool-code">${html}${lines.length > 12 ? more(lines.length - 12) : ""}</figure>`;
 }
 
-function articleMarkup(text, expanded, more) {
+function articleMarkup(text, expanded, more, pages) {
   // Bound both a single uninterrupted paragraph and Markdown with many short lines.
   const preview = text.slice(0, 480).split("\n", 11).join("\n");
   const long = preview.length < text.length;
-  const body = renderMarkdown(long && !expanded ? preview : text, { linkify: false });
+  // Only split at paragraph boundaries. Fenced examples and display math
+  // can contain blank lines, so give those documents to Markdown as a whole.
+  const paragraphs =
+    pages && text.length > 4000 && !/(^|\n)\s*(?:`{3}|~{3})|\$\$|\\\[/.test(text)
+      ? text.split(/\n[ \t]*\n+/)
+      : [];
+  const body =
+    paragraphs.length > 24
+      ? pages(`article:\n${text}`, {
+          count: paragraphs.length,
+          size: 10,
+          row: (i) => renderMarkdown(paragraphs[i], { linkify: false })
+        })
+      : renderMarkdown(long && !expanded ? preview : text, { linkify: false });
   return `<div class="tool-article${long ? " is-long" : ""}">${body}</div>${long ? more() : ""}`;
 }
 
-function sectionMarkup(section, index, expanded) {
+function pictureMarkup({ taskId, runId, callId, url }, captions) {
+  const link = webUrl(url);
+  return `<div class="tool-pictures${captions.length === 1 ? " is-one" : ""}">${captions
+    .map((caption, index) => {
+      const query = runId && callId ? new URLSearchParams({ runId, callId, index }).toString() : "";
+      // Keep the object URL (or missing-image state) when the rest of a turn streams.
+      const image = query
+        ? `<img data-tool-image="${esc(query)}" data-tool-task="${esc(taskId || "")}" alt="${esc(caption)}" draggable="false" decoding="async">`
+        : `<span>${ui("无法显示这张图片")}</span>`;
+      return `<figure><div data-ui-owned="picture:${esc(taskId || "")}:${esc(query)}:${esc(caption)}">${image}</div><figcaption>${link ? linkMarkup(link, esc(caption)) : esc(caption)}</figcaption></figure>`;
+    })
+    .join("")}</div>`;
+}
+
+function sectionMarkup(section, index, expanded, renderPages) {
+  let paged = false;
+  const pages =
+    expanded && renderPages
+      ? (identity, options) => {
+          paged = true;
+          return renderPages(index, identity, options);
+        }
+      : undefined;
   const framed = ["terminal", "diff", "code"].includes(section.kind);
   const more = (n, unit = "行", noun = "line") => {
     let label = ui("展开全文");
@@ -141,6 +189,7 @@ function sectionMarkup(section, index, expanded) {
       }
       case "terminal":
         return terminalBlock(section.text, section.command, {
+          pages,
           expanded,
           more,
           tail: section.tail,
@@ -149,9 +198,9 @@ function sectionMarkup(section, index, expanded) {
       case "diff":
         return diffBlock(section.text, section.path, { expanded, more });
       case "code":
-        return codeMarkup(section, expanded, more);
+        return codeMarkup(section, expanded, more, pages);
       case "article":
-        return articleMarkup(section.text, expanded, more);
+        return articleMarkup(section.text, expanded, more, pages);
       default: {
         const all = section.items ?? section.entries;
         const limit = section.limit ?? (section.kind === "table" ? 5 : 6);
@@ -160,22 +209,37 @@ function sectionMarkup(section, index, expanded) {
         const button = rest
           ? more(
               rest,
-              section.kind === "table" ? "行" : (section.unit ?? "项"),
-              section.kind === "table" ? "row" : (section.noun ?? "item")
+              section.kind === "table" ? "行" : section.kind === "pictures" ? "张" : (section.unit ?? "项"),
+              section.kind === "table"
+                ? "row"
+                : section.kind === "pictures"
+                  ? "image"
+                  : (section.noun ?? "item")
             )
           : "";
+        if (section.kind === "pictures") return pictureMarkup(section, items) + button;
         if (section.kind === "fields") return fieldMarkup(items) + button;
         if (section.kind === "table") return tableMarkup(section.headers, items) + button;
         if (section.kind === "list")
           return `<ul class="tool-list">${items.map((item) => `<li>${valueMarkup(item)}</li>`).join("")}</ul>${button}`;
+        if (pages && section.compact && items.length > 48 && items.every((item) => item.file)) {
+          const list = pages(`files:${JSON.stringify(items)}`, {
+            count: items.length,
+            size: 14,
+            tag: "ul",
+            row: (i) => rowMarkup(items[i])
+          });
+          return `<div class="tool-rows is-compact">${list}</div>${button}`;
+        }
         return `<ul class="tool-rows${section.compact ? " is-compact" : ""}${section.sources ? " is-sources" : ""}">${items.map(rowMarkup).join("")}</ul>${button}`;
       }
     }
   };
-  return `<div class="tool-block${expanded ? " is-expanded" : ""}" data-tool-part="${index}">${content()}</div>`;
+  const html = content();
+  return `<div class="tool-block${expanded ? " is-expanded" : ""}${paged ? " is-paged" : ""}" data-tool-part="${index}">${html}</div>`;
 }
 
-export function toolDetailsBody(presentation, { state, detailKey }, preferences) {
+export function toolDetailsBody(presentation, { state, detailKey }, preferences, renderPages) {
   const body = (html, cls = "") => `<div class="tool-details-body ${cls}">${html}</div>`;
   if (state === "loading")
     return body(`<div class="tool-detail-state" role="status">${esc(ui("正在加载详情…"))}</div>`);
@@ -197,7 +261,7 @@ export function toolDetailsBody(presentation, { state, detailKey }, preferences)
     return body(raw || esc(ui("没有记录")), "is-raw");
   }
   const content = presentation.detailSections
-    .map((section, i) => sectionMarkup(section, i, Boolean(preferences?.expanded.has(i))))
+    .map((section, i) => sectionMarkup(section, i, Boolean(preferences?.expanded.has(i)), renderPages))
     .join("");
   return body(content || esc(ui("没有输出")), "markdown-body tool-view");
 }

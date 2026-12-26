@@ -1,5 +1,6 @@
 import { COMPLETION_CRITERIA_LIMIT, COMPLETION_CRITERION_LENGTH } from "../domain/project-development.js";
 import { isRecord } from "../kit/is-record.js";
+import { imageParts } from "../kit/tool-image.js";
 
 const TOOL_ARGS_INLINE_LIMIT = 512;
 const TOOL_RESULT_INLINE_LIMIT = 512;
@@ -264,6 +265,14 @@ export function toolDisplaySummary(event: Record<string, unknown>): {
   const result = unwrapArchivedOutput(event.result);
   const details = isRecord(result) && isRecord(result.details) ? result.details : undefined;
   const summary: Record<string, unknown> = {};
+  const pictures = imageParts(result).length;
+  const images = Array.isArray(details?.images) ? details.images : undefined;
+  if (pictures || (name === "list_images" && images)) summary.images = pictures || images?.length;
+  if (name === "read_image" || name === "read_images" || name === "crop_image") {
+    const first = images?.[0] ?? details;
+    if (isRecord(first) && typeof first.path === "string")
+      summary.imageName = clipText(first.path.split(/[\\/]/).at(-1) ?? "", 150);
+  }
   if (name === "read" || name === "read_file" || name === "write" || name === "write_file") {
     const text =
       name === "read" || name === "read_file"
@@ -399,8 +408,8 @@ function activityTitle(name: unknown, data: Record<string, unknown>): Record<str
       };
   } else if (typeof name === "string" && name.startsWith("browser_")) {
     if (Array.isArray(data.pages)) result.pages = data.pages.length;
-    const page = data.page ?? data.observation;
-    if (isRecord(page)) label("pageTitle", page.title);
+    const page = data.page ?? data.observation ?? data;
+    if (isRecord(page)) label("pageTitle", page.title ?? page.url);
   }
   return result;
 }
@@ -424,7 +433,7 @@ export function summarizeToolPartialResult(partialResult: unknown): {
 }
 
 /** Unwrap archivedOutput so on-demand L3 detail shows the full user-facing output. */
-function unwrapArchivedOutput(result: unknown): unknown {
+export function unwrapArchivedOutput(result: unknown): unknown {
   if (!isRecord(result) || !isRecord(result.details)) return result;
   const archived = result.details.archivedOutput;
   if (!isRecord(archived)) return result;

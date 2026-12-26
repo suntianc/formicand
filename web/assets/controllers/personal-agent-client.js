@@ -154,6 +154,13 @@ export function createPersonalAgentClient({
   return {
     /** The desktop host can pair; a plain browser page cannot. */
     available: Boolean(bridge),
+    async toolImage(query) {
+      const response = await fetchImpl(PERSONAL_AGENT_PREFIX + "/brain/tool-image?" + query, {
+        headers: headers()
+      });
+      if (!response.ok) await refused(response);
+      return { blob: await response.blob() };
+    },
     async media(path, signal) {
       const query = new URLSearchParams({ path, raw: "1" });
       const response = await fetchImpl(PERSONAL_AGENT_PREFIX + "/brain/preview?" + query, {

@@ -5,6 +5,7 @@ import { commands, firstString, toolContent, fallbackContent, english } from "./
 import { explainToolFailure, technicalText, unpackToolResult, record, parse } from "./tool-diagnostics.js";
 import { collaborationContent } from "./tool-collaboration.js";
 import { recordContent } from "./tool-records.js";
+import { withToolPictures } from "./tool-pictures.js";
 import { controlContent } from "./tool-control.js";
 import { searchContent } from "./tool-search.js";
 import { toolLifecycle } from "./tool-lifecycle.js";
@@ -315,19 +316,23 @@ export function presentToolCall(call = {}, options = {}) {
     hint: call.toolSummary,
     source: call.source,
     taskId: options.taskId,
+    callId: call.id,
+    runId: call.runId,
     status,
     statusLabel: ui(statusLabel),
     omitted: call.detailOmitted,
     preview,
     includeDetails
   };
-  const content =
+  const content = withToolPictures(
+    context,
     searchContent(context) ??
-    collaborationContent(context) ??
-    recordContent(context) ??
-    controlContent(context) ??
-    toolContent(context) ??
-    fallbackContent(context);
+      collaborationContent(context) ??
+      recordContent(context) ??
+      controlContent(context) ??
+      toolContent(context) ??
+      fallbackContent(context)
+  );
   const sections = content.sections.filter(Boolean);
   const hasDetails = Boolean(content.hasDetails || sections.length || (call.detailOmitted && !content.flat));
   // Do not serialize either envelope until the reader asks for the original record.

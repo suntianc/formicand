@@ -52,6 +52,7 @@ export function createConversationActivityView({
       return {
         call: {
           ...call,
+          runId: call.runId || loaded.runId,
           detailOmitted: false,
           ...(loaded.arguments !== undefined ? { arguments: loaded.arguments } : {}),
           ...(loaded.result !== undefined ? { rawResult: loaded.result, result: loaded.result } : {})
@@ -555,8 +556,8 @@ export function createConversationActivityView({
         ? icon("check", "tool-status-dot")
         : '<span class="tool-status-dot" aria-hidden="true"></span>';
     const raw = open && Boolean(preferences?.raw);
-    if (open && !raw) toolControls?.prepare(key, presentation.detailSections);
-    const body = open ? toolDetailsBody(presentation, resolved, preferences) : "";
+    const pages = open && !raw ? toolControls?.prepare(key, presentation.detailSections) : undefined;
+    const body = open ? toolDetailsBody(presentation, resolved, preferences, pages) : "";
     const tooltip = [label || presentation.title, presentation.durationLabel].filter(Boolean).join(" · ");
     const action = `<span class="tool-action" title="${esc(tooltip)}"><strong>${esc(presentation.title)}</strong>${label ? `<span class="tool-conclusion">${subject ? `<span class="tool-subject">${esc(subject)}</span>` : ""}${context && context !== subject ? `${subject ? " · " : ""}<span class="tool-context">${esc(context)}</span>` : ""}</span>` : ""}</span>`;
     const head = `${action}<span class="activity-status ${statusClass}">${indicator}${esc(status)}</span>${presentation.durationLabel ? `<span class="tool-duration">${esc(presentation.durationLabel)}</span>` : ""}`;

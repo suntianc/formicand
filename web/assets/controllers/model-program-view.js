@@ -154,7 +154,7 @@ function statusBanner(item) {
       ? ui("需要 agy 1.5.1 或更高版本")
       : "";
   const title = login ? ui("登录后才能使用") : statusTitle(item);
-  return `<div class="program-banner" role="status">${icon(login ? "key-round" : "circle-alert")}
+  return `<div class="program-banner${login ? " is-login" : ""}" role="status">${icon(login ? "key-round" : "circle-alert")}
     <div class="model-setting-label"><span>${esc(title)}</span>${hint ? `<small>${esc(hint)}</small>` : ""}</div>
     <button type="button" data-program-refresh class="app-button is-secondary"${refreshing ? " disabled" : ""}>${refreshing ? ui("检测中") : ui("重新检测")}</button>
     ${login ? loginButton : install ? installLink(program) : ""}

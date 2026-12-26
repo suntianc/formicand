@@ -61,6 +61,8 @@ function chunk(source, start, filled) {
  * show those texts, in the same order. `colour` colours `code` in `language`;
  * `lineOf[i]` is the line of `code` row i shows (−1: none), all rows by default.
  * `open`/`close` wrap the chunks; `tag` and `gap(n)` make a pending chunk.
+ * A `viewport` keeps a long tool result bounded even as the user scrolls
+ * through it. The file reader keeps rendered chunks for search and selection.
  */
 export function lineList({ count, row, texts, cells, attrs = "", open = "", close = "", colour, ...rest }) {
   const source = {
@@ -76,7 +78,11 @@ export function lineList({ count, row, texts, cells, attrs = "", open = "", clos
     ...rest
   };
   if (colour) {
-    source.colours = colouring(colour.language, colour.code);
+    // Conversation results live only with the expanded tool. They do not
+    // enter the file reader's cross-tab colouring cache.
+    source.colours = source.viewport
+      ? colourLines(colour.language, colour.code)
+      : colouring(colour.language, colour.code);
     // Colour the first chunk with the drawer unless that takes too long (a minified file).
     const until = performance.now() + 12;
     source.colours?.advance(needed(source, 0, Math.min(count, source.size)), () => performance.now() > until);
@@ -112,13 +118,30 @@ class PreviewLines extends (globalThis.HTMLElement ?? Object) {
     this.source ??= sources.get(this.dataset.lines);
     sources.delete(this.dataset.lines);
     if (!this.source) return;
+    const { viewport } = this.source;
     this.observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) if (entry.isIntersecting) this.fill(entry.target);
+        // Read selection once, before changing any chunks. Never discard a
+        // selection in progress, including when dragging beyond the viewport.
+        const keep = viewport && !window.getSelection()?.isCollapsed;
+        const active = viewport && this.ownerDocument.activeElement;
+        for (const { target, isIntersecting, boundingClientRect } of entries) {
+          if (isIntersecting) {
+            if (target.hasAttribute("data-pending")) this.fill(target);
+          } else if (viewport && target.hasChildNodes() && boundingClientRect.height > 0) {
+            // Keep the measured height without forcing layout during a scroll.
+            if (keep || target.contains(active)) continue;
+            target.style.height = `${boundingClientRect.height}px`;
+            target.setAttribute("data-pending", "");
+            target.removeAttribute("data-plain");
+            target.replaceChildren();
+          }
+        }
       },
-      { root: scroller(this), rootMargin: "100% 0px" }
+      { root: viewport || scroller(this), rootMargin: viewport ? "160px 0px" : "100% 0px" }
     );
-    for (const pending of this.querySelectorAll("[data-chunk][data-pending]")) this.observer.observe(pending);
+    for (const node of this.querySelectorAll(viewport ? "[data-chunk]" : "[data-chunk][data-pending]"))
+      this.observer.observe(node);
     this.schedule();
   }
 
@@ -143,7 +166,7 @@ class PreviewLines extends (globalThis.HTMLElement ?? Object) {
     const { source } = this;
     const start = Number(node.dataset.chunk);
     const end = Math.min(source.count, start + source.size);
-    this.observer.unobserve(node);
+    if (!source.viewport) this.observer.unobserve(node);
     node.removeAttribute("data-pending");
     node.removeAttribute("style");
     node.innerHTML = rows(source, start, end);

@@ -639,14 +639,15 @@ export function createDashboardApplication(options: DashboardOptions) {
   }
 
   const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
-  const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
-    workspaces,
-    coordinator,
-    runs,
-    runtimeConfig,
-    runtimeValue: () => runtimeValue("FORMICAND_MODEL"),
-    modelSettings
-  });
+  const { taskDetails, forkConversation, messageVersion, toolCallDetail, toolCallImage } =
+    createTaskConversationService({
+      workspaces,
+      coordinator,
+      runs,
+      runtimeConfig,
+      runtimeValue: () => runtimeValue("FORMICAND_MODEL"),
+      modelSettings
+    });
   const projectFiles = createProjectFileIndex();
   const storageSpace = createStorageSpace({
     home: data.home,
@@ -811,6 +812,7 @@ export function createDashboardApplication(options: DashboardOptions) {
     subagents,
     taskDetails,
     toolCallDetail,
+    toolCallImage,
     taskListItem,
     appendRunEvent
   };

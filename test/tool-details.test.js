@@ -310,3 +310,65 @@ test("project, notes, computer and Queen records keep user content and hide iden
     assert.ok(row.read([], true).textContent.includes("参数"));
   }
 });
+
+test("tool pictures keep captions and an ordinal, never tool-supplied URLs or binary strings", () => {
+  const image = { type: "image", mimeType: "image/png", data: "sensitive pixels" };
+  const entries = Array.from({ length: 9 }, (_, i) => ({
+    path: "/user/secret/slide-" + i + ".png",
+    width: 640,
+    height: 400
+  }));
+  const ids = { id: "img-1|<item>", runId: "r2" };
+  const gallery = view(
+    "read_images",
+    { images: entries },
+    { content: entries.map(() => image), details: { images: entries } },
+    ids
+  );
+  assert.equal(gallery.summary.subject, "slide-0.png 等 9 张");
+  assert.equal(gallery.read().querySelectorAll("img").length, 6);
+  assert.equal(gallery.read([0]).querySelectorAll("img").length, 9);
+  assert.doesNotMatch(gallery.read().innerHTML, /secret|sensitive pixels|data:image| src=/);
+  assert.equal(gallery.read().querySelector("figcaption").textContent, "slide-0.png · 640 × 400");
+  assert.equal(
+    gallery.read().querySelectorAll("img")[1].dataset.toolImage,
+    "runId=r2&callId=img-1%7C%3Citem%3E&index=1"
+  );
+  const plain = view(
+    "read",
+    { path: "steps.png" },
+    { content: [{ type: "text", text: "Read image file steps.png [image/png]" }, image] },
+    ids
+  );
+  assert.equal(plain.summary.title, "查看图片");
+  assert.equal(plain.read().querySelectorAll("img").length, 1);
+  assert.doesNotMatch(plain.read().textContent, /Read image file/);
+  assert.doesNotMatch(plain.read([], true).textContent, /sensitive pixels/);
+  const older = view(
+    "read_image",
+    { path: "old.png" },
+    { content: [{ type: "image", mimeType: "image/png" }] }
+  );
+  assert.match(older.read().textContent, /无法显示这张图片.*old.png/);
+  assert.equal(older.read().querySelector("img"), null);
+  const browser = (url) =>
+    view(
+      "browser_handoff",
+      { operation: "screenshot" },
+      { content: [image], details: { url, title: "Reports", width: 1280, height: 960 } },
+      ids
+    ).read();
+  const page = browser("https://example.test/reports?q=2");
+  assert.equal(page.querySelector("figcaption a").href, "https://example.test/reports?q=2");
+  assert.equal(page.querySelector(".tool-link"), null);
+  assert.equal(page.querySelector("figcaption").textContent, "example.test/reports · 1280 × 960");
+  assert.equal(browser("https://user:pass@example.test/reports").querySelector("a"), null);
+  const mixed = view(
+    "mcp__chart__export",
+    {},
+    { content: [image, { type: "text", text: "Chart generated." }] },
+    ids
+  );
+  assert.match(mixed.read().textContent, /Chart generated/);
+  assert.equal(mixed.read().querySelectorAll("img").length, 1);
+});

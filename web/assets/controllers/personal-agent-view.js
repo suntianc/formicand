@@ -10,6 +10,8 @@ import { reconcileMarkup } from "../ui/reconcile.js";
 import { copyFromButton } from "../ui/copy.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { replyTime } from "../ui/time-format.js";
+import { hydrateToolImage } from "./tool-images.js";
+import { createManagedMedia } from "./managed-media.js";
 import { createToolDetailControls } from "./tool-detail-controls.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
@@ -426,6 +428,11 @@ export function createPersonalAgentView({
   const activityOpen = new Map();
   /** Turns whose error card shows its details. */
   const errorOpen = new Set();
+  const pictures = createManagedMedia({
+    read: (query) => client.toolImage(query),
+    createObjectURL: (blob) => URL.createObjectURL(blob),
+    revokeObjectURL: (href) => URL.revokeObjectURL(href)
+  });
   const toolControls = createToolDetailControls(list, (key, open) => {
     if (open !== undefined) activityOpen.set(key, open);
     settledMarkup.delete(key.split(":")[1]);
@@ -494,6 +501,7 @@ export function createPersonalAgentView({
       historyOpen.clear();
       activityOpen.clear();
       toolControls.clear();
+      pictures.clear();
       errorOpen.clear();
       dismissedUpdate = null;
       forgetConversation();
@@ -641,6 +649,8 @@ export function createPersonalAgentView({
     pane.classList.toggle("is-greeting", !parts.length);
     reconcileMarkup(list, parts.length ? parts.join("") : queenWelcome());
     toolControls.bind();
+    for (const image of list.querySelectorAll("img[data-tool-image]:not([data-requested])"))
+      hydrateToolImage(image, agentOffers(agentStatus, "tool-images") ? pictures.get : null);
     extras?.hydrate(list);
     if (near) list.scrollTop = list.scrollHeight;
   }

@@ -1,13 +1,16 @@
 import { setToolBlockSource } from "../ui/code-blocks.js";
-import { stripAnsi } from "../rich-blocks.js";
+import { sourceKey, stripAnsi } from "../rich-blocks.js";
+import { reconcileMarkup } from "../ui/reconcile.js";
+import { lineList } from "./preview-lines.js";
 
 const scrollBox =
-  ":is(.tool-block.is-expanded) :is(.tool-article,.tool-rows,.tool-lines,.tool-table,.tool-fields,.tool-list,.terminal-output,.diff-body,.tool-hits)";
+  ":is(.tool-block.is-expanded) :is(.tool-article,.tool-rows,.tool-lines,.tool-table,.tool-fields,.tool-list,.terminal-output,.diff-body,.tool-hits,.tool-pictures)";
 
 /** One controller per transcript. Store selections by activity key, never tool output. */
 export function createToolDetailControls(root, redraw) {
   const choices = new Map();
   const sources = new Map();
+  const lists = new Map();
   const view = root?.ownerDocument?.defaultView;
   const pending = new Set();
   let frame;
@@ -32,6 +35,15 @@ export function createToolDetailControls(root, redraw) {
       if (event.target?.matches?.(scrollBox)) schedule(event.target);
     },
     { capture: true, passive: true }
+  );
+  // The browser learns the dimensions of the pictures after the first layout.
+  root?.addEventListener(
+    "load",
+    (event) => {
+      const gallery = event.target.closest?.(".tool-block.is-expanded > .tool-pictures");
+      if (gallery) schedule(gallery);
+    },
+    true
   );
   view?.addEventListener?.("resize", updateFades, { passive: true });
 
@@ -73,10 +85,18 @@ export function createToolDetailControls(root, redraw) {
     clear: () => {
       choices.clear();
       sources.clear();
+      lists.clear();
     },
     prepare(key, sections) {
       if (sections.some((part) => part.kind === "terminal" || part.kind === "diff"))
         sources.set(key, sections);
+      // Keep the markup stable through streaming. Only a newly mounted list
+      // needs a source and an observer, just like the file reader.
+      return (index, identity, options) => {
+        lists.set(`${key}:${index}`, options);
+        const stamp = sourceKey(identity);
+        return `<span data-tool-lines data-view-key="lines:${stamp}" data-ui-owned="lines:${stamp}"></span>`;
+      };
     },
     bind() {
       if (!root) return;
@@ -89,6 +109,17 @@ export function createToolDetailControls(root, redraw) {
           if (part) setToolBlockSource(block, part.kind === "terminal" ? stripAnsi(part.text) : part.text);
         }
         sources.clear();
+      }
+      if (lists.size) {
+        for (const host of root.querySelectorAll("[data-tool-lines]:empty")) {
+          const key = host.closest(".tool-step").dataset.viewKey;
+          const index = host.closest(".tool-block").dataset.toolPart;
+          const options = lists.get(`${key}:${index}`);
+          if (!options) continue;
+          reconcileMarkup(host, lineList({ ...options, viewport: host.closest(scrollBox) }));
+          if (host.closest(".is-tail")) host.firstElementChild.reveal(options.count - 1);
+        }
+        lists.clear();
       }
       if (choices.size) updateFades();
     }
