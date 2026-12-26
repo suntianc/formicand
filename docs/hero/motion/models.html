@@ -140,7 +140,7 @@
     },
     {
       name: "Executor",
-      cell: 1,
+      face: ["executor.webp", "left:-2px;top:-2px;width:146px"],
       models: [
         ["Claude", "claude", local],
         ["Codex", "codex", local],
@@ -149,7 +149,7 @@
     },
     {
       name: "Reviewer",
-      cell: 6,
+      face: ["reviewer.webp", "left:-2px;top:-2px;width:146px"],
       models: [
         ["Codex", "codex", local],
         ["Gemini", "gemini"],
@@ -159,15 +159,10 @@
   ];
   const ITEM = 142;
   const LINE = 48;
-  seats.forEach(({ name, face, cell, models }, column) => {
+  seats.forEach(({ name, face: [source, place], models }, column) => {
     const seat = document.createElement("section");
     seat.className = "card seat";
     seat.style.left = `${64 + column * 392}px`;
-    // The portrait sheet holds nine ants in a 3 × 3 grid.
-    const [source, place] = face ?? [
-      "/design/assets/agents/formicand-portraits.png",
-      `width:438px;left:${-(cell % 3) * 146 - 2}px;top:${-Math.floor(cell / 3) * 146 - 2}px`
-    ];
     seat.innerHTML = `<div class="face"><img src="${source}" style="${place}" alt=""></div><i class="plug"></i>
       <div class="reel"><div class="strip"></div></div><h2>${name}</h2><div class="names"><div class="strip" style="display:block"></div></div>`;
     $(".stage").append(seat);
