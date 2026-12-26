@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import { localProgramEnvironment } from "../dist/src/local-agents/environment.js";
 import {
   claudeLauncherTarget,
@@ -200,11 +202,22 @@ test("macOS, Windows and Linux launch only the fixed sign-in commands, keeping t
   ]) {
     const path = join(f.home, "bin ' $test; echo injected", program === "antigravity" ? "agy" : program);
     const mac = await loginTerminal(program, path, f.env, "darwin");
-    assert.equal(mac.file, "/usr/bin/osascript");
-    assert.equal(mac.args.at(-1), path);
-    assert.match(mac.args[1], /quoted form/);
-    assert.doesNotMatch(mac.args[1], /injected/);
-    assert.ok(mac.args[1].includes('"' + " " + args.join(" ") + '"'));
+    t.after(() => rm(mac.directory, { recursive: true, force: true }));
+    // AppleScript control of Terminal needs a grant the packaged app does not have.
+    assert.equal(mac.file, "/usr/bin/open");
+    assert.deepEqual(mac.args.slice(0, -1), ["-a", "Terminal"]);
+    const script = mac.args.at(-1);
+    assert.equal(dirname(script), mac.directory);
+    assert.ok(script.endsWith(".command"));
+    if (process.platform !== "win32") {
+      assert.equal((await stat(script)).mode & 0o777, 0o700);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, '#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n');
+      await chmod(path, 0o755);
+      const { stdout } = await promisify(execFile)(script, [], { cwd: f.home });
+      assert.deepEqual(stdout.trimEnd().split("\n"), [path, ...args]);
+      assert.equal(existsSync(mac.directory), false);
+    }
     const win = await loginTerminal(program, path, f.env, "win32");
     assert.equal(win.env.LOCAL_PROGRAM_PATH, path);
     assert.match(win.args.at(-1), /Start-Process.*\$env:LOCAL_PROGRAM_PATH/);
