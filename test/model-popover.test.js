@@ -6,6 +6,7 @@ import {
   createRecentModels,
   findModel,
   modelEffort,
+  modelLogo,
   programSources
 } from "../web/assets/controllers/model-sources.js";
 
@@ -31,6 +32,20 @@ const api = apiSources({
       models: [{ id: "shared", profileId: "relay#shared", levels: ["medium", "high"] }]
     }
   ]
+});
+
+test("a row inside one source shows its model's own mark and falls back to the source", () => {
+  const mark = (source, id, name) => /data-logo="([^"]+)"/.exec(modelLogo({ source, id, name }, 15))[1];
+  const antigravity = { program: "antigravity" };
+  assert.equal(mark(antigravity, "gemini-helium", "Gemini Helium"), "gemini");
+  assert.equal(mark(antigravity, "claude-opus", "Claude Opus"), "claude");
+  assert.equal(mark(antigravity, "gpt-oss", "GPT-OSS"), "openai");
+  assert.equal(mark(antigravity, "orchestrator", "Orchestrator (Neon)"), "antigravity");
+  assert.equal(mark({ program: "claude" }, "opus", "Opus"), "claude");
+  const relay = { name: "Relay" };
+  assert.equal(mark(relay, "openai/gpt-6", "GPT-6"), "openai");
+  assert.equal(mark(relay, "anthropic/claude-opus", "Claude Opus"), "claude");
+  assert.equal(mark(relay, "house-model", "House model"), "generic");
 });
 
 test("recent selections follow the connected computer, reject corrupt entries and never substitute an identically named API model", () => {

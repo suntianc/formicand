@@ -275,23 +275,30 @@
   margin-left: auto;
 }
 .model-quotas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px auto;
+  column-gap: 8px;
   flex: none;
   max-height: 42%;
   padding: 8px 18px 0;
   margin-bottom: -7px;
 }
 .model-quota {
-  gap: 8px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   height: 32px;
   font-size: 12px;
   white-space: nowrap;
   color: var(--picker-muted);
 }
+.model-quota > span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .model-quota-track {
-  flex: 0 0 56px;
   height: 4px;
   border-radius: 2px;
-  margin-left: auto;
   background: var(--picker-edge);
 }
 .model-quota-track span {

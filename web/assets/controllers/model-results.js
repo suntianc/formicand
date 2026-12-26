@@ -3,7 +3,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { LEVEL_LABELS } from "./model-picker.js";
-import { sourceLogo } from "./model-sources.js";
+import { modelLogo, sourceLogo } from "./model-sources.js";
 
 const ROW = 36;
 const HEADING = 28;
@@ -34,7 +34,7 @@ export function createModelResults(list, onPick) {
       : "";
     return `${group}<div id="${optionId(index)}" role="option" aria-label="${esc(label)}" title="${esc(label)}" aria-selected="${active}" aria-setsize="${options.length}" aria-posinset="${index + 1}"
       class="model-result${index === cursor ? " is-current" : ""}" style="top:${top}px" data-index="${index}" data-model="${esc(id)}"${profileId ? ` data-profile="${esc(profileId)}"` : ""} data-view-key="${esc(source.key + "/" + id)}">
-      ${showSource ? sourceLogo(source, 15, id) : ""}<span class="model-result-name">${esc(name)}</span>${tag ? `<small>${esc(tag)}</small>` : ""}
+      ${showSource ? sourceLogo(source, 15, id) : modelLogo(entry, 15)}<span class="model-result-name">${esc(name)}</span>${tag ? `<small>${esc(tag)}</small>` : ""}
       ${showSource ? `<small class="model-result-source">${esc(source.name)}</small>` : ""}
       ${active ? icon("check") : ""}</div>`;
   }

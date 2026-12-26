@@ -1,5 +1,5 @@
 import { ui } from "../ui/language.js";
-import { providerLogo } from "./model-provider-display.js";
+import { modelFamily, providerLogo } from "./model-provider-display.js";
 import { DEFAULT_LEVELS, LEVEL_ORDER, nearestLevel } from "./model-picker.js";
 
 export const PROGRAMS = {
@@ -24,6 +24,13 @@ export function sourceLogo(source, size, model) {
   if (!source.program) return providerLogo(source, size, model);
   const key = source.program;
   return `<span class="provider-logo program-logo" data-logo="${key}" style="--logo-size:${size}px" aria-hidden="true"><span class="provider-logo-mono" style="--logo:url('/assets/brand/programs/${key}.svg')"></span></span>`;
+}
+
+/** Inside one source the mark tells models apart, such as Gemini and Claude within Antigravity. */
+export function modelLogo({ source, id, name }, size) {
+  const family = modelFamily(id) ?? modelFamily(name);
+  if (!family) return sourceLogo(source, size, id);
+  return sourceLogo(family.id === "anthropic" ? { program: "claude" } : { preset: family.id }, size);
 }
 
 /** Normalize once per catalog, never per keystroke. A display name is not a model or a profile id. */

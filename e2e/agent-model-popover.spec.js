@@ -238,6 +238,15 @@ test("Antigravity keeps Gemini available and follows the selected model's quota 
       const labels = menu.locator(".model-quota > span:first-child");
       const gemini = ["Gemini · 每周额度", "Gemini · 5 小时额度"];
       await expect(labels).toHaveText(gemini);
+      const mark = (name) => models.getByRole("option", { name }).locator(".provider-logo");
+      await expect(mark("Gemini Hydrogen")).toHaveAttribute("data-logo", "gemini");
+      const claude = await mark(/^Claude/).evaluateAll((logos) => logos.map((logo) => logo.dataset.logo));
+      expect(claude).toEqual(["claude", "claude"]);
+      // "72.2%" and "3.1%" differ in width, but the bars still line up.
+      const bars = await menu
+        .locator(".model-quota-track")
+        .evaluateAll((tracks) => tracks.map((track) => track.getBoundingClientRect().left));
+      expect(new Set(bars).size).toBe(1);
       const position = () => models.evaluate((list) => [list.getBoundingClientRect().top, list.scrollTop]);
       const before = await position();
       await models.press("ArrowDown");
