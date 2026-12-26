@@ -1,5 +1,4 @@
 import type { Model, Api, TranscriptContext } from "@earendil-works/pi-ai";
-import { getCurrentTools, normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   MainRequestStore,
   MainRequestSnapshotError,
@@ -105,6 +104,7 @@ export class MainRequestRetry {
   }
 
   async prepare(model: Model<Api>, context: TranscriptContext) {
+    const { getCurrentTools, normalizeContext } = await import("@earendil-works/pi-ai/utils/transcript");
     // Tool-less internal requests do not consume a user-turn replay.
     const main = getCurrentTools(context.messages).length > 0;
     if (!main) return { model, context, main };
@@ -173,6 +173,7 @@ export class MainRequestRetry {
     } catch (error) {
       throw new MainRequestConflictError(error instanceof Error ? error.message : String(error));
     }
+    const { getCurrentTools } = await import("@earendil-works/pi-ai/utils/transcript");
     await this.restoreTools?.(getCurrentTools(this.replay.context.messages).map((tool) => tool.name));
   }
 

@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile, realpath } from "nod
 import { join, dirname, resolve, basename } from "node:path";
 import type { SessionManager, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
+import { scanEditableBranch } from "./editable-session.js";
 import { readTaskRuntimeEvents } from "./conversation-history.js";
 import { historyFileIdentity } from "./conversation-page.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
@@ -507,17 +508,19 @@ async function editableSource(root: string, taskId: string, runId: string | unde
 type EditableSource = NonNullable<Awaited<ReturnType<typeof editableSource>>>;
 
 function findEditableEntry(session: SessionManager, latest: EditableSource["latest"]) {
-  return session.getBranch().find((entry) => {
-    if (userText(entry) !== latest.text || Date.parse(entry.timestamp) < latest.time - 1000) return false;
-    const identity =
-      entry.type === "message" && entry.message.role === "user"
-        ? readQueuedUserTurn(entry.message.content)?.messageId
-        : entry.type === "custom_message"
-          ? (entry.details as { _formicandInbox?: { messageId?: string } } | undefined)?._formicandInbox
-              ?.messageId
-          : undefined;
-    return latest.messageId ? identity === latest.messageId : true;
-  });
+  return session.getBranch().find((entry) => matchesEditableEntry(entry, latest));
+}
+
+function matchesEditableEntry(entry: SessionEntry, latest: EditableSource["latest"]) {
+  if (userText(entry) !== latest.text || Date.parse(entry.timestamp) < latest.time - 1000) return false;
+  const identity =
+    entry.type === "message" && entry.message.role === "user"
+      ? readQueuedUserTurn(entry.message.content)?.messageId
+      : entry.type === "custom_message"
+        ? (entry.details as { _formicandInbox?: { messageId?: string } } | undefined)?._formicandInbox
+            ?.messageId
+        : undefined;
+  return latest.messageId ? identity === latest.messageId : true;
 }
 
 async function editableTarget(
@@ -615,7 +618,7 @@ const editableMatches = new Map<string, EditableBranchMatch>();
 export async function latestEditableTarget(root: string, taskId: string, runId?: string) {
   const source = await editableSource(root, taskId, runId);
   if (!source) return;
-  const { file, directory, latest } = source;
+  const { file, latest } = source;
   const revision = await historyFileIdentity(file);
   if (!revision) return;
   const stamp = createHash("sha256")
@@ -624,9 +627,9 @@ export async function latestEditableTarget(root: string, taskId: string, runId?:
     .digest("hex");
   let match = editableMatches.get(file);
   if (match?.stamp !== stamp) {
-    const { SessionManager } = await import("@earendil-works/pi-coding-agent");
-    const session = SessionManager.open(file, directory);
-    match = { stamp, entryId: findEditableEntry(session, latest)?.id, sessionId: session.getSessionId() };
+    const found = await scanEditableBranch(file, (entry) => matchesEditableEntry(entry, latest));
+    if (!found) return;
+    match = { stamp, ...found };
     editableMatches.delete(file);
     editableMatches.set(file, match);
     if (editableMatches.size > 64) editableMatches.delete(editableMatches.keys().next().value!);

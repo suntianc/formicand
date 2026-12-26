@@ -9,6 +9,9 @@ try {
   const entryURL = pathToFileURL(realpathSync(executable)).href;
   installCliSourceHooks(preflightCliShell().targets);
   process.argv = [process.execPath, executable, ...process.argv.slice(3)];
+  // The heap limit already applies here. Code that hands process.execArgv to a Worker would be refused:
+  // Node accepts no V8 flags there.
+  process.execArgv = [];
   await import(entryURL);
 } catch (error) {
   reportCliStartupError(error);

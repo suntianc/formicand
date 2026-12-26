@@ -266,7 +266,10 @@ async function spawnBackend(
   const log = openSync(paths.logPath, "a", 0o600);
   let child: ChildProcess;
   try {
-    child = spawn(executable, [fileURLToPath(import.meta.url), "serve", "--claim", claimToken], {
+    // Reading a long conversation makes mostly short-lived objects. The default young generation grows
+    // to hold them and is not returned afterwards.
+    const args = ["--max-semi-space-size=2", fileURLToPath(import.meta.url), "serve", "--claim", claimToken];
+    child = spawn(executable, args, {
       cwd,
       env: { ...env, FORMICAND_API_TOKEN: instanceToken },
       // The serving process owns its lifetime even after the launching Windows client exits.

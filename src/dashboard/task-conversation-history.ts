@@ -1,4 +1,6 @@
 import { readRunLedger } from "../runtime/run-ledger-read.js";
+import { open } from "node:fs/promises";
+import { whenMissing } from "../platform/missing-file.js";
 import { join } from "node:path";
 import type { TaskRecord } from "../domain/types.js";
 import {
@@ -20,7 +22,6 @@ import {
 import { mainInputPath, readMainInput } from "../runtime/main-continuation.js";
 import { conversationMessages } from "../runtime/conversation-view.js";
 import { projectBrowserHistory } from "../runtime/browser-pages.js";
-import { readJsonFile } from "./event-stream.js";
 import {
   historySources,
   recentHistoryRuns,
@@ -28,6 +29,73 @@ import {
   historyDigest,
   type HistoryWindow
 } from "../runtime/conversation-page.js";
+
+// Older entries can replace runtime messages by ID or timestamp even on a
+// short page. Project the JSON array one entry at a time, dropping tool results
+// before reading the next entry. A broken snapshot must never yield a prefix.
+async function readConversationSnapshot(path: string) {
+  const messages: ReturnType<typeof conversationMessages> = [];
+  const windows: ReturnType<typeof conversationWindows> = [];
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  let finished = false;
+  let pending = "";
+  const whitespace = /^[ \t\r\n]*$/;
+  const empty = { messages: [], windows: [] };
+  const file = await open(path, "r").catch(whenMissing(undefined));
+  if (!file) return empty;
+  try {
+    // Parse a snapshot that fits in one stream chunk in a single pass. Check
+    // the open handle because a turn can replace the snapshot at any time.
+    if ((await file.stat()).size <= 64 * 1024) {
+      const entries = JSON.parse(await file.readFile("utf8"));
+      return { messages: conversationMessages(entries), windows: conversationWindows(entries) };
+    }
+    for await (const chunk of file.createReadStream({ encoding: "utf8", autoClose: false })) {
+      const text = chunk as string;
+      let start = 0;
+      const tokens = /["\\[\]{},]/g;
+      // A backslash at the end of the previous chunk escapes the first character.
+      if (escaped) tokens.lastIndex = 1;
+      escaped = false;
+      for (let token; (token = tokens.exec(text));) {
+        const c = token[0];
+        if (quoted) {
+          if (c === '"') quoted = false;
+          else if (c === "\\") {
+            tokens.lastIndex++;
+            escaped = tokens.lastIndex > text.length;
+          }
+        } else if (!depth) {
+          if (finished || c !== "[" || !whitespace.test(pending + text.slice(start, token.index)))
+            return empty;
+          depth = 1;
+          start = tokens.lastIndex;
+        } else if (depth === 1 && (c === "," || c === "]")) {
+          const raw = pending + text.slice(start, token.index);
+          if (c === "]" && whitespace.test(raw)) return empty;
+          const entry = JSON.parse(raw);
+          messages.push(...conversationMessages([entry]));
+          windows.push(...conversationWindows([entry]));
+          pending = "";
+          start = tokens.lastIndex;
+          finished = c === "]";
+          if (finished) depth = 0;
+        } else if (c === '"') quoted = true;
+        else if (c === "[" || c === "{") depth++;
+        else if (c === "]" || c === "}") depth--;
+      }
+      pending += text.slice(start);
+    }
+    return finished && whitespace.test(pending) ? { messages, windows } : empty;
+  } catch (error) {
+    if (error instanceof SyntaxError) return empty;
+    throw error;
+  } finally {
+    await file.close();
+  }
+}
 
 async function conversationLifecycle(
   taskWorkspace: string,
@@ -113,9 +181,8 @@ export async function readConversationWindow(
     ledgerRead
   );
   const runtimeEvents = versionRuntimeEvents(records, messageVersions);
-  const sessionEntries = await readJsonFile(
-    join(taskWorkspace, taskId, "agents", "main", "context", "messages.json"),
-    []
+  const { messages: saved, windows } = await readConversationSnapshot(
+    join(taskWorkspace, taskId, "agents", "main", "context", "messages.json")
   );
   const pendingInput =
     runId && !messageVersions?.excludedRuns.includes(runId)
@@ -123,10 +190,7 @@ export async function readConversationWindow(
         await readMainInput(mainInputPath(taskWorkspace, taskId, runId)).catch(() => undefined)
       : undefined;
   const messages = await orderStartupSteering(
-    withPendingMainInput(
-      messagesWithRuntimeHistory(conversationMessages(sessionEntries), runtimeEvents),
-      pendingInput
-    ),
+    withPendingMainInput(messagesWithRuntimeHistory(saved, runtimeEvents), pendingInput),
     runtimeEvents,
     (id) =>
       pendingInput?.messageId === id
@@ -146,7 +210,6 @@ export async function readConversationWindow(
         join(taskWorkspace, taskId)
       )
     : { messages: visible, events: runtime };
-  const windows = conversationWindows(sessionEntries);
   if (!window || !sources)
     return { events: lifecycle, messages: projected, runtimeEvents: events, contextWindows: windows };
   const oldestTime = page.messages[0]?.timestamp;

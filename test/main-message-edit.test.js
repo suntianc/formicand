@@ -141,7 +141,7 @@ test("detail polls reuse the verified branch match and notice new inputs and ses
   const target = () => latestEditableTarget(f.root, "task", "old-run");
   assert.deepEqual(await target(), f.latest.target);
   assert.deepEqual(await target(), f.latest.target);
-  assert.equal(open.mock.callCount(), 1);
+  assert.equal(open.mock.callCount(), 0);
 
   const next = {
     version: 1,
@@ -154,7 +154,7 @@ test("detail polls reuse the verified branch match and notice new inputs and ses
   await saveAcceptedMainMessage(f.root, "task", next);
   assert.equal(await target(), undefined);
   assert.equal(await target(), undefined);
-  assert.equal(open.mock.callCount(), 2);
+  assert.equal(open.mock.callCount(), 0);
   f.session.appendMessage(
     textMessage(
       "user",
@@ -168,9 +168,129 @@ test("detail polls reuse the verified branch match and notice new inputs and ses
     )
   );
   assert.equal((await target()).messageId, next.messageId);
-  assert.equal(open.mock.callCount(), 3);
+  assert.equal(open.mock.callCount(), 0);
   await assert.rejects(prepareMessageEdit(f.root, "task", f.request, "replacement", "new-run"), /会话版本/);
-  assert.equal(open.mock.callCount(), 4);
+  assert.equal(open.mock.callCount(), 1);
+});
+
+test("a cold detail lookup loads no Pi modules and scans an unchanged file once", async (t) => {
+  const f = await fixture(t);
+  const result = await childProcess(`
+    import fs from "node:fs/promises";
+    import { registerHooks, syncBuiltinESMExports } from "node:module";
+    let scans = 0;
+    const open = fs.open;
+    fs.open = (file, ...args) => {
+      if (file === ${JSON.stringify(f.session.getSessionFile())}) scans++;
+      return open(file, ...args);
+    };
+    syncBuiltinESMExports();
+    const loaded = [];
+    registerHooks({ load(url, context, next) {
+      if (url.includes("/@earendil-works/pi-")) loaded.push(url);
+      return next(url, context);
+    }});
+    const { latestEditableTarget } = await import("./dist/src/runtime/main-message-edit.js");
+    const read = () => latestEditableTarget(${JSON.stringify(f.root)}, "task", "old-run");
+    console.log(JSON.stringify({ first: await read(), second: await read(), scans, loaded }));
+  `);
+  assert.deepEqual(JSON.parse(result), {
+    first: f.latest.target,
+    second: f.latest.target,
+    scans: 1,
+    loaded: []
+  });
+});
+
+test("detail lookup agrees with SessionManager on the active branch, input identity and broken lines", async (t) => {
+  const f = await fixture(t);
+  const path = f.session.getSessionFile();
+  const header = f.session.getHeader();
+  const queued = { ...f.latest.entry, id: "queued", parentId: null };
+  const custom = {
+    type: "custom_message",
+    customType: "formicand-user-message",
+    id: "inbox",
+    parentId: null,
+    timestamp: queued.timestamp,
+    details: { message: f.latest.original, _formicandInbox: { messageId: f.request.messageId } }
+  };
+  const leaf = { type: "custom", id: "leaf", parentId: "queued" };
+  const check = async (lines, id) => {
+    const content = lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n");
+    await writeFile(path, content);
+    const actual = await latestEditableTarget(f.root, "task", "old-run");
+    // Pi may repair or migrate the file on open, so always run the detail lookup first.
+    const sdk = await latestEditableMessage(f.root, "task", "old-run");
+    assert.equal(sdk?.entry.id, id);
+    assert.deepEqual(actual, sdk?.target);
+  };
+  await check([header, queued, { ...leaf, parentId: null }], undefined);
+  await check([header, queued, { type: "message", id: "broken" }, leaf], "queued");
+  await check([header, queued, { ...leaf, type: "message" }], "queued");
+  await check([header, { ...queued, message: textMessage("user", f.latest.original, f.time) }], undefined);
+  await check([header, queued, { ...custom, details: { message: f.latest.original } }, leaf], "queued");
+  await check(
+    [header, { ...custom, details: { ...custom.details, _formicandInbox: { messageId: "other" } } }],
+    undefined
+  );
+  await check([header, custom], "inbox");
+  await check([header, { ...queued, timestamp: new Date(f.time - 1001).toISOString() }], undefined);
+  await check([header, { ...queued, timestamp: new Date(f.time - 1000).toISOString() }], "queued");
+  await check(
+    ["invalid", header, "{bad", "", queued, "null", '{"type":"message","id":"unfinished'],
+    "queued"
+  );
+  await check([header, queued, { ...leaf, data: "跨块".repeat(500000) }], "queued");
+  await check(
+    [
+      { ...header, version: 2 },
+      queued,
+      {
+        ...leaf,
+        type: "message",
+        message: { role: "hookMessage", content: "legacy" }
+      }
+    ],
+    "queued"
+  );
+
+  await writeFile(path, "invalid\n" + JSON.stringify(queued));
+  await assert.rejects(latestEditableTarget(f.root, "task", "old-run"), /not a valid pi session/);
+  await assert.rejects(latestEditableMessage(f.root, "task", "old-run"), /not a valid pi session/);
+  await check([], undefined);
+  await rm(path);
+  assert.deepEqual(SessionManager.open(path).getBranch(), []);
+  assert.equal(await latestEditableTarget(f.root, "task", "old-run"), undefined);
+  assert.equal(await latestEditableMessage(f.root, "task", "old-run"), undefined);
+});
+
+test("unnumbered repeats pick the first eligible ancestor and leave the session file alone", async (t) => {
+  const f = await fixture(t);
+  const path = f.session.getSessionFile();
+  await saveMainInput(mainInputPath(f.root, "task", "old-run"), {
+    version: 1,
+    prompt: f.latest.original,
+    submittedAt: f.time,
+    source: "composer"
+  });
+  const user = {
+    type: "message",
+    message: textMessage("user", f.latest.original, f.time),
+    timestamp: f.latest.entry.timestamp
+  };
+  const content = [
+    f.session.getHeader(),
+    { ...user, id: "first", parentId: null },
+    { ...user, id: "second", parentId: "first" }
+  ]
+    .map((entry) => JSON.stringify(entry))
+    .join("\n");
+  await writeFile(path, content);
+  const actual = await latestEditableTarget(f.root, "task", "old-run");
+  assert.equal(await readFile(path, "utf8"), content);
+  assert.equal(actual.messageId, "first");
+  assert.deepEqual(actual, (await latestEditableMessage(f.root, "task", "old-run")).target);
 });
 
 test("SDK branch retains full prefix, archives old records and resumes only the new version", async (t) => {

@@ -13,7 +13,9 @@ export async function runCliProcess({
   // open itself, and relays stdout/stderr while the backend is there, so a
   // backend restart neither ends the Main nor crashes it with a closed pipe.
   const resident = env.FORMICAND_MAIN_RESIDENT === "1";
-  const child = spawn(process.execPath, [...(bootstrap ? [bootstrap] : []), executable, ...args], {
+  // A session is long-lived and mostly idle, so keep its young generation from growing and staying large.
+  const prefix = bootstrap ? ["--max-semi-space-size=2", bootstrap] : [];
+  const child = spawn(process.execPath, [...prefix, executable, ...args], {
     cwd: projectDirectory,
     windowsHide: true,
     env,
