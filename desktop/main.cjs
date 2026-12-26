@@ -326,7 +326,10 @@ function applicationIcon() {
   return selectApplicationIcon(profile.appRoot);
 }
 function refreshApplicationIcon() {
-  if (process.platform === "darwin" && !background) refreshDockIcon(profile.appRoot, app.dock);
+  // Only a development app picks up regenerated artwork. An installed one already has this icon in
+  // its bundle, and setting it again keeps a bitmap of about 32 MB for as long as the app runs.
+  if (process.platform === "darwin" && profile.development && !background)
+    refreshDockIcon(profile.appRoot, app.dock);
 }
 ipcMain.handle("formicand:choose-attachment-references", async (event, kind) => {
   trust(event);

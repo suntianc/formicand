@@ -316,19 +316,13 @@ async function verifyNativeChrome(page) {
   await expect(root).toHaveAttribute("data-desktop-platform", "darwin");
   await expect(root).toHaveAttribute("data-desktop-fullscreen", "false");
   await expect(page.locator(".traffic")).toHaveCount(0);
-  const refreshedDockIcons = await native.evaluate(({ app, nativeImage, BrowserWindow }) => {
-    const calls = [];
+  // The bundle's icon, compared byte for byte above, is the one Dock shows: an installed app never
+  // sets it again, neither in the foreground nor in the background.
+  const dockIconCalls = await native.evaluate(({ app, BrowserWindow }) => {
+    let calls = 0;
     const original = app.dock.setIcon;
-    app.dock.setIcon = function (value) {
-      const image = typeof value === "string" ? nativeImage.createFromPath(value) : value;
-      const size = image.getSize();
-      const pixels = image.toBitmap();
-      calls.push({
-        size,
-        outerCornerAlpha: pixels[3],
-        tileCornerAlpha: pixels[(100 * size.width + 100) * 4 + 3]
-      });
-      return original.call(this, value);
+    app.dock.setIcon = () => {
+      calls += 1;
     };
     try {
       app.emit("activate");
@@ -338,15 +332,7 @@ async function verifyNativeChrome(page) {
     }
     return calls;
   });
-  // Exercise the packaged main-process event wiring and the image supplied to Dock.
-  if (desktopSmokeEnvironment({ data }).FORMICAND_DESKTOP_BACKGROUND === "1")
-    expect(refreshedDockIcons).toHaveLength(0);
-  else expect(refreshedDockIcons.length).toBeGreaterThanOrEqual(2);
-  for (const icon of refreshedDockIcons) {
-    expect(icon.size).toEqual({ width: 1024, height: 1024 });
-    expect(icon.outerCornerAlpha).toBe(0);
-    expect(icon.tileCornerAlpha).toBe(0);
-  }
+  expect(dockIconCalls).toBe(0);
   const geometry = await native.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     return {
