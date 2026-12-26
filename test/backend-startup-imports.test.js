@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { backendArguments } from "../dist/src/platform/backend-arguments.js";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
+
+test("a Windows backend is started with exactly the arguments the window helper trusts", async () => {
+  const token = "a".repeat(64);
+  const args = backendArguments("backend.js", token, "win32");
+  assert.deepEqual(args, ["backend.js", "serve", "--claim", token]);
+  const helper = await readFile(resolve("src/gui/windows-helper/src/host.rs"), "utf8");
+  assert.ok(helper.includes(`if count != ${args.length + 1} {`), "the helper counts the executable too");
+});
 
 test("an empty desktop can serve its first authenticated request before loading optional SDKs", async () => {
   const root = await mkdtemp(join(tmpdir(), "formicand-startup-"));

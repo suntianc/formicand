@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import type { DashboardOptions } from "../dashboard/application.js";
+import { backendArguments } from "../platform/backend-arguments.js";
 import { observeBackendStop, requestBackendStop, clearBackendStop } from "../platform/backend-stop.js";
 import { backendStartupTrace } from "./backend-startup-trace.js";
 import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
@@ -266,10 +267,7 @@ async function spawnBackend(
   const log = openSync(paths.logPath, "a", 0o600);
   let child: ChildProcess;
   try {
-    // Reading a long conversation makes mostly short-lived objects. The default young generation grows
-    // to hold them and is not returned afterwards.
-    const args = ["--max-semi-space-size=2", fileURLToPath(import.meta.url), "serve", "--claim", claimToken];
-    child = spawn(executable, args, {
+    child = spawn(executable, backendArguments(fileURLToPath(import.meta.url), claimToken), {
       cwd,
       env: { ...env, FORMICAND_API_TOKEN: instanceToken },
       // The serving process owns its lifetime even after the launching Windows client exits.

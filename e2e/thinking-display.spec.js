@@ -287,7 +287,7 @@ test("completed tool batches are compact, keyboard accessible, and keep failures
       await expect(segment).toHaveAttribute("open", "");
       await expect(page.locator(".workflow-rail > .tool-step.is-failed")).toBeVisible();
       await expect(page.locator(".workflow-rail > .tool-step.is-running")).toBeVisible();
-      await expect(page.locator(".tool-context.is-failure")).toContainText("脚本或模块不存在");
+      await expect(page.locator(".workflow-rail > .tool-step.is-failed")).toContainText("脚本或模块不存在");
       await page.evaluate(() => window.thoughtFixture.poll());
       await expect(segment.locator(":scope > summary")).toBeFocused();
       await page.keyboard.press("Enter");
