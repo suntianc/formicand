@@ -15,6 +15,20 @@ async function fixture(t) {
 const privateFile = { mode: 0o600, dirMode: 0o700 };
 const message = (text) => JSON.stringify({ text });
 
+test("a snapshot interrupted between chunks leaves the original bytes in place", async (t) => {
+  const { dir, path } = await fixture(t);
+  function* interrupted() {
+    yield Buffer.from('["partial",');
+    throw new Error("serialization failed");
+  }
+  for (const original of ["[]", message("x".repeat(1024 * 1024))]) {
+    await writeJsonSnapshot(path, original);
+    await assert.rejects(writeJsonSnapshot(path, interrupted()), /serialization failed/);
+    assert.ok((await fs.readFile(path, "utf8")) === original);
+    assert.deepEqual(await fs.readdir(dir), ["snapshot.json"]);
+  }
+});
+
 test("large snapshot replacements preserve exact UTF-8, shortening, and existing readers", async (t) => {
   const base = await fixture(t);
   // Win32's extended rename must handle held readers beyond MAX_PATH, too.

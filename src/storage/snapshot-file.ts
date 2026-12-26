@@ -31,12 +31,21 @@ async function isApfs(path: string, device: number): Promise<boolean> {
 }
 
 /** The clone is private to this writer. Compare byte ranges, including changes before an appended tail. */
-async function patchClone(file: FileHandle, next: Buffer) {
+async function patchClone(file: FileHandle, chunks: Iterable<Buffer>) {
   const previous = Buffer.allocUnsafe(1024 * 1024);
-  for (let start = 0; start < next.length; start += previous.length) {
-    const slab = next.subarray(start, start + previous.length);
+  let length = 0;
+  for (const chunk of chunks) {
+    for (let offset = 0; offset < chunk.length; offset += previous.length) {
+      const slab = chunk.subarray(offset, offset + previous.length);
+      await patchSlab(slab, length);
+      length += slab.length;
+    }
+  }
+  await file.truncate(length);
+
+  async function patchSlab(slab: Buffer, start: number) {
     const { bytesRead } = await file.read(previous, 0, slab.length, start);
-    if (bytesRead === slab.length && slab.equals(previous.subarray(0, bytesRead))) continue;
+    if (bytesRead === slab.length && slab.equals(previous.subarray(0, bytesRead))) return;
 
     // Compare smaller blocks inside a changed slab and coalesce consecutive writes.
     let dirty = 0;
@@ -48,7 +57,6 @@ async function patchClone(file: FileHandle, next: Buffer) {
     }
     await writeRange(file, slab, start, dirty, slab.length);
   }
-  await file.truncate(next.length);
 }
 
 async function writeRange(file: FileHandle, bytes: Buffer, base: number, start: number, end: number) {
@@ -62,11 +70,14 @@ async function writeRange(file: FileHandle, bytes: Buffer, base: number, start: 
 /** Replace a complete snapshot. The live path always contains the original plain JSON format. */
 export async function writeJsonSnapshot(
   path: string,
-  content: string,
+  content: string | Iterable<Buffer>,
   options?: { mode: number; dirMode: number }
 ) {
   // All JSON bytes are UTF-8. A small string may still exceed the byte threshold.
-  if (process.platform === "darwin" && Buffer.byteLength(content) >= minCloneBytes) {
+  if (
+    process.platform === "darwin" &&
+    (typeof content !== "string" || Buffer.byteLength(content) >= minCloneBytes)
+  ) {
     const absolute = resolve(path);
     const previous = await lstat(absolute).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
@@ -91,7 +102,7 @@ export async function writeJsonSnapshot(
         const file = await open(clone, constants.O_RDWR | constants.O_NOFOLLOW);
         try {
           await file.chmod(options?.mode ?? 0o666 & ~process.umask());
-          await patchClone(file, Buffer.from(content));
+          await patchClone(file, typeof content === "string" ? [Buffer.from(content)] : content);
           await file.sync();
         } finally {
           await file.close();

@@ -126,6 +126,25 @@ export async function updateMainContextRuntime(
   });
 }
 
+// Keep the same compact JSON array and trailing newline. Serializing the whole
+// branch at once widens every base64 image to UTF-16 when any entry contains CJK.
+function* snapshotChunks(entries: readonly unknown[]) {
+  const batchSize = 64 * 1024;
+  let chunk = "[";
+  for (const [index, entry] of entries.entries()) {
+    if (index) chunk += ",";
+    const json = JSON.stringify(entry) || "null";
+    if (chunk.length + json.length > batchSize) {
+      yield Buffer.from(chunk);
+      chunk = "";
+    }
+    // Avoid flattening an image into a second large string just to add a comma.
+    if (json.length > batchSize) yield Buffer.from(json);
+    else chunk += json;
+  }
+  yield Buffer.from(`${chunk}]\n`);
+}
+
 export async function persistMainContext(
   paths: MainContextPaths,
   entries: unknown,
@@ -140,7 +159,10 @@ export async function persistMainContext(
       version: 1,
       messagesSavedAt: new Date().toISOString()
     };
-    await writeJsonSnapshot(paths.messages, `${JSON.stringify(entries)}\n`);
+    await writeJsonSnapshot(
+      paths.messages,
+      Array.isArray(entries) ? snapshotChunks(entries) : `${JSON.stringify(entries)}\n`
+    );
     await atomicWrite(paths.state, `${JSON.stringify(next, null, 2)}\n`);
     return next;
   });

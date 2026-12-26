@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -356,3 +356,63 @@ test(
     assert.equal(fixture.requests.length, 20);
   }
 );
+
+test("resuming a large edited branch preserves transcript bytes and original images in recovery", async (t) => {
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+  const { restoreUnflushedTaskSession } = await import("../scripts/main-session.mjs");
+  const image = {
+    type: "image",
+    data: Buffer.alloc(80 * 1024, 123).toString("base64"),
+    mimeType: "image/png"
+  };
+  let target;
+  const fixture = await sessionContextFixture(t, (body, step) => {
+    if (step === 1) {
+      assert.match(providerText(body), /edited receipt/);
+      assert.doesNotMatch(providerText(body), /原始截图/);
+      assert.ok(!JSON.stringify(body).includes(image.data));
+      return { name: "read_history", arguments: { id: target, image: 1 } };
+    }
+    return { text: "Recovered." };
+  });
+  const session = SessionManager.create(fixture.project, fixture.sessions);
+  session.appendMessage({ role: "user", content: "Inspect screenshots", timestamp: 1 });
+  for (let index = 0; index < 14; index++) {
+    const id = "read-" + index;
+    session.appendMessage({
+      role: "assistant",
+      timestamp: 2,
+      stopReason: "toolUse",
+      content: [{ type: "toolCall", id, name: "read", arguments: { path: id } }],
+      api: "openai-completions",
+      provider: "fixture",
+      model: "fixture",
+      usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20 }
+    });
+    const result = session.appendMessage({
+      role: "toolResult",
+      timestamp: 3,
+      toolCallId: id,
+      toolName: "read",
+      isError: false,
+      content: [{ type: "text", text: "原始截图 🐜 " + index }, image]
+    });
+    target ??= result;
+    session.appendContextEdit(result, { content: "edited receipt" });
+  }
+  const path = session.getSessionFile();
+  const before = await readFile(path);
+  await fixture.launch("Recover the first image.", { resume: true });
+  assert.equal(fixture.requests.length, 2);
+  assert.ok((await readFile(path)).subarray(0, before.length).equals(before));
+  const branch = SessionManager.open(path).getBranch();
+  const read = branch.find((entry) => entry.message?.toolName === "read_history");
+  assert.deepEqual(read.message.content, [image]);
+  const snapshot = join(fixture.workspace, fixture.taskId, "agents/main/context/messages.json");
+  const saved = await readFile(snapshot, "utf8");
+  assert.ok(saved === JSON.stringify(branch) + "\n");
+  const recovery = join(fixture.root, "recovery");
+  await restoreUnflushedTaskSession(recovery, fixture.project, snapshot);
+  const [restored] = await SessionManager.listAll(recovery);
+  assert.ok(JSON.stringify(SessionManager.open(restored.path).getBranch()) + "\n" === saved);
+});

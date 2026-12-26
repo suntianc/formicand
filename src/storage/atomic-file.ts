@@ -23,7 +23,7 @@ async function replaceFile(temporary: string, path: string): Promise<void> {
  */
 export async function atomicWrite(
   path: string,
-  content: string | Uint8Array,
+  content: string | Uint8Array | Iterable<Buffer>,
   options?: { mode?: number; exclusive?: boolean; createParent?: boolean }
 ): Promise<void> {
   if (options?.createParent !== false) await mkdir(dirname(path), { recursive: true });
@@ -94,7 +94,7 @@ export async function syncDirectory(dirPath: string): Promise<void> {
  */
 export async function atomicWriteDurable(
   path: string,
-  content: string,
+  content: string | Iterable<Buffer>,
   options?: { mode?: number; dirMode?: number }
 ): Promise<void> {
   const dir = dirname(path);
