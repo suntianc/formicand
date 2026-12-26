@@ -1,33 +1,15 @@
-import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
 import { isRecord } from "../kit/is-record.js";
 import { decodeToolImage, imageParts, type ToolImage, type ToolImageQuery } from "../kit/tool-image.js";
 import { createImageArchive } from "../tools/image-archive.js";
 import { readRunRuntimeEvents } from "./conversation-history.js";
+import { withVerifiedLog } from "./runtime-log-window.js";
 import { unwrapArchivedOutput } from "./tool-event-summary.js";
 
-// Open the exact regular file below the task located by the catalog. Read the
-// same handle we checked, including on platforms without O_NOFOLLOW.
 async function readLog(root: string, taskId: string, runId: string) {
   const name = join(root, taskId, "runs", runId, "runtime-output.log");
-  if (relative(name, await realpath(name))) return [];
-  const info = await lstat(name, { bigint: true });
-  if (!info.isFile() || info.nlink !== 1n) return [];
-  const file = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const opened = await file.stat({ bigint: true });
-    if (
-      opened.nlink !== 1n ||
-      opened.dev !== info.dev ||
-      opened.ino !== info.ino ||
-      relative(name, await realpath(name))
-    )
-      return [];
-    return await readRunRuntimeEvents(root, taskId, runId, file);
-  } finally {
-    await file.close();
-  }
+  return (await withVerifiedLog(name, (file) => readRunRuntimeEvents(root, taskId, runId, file))) ?? [];
 }
 
 // Images in a comparison are requested together. Parse even a log too large to
@@ -80,6 +62,15 @@ async function archivedImage(
   return { mimeType: record.mimeType, data };
 }
 
+/** Both main and delegated calls resolve images from the recorded result only. */
+export async function toolResultImage(taskDirectory: string, payload: unknown, index: number) {
+  if (!isRecord(payload) || payload.type !== "tool_execution_end") return;
+  const result = unwrapArchivedOutput(payload.result);
+  const parts = imageParts(result);
+  if (parts.length) return index < parts.length ? decodeToolImage(parts[index]) : undefined;
+  return archivedImage(taskDirectory, payload.toolName, result, index);
+}
+
 /** Never fall back to a different run when the requested call is absent. */
 export async function readToolImage(
   workspaceRoot: string,
@@ -96,11 +87,7 @@ export async function readToolImage(
       if (match) return; // The identity would be ambiguous.
       match = payload;
     }
-    if (!match) return;
-    const result = unwrapArchivedOutput(match.result);
-    const parts = imageParts(result);
-    if (parts.length) return index < parts.length ? decodeToolImage(parts[index]) : undefined;
-    return await archivedImage(join(root, taskId), match.toolName, result, index);
+    return await toolResultImage(join(root, taskId), match, index);
   } catch (error) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
     throw error;

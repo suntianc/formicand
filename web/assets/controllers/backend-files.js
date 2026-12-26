@@ -22,7 +22,12 @@ export function createBackendFiles(management, showToast) {
     managedMedia.clear();
   }
 
-  function hydrateImages(root) {
+  function taskToolImagePath(image) {
+    const { toolTask, toolImage } = image.dataset;
+    if (toolTask) return `/api/tasks/${encodeURIComponent(toolTask)}/tool-call/image?${toolImage}`;
+  }
+
+  function hydrateImages(root, toolImagePath = taskToolImagePath) {
     const roots = Array.isArray(root) ? root : [root];
     for (const scope of roots) {
       if (!scope || scope.nodeType !== 1) continue;
@@ -30,13 +35,8 @@ export function createBackendFiles(management, showToast) {
       const images = scope.matches?.(selector) ? [scope] : scope.querySelectorAll(selector);
       for (const image of images) {
         if (image.dataset.toolImage) {
-          const task = image.dataset.toolTask;
-          hydrateToolImage(
-            image,
-            task
-              ? (query) => mediaObjectUrl(`/api/tasks/${encodeURIComponent(task)}/tool-call/image?${query}`)
-              : null
-          );
+          const path = toolImagePath(image);
+          hydrateToolImage(image, path ? () => mediaObjectUrl(path) : null);
           continue;
         }
         const id = image.dataset.uploadSrc;

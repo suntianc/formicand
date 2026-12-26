@@ -16,6 +16,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { DurableScheduler } from "../dist/src/runtime/scheduler.js";
 import { SubagentProcessService } from "../dist/src/runtime/subagent-processes.js";
 import { subagentCallStatuses } from "../dist/src/runtime/subagent-call-status.js";
+import { subagentConversation } from "../dist/src/runtime/subagent-conversation.js";
+import { projectLiveActivity } from "../web/assets/activity.js";
 import { isolatedPiEnvironment, startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
 
 const harness = resolve(".");
@@ -243,6 +245,17 @@ test(
       "the call's transcript is stored by callId"
     );
     assert.equal((await queueItems(f)).find((item) => item.stepId === callId).status, "completed");
+    const identity = { taskId: TASK_ID, runId: RUN_ID, agentId: "subagent_1", callId, after: 0 };
+    const history = await subagentConversation(f.workspace, identity);
+    assert.equal(history.task, "报告当前工作目录");
+    assert.equal(history.state, "completed");
+    const { turns } = projectLiveActivity(history.runtimeEvents);
+    assert.equal(turns.at(-1).answer, "P46_SUBAGENT_DONE");
+    const tool = turns.flatMap((turn) => turn.calls).find((call) => call.name === "bash");
+    const detail = await subagentConversation(f.workspace, { ...identity, toolCallId: tool.id });
+    assert.match(detail.arguments.command, /process\.cwd/);
+    assert.match(JSON.stringify(detail.result), new RegExp(escapeRegExp(f.site)));
+    assert.doesNotMatch(JSON.stringify(history), /fixture-key|"role":"user"/);
   }
 );
 

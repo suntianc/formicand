@@ -17,6 +17,8 @@ export interface WorkItem {
   payload: unknown;
   status: WorkStatus;
   attempts: number;
+  /** Byte where this continuation starts in its agent's append-only output. */
+  traceOffset?: number;
   maxAttempts?: number;
   /** The earliest time this queued retry may be claimed; absent means now. */
   notBefore?: string;
@@ -44,7 +46,7 @@ export class DurableScheduler {
 
   async enqueue(
     input: Omit<WorkItem, "status" | "attempts" | "createdAt" | "updatedAt">,
-    options: { requireIdleAgent?: boolean } = {}
+    options: { requireIdleAgent?: boolean; traceOffset?: () => Promise<number> } = {}
   ): Promise<WorkItem> {
     return this.withLock(async () => {
       const items = await this.readItems();
@@ -60,6 +62,9 @@ export class DurableScheduler {
       }
       const item: WorkItem = {
         ...input,
+        // Take the boundary under the same lock as the idle check and enqueue.
+        // A retry keeps the original offset, even if an earlier attempt wrote output.
+        ...(options.traceOffset ? { traceOffset: await options.traceOffset() } : {}),
         maxAttempts: Math.max(1, input.maxAttempts ?? 1),
         status: "queued",
         attempts: 0,

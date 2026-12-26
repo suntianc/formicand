@@ -87,7 +87,8 @@ function clipErrorExcerpt(text: string): string {
  */
 export function summarizeToolArgs(args: unknown): { args: unknown; omitted: boolean } {
   if (args === undefined || args === null) return { args, omitted: false };
-  if (safeJsonSize(args) <= TOOL_ARGS_INLINE_LIMIT) return { args, omitted: false };
+  if (!containsBinaryPart(args) && safeJsonSize(args) <= TOOL_ARGS_INLINE_LIMIT)
+    return { args, omitted: false };
   if (typeof args === "string") return { args: clipText(args, 240), omitted: true };
   if (!isRecord(args)) return { args: {}, omitted: true };
   const compact: Record<string, unknown> = {};
@@ -249,19 +250,19 @@ export function summarizeToolPartialResult(partialResult: unknown): {
   };
 }
 
-function sanitizeDetailValue(value: unknown): unknown {
+export function sanitizeDetailValue(value: unknown, textLimit = DETAIL_TEXT_LIMIT): unknown {
   if (typeof value === "string") {
-    if (value.length <= DETAIL_TEXT_LIMIT) return value;
-    return `${value.slice(0, DETAIL_TEXT_LIMIT)}\n…（内容过长，共 ${value.length} 字符，已截断）`;
+    if (value.length <= textLimit) return value;
+    return `${value.slice(0, textLimit)}\n…（内容过长，共 ${value.length} 字符，已截断）`;
   }
-  if (Array.isArray(value)) return value.map((item) => sanitizeDetailValue(item));
+  if (Array.isArray(value)) return value.map((item) => sanitizeDetailValue(item, textLimit));
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (key === "data" && (value.type === "image" || value.type === "audio") && typeof entry === "string") {
       out[key] = `[${value.type === "image" ? "图片" : "音频"}二进制内容，${entry.length} 个编码字符]`;
     } else {
-      out[key] = sanitizeDetailValue(entry);
+      out[key] = sanitizeDetailValue(entry, textLimit);
     }
   }
   return out;

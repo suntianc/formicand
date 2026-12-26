@@ -1,6 +1,7 @@
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { LocalSelectionError, type LocalProgram } from "../local-agents/selection.js";
 import { cleanupAgyProfile } from "../local-agents/antigravity/profile.js";
 import { localLaunch, type ExhaustedLimit } from "../local-agents/launch.js";
@@ -104,6 +105,25 @@ export class SubagentProcessService {
   /** This Run's delegated process records, never Main's. */
   private async delegatedRecords(input: { taskId: string; runId: string }) {
     return (await this.host.records(input.taskId, input.runId)).filter((record) => record.role !== "main");
+  }
+
+  /** Called inside enqueue's queue lock, which also serializes process registration.
+   * Cancellation makes the row terminal before the writer has flushed and exited.
+   * Never wait for settlement under this lock: settlement needs the queue too. */
+  async continuationOffset(input: { taskId: string; runId: string; agentId: string }): Promise<number> {
+    const record = await this.host.record({ ...input, role: "executor" });
+    if (record && !record.settledAt)
+      throw new RequestInputError(`工作项 ${record.callId} 正在收尾，请在子助手退出后续接。`);
+    const directory = agentProcessDirectory(
+      this.workspaceRoot,
+      input.taskId,
+      input.runId,
+      "executor",
+      input.agentId
+    );
+    return stat(join(directory, "agent-output.log"))
+      .then((file) => file.size)
+      .catch(whenMissing(0));
   }
 
   /**

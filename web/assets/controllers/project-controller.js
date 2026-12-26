@@ -10,7 +10,8 @@ import { createMotionGroup, playMotion, reducedMotion } from "../ui/motion.js";
 import { mountProjectDirectory } from "./project-directory.js";
 import { createMenu } from "../ui/menu.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { subagentModel } from "./subagent-model.js";
+import { subagentModelIcon } from "./subagent-model.js";
+import { dispatchAttributes, dispatchKey, subagentName, subagentTime } from "./subagent-view.js";
 import { agentAvatar } from "../agent-names.js";
 import { formatRunDuration } from "../run-overview.js";
 import { selectedWindowProgress } from "../context-window-progress.js";
@@ -25,6 +26,7 @@ export function createProjectController({
   beginConversation,
   beginBrowserConversation,
   selectConversation,
+  openDispatch,
   conversationTitle,
   openTaskMenu,
   quickTaskAction = () => {},
@@ -96,28 +98,45 @@ export function createProjectController({
   // section, so each project's hover tree keeps its pinned sessions reachable.
   const iconRail = window.matchMedia?.("(min-width: 640px) and (max-width: 1023px)") ?? { matches: false };
   const projects = () => state.projects || [];
+  const rowKey = (task, agent) =>
+    dispatchKey({
+      taskId: task.taskId,
+      runId: agent.runId || task.activeRunId,
+      agentId: agent.agentId,
+      callId: agent.callId
+    });
   // Only Subagents still at work hang under their session. Finished ones stay
   // in the conversation and the progress panel; keeping them here made every
   // round add rows to the tree that never went away.
-  const subagentsOf = (task) =>
-    (task.activity?.agents || []).filter(
+  const subagentsOf = (task) => {
+    const current = state.subagent?.taskId === task.taskId ? state.subagent : undefined;
+    const agents = (task.activity?.agents || []).filter(
       (agent) => agent.role === "subagent" && ["running", "waiting", "queued"].includes(agent.state)
     );
+    // A selected history row can coexist with the current Run. Keep their
+    // identities separate even when a Run reused a local identifier.
+    if (current) {
+      const key = dispatchKey(current);
+      const index = agents.findIndex((agent) => rowKey(task, agent) === key);
+      if (index < 0) agents.push(current);
+      else if (current.state) agents[index] = { ...agents[index], ...current };
+    }
+    return agents;
+  };
   // A paused conversation holds its Subagents too, and a queued one has not
   // started: both say so instead of counting.
   // The time is filled in by the clock after each render, so the markup stays
   // the same between polls.
   const subagentRow = (agent, task) => {
     const paused = task.status === "paused";
-    const since = Date.parse(agent.startedAt);
-    const time = paused
-      ? `<span class="subagent-time">${esc(ui("已暂停"))}</span>`
-      : agent.state === "queued"
-        ? `<span class="subagent-time">${esc(ui("排队中"))}</span>`
-        : Number.isFinite(since)
-          ? `<span class="subagent-time" data-live-since="${since}"></span>`
-          : "";
-    return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId, task.taskId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${subagentModel(agent)}${time}</div>`;
+    const key = rowKey(task, agent);
+    const current = state.subagent && dispatchKey(state.subagent) === key;
+    const attrs = dispatchAttributes(task.taskId, agent.runId || task.activeRunId, agent);
+    const content = `<span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId, task.taskId)}<span class="subagent-name">${subagentName(agent)}</span>${subagentModelIcon(agent, 12)}${subagentTime(agent, paused)}`;
+    const row = `class="subagent-row" data-view-key="${esc(key)}" data-state="${esc(agent.state || "loading")}"`;
+    return attrs
+      ? `<button ${row} ${attrs}${current ? ' aria-current="page"' : ""}>${content}</button>`
+      : `<div ${row} data-agent="${esc(agent.agentId)}">${content}</div>`;
   };
   // The slot left of the title holds one state, a waiting question before
   // running work; a result not yet seen is a dot at the row's right end.
@@ -130,7 +149,7 @@ export function createProjectController({
       agents = subagentsOf(task),
       expanded = agents.length > 0 && !state.collapsedSessions?.has(task.taskId),
       // With the personal Agent's conversation open, it is the one row shown as current.
-      current = task.taskId === state.selected && !state.personalAgentOpen;
+      current = task.taskId === state.selected && !state.personalAgentOpen && !state.subagent;
     const disclosure = agents.length
       ? `<button class="conversation-toggle" type="button" data-session-toggle="${id}" aria-expanded="${expanded}" aria-label="${esc(expanded ? ui("收起子 Agent") : ui("展开子 Agent"))}">${icon(expanded ? "chevron-down" : "chevron-right")}</button>`
       : task.browserSession && !task.pendingQuestion && task.status !== "running" && !changingWindow(task)
@@ -334,6 +353,10 @@ export function createProjectController({
       if (state.collapsedSessions?.has(id)) state.collapsedSessions.delete(id);
       else state.collapsedSessions?.add(id);
       render();
+    });
+    on("click", "[data-dispatch-task]", (node) => {
+      if (iconRail.matches) node.closest(".project-group")?.classList.add("rail-dismissed");
+      openDispatch?.(node);
     });
     on("click", ".conversation-item[data-task]", (node) => {
       const task = state.tasks.find((entry) => entry.taskId === node.dataset.task);
@@ -579,7 +602,11 @@ export function createProjectController({
     const pinnedChanged = Boolean(pinnedRoot && pinnedRoot.pinnedMarkup !== pinnedMarkup);
     const browserChanged = Boolean(browserRoot && browserRoot.browserMarkup !== browserMarkup);
     const showCatalog = switchingCatalog && state.projectsLoaded;
-    if (!rootChanged && !pinnedChanged && !browserChanged && !showCatalog) return;
+    if (!rootChanged && !pinnedChanged && !browserChanged && !showCatalog) {
+      if (!clockTimer && state.subagent?.state === "running")
+        syncClocks([root, pinnedRoot, browserRoot, $("#dispatch-title")]);
+      return;
+    }
     const rowsBefore =
       fold || skipRowAnimation || switchingCatalog || root.conversationMarkup === undefined
         ? undefined
@@ -615,7 +642,7 @@ export function createProjectController({
       reconcileMarkup(root, markup);
     }
     if (fold) playFold(fold);
-    syncClocks([root, pinnedRoot, browserRoot]);
+    syncClocks([root, pinnedRoot, browserRoot, $("#dispatch-title")]);
     scrollHost.scrollTop = scrollTop;
     if (showCatalog) {
       switchingCatalog = false;

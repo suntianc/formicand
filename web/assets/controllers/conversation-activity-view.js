@@ -18,7 +18,8 @@ import { icon } from "../ui/icons.js";
 import { executionElapsedMs, formatExecutionDuration } from "../execution-time.js";
 import { thinkingMark } from "../ui/thinking-mark.js";
 import { completeMarkdown, hasOpenFence } from "../ui/stream-reveal.js";
-import { dispatchReason, subagentModel } from "./subagent-model.js";
+import { dispatchReason, subagentModelIcon } from "./subagent-model.js";
+import { dispatchAttributes, subagentName } from "./subagent-view.js";
 import { agentAvatar } from "../agent-names.js";
 
 /** Tools in which Main only waits for its Subagents. */
@@ -80,11 +81,11 @@ export function createConversationActivityView({
     failed = false,
     isCurrent = true,
     stopped = undefined,
-    { rawL1 = false, answerAttributes } = {}
+    { rawL1 = false, answerAttributes, readOnly = false } = {}
   ) {
     const { taskId, detail } = activityContext();
     const { turns, streaming: streamingState, visits } = projectLiveActivity(events, { active });
-    if (visits.length) prefetchSourceIcons(visits);
+    if (visits.length && !readOnly) prefetchSourceIcons(visits);
     const execution = exchangeExecutionState(events);
     const retry = active && execution.retry;
     const retryCode = retry && /\b(429|5\d\d)\b/.exec(retry.errorMessage || "")?.[1];
@@ -101,7 +102,7 @@ export function createConversationActivityView({
         : "";
     const endNotice =
       stoppedRow ||
-      (!execution.stopped && !working && execution.waitingReason === "incomplete_response"
+      (!readOnly && !execution.stopped && !working && execution.waitingReason === "incomplete_response"
         ? `<div class="tool-detail-state" role="status">${esc(ui("本轮未生成完整回复，可以发送消息继续。"))}</div>`
         : "");
     const placeholder = () => ({
@@ -210,11 +211,11 @@ export function createConversationActivityView({
         continue;
       }
       const question = item.type === "tool" && presentations.get(item.call)?.question;
-      if (question) {
+      if (question && !readOnly) {
         segments.push({ kind: "question", key: item.key, question });
         continue;
       }
-      if (item.type === "tool" && item.call.name === "call_subagent") {
+      if (!readOnly && item.type === "tool" && item.call.name === "call_subagent") {
         const previous = segments.at(-1);
         if (previous?.kind === "subagents") previous.items.push(item);
         else segments.push({ kind: "subagents", key: `${item.key}:agents`, items: [item] });
@@ -258,7 +259,7 @@ export function createConversationActivityView({
     const renderL1 = () => {
       let processIndex = 0;
       // A folded history already has an author on the settled reply.
-      let heading = hasFinalAnswer ? "" : answerHeading;
+      let heading = hasFinalAnswer || readOnly ? "" : answerHeading;
       const segmentMarkup = segments
         .map((segment, segmentIndex) => {
           if (segment.kind === "answer") {
@@ -267,7 +268,7 @@ export function createConversationActivityView({
             return answer;
           }
           if (segment.kind === "subagents")
-            return renderSubagentGroup(segment, presentations, detail, taskId);
+            return renderSubagentGroup(segment, presentations, detail, taskId, historyKey);
           if (segment.kind === "question") return questionActivity(segment.question, segment.key, detail);
           const currentProcessIndex = processIndex++;
           const isLastSegment = segmentIndex === segments.length - 1;
@@ -463,7 +464,7 @@ export function createConversationActivityView({
   /** The Subagents one step sent out: a header row, then one line each saying who
    * took which task and where it stands. Main reports what they found; the work
    * sidebar shows who is still running and for how long. */
-  function renderSubagentGroup(group, presentations, detail, taskId) {
+  function renderSubagentGroup(group, presentations, detail, taskId, historyKey) {
     const rows = group.items.map((item) => {
       const presentation = presentations.get(item.call);
       const agent = presentation.agent;
@@ -485,8 +486,12 @@ export function createConversationActivityView({
                     : ui("运行中");
       const mark =
         agentAvatar(agent.agentId, taskId) || '<span class="tool-status-dot" aria-hidden="true"></span>';
-      const row = `${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${subagentModel(agent)}${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(ui(statusText))}</span>`;
-      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}"><div class="activity-step-head">${row}</div>${presentation.dispatchError ? dispatchNotice(presentation.dispatchError) : ""}</div>`;
+      const row = `${mark}<span class="tool-action"><strong class="subagent-name">${subagentName(agent)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${subagentModelIcon(agent)}${agent.task ? `<span class="tool-subject">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(ui(statusText))}</span>`;
+      const attrs = dispatchAttributes(taskId, agent.runId || item.call.runId, agent);
+      const head = attrs
+        ? `<button class="activity-step-head" ${attrs} data-dispatch-history="${esc(historyKey)}">${row}</button>`
+        : `<div class="activity-step-head">${row}</div>`;
+      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}">${head}${presentation.dispatchError ? dispatchNotice(presentation.dispatchError) : ""}</div>`;
     });
     return `<div class="activity-step subagent-group" data-view-key="${esc(group.key)}">${rows.join("")}</div>`;
   }
@@ -564,7 +569,8 @@ export function createConversationActivityView({
     const row = canExpand
       ? `<details class="tool-details" data-activity-key="${esc(key)}"${open ? " open" : ""}><summary class="activity-step-head">${head}<span class="tool-chevron" aria-hidden="true">${icon("chevron-right")}</span></summary>${body}</details>`
       : `<div class="activity-step-head">${head}</div>${body}`;
-    return `<div class="activity-step tool-step is-${statusClass}${canExpand ? "" : " is-flat"}" data-view-key="${esc(key)}">
+    const offset = Number.isSafeInteger(call.toolOffset) ? ` data-tool-offset="${call.toolOffset}"` : "";
+    return `<div class="activity-step tool-step is-${statusClass}${canExpand ? "" : " is-flat"}" data-view-key="${esc(key)}"${offset}>
     <div class="activity-step-content">${row}<button type="button" class="tool-raw" data-view-key="raw" data-tool-raw aria-pressed="${raw}" title="${ui("原始记录")}" aria-label="${ui("原始记录")}">${icon("code")}</button></div>
   </div>`;
   }

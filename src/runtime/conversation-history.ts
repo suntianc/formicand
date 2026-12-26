@@ -1,4 +1,4 @@
-import { recordedLocalModel } from "./activity-metrics.js";
+import { recordedAgentModel } from "./activity-metrics.js";
 import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
 import { readFile, readdir, stat, type FileHandle } from "node:fs/promises";
@@ -247,7 +247,7 @@ export async function readTaskTimingEvents(
       const events: Record<string, unknown>[] = [];
       for (const value of ledger) {
         if (value.type === "call.model_selected" && typeof value.callId === "string") {
-          const modelSelection = recordedLocalModel(value.payload);
+          const modelSelection = recordedAgentModel(value.payload);
           if (modelSelection)
             launches.set(value.callId, {
               eventId: value.eventId,

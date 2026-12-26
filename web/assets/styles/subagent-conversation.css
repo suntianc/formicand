@@ -1,0 +1,147 @@
+/* The existing conversation and its reading width stay in place. Only the
+   message content and the work title change while inspecting a dispatch. */
+html[data-theme]
+  .app-layout[data-dispatch][data-entry="work"]
+  :is(
+    #titlebar-search,
+    #titlebar-new-session,
+    .titlebar-context > :not(#dispatch-title),
+    .titlebar-actions,
+    #agent-pane,
+    #conversation-pane > .composer-wrap
+  ) {
+  display: none;
+}
+@media (min-width: 1280px) {
+  html[data-theme] body .app-layout[data-dispatch][data-entry="work"] {
+    grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr) 0;
+    padding-right: 0;
+  }
+  html[data-theme] body.sidebar-collapsed .app-layout[data-dispatch][data-entry="work"] {
+    grid-template-columns: 0 minmax(0, 1fr) 0;
+  }
+}
+#dispatch-title:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-text-2);
+  font-size: 12px;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+#dispatch-title .subagent-name {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+#dispatch-title .agent-avatar {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-left: 4px;
+}
+#dispatch-title .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+#dispatch-title .subagent-time {
+  font-size: 12px;
+}
+.dispatch-back,
+.dispatch-readonly,
+.dispatch-state,
+.dispatch-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.dispatch-back {
+  -webkit-app-region: no-drag;
+  padding: 5px 8px;
+  margin-left: -8px;
+  font: 500 13px/18px var(--ui-font);
+  color: var(--color-text-2);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.dispatch-back::after {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: var(--color-line);
+  transform: translateX(12px);
+}
+.dispatch-back:hover,
+html[data-theme] .subagent-step button.activity-step-head:hover {
+  background: var(--color-surface-2);
+}
+.dispatch-readonly,
+.dispatch-author {
+  color: var(--color-text-3);
+  font-size: 12px;
+  gap: 4px;
+}
+.dispatch-state {
+  margin-left: auto;
+}
+.dispatch-state formicand-spinner {
+  color: var(--color-accent);
+  width: 13px;
+  height: 13px;
+}
+.dispatch-state formicand-spinner::before {
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+}
+.dispatch-state[data-state="completed"] .ui-icon {
+  color: var(--mark-done);
+}
+.dispatch-state:is([data-state="failed"], [data-state="timed_out"]) .ui-icon {
+  color: var(--color-danger);
+}
+.dispatch-author {
+  margin-bottom: 8px;
+  align-self: flex-end;
+}
+.dispatch-author .agent-avatar {
+  width: 17px;
+  height: 17px;
+}
+.app-layout[data-dispatch] .reply-author .reply-time {
+  white-space: nowrap;
+}
+html[data-theme] .subagent-step button.activity-step-head {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (max-width: 639px) {
+  #dispatch-title:not([hidden]) {
+    gap: 4px;
+    padding-right: 0;
+  }
+  .dispatch-back {
+    font-size: 0;
+    gap: 0;
+  }
+  #dispatch-title .agent-avatar,
+  .dispatch-back::after,
+  #dispatch-title .subagent-time {
+    display: none;
+  }
+}

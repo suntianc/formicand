@@ -101,18 +101,17 @@ export function bindConversationScrollback(scroll, button, state, loadEarlier) {
     loading = false;
   let selected, frame;
   const update = () => {
-    if (selected !== state.selected) {
-      selected = state.selected;
+    const current = state.subagent || state.selected;
+    if (selected !== current) {
+      selected = current;
       last = scroll.scrollTop;
       cancelAnimationFrame(frame);
       frame = undefined;
     }
-    button.hidden = !(
-      state.selected &&
-      state.detail?.task?.taskId === state.selected &&
-      state.detail.historyPage?.hasMore &&
-      scroll.scrollTop <= 96
-    );
+    const more = state.subagent
+      ? state.subagent.firstPage > 0
+      : state.selected && state.detail?.task?.taskId === state.selected && state.detail.historyPage?.hasMore;
+    button.hidden = !more || scroll.scrollTop > 96;
   };
   async function load() {
     if (loading || button.hidden) return;

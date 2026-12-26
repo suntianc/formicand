@@ -60,6 +60,14 @@
 
 </details>
 
+### 查看子助手的执行过程
+
+在左侧栏点会话下方正在工作的子助手。任务结束后，展开主会话里对应回复的处理过程，点那次派活记录。两处都会在原来的对话面板里打开详情。
+
+可以查看 Maestro 派发的任务、子助手的回复和执行状态，展开工具调用可看已记录的输入、输出和图片。运行中会自动更新，长记录会分批显示，向上滚动可查看较早的步骤。
+
+详情只读。查看子助手或从详情切到 Queen 时，主会话的未读标记会保留。点「返回主会话」或按 `Esc` 回到原来的位置，继续编辑草稿或补充要求。
+
 ## 从试改到交付
 
 假设你在做一个地图应用 Atlas，想让用户断网时也能找到收藏的地点。可以在**同一条会话**里先试改，看过差异和性能报告后再决定是否合入。
@@ -355,7 +363,7 @@ irm https://raw.githubusercontent.com/suntianc/formicand/main/scripts/server-ins
 
 也可以让 Maestro 列出本机可用的程序和模型，再请它创建或修改 Agent。点会话确认卡里的模型即可更换，确认后按卡片上的选择保存。拒绝或只发修改意见会保留原来的定义。
 
-需要登录时点「去登录」。额度用完后可等到显示的恢复时间，或点「换一个」。模型已下架时点「重新选」。派活被拒时会话会显示原因。派活成功后，在侧栏、会话的处理过程和「观测」里都能核对启动时的程序和模型，点开派活行可看详情。
+需要登录时点「去登录」。额度用完后可等到显示的恢复时间，或点「换一个」。模型已下架时点「重新选」。派活被拒时会话会显示原因。侧栏和派活行用图标标识模型。点子助手可[查看执行过程](#查看子助手的执行过程)，在「观测」里可核对启动时的本机程序和模型名。
 
 未指定模型时，Maestro 使用首个已启用供应商的首个模型，Executor 和 Reviewer 跟随 Maestro。新会话会优先沿用最近一次仍可用的手动选择。
 
@@ -384,7 +392,7 @@ Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默
 
 Executor 和 Reviewer 在 `profileId` 中保存 `local:程序#模型编号`，自定义 Agent 使用 `profile`。内置子助手的 `localTools` 只控制三个附加工具，省略时全部可用，空数组关闭全部三项。自定义 Agent 的 `tools` 是完整的工具清单，包含允许的文件和命令工具。`runPermission` 可选 `auto`（自动处理）或 `full`（完全访问）。内置角色的项目设置逐项继承全局设置，角色或自定义 Agent 未选权限时采用该程序的默认值，默认为 `auto`。Maestro、路由和辅助模型只接受 API 供应商的模型。
 
-在后端所在电脑上登录 Claude Code、Codex 或 Antigravity，检测程序提供的模型。例如，Codex 列出 `gpt-5.4-mini` 时，可给 Executor 设置 `"profileId": "local:codex#gpt-5.4-mini"`。Claude 提供 `sonnet` 时，使用 `"profileId": "local:claude#sonnet"`。子助手沿用本机登录，无需另配 API 密钥。派活后可在会话里核对程序和模型。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。
+在后端所在电脑上登录 Claude Code、Codex 或 Antigravity，检测程序提供的模型。例如，Codex 列出 `gpt-5.4-mini` 时，可给 Executor 设置 `"profileId": "local:codex#gpt-5.4-mini"`。Claude 提供 `sonnet` 时，使用 `"profileId": "local:claude#sonnet"`。子助手沿用本机登录，无需另配 API 密钥。派活后可在「观测」里核对程序和模型。开启 `formicandEntrypoint` 且检测到订阅时，Claude 以 Formicand 标识运行。
 
 Antigravity 需要 `agy` 1.5.1 或更高版本。在终端运行 `agy acp --login` 登录，再到设置中重新检测。如果列表中有 `gemini-4-neon`，可用 `"profileId": "local:antigravity#gemini-4-neon"`。检测和每次派活各用独立的临时目录。返工需要的会话保留在 Formicand 的子助手会话目录中。
 
