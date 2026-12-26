@@ -335,6 +335,8 @@ test("a compound command failure names the command group and retains successful 
     await expect(tool.locator(".tool-context")).toHaveText("文件或目录不存在");
     await tool.locator(".tool-details > summary").click();
     await expect(tool.locator(".tool-details-body")).toContainText("PATH=/usr/bin:/bin");
+    await expect(tool.locator(".terminal-exit")).toHaveText("退出码 1");
+    await tool.locator("[data-tool-raw]").click();
     await expect(tool.locator(".tool-details-body")).toContainText("Command exited with code 1");
     expect(requests).toEqual({ api: [], external: [] });
   } finally {
@@ -379,11 +381,20 @@ test("provider thinking envelopes, failure evidence, raw details and keyboard st
     await toolSummary.focus();
     await page.keyboard.press("Enter");
     await expect(tool).toHaveAttribute("open", "");
+    await expect(tool.locator(".terminal-exit")).toHaveText("退出码 2");
+    const raw = page.getByRole("button", { name: "原始记录" }).first();
+    await raw.focus();
+    await page.keyboard.press("Enter");
+    await expect(raw).toHaveAttribute("aria-pressed", "true");
     await expect(tool.locator(".tool-details-body")).toContainText(
       '"command": "python3 agents/main/work/create_harness_ppt.py"'
     );
     await expect(tool.locator(".tool-details-body")).toContainText('"timeout": 120');
     await expect(tool.locator(".tool-details-body")).toContainText("Command exited with code 2");
+    await page.keyboard.press("Enter");
+    await expect(raw).toHaveAttribute("aria-pressed", "false");
+    await expect(tool.locator(".terminal-output")).toBeVisible();
+    await toolSummary.focus();
     await page.evaluate(() => window.executionFixture.startSyntax());
     await expect(tool).toHaveAttribute("open", "");
     await expect(toolSummary).toBeFocused();
@@ -480,7 +491,7 @@ for (const width of [1440, 768, 320]) {
         ".reasoning-copy",
         ".tool-details > summary",
         ".tool-details-body",
-        ".tool-context"
+        ".tool-conclusion"
       ]) {
         const boxes = await page.locator(selector).evaluateAll((nodes) =>
           nodes
@@ -512,6 +523,8 @@ test("independent detail reading positions survive streamed updates and reopenin
     await page.locator(".process-segment > summary").click();
     const tool = page.locator(".tool-details").first();
     await tool.locator(":scope > summary").click();
+    await expect(tool.locator(".terminal-line")).toHaveCount(12);
+    await page.locator("[data-tool-raw]").first().click();
     const parameters = tool.locator('[data-reading-key="参数"]');
     const returned = tool.locator('[data-reading-key="返回结果"]');
     await parameters.evaluate((node) => {
@@ -670,8 +683,17 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     await page.locator(".process-segment > summary").click();
     expect(toolCalls).toHaveLength(0);
 
+    await expect(page.locator(".tool-context")).toHaveText("401 行");
     await page.locator(".tool-details > summary").click();
+    await expect(page.locator(".tool-line")).toHaveCount(12);
     await expect(page.locator(".tool-details-body")).toContainText(bigArgMarker);
+    await expect(page.locator(".tool-details-body")).not.toContainText(bigOutMarker);
+    await page.locator("[data-tool-more]").click();
+    await expect(page.locator(".tool-line")).toHaveCount(401);
+    await expect(page.locator(".tool-lines")).toHaveClass(/has-below/);
+    await page.locator("[data-tool-more]").click();
+    await expect(page.locator(".tool-line")).toHaveCount(12);
+    await page.locator("[data-tool-raw]").click();
     await expect(page.locator(".tool-details-body")).toContainText(bigOutMarker);
     expect(toolCalls).toHaveLength(1);
 

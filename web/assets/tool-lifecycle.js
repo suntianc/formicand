@@ -69,6 +69,7 @@ export function toolLifecycle(name, args, data, { completed, active, detail = {}
     if (status === "cancelled") return phase("interrupted", "询问已取消");
     return phase("recorded", "询问已结束");
   }
+  if (name === "check_job" && completed && data.state === "running") return phase("running", "后台运行中");
   if (name === "start_job" && completed && data.jobId) {
     const job = (detail.jobs || []).find(
       (entry) => entry.jobId === data.jobId && (!data.logPath || entry.logPath === data.logPath)

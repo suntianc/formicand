@@ -204,9 +204,13 @@ export const stripAnsi = (text) => String(text).replace(/\u001b\[[0-9;?]*[A-Za-z
  * the command and its exit code; long output shows its first lines and a
  * control for the rest.
  */
-export function terminalBlock(code, title = "") {
-  const exit = /(?:^|\s)exit=(-?\d+)(?=\s|$)/.exec(title);
-  const command = title.replace(/(?:^|\s)exit=-?\d+(?=\s|$)/, "").trim();
+export function terminalBlock(code, title = "", tool) {
+  const exit = tool
+    ? Number.isInteger(tool.exitCode)
+      ? ["", String(tool.exitCode)]
+      : null
+    : /(?:^|\s)exit=(-?\d+)(?=\s|$)/.exec(title);
+  const command = tool ? title : title.replace(/(?:^|\s)exit=-?\d+(?=\s|$)/, "").trim();
   const raw = String(code);
   const trailingNewline = raw.endsWith("\n");
   const lines = (trailingNewline ? raw.slice(0, -1) : raw).split("\n");
@@ -220,18 +224,22 @@ export function terminalBlock(code, title = "") {
         return `<span class="terminal-line"${tone ? ` data-mark="${tone}"` : ""}>${ansiToHtml(line)}</span>`;
       })
       .join("");
-  return `<figure class="code-block terminal-block" data-ui-owned="${sourceKey(`terminal:${title}\n${code}`)}"${
+  const more = hidden && tool ? tool.more(hidden) : "";
+  const first = tool?.tail && !tool.expanded ? hidden : 0;
+  const end = tool?.expanded || tool?.tail ? lines.length : TERMINAL_VISIBLE_LINES;
+  const version = tool ? `:${tool.expanded}:${tool.exitCode}:${tool.tail}` : "";
+  return `<figure class="code-block terminal-block${tool?.tail ? " is-tail" : ""}" data-ui-owned="${sourceKey(`terminal${version}:${title}\n${code}`)}"${
     trailingNewline ? ' data-terminal-trailing-newline="1"' : ""
   }><figcaption class="code-block-head">${icon("terminal")}<span class="code-block-language terminal-command">${esc(command || ui("终端输出"))}</span>${
     exit
       ? `<span class="terminal-exit${exit[1] === "0" ? "" : " is-failed"}">${ui`退出码 ${exit[1]}`}</span>`
       : ""
-  }${copyAction(ui("复制输出"))}</figcaption><pre class="terminal-output"><code>${body(0, TERMINAL_VISIBLE_LINES)}${
-    hidden
+  }${copyAction(ui("复制输出"))}</figcaption>${tool?.tail ? more : ""}<pre class="terminal-output"><code>${body(first, end)}${
+    hidden && !tool
       ? `<span class="terminal-rest" data-terminal-rest hidden>${body(TERMINAL_VISIBLE_LINES)}</span>`
       : ""
-  }</code></pre>${
-    hidden
+  }</code></pre>${tool && !tool.tail ? more : ""}${
+    hidden && !tool
       ? `<button type="button" class="terminal-more" data-terminal-more aria-expanded="false">${icon("chevron-down")}<span>${ui`展开其余 ${hidden} 行`}</span></button>`
       : ""
   }</figure>`;
@@ -318,9 +326,9 @@ const diffCell = (row, side) => {
 };
 
 /** Side-by-side rows built lazily when the reader switches a diff to split view. */
-export function renderDiffSplit(code, title = "") {
+export function renderDiffSplit(code, title = "", limit) {
   const diff = parseDiffText(code, title);
-  return splitRows(diff.rows)
+  return splitRows(limit ? diff.rows.slice(0, limit) : diff.rows)
     .map(([left, right]) =>
       left && left === right && (left.kind === "hunk" || left.kind === "note")
         ? `<span class="diff-pair is-${left.kind}">${diffCell(left, "old")}</span>`
@@ -329,10 +337,12 @@ export function renderDiffSplit(code, title = "") {
     .join("");
 }
 
-export function diffBlock(code, title = "") {
+export function diffBlock(code, title = "", tool) {
   const diff = parseDiffText(code, title);
   const sign = { add: "+", remove: "-", context: " " };
-  const inline = diff.rows
+  const hidden = tool ? Math.max(0, diff.rows.length - 14) : 0;
+  const limit = hidden && !tool.expanded ? 14 : undefined;
+  const inline = (limit ? diff.rows.slice(0, limit) : diff.rows)
     .map((row) =>
       row.kind === "hunk" || row.kind === "note"
         ? `<span class="diff-row is-${row.kind}"><span class="diff-text">${esc(row.text)}</span></span>`
@@ -340,7 +350,7 @@ export function diffBlock(code, title = "") {
     )
     .join("");
   const name = diff.path || ui("改动");
-  return `<figure class="code-block diff-block" data-ui-owned="${sourceKey(`diff:${title}\n${code}`)}" data-diff-view="inline"><figcaption class="code-block-head"><button type="button" class="diff-collapse" data-diff-collapse aria-expanded="true" title="${ui("折叠改动")}">${icon("chevron-down")}</button>${icon("file-code")}<span class="code-block-language diff-path" title="${esc(name)}">${esc(name)}</span><span class="diff-count is-add">+${diff.added}</span><span class="diff-count is-remove">-${diff.removed}</span><span class="diff-views" role="group" aria-label="${ui("改动视图")}"><button type="button" class="code-block-action" data-diff-view="inline" aria-pressed="true">${icon("square")}<span>${ui("内联")}</span></button><button type="button" class="code-block-action" data-diff-view="split" aria-pressed="false">${icon("panel-right")}<span>${ui("并排")}</span></button></span><button type="button" class="code-block-action is-icon" data-code-copy title="${ui("复制改动")}" aria-label="${ui("复制改动")}">${icon("copy")}</button></figcaption><div class="diff-body"><pre class="diff-inline"><code data-copy-text="${esc(code)}">${inline}</code></pre><div class="diff-split" hidden></div></div></figure>`;
+  return `<figure class="code-block diff-block" data-ui-owned="${sourceKey(`diff${limit || ""}:${title}\n${code}`)}" data-diff-view="inline"><figcaption class="code-block-head"><button type="button" class="diff-collapse" data-diff-collapse aria-expanded="true" title="${ui("折叠改动")}">${icon("chevron-down")}</button>${icon("file-code")}<span class="code-block-language diff-path" title="${esc(name)}">${esc(name)}</span><span class="diff-count is-add">+${diff.added}</span><span class="diff-count is-remove">-${diff.removed}</span><span class="diff-views" role="group" aria-label="${ui("改动视图")}"><button type="button" class="code-block-action" data-diff-view="inline" aria-pressed="true">${icon("square")}<span>${ui("内联")}</span></button><button type="button" class="code-block-action" data-diff-view="split" aria-pressed="false">${icon("panel-right")}<span>${ui("并排")}</span></button></span><button type="button" class="code-block-action is-icon" data-code-copy title="${ui("复制改动")}" aria-label="${ui("复制改动")}">${icon("copy")}</button></figcaption><div class="diff-body"><pre class="diff-inline"><code ${tool ? `data-diff-limit="${limit || ""}"` : `data-copy-text="${esc(code)}"`}>${inline}</code></pre><div class="diff-split" hidden></div></div>${hidden ? tool.more(hidden) : ""}</figure>`;
 }
 
 /* Diagrams --------------------------------------------------------------- */

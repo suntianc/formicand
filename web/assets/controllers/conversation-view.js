@@ -6,6 +6,7 @@ import { withResentEdit } from "./conversation-resend.js";
 import { createConversationRounds } from "./conversation-rounds.js";
 import { atConversationEnd } from "./conversation-layout.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
+import { createToolDetailControls } from "./tool-detail-controls.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { language, ui } from "../ui/language.js";
 import { copyFromButton } from "../ui/copy.js";
@@ -139,12 +140,17 @@ export function createConversationView({
     if (state.executionHistoryOpen.has(key)) return Boolean(state.executionHistoryOpen.get(key));
     return hasOpenActivity(key);
   };
+  const toolControls = createToolDetailControls($("#conversation"), () => {
+    if (lastRenderArgs && state.selected === lastRenderArgs.task?.taskId)
+      renderConversation(lastRenderArgs.messages, lastRenderArgs.task, { preserveScroll: true });
+  });
   const { renderLiveActivity, renderRoundFold, renderThinkingPlaceholder, renderStreamingAnswerBody } =
     createConversationActivityView({
       markdown,
       activityContext: () => ({ taskId: state.selected, detail: state.detail ?? {} }),
       isHistoryOpen: isHistoryOpenFor,
       isActivityOpen: (key) => Boolean(activityStates.get(key)?.open),
+      toolControls,
       toolDetailFor
     });
   const visibleText = (content) =>
@@ -823,6 +829,7 @@ export function createConversationView({
         previousTop: previousScrollTop
       });
     }
+    toolControls.bind();
     messageEdit?.bind(scroll, task.taskId);
     if (preserveScroll) scroll.scrollTop = previousScrollTop;
     renderedEditTask = editing ? task.taskId : undefined;

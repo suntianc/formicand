@@ -3,12 +3,18 @@ import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { isRecord } from "../kit/is-record.js";
 import { visitSource } from "../kit/web/visit-source.js";
 import { liveRuntimeOutput, runtimeLogEvents, type PositionedEvent } from "./runtime-output.js";
 import { readQueuedUserTurn } from "./queued-user-turn.js";
 import type { MainInput } from "./main-continuation.js";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
-import { summarizeToolArgs, summarizeToolPartialResult, summarizeToolResult } from "./tool-event-summary.js";
+import {
+  summarizeToolArgs,
+  summarizeToolPartialResult,
+  summarizeToolResult,
+  toolDisplaySummary
+} from "./tool-event-summary.js";
 import { whenMissing } from "../platform/missing-file.js";
 
 export function runtimeEventRecord(
@@ -624,7 +630,7 @@ export function viewConversationMessage(message: ConversationMessage): Conversat
     if (part.type === "toolCall" && part.arguments !== undefined) {
       const summarized = summarizeToolArgs(part.arguments);
       if (summarized.omitted) {
-        part = { ...part, arguments: summarized.args, detailOmitted: true };
+        part = { ...part, ...toolDisplaySummary(part), arguments: summarized.args, detailOmitted: true };
         changed = true;
       }
     }
@@ -657,10 +663,20 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
   if (payload?.type === "message_update") {
     const update = payload.assistantMessageEvent as Record<string, unknown> | undefined;
     const hasPartial = Boolean(update && "partial" in update);
-    if (!("usage" in payload) && !("message" in payload) && !hasPartial) return record;
+    const call = update?.type === "toolcall_end" && isRecord(update.toolCall) ? update.toolCall : undefined;
+    const compact = call && summarizeToolArgs(call.arguments);
+    if (!("usage" in payload) && !("message" in payload) && !hasPartial && !compact?.omitted) return record;
     const { usage: _usage, message: _message, ...rest } = payload;
-    if (hasPartial && update) {
+    if (update && (hasPartial || compact?.omitted)) {
       const { partial: _partial, ...restUpdate } = update;
+      if (call && compact?.omitted) {
+        restUpdate.toolCall = {
+          ...call,
+          ...toolDisplaySummary(call),
+          arguments: compact.args,
+          detailOmitted: true
+        };
+      }
       return { ...record, payload: { ...rest, assistantMessageEvent: restUpdate } };
     }
     return { ...record, payload: rest };
@@ -670,7 +686,10 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
   if (payload?.type === "tool_execution_start") {
     const summarized = summarizeToolArgs(payload.args);
     if (!summarized.omitted) return record;
-    return { ...record, payload: { ...payload, args: summarized.args, detailOmitted: true } };
+    return {
+      ...record,
+      payload: { ...payload, ...toolDisplaySummary(payload), args: summarized.args, detailOmitted: true }
+    };
   }
   if (payload?.type === "tool_execution_update") {
     const summarized = summarizeToolPartialResult(payload.partialResult);
@@ -694,7 +713,7 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
         ...(source ? { source } : {}),
         ...(summarizedArgs?.omitted ? { args: summarizedArgs.args } : {}),
         ...(summarizedResult.omitted ? { result: summarizedResult.result } : {}),
-        ...(omitted ? { detailOmitted: true } : {})
+        ...(omitted ? { ...toolDisplaySummary(payload), detailOmitted: true } : {})
       }
     };
   }
@@ -731,7 +750,12 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
         if (current.type === "toolCall" && current.arguments !== undefined) {
           const summarized = summarizeToolArgs(current.arguments);
           if (summarized.omitted) {
-            current = { ...current, arguments: summarized.args, detailOmitted: true };
+            current = {
+              ...current,
+              ...toolDisplaySummary(current),
+              arguments: summarized.args,
+              detailOmitted: true
+            };
             contentChanged = true;
           }
         }

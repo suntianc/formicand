@@ -305,6 +305,8 @@ test("viewRuntimeEvent summarizes bulky tool args and outputs while preserving l
   const slimStart = viewRuntimeEvent(start);
   assert.equal(slimStart.payload.detailOmitted, true);
   assert.deepEqual(slimStart.payload.args, { path: "src/app.ts" });
+  assert.deepEqual(slimStart.payload.toolSummary, { lines: 4000 });
+  assert.deepEqual(viewRuntimeEvent(slimStart), slimStart);
 
   const endOk = runtime({
     type: "tool_execution_end",
@@ -325,6 +327,7 @@ test("viewRuntimeEvent summarizes bulky tool args and outputs while preserving l
   });
   const slimEndOk = viewRuntimeEvent(endOk);
   assert.equal(slimEndOk.payload.detailOmitted, true);
+  assert.deepEqual(slimEndOk.payload.toolSummary, { lines: 4000 });
   assert.equal(slimEndOk.payload.result.details.callId, "sub-1");
   assert.equal(slimEndOk.payload.result.details.accepted, true);
   assert.equal("archivedOutput" in slimEndOk.payload.result.details, false);

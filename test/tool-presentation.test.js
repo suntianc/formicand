@@ -5,6 +5,7 @@ import { presentToolCall, toolArgumentSummary, friendlyToolName } from "../web/a
 import { escapeHtml } from "../web/assets/ui/html.js";
 
 const args = { command: "python3 agents/main/work/create_harness_ppt.py", timeout: 120 };
+const rawText = (presentation) => presentation.rawSections.map((section) => section.text).join("\n");
 const envelope = (details) => ({ content: [{ type: "text", text: JSON.stringify(details) }], details });
 test("a local dispatch refusal is public only on a typed, failed and unaccepted delegation", () => {
   const error = "Claude 尚未登录，请先登录";
@@ -40,8 +41,8 @@ test("a Python command describes its actual action and script, never a guessed s
     [presentation.title, presentation.subject, presentation.summary].join(" "),
     /command=|timeout=|生成.*成功|PPT.*完成/
   );
-  assert.match(presentation.details, /python3 agents\/main\/work\/create_harness_ppt\.py/);
-  assert.match(presentation.details, /"timeout": 120/);
+  assert.match(rawText(presentation), /python3 agents\/main\/work\/create_harness_ppt\.py/);
+  assert.match(rawText(presentation), /"timeout": 120/);
   assert.equal(toolArgumentSummary(JSON.stringify(args)), "create_harness_ppt.py");
 });
 
@@ -90,7 +91,7 @@ test("partial streamed arguments and unknown configuration fields stay in the te
   });
   assert.equal(presentation.subject, "");
   assert.equal(presentation.summary, "");
-  assert.match(presentation.details, /synthetic-secret/);
+  assert.match(rawText(presentation), /synthetic-secret/);
   assert.equal(toolArgumentSummary({ timeout: 120, retry: 3 }), "");
   assert.equal(toolArgumentSummary({ query: "界".repeat(200) }, 170).length, 170);
 });
@@ -111,7 +112,7 @@ test("file actions retain useful relative objects and keep full paths in details
   assert.equal(presentation.title, "读取文件");
   assert.equal(presentation.subject, "artifacts/结果.md");
   assert.equal(presentation.resultSummary, "");
-  assert.match(presentation.details, /\/projects\/demo\/task\/artifacts\/结果.md/);
+  assert.match(rawText(presentation), /\/projects\/demo\/task\/artifacts\/结果.md/);
   assert.equal(
     presentToolCall(
       { name: "read", arguments: { path: "/projects/demolition/file.md" } },
@@ -129,9 +130,7 @@ test("compact file subjects retain workspace context and keep full external path
   ]) {
     const presentation = presentToolCall({ name: "read_file", arguments: { path } });
     assert.equal(presentation.subject, subject);
-    const parameters = JSON.parse(
-      presentation.detailSections.find((section) => section.label === "参数").text
-    );
+    const parameters = JSON.parse(presentation.rawSections.find((section) => section.label === "参数").text);
     assert.equal(parameters.path, path);
   }
   const inside = presentToolCall(
@@ -151,9 +150,7 @@ test("command file subjects and search scopes shorten machine paths without chan
     const presentation = presentToolCall({ name: "bash", arguments: { command: commandText } });
     assert.equal(presentation.subject, subject);
     assert.equal(presentation.summary, summary);
-    const parameters = JSON.parse(
-      presentation.detailSections.find((section) => section.label === "参数").text
-    );
+    const parameters = JSON.parse(presentation.rawSections.find((section) => section.label === "参数").text);
     assert.equal(parameters.command, commandText);
   }
 });
@@ -171,9 +168,7 @@ test("unknown technical failures stay complete in details with a short readable 
   });
   assert.equal(presentation.status, "failed");
   assert.equal(presentation.failureReason, "执行未成功，展开查看详情");
-  const returned = JSON.parse(
-    presentation.detailSections.find((section) => section.label === "返回结果").text
-  );
+  const returned = JSON.parse(presentation.rawSections.find((section) => section.label === "返回结果").text);
   assert.equal(returned.details.error, diagnostic);
 });
 
@@ -201,7 +196,7 @@ test("delegation names the concrete task without exposing coordination parameter
   assert.equal(presentation.title, "委派任务");
   assert.equal(presentation.subject, "Ara");
   assert.equal(presentation.summary, "核对 README 启动步骤");
-  assert.match(presentation.details, /"task": "核对 README 启动步骤"/);
+  assert.match(rawText(presentation), /"task": "核对 README 启动步骤"/);
 });
 
 test("specific failures require actual diagnostics, including the real missing script and syntax scenarios", () => {
@@ -233,7 +228,7 @@ test("specific failures require actual diagnostics, including the real missing s
     assert.equal(presentation.durationLabel, "");
     assert.doesNotMatch(presentation.failureReason, /超时|120/);
     const returned = JSON.parse(
-      presentation.detailSections.find((section) => section.label === "返回结果").text
+      presentation.rawSections.find((section) => section.label === "返回结果").text
     );
     assert.equal(returned.content[0].text, diagnostic);
     assert.equal(presentation.resultSummary, "");
@@ -245,7 +240,7 @@ test("syntax line numbers come from actual traceback locations and internal conn
     const stderr = `  File ${quote}work/outer.py${quote}, line 11\n  File ${quote}work/create.py${quote}, line 480\nSyntaxError: EOL while scanning string literal`;
     const presentation = presentToolCall(command({ completed: true, failed: true, result: result(stderr) }));
     assert.equal(presentation.failureReason, "Python 第 480 行语法错误");
-    assert.ok(presentation.details.includes("EOL while scanning string literal"));
+    assert.ok(rawText(presentation).includes("EOL while scanning string literal"));
   }
   const withoutLocation = presentToolCall(
     command({ completed: true, failed: true, result: result("SyntaxError: invalid syntax") })
@@ -351,7 +346,7 @@ test("environment assignments stay out of compact command previews and prototype
   );
   assert.equal(presentation.subject, "report.py");
   assert.doesNotMatch(presentation.subject, /synthetic-key/);
-  assert.match(presentation.details, /synthetic-key/);
+  assert.match(rawText(presentation), /synthetic-key/);
   assert.equal(friendlyToolName("__proto__"), "调用 __proto__");
 });
 
@@ -390,7 +385,7 @@ test("command previews retain literal queries and task directories from native-s
       /command=|timeout=/
     );
     assert.equal(
-      JSON.parse(presentation.detailSections.find((section) => section.label === "参数").text).command,
+      JSON.parse(presentation.rawSections.find((section) => section.label === "参数").text).command,
       commandText
     );
   }
@@ -437,7 +432,7 @@ test("only a fully closed standalone Python heredoc describes an embedded script
     assert.equal(presentation.title, "运行 Python 脚本");
     assert.equal(presentation.subject, "内嵌脚本");
     assert.equal(presentation.status, "running");
-    assert.ok(presentation.details.includes("print"));
+    assert.ok(rawText(presentation).includes("print"));
   }
   for (const commandText of [
     "python3 - <<'PY'\nprint('preview')",
@@ -490,7 +485,7 @@ test("compound or dynamic shell operations retain only a safe executable and nev
     assert.equal(presentation.subject, executable, commandText);
     assert.equal(presentation.summary, "");
     assert.doesNotMatch(presentation.subject, /synthetic|private|secret|\$/);
-    assert.ok(presentation.details.length > 0);
+    assert.ok(rawText(presentation).length > 0);
   }
   const unknown = presentToolCall({
     name: "bash",
@@ -563,7 +558,7 @@ test("raw Pi command envelopes retain partial output and attribute failure to th
     assert.equal(presentation.failureReason, fixture.failureReason);
     assert.equal(presentation.resultSummary, "");
     const returned = JSON.parse(
-      presentation.detailSections.find((section) => section.label === "返回结果").text
+      presentation.rawSections.find((section) => section.label === "返回结果").text
     );
     assert.equal(returned.content[0].text, rawResult.content[0].text);
   }
@@ -575,9 +570,7 @@ test("absent Pi details keep JSON-content diagnostics without inventing failure"
   const presentation = presentToolCall(command({ completed: true, rawResult }));
   assert.equal(presentation.status, "completed");
   assert.equal(presentation.failureReason, "");
-  const returned = JSON.parse(
-    presentation.detailSections.find((section) => section.label === "返回结果").text
-  );
+  const returned = JSON.parse(presentation.rawSections.find((section) => section.label === "返回结果").text);
   assert.deepEqual(returned, rawResult);
   const business = presentToolCall({
     name: "business_payload",
@@ -601,10 +594,10 @@ test("textual technical details remain complete, binary blocks retain metadata w
       ]
     }
   });
-  assert.match(presentation.details, /Visible window title/);
-  assert.match(presentation.details, /image\/png/);
-  assert.match(presentation.details, /图片二进制内容/);
-  assert.doesNotMatch(presentation.details, /synthetic-binary-data/);
+  assert.match(rawText(presentation), /Visible window title/);
+  assert.match(rawText(presentation), /image\/png/);
+  assert.match(rawText(presentation), /图片二进制内容/);
+  assert.doesNotMatch(rawText(presentation), /synthetic-binary-data/);
   assert.equal(presentation.failureReason, "");
 });
 
@@ -617,7 +610,7 @@ test("plain text presentation can be safely escaped in summaries and disclosures
     result: { content: [{ type: "text", text: malicious }] }
   });
   const { document } = parseHTML(
-    `<main><strong>${escapeHtml(presentation.title)}</strong><span>${escapeHtml(presentation.subject)}</span><details><pre>${escapeHtml(presentation.details)}</pre></details></main>`
+    `<main><strong>${escapeHtml(presentation.title)}</strong><span>${escapeHtml(presentation.subject)}</span><details><pre>${escapeHtml(rawText(presentation))}</pre></details></main>`
   );
   assert.equal(document.querySelectorAll("img,script").length, 0);
   assert.match(document.querySelector("pre").textContent, /onerror/);
@@ -646,7 +639,7 @@ test("Direct preview shows validation and a real diff without claiming success f
   assert.deepEqual(scoped.detailSections, shown.detailSections);
   assert.equal(shown.summary, "自查失败");
   assert.equal(shown.subject, "a");
-  assert.equal(shown.detailSections.find((s) => s.diff).text, patch);
-  assert.match(shown.details, /mismatch/);
+  assert.equal(shown.detailSections.find((s) => s.kind === "diff").text, patch);
+  assert.equal(shown.detailSections[0].items[0].description, "mismatch");
   assert.equal(presentToolCall(call, { includeDetails: false }).detailSections.length, 0);
 });

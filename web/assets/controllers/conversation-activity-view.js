@@ -4,7 +4,7 @@ import { activityLabels, toolCategory } from "../../../scripts/browser-handoff/e
 import { language, ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
 import { questionActivity } from "../human-question-view.js";
-import { diffBlock } from "../rich-blocks.js";
+import { toolDetailsBody } from "../ui/tool-details.js";
 import { presentToolCall } from "../tool-presentation.js";
 import {
   projectLiveActivity,
@@ -41,6 +41,7 @@ export function createConversationActivityView({
   answerHeading = mainAuthor(),
   isHistoryOpen,
   isActivityOpen = () => false,
+  toolControls,
   toolDetailFor
 }) {
   function resolveExpandedCall(call, taskId) {
@@ -51,6 +52,7 @@ export function createConversationActivityView({
       return {
         call: {
           ...call,
+          detailOmitted: false,
           ...(loaded.arguments !== undefined ? { arguments: loaded.arguments } : {}),
           ...(loaded.result !== undefined ? { rawResult: loaded.result, result: loaded.result } : {})
         },
@@ -60,26 +62,6 @@ export function createConversationActivityView({
     return { call, state: loaded.status, detailKey: loaded.detailKey };
   }
 
-  function renderToolDetailsBody(sections, detailState, detailKey) {
-    if (detailState === "loading") {
-      return `<div class="tool-details-body"><div class="tool-detail-state" role="status">${esc(ui("正在加载详情…"))}</div></div>`;
-    }
-    const errorNotice =
-      detailState === "error"
-        ? `<div class="tool-detail-state is-error"><span>${esc(ui("无法加载完整记录"))}</span>${
-            detailKey
-              ? `<button type="button" class="tool-detail-retry" data-tool-detail-retry="${esc(detailKey)}">${esc(ui("重试"))}</button>`
-              : ""
-          }</div>`
-        : "";
-    return `<div class="tool-details-body">${errorNotice}${sections
-      .map((section) =>
-        section.diff
-          ? diffBlock(section.text, section.label)
-          : `<section><span class="activity-data-label">${esc(section.label)}</span><pre class="tool-copy" data-reading-key="${esc(section.label)}">${esc(section.text)}</pre></section>`
-      )
-      .join("")}</div>`;
-  }
   const renderStreamingAnswerBody = (text) => {
     const shown = activityContext().detail?.task?.browserSession
       ? text.replace(/\[\[web:[a-zA-Z0-9_-]{0,64}(?:\]\]|\]?$)/g, "")
@@ -540,24 +522,19 @@ export function createConversationActivityView({
   }
 
   function renderToolStep(call, active, key, taskId, detail, summaryPresentation) {
-    const open = Boolean(isActivityOpen(key));
+    const preferences = toolControls?.get(key);
+    const canExpand = summaryPresentation.hasDetails;
+    const open = canExpand ? Boolean(isActivityOpen(key)) : Boolean(preferences?.raw);
     const resolved = open ? resolveExpandedCall(call, taskId) : undefined;
-    const presentation = open
-      ? presentToolCall(resolved.call, {
-          active,
-          workspaceRoot: detail?.storageRoot || detail?.workspaceRoot,
-          taskId,
-          detail,
-          includeDetails: resolved.state !== "loading"
-        })
-      : summaryPresentation ||
-        presentToolCall(call, {
-          active,
-          workspaceRoot: detail?.storageRoot || detail?.workspaceRoot,
-          taskId,
-          detail,
-          includeDetails: false
-        });
+    const presentation =
+      open && resolved.state !== "loading" && resolved.state !== "error"
+        ? presentToolCall(resolved.call, {
+            active,
+            workspaceRoot: detail?.storageRoot || detail?.workspaceRoot,
+            taskId,
+            detail
+          })
+        : summaryPresentation;
     const status = presentation.statusLabel === ui("调用完成") ? ui("完成") : presentation.statusLabel;
     const statusClass =
       {
@@ -568,28 +545,24 @@ export function createConversationActivityView({
         running: "running",
         recorded: "waiting"
       }[presentation.status] || "running";
-    const name = presentation.title;
-    const subject = presentation.subject || "";
-    const resultContext = /^(?:命令执行完成|已完成|调用成功)[。.!]?$/.test(presentation.resultSummary || "")
-      ? ""
-      : presentation.resultSummary;
+    const subject = presentation.subject;
     const failed = presentation.status === "failed";
-    const context = failed
-      ? presentation.failureReason || presentation.resultSummary
-      : [
-          ...new Set([presentation.summary, resultContext].filter((value) => value && value !== subject))
-        ].join(" · ");
-    const sections = open ? presentation.detailSections || [] : [];
-    // The mark belongs to Main's own thinking, not to every call it makes.
+    const context = failed ? presentation.failureReason : presentation.summary;
+    const label = [subject, context !== subject && context].filter(Boolean).join(" · ");
     const indicator =
       statusClass === "done"
         ? icon("check", "tool-status-dot")
         : '<span class="tool-status-dot" aria-hidden="true"></span>';
-    const body = open ? renderToolDetailsBody(sections, resolved.state, resolved.detailKey) : "";
-    return `<div class="activity-step tool-step is-${statusClass}" data-view-key="${esc(key)}">
-    <div class="activity-step-content">
-      <details class="tool-details" data-activity-key="${esc(key)}"${open ? " open" : ""}><summary class="activity-step-head"><span class="tool-action"><strong>${esc(name)}</strong>${subject ? `<span class="tool-subject" title="${esc(subject)}">${esc(subject)}</span>` : ""}</span><span class="activity-status ${statusClass}">${indicator}${esc(status)}</span>${presentation.durationLabel ? `<span class="tool-duration">${esc(presentation.durationLabel)}</span>` : ""}<span class="tool-chevron" aria-hidden="true">${icon("chevron-right")}</span></summary>${body}</details>${context ? `<p class="tool-context${failed ? " is-failure" : ""}">${esc(context)}</p>` : ""}
-    </div>
+    const raw = open && Boolean(preferences?.raw);
+    if (open && !raw) toolControls?.prepare(key, presentation.detailSections);
+    const body = open ? toolDetailsBody(presentation, resolved, preferences) : "";
+    const action = `<span class="tool-action" title="${esc(label || presentation.title)}"><strong>${esc(presentation.title)}</strong>${label ? `<span class="tool-conclusion">${subject ? `<span class="tool-subject">${esc(subject)}</span>` : ""}${context && context !== subject ? `${subject ? " · " : ""}<span class="tool-context">${esc(context)}</span>` : ""}</span>` : ""}</span>`;
+    const head = `${action}<span class="activity-status ${statusClass}">${indicator}${esc(status)}</span>${presentation.durationLabel ? `<span class="tool-duration">${esc(presentation.durationLabel)}</span>` : ""}`;
+    const row = canExpand
+      ? `<details class="tool-details" data-activity-key="${esc(key)}"${open ? " open" : ""}><summary class="activity-step-head">${head}<span class="tool-chevron" aria-hidden="true">${icon("chevron-right")}</span></summary>${body}</details>`
+      : `<div class="activity-step-head">${head}</div>${body}`;
+    return `<div class="activity-step tool-step is-${statusClass}${canExpand ? "" : " is-flat"}" data-view-key="${esc(key)}">
+    <div class="activity-step-content">${row}<button type="button" class="tool-raw" data-view-key="raw" data-tool-raw aria-pressed="${raw}" title="${ui("原始记录")}" aria-label="${ui("原始记录")}">${icon("code")}</button></div>
   </div>`;
   }
 

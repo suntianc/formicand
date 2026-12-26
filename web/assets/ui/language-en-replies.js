@@ -1,4 +1,9 @@
 export default {
+  原始记录: "Raw record",
+  没有输出: "No output",
+  没有记录: "No record",
+  没有结果: "No results",
+  列表已截断: "List truncated",
   // Reply actions and code blocks.
   自动换行: "Wrap long lines",
   换行: "Wrap",

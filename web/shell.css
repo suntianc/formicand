@@ -58,6 +58,7 @@
 @import "./assets/styles/motion.css";
 @import "./assets/styles/theme-sweep.css";
 @import "./assets/styles/conversation.css";
+@import "./assets/styles/tool-details.css";
 @import "./assets/styles/model-popover.css";
 @import "./assets/styles/human-questions.css";
 @import "./assets/styles/composer-menu.css";

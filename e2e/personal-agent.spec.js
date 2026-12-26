@@ -468,7 +468,13 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await steps.locator("summary").click();
     await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
     await steps.locator(".process-segment > summary").click();
-    await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
+    const row = steps.locator(".tool-step");
+    await expect(row).toContainText("查看文件列表");
+    const raw = row.getByRole("button", { name: "原始记录" });
+    await raw.click();
+    await expect(row.locator('[data-reading-key="参数"]')).toContainText('"command": "ls"');
+    await raw.click();
+    await expect(row.locator(".tool-copy")).toHaveCount(0);
     await expect(conversation.locator(".reply-sources-chip")).toHaveCount(0);
 
     // The pages a turn read are listed under its reply by the program, in a bubble over the conversation.

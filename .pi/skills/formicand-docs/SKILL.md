@@ -1,6 +1,6 @@
 ---
 name: formicand-docs
-description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、外观主题、项目与会话、换窗与历史回读、开发工作流、Direct 试改、需求台账、审查与交付、模型、Agent 设置与确认卡、技能、MCP、记忆、浏览器、窗口、配对、派活、切换电脑、服务器版、更新和数据管理。
+description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、外观主题、项目与会话、工具详情和原始记录、换窗与历史回读、开发工作流、Direct 试改、需求台账、审查与交付、模型、Agent 设置与确认卡、技能、MCP、记忆、浏览器、窗口、配对、派活、切换电脑、服务器版、更新和数据管理。
 metadata:
   summary-zh: 查询 Formicand 与 Queen 的使用说明、配置与排查指引
   summary-en: Guide users on how to use, configure and troubleshoot Formicand and Queen
@@ -17,7 +17,7 @@ metadata:
 | 用户想做什么，或看到了什么                                                                                                              | 优先读取                                                        |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | 下载安装、首次连接模型、添加本地项目、克隆 Git 仓库、运行第一个任务、检查更新                                                           | [安装与上手](references/getting-started.md)                     |
-| 找回侧栏或会话、换窗、回读、编辑重发、Fork、暂停插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测                           | [工作区与会话](references/workspace-ui.md)                      |
+| 找回侧栏或会话、工具详情与原始记录、换窗、回读、编辑重发、Fork、暂停插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测       | [工作区与会话](references/workspace-ui.md)                      |
 | 先试改再交付、看差异、找 Direct 草稿、按文件查需求、读懂五阶段进度、独立审查、合入、暂停或撤回开发                                      | [项目工作流与需求交付](references/workflow.md)                  |
 | API 供应商排查、默认模型、搜索与全选模型、最近用过、推理强度、辅助模型、自定义 Agent、确认卡换模型、Claude、Codex 和 Antigravity 子助手 | [模型与 Agent](references/models-and-agents.md)                 |
 | 项目信任、安装 ZIP 技能、技能找不到、MCP 登录或工具不可用、记忆、联网搜索、`/reload`                                                    | [技能、MCP 与记忆](references/skills-mcp-memory.md)             |

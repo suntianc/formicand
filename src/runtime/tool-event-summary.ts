@@ -247,6 +247,54 @@ export function summarizeToolResult(
   return { result: compact, omitted: true };
 }
 
+/** A title can show a count without retaining the rows in the transcript.
+ * Keep it separate from the arguments and result, including on a second projection. */
+export function toolDisplaySummary(event: Record<string, unknown>): {
+  toolSummary?: Record<string, unknown>;
+} {
+  if (event.toolSummary !== undefined) return {};
+  const name = event.toolName ?? event.name;
+  const args = event.args ?? event.arguments;
+  const result = event.result;
+  const details = isRecord(result) && isRecord(result.details) ? result.details : undefined;
+  const summary: Record<string, unknown> = {};
+  if (name === "read" || name === "read_file" || name === "write" || name === "write_file") {
+    const text =
+      name === "read" || name === "read_file"
+        ? extractTextContent(result)
+        : isRecord(args) && (args.content ?? args.text);
+    if (typeof text === "string" && text) {
+      summary.lines = (text.match(/\r\n?|\n/g)?.length ?? 0) + (/[\n\r]$/.test(text) ? 0 : 1);
+    }
+  } else if (name === "edit" || name === "apply_patch") {
+    const patch = details?.patch ?? details?.diff ?? (isRecord(args) && args.patch);
+    if (typeof patch === "string") {
+      summary.added = patch.match(/^\+(?!\+\+ )/gm)?.length ?? 0;
+      summary.removed = patch.match(/^-(?!-- )/gm)?.length ?? 0;
+    }
+  } else if (name === "read_attachment" && isRecord(details?.file) && typeof details.file.name === "string") {
+    summary.filename = clipText(details.file.name, 160);
+  } else if (name === "ls" || name === "list_files" || name === "find" || name === "browse_workspace") {
+    const entries = details?.entries ?? details?.files;
+    if (Array.isArray(entries)) summary.items = entries.length;
+    else if (name !== "browse_workspace") {
+      const text = extractTextContent(result).trim();
+      if (text) summary.items = (text.match(/\n/g)?.length ?? 0) + 1;
+    }
+  }
+  if (!("items" in summary) && isRecord(result)) {
+    const value = result.structuredContent ?? details;
+    const arrays: unknown[] = Array.isArray(value)
+      ? [value]
+      : isRecord(value)
+        ? Object.values(value).filter(Array.isArray)
+        : [];
+    if (arrays.length === 1 && Array.isArray(arrays[0]) && isRecord(arrays[0][0]))
+      summary.items = arrays[0].length;
+  }
+  return Object.keys(summary).length ? { toolSummary: summary } : {};
+}
+
 /** Keep live streaming tool progress bounded without dropping recent output. */
 export function summarizeToolPartialResult(partialResult: unknown): {
   partialResult: unknown;
@@ -326,6 +374,16 @@ export function extractToolCallDetail(
     const payload = record.type === "runtime_event" && isRecord(record.payload) ? record.payload : record;
     const type = payload.type;
     const recordRunId = typeof record.runId === "string" ? record.runId : undefined;
+    if (type === "message_update" && isRecord(payload.assistantMessageEvent)) {
+      const { type: kind, toolCall } = payload.assistantMessageEvent;
+      if (kind === "toolcall_end" && isRecord(toolCall) && toolCall.id === callId) {
+        found = true;
+        if (recordRunId) runId = recordRunId;
+        if (typeof toolCall.name === "string") toolName = toolCall.name;
+        if (toolCall.arguments !== undefined) args = toolCall.arguments;
+      }
+      continue;
+    }
     if (type === "message_end" || type === "turn_end") {
       const message = isRecord(payload.message) ? payload.message : undefined;
       if (message?.role === "assistant" && Array.isArray(message.content)) {

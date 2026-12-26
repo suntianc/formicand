@@ -1,0 +1,313 @@
+/* A single summary row, including tools with no second level. */
+.tool-step .activity-step-content {
+  position: relative;
+}
+.tool-step .activity-step-head {
+  min-width: 0;
+  padding-right: 34px;
+}
+.tool-step .activity-step-head > span.tool-chevron {
+  order: 1;
+}
+.tool-step .activity-step-head > span.tool-duration {
+  order: 2;
+  margin-left: auto;
+}
+.tool-step .tool-action strong,
+.tool-conclusion {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-step .tool-action strong {
+  max-width: 100%;
+}
+.tool-conclusion {
+  color: var(--ui-muted);
+  font-size: 12.5px;
+}
+.tool-raw {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ui-muted);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.tool-raw .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.tool-details[open] + .tool-raw,
+.activity-step-content:hover > .tool-raw,
+.tool-raw:focus-visible,
+.tool-raw[aria-pressed="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .tool-raw {
+    opacity: 1;
+  }
+}
+.tool-raw:is(:hover, [aria-pressed="true"]) {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.tool-step .tool-details-body {
+  margin: 6px 0 4px 24px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.tool-step .tool-details-body.is-raw {
+  padding-left: 12px;
+  border-left: 1px solid var(--ui-border);
+}
+@container conversation-pane (max-width: 380px) {
+  .tool-step .activity-step-head > span.tool-action {
+    align-items: stretch;
+  }
+  .tool-step .tool-conclusion {
+    max-width: 100%;
+  }
+  html[data-theme] .tool-step.is-failed .activity-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container conversation-pane (max-width: 520px) {
+  .tool-step .tool-details-body {
+    margin-left: 0;
+  }
+}
+.tool-details,
+.tool-block,
+.tool-view .code-block {
+  min-width: 0;
+  max-width: 100%;
+}
+.tool-block + .tool-block {
+  margin-top: 10px;
+}
+.tool-view .tool-block > :is(figure, ul, dl) {
+  margin: 0;
+}
+.tool-view .tool-lines {
+  overflow-x: auto;
+  padding: 8px 0;
+  margin: 0;
+  font:
+    12px/1.7 "Formicand Mono",
+    monospace;
+}
+.tool-line {
+  display: grid;
+  grid-template-columns: 46px max-content;
+}
+.tool-line i {
+  padding-right: 14px;
+  text-align: right;
+  user-select: none;
+  font-style: normal;
+  color: var(--ui-muted);
+}
+.tool-view .tool-line code {
+  padding: 0 14px 0 0;
+  border: 0;
+  background: none;
+  white-space: pre;
+  font: inherit;
+}
+.tool-view .is-tail > .terminal-more {
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+.tool-view .is-tail > .terminal-more[aria-expanded="false"] .ui-icon,
+.tool-more[aria-expanded="true"] .ui-icon {
+  transform: rotate(180deg);
+}
+.tool-view .is-tail > .terminal-more[aria-expanded="true"] .ui-icon {
+  transform: none;
+}
+.tool-view .diff-block.is-collapsed .terminal-more {
+  display: none;
+}
+.tool-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ui-muted);
+  font: 12.5px/1.6 var(--ui-font);
+  cursor: pointer;
+}
+.tool-more:hover {
+  color: var(--ui-text);
+}
+.tool-more .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tool-view .tool-article {
+  color: var(--ui-secondary);
+  line-height: 1.7;
+}
+.tool-view .tool-article :is(h1, h2, h3, h4) {
+  margin: 10px 0 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.tool-view .tool-article :is(p, ul, ol) {
+  margin: 0 0 6px;
+}
+.tool-view .tool-article > :first-child {
+  margin-top: 0;
+}
+.tool-view .tool-article > :last-child {
+  margin-bottom: 0;
+}
+.tool-view .tool-article:not(.is-long) {
+  max-height: min(420px, 50vh);
+  overflow: auto;
+}
+.tool-block:not(.is-expanded) > .tool-article.is-long {
+  max-height: 208px;
+  overflow: hidden;
+  mask-image: linear-gradient(black 70%, transparent);
+}
+
+.tool-fields {
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  gap: 3px 16px;
+  margin: 0;
+}
+.tool-fields dt {
+  color: var(--ui-muted);
+}
+.tool-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.tool-block:has(> .tool-fields) + .tool-block > .tool-fields {
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+.tool-table {
+  overflow-x: auto;
+}
+.tool-view .tool-table table {
+  margin: 0;
+  width: 100%;
+  border-collapse: collapse;
+}
+.tool-view .tool-table :is(td, th) {
+  padding: 5px 14px 5px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.tool-view .tool-table th {
+  position: sticky;
+  top: 0;
+  background: var(--ui-bg);
+  color: var(--ui-muted);
+  font-weight: 400;
+}
+
+.tool-view .tool-rows {
+  padding: 0;
+  list-style: none;
+}
+.tool-view .tool-rows > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, max-content);
+  align-items: center;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 5px 0;
+}
+.tool-view .tool-rows > li::before {
+  content: none;
+}
+.tool-rows > li + li {
+  border-top: 1px solid var(--ui-border);
+}
+.tool-view .tool-rows.is-compact > li {
+  padding: 2px 0;
+  border: 0;
+}
+.tool-rows .ui-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ui-secondary);
+}
+.tool-rows :is(b, em) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tool-rows b {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+.tool-rows :is(small, em) {
+  color: var(--ui-muted);
+  font: 400 12px/1.6 var(--ui-font);
+}
+.tool-rows small {
+  margin-left: 8px;
+}
+.tool-rows em {
+  font-variant-numeric: tabular-nums;
+}
+.tool-rows em.is-live {
+  color: var(--color-review);
+}
+.tool-rows em.is-bad {
+  color: var(--ui-danger);
+}
+.tool-rows em.is-good {
+  color: var(--ui-success);
+}
+.tool-view .tool-rows p {
+  grid-column: 2 / -1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  color: var(--ui-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* The collapse action stays outside of the scrolling part. */
+.tool-block.is-expanded > :is(.tool-article, .tool-table, .tool-rows, .tool-fields, .tool-list, .tool-hits),
+.tool-block.is-expanded > .code-block > :is(pre, .diff-body) {
+  max-height: min(420px, 50vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tool-block .has-below {
+  mask-image: linear-gradient(black calc(100% - 36px), transparent);
+}
