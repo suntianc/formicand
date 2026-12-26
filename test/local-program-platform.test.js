@@ -230,6 +230,12 @@ test("macOS, Windows and Linux launch only the fixed sign-in commands, keeping t
   await assert.rejects(loginTerminal("codex", "codex", { PATH: "" }, "linux"), /未找到可用终端/);
 });
 
+/** The platform packages the installed SDK asks for, so an upgrade that adds one is noticed. */
+function claudePlatformPackages(sdk) {
+  const { optionalDependencies } = require("../node_modules/" + sdk + "/package.json");
+  return Object.keys(optionalDependencies).filter((name) => name.startsWith(sdk + "-"));
+}
+
 test("the lock and installed dependency tree include both JS SDKs but no platform-specific Claude binary", async () => {
   const pkg = require("../package.json");
   const lock = JSON.parse(await readFile(new URL("../package-lock.json", import.meta.url), "utf8"));
@@ -243,10 +249,10 @@ test("the lock and installed dependency tree include both JS SDKs but no platfor
     assert.ok(packages.includes("node_modules/" + name));
     assert.ok(existsSync(resolve("node_modules", name, "package.json")));
   }
-  const platformPackages = Object.keys(lock.packages["node_modules/" + sdk].optionalDependencies).filter(
-    (name) => name.startsWith(sdk + "-")
-  );
+  const platformPackages = claudePlatformPackages(sdk);
   assert.ok(platformPackages.length > 0);
+  // npm 11 refuses a lock that declares them without recording an install.
+  assert.equal(lock.packages["node_modules/" + sdk].optionalDependencies, undefined);
   assert.deepEqual(
     Object.keys(lock.packages).filter((path) => path.includes("node_modules/" + sdk + "-")),
     []
@@ -260,9 +266,7 @@ test("the lock and installed dependency tree include both JS SDKs but no platfor
 test("electron-builder's actual dependency filter and server staging both exclude stale top-level and nested Claude binaries", () => {
   const { getNodeModuleFileMatcher } = require("app-builder-lib/out/fileMatcher.js");
   const sdk = "@anthropic-ai/claude-agent-sdk";
-  const optional = Object.keys(
-    require("../package-lock.json").packages["node_modules/" + sdk].optionalDependencies
-  );
+  const optional = claudePlatformPackages(sdk);
   for (const platform of ["mac", "win", "linux"]) {
     const config = require("../electron-builder." + platform + ".cjs");
     const dir = resolve(".");

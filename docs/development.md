@@ -480,7 +480,7 @@ Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web
 
 ## 打包和发布
 
-Claude SDK 使用本机的 `claude`。[npm 覆盖项](../package.json)以无可用版本的范围排除 SDK 声明的每个可选平台包。升级时对照 `package-lock.json`，SDK 元数据保留 `optionalDependencies`，对应的 `node_modules/@anthropic-ai/claude-agent-sdk-*` 安装记录应为空。桌面和服务器版共用[排除规则](../scripts/unused-files.cjs)防止打包残留副本，保留其他包的可选依赖。
+Claude SDK 使用本机的 `claude`。[npm 覆盖项](../package.json)以无可用版本的范围排除 SDK 声明的每个可选平台包。`package-lock.json` 里 SDK 条目的 `optionalDependencies` 也要去掉，否则 npm 11 的 `npm ci` 会报 `Missing … from lock file`。升级 SDK 后重新检查这两处，锁文件中不应出现 `claude-agent-sdk-*` 平台包，并分别用 npm 10 和 npm 11 运行 `npm ci`。桌面和服务器版共用[排除规则](../scripts/unused-files.cjs)防止打包残留副本，保留其他包的可选依赖。
 
 先确定要验证的是本地目录包、安装与升级，还是公开发版。各平台在目标系统和架构上执行 `npm ci`。支持范围以[安装说明](../README.zh-CN.md#安装)和对应版本的验收记录为准。
 
