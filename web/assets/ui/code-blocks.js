@@ -16,7 +16,14 @@ function tableMarkdown(table) {
   return [rows[0], `| ${Array(columns).fill("---").join(" | ")} |`, ...rows.slice(1)].join("\n");
 }
 
+// Tool previews keep the remaining lines out of the DOM. Retain their source
+// only for the lifetime of the mounted block, for copy and side-by-side view.
+const toolSources = new WeakMap();
+export function setToolBlockSource(block, source) {
+  toolSources.set(block, source);
+}
 function blockText(block) {
+  if (toolSources.has(block)) return toolSources.get(block);
   const table = block.querySelector("table");
   if (table) return tableMarkdown(table);
   if (block.classList.contains("terminal-block")) {
@@ -189,8 +196,9 @@ export function installCodeBlockActions(root, { openFile } = {}) {
       block.dataset.diffView = view;
       const split = block.querySelector(".diff-split");
       if (view === "split" && split && !split.childElementCount) {
-        const raw = block.querySelector(".diff-inline code")?.dataset.copyText ?? "";
-        split.innerHTML = renderDiffSplit(raw);
+        const code = block.querySelector(".diff-inline code");
+        const raw = toolSources.get(block) ?? code?.dataset.copyText ?? "";
+        split.innerHTML = renderDiffSplit(raw, "", Number(code?.dataset.diffLimit));
       }
       block.querySelector(".diff-inline").hidden = view !== "inline";
       if (split) split.hidden = view !== "split";

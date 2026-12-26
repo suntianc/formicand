@@ -1,14 +1,20 @@
 import { recordedLocalModel } from "./activity-metrics.js";
 import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import { isRecord } from "../kit/is-record.js";
 import { visitSource } from "../kit/web/visit-source.js";
 import { liveRuntimeOutput, runtimeLogEvents, type PositionedEvent } from "./runtime-output.js";
 import { readQueuedUserTurn } from "./queued-user-turn.js";
 import type { MainInput } from "./main-continuation.js";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
-import { summarizeToolArgs, summarizeToolPartialResult, summarizeToolResult } from "./tool-event-summary.js";
+import {
+  summarizeToolArgs,
+  summarizeToolPartialResult,
+  summarizeToolResult,
+  toolDisplaySummary
+} from "./tool-event-summary.js";
 import { whenMissing } from "../platform/missing-file.js";
 
 export function runtimeEventRecord(
@@ -60,10 +66,14 @@ function cacheLog(path: string, entry: ParsedLog) {
  * An ended run's log no longer changes, and a running one changes only at its
  * end; a log read before and unchanged since is not parsed again.
  */
-async function readRuntimeLog(path: string, window?: LogWindow): Promise<PositionedEvent[]> {
+async function readRuntimeLog(
+  path: string,
+  window?: LogWindow,
+  file?: FileHandle
+): Promise<PositionedEvent[]> {
   let parsed: ParsedLog | undefined;
   try {
-    const info = await stat(path);
+    const info = file ? await file.stat() : await stat(path);
     const key = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
     if (window) {
       const tail = await runtimeLogWindow(
@@ -78,7 +88,11 @@ async function readRuntimeLog(path: string, window?: LogWindow): Promise<Positio
     }
     parsed = parsedLogs.get(path);
     if (parsed?.key !== key) {
-      parsed = { key, bytes: info.size, ...runtimeLogEvents(await readFile(path, "utf8")) };
+      parsed = {
+        key,
+        bytes: info.size,
+        ...runtimeLogEvents(file ? await file.readFile("utf8") : await readFile(path, "utf8"))
+      };
       cacheLog(path, parsed);
     } else {
       parsedLogs.delete(path);
@@ -97,10 +111,11 @@ async function readRuntimeLog(path: string, window?: LogWindow): Promise<Positio
 export async function readRunRuntimeEvents(
   workspaceRoot: string,
   taskId: string,
-  runId: string
+  runId: string,
+  file?: FileHandle
 ): Promise<Array<Record<string, unknown>>> {
   const path = join(workspaceRoot, taskId, "runs", runId, "runtime-output.log");
-  const events = await readRuntimeLog(path);
+  const events = await readRuntimeLog(path, undefined, file);
   return events.map(({ index, event }) => runtimeEventRecord(taskId, runId, index, event));
 }
 
@@ -624,7 +639,7 @@ export function viewConversationMessage(message: ConversationMessage): Conversat
     if (part.type === "toolCall" && part.arguments !== undefined) {
       const summarized = summarizeToolArgs(part.arguments);
       if (summarized.omitted) {
-        part = { ...part, arguments: summarized.args, detailOmitted: true };
+        part = { ...part, ...toolDisplaySummary(part), arguments: summarized.args, detailOmitted: true };
         changed = true;
       }
     }
@@ -657,10 +672,20 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
   if (payload?.type === "message_update") {
     const update = payload.assistantMessageEvent as Record<string, unknown> | undefined;
     const hasPartial = Boolean(update && "partial" in update);
-    if (!("usage" in payload) && !("message" in payload) && !hasPartial) return record;
+    const call = update?.type === "toolcall_end" && isRecord(update.toolCall) ? update.toolCall : undefined;
+    const compact = call && summarizeToolArgs(call.arguments);
+    if (!("usage" in payload) && !("message" in payload) && !hasPartial && !compact?.omitted) return record;
     const { usage: _usage, message: _message, ...rest } = payload;
-    if (hasPartial && update) {
+    if (update && (hasPartial || compact?.omitted)) {
       const { partial: _partial, ...restUpdate } = update;
+      if (call && compact?.omitted) {
+        restUpdate.toolCall = {
+          ...call,
+          ...toolDisplaySummary(call),
+          arguments: compact.args,
+          detailOmitted: true
+        };
+      }
       return { ...record, payload: { ...rest, assistantMessageEvent: restUpdate } };
     }
     return { ...record, payload: rest };
@@ -670,7 +695,10 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
   if (payload?.type === "tool_execution_start") {
     const summarized = summarizeToolArgs(payload.args);
     if (!summarized.omitted) return record;
-    return { ...record, payload: { ...payload, args: summarized.args, detailOmitted: true } };
+    return {
+      ...record,
+      payload: { ...payload, ...toolDisplaySummary(payload), args: summarized.args, detailOmitted: true }
+    };
   }
   if (payload?.type === "tool_execution_update") {
     const summarized = summarizeToolPartialResult(payload.partialResult);
@@ -694,7 +722,7 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
         ...(source ? { source } : {}),
         ...(summarizedArgs?.omitted ? { args: summarizedArgs.args } : {}),
         ...(summarizedResult.omitted ? { result: summarizedResult.result } : {}),
-        ...(omitted ? { detailOmitted: true } : {})
+        ...(omitted ? { ...toolDisplaySummary(payload), detailOmitted: true } : {})
       }
     };
   }
@@ -731,7 +759,12 @@ export function viewRuntimeEvent(record: Record<string, unknown>): Record<string
         if (current.type === "toolCall" && current.arguments !== undefined) {
           const summarized = summarizeToolArgs(current.arguments);
           if (summarized.omitted) {
-            current = { ...current, arguments: summarized.args, detailOmitted: true };
+            current = {
+              ...current,
+              ...toolDisplaySummary(current),
+              arguments: summarized.args,
+              detailOmitted: true
+            };
             contentChanged = true;
           }
         }

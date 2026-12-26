@@ -1,3 +1,4 @@
+import type { ToolImage, ToolImageQuery } from "../kit/tool-image.js";
 import { LocalSelectionError } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
@@ -179,6 +180,7 @@ export interface DashboardRoutePorts {
     taskId: string,
     window?: import("../runtime/conversation-page.js").HistoryWindow
   ): Promise<unknown>;
+  toolCallImage(taskId: string, input: ToolImageQuery): Promise<ToolImage>;
   toolCallDetail(taskId: string, input: { callId: string; runId?: string }): Promise<unknown>;
   appendRunEvent: RunServicePorts["appendRunEvent"];
 }

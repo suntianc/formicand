@@ -1,9 +1,8 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
-import { writeTaskRecord } from "../test/task-record-fixture.mjs";
+import { writeToolHistory } from "./tool-history-fixture.js";
 
 const headings = ["核对脚本路径", "检查 Python 语法", "确认执行结果"];
 
@@ -335,6 +334,8 @@ test("a compound command failure names the command group and retains successful 
     await expect(tool.locator(".tool-context")).toHaveText("文件或目录不存在");
     await tool.locator(".tool-details > summary").click();
     await expect(tool.locator(".tool-details-body")).toContainText("PATH=/usr/bin:/bin");
+    await expect(tool.locator(".terminal-exit")).toHaveText("退出码 1");
+    await tool.locator("[data-tool-raw]").click();
     await expect(tool.locator(".tool-details-body")).toContainText("Command exited with code 1");
     expect(requests).toEqual({ api: [], external: [] });
   } finally {
@@ -379,11 +380,20 @@ test("provider thinking envelopes, failure evidence, raw details and keyboard st
     await toolSummary.focus();
     await page.keyboard.press("Enter");
     await expect(tool).toHaveAttribute("open", "");
+    await expect(tool.locator(".terminal-exit")).toHaveText("退出码 2");
+    const raw = page.getByRole("button", { name: "原始记录" }).first();
+    await raw.focus();
+    await page.keyboard.press("Enter");
+    await expect(raw).toHaveAttribute("aria-pressed", "true");
     await expect(tool.locator(".tool-details-body")).toContainText(
       '"command": "python3 agents/main/work/create_harness_ppt.py"'
     );
     await expect(tool.locator(".tool-details-body")).toContainText('"timeout": 120');
     await expect(tool.locator(".tool-details-body")).toContainText("Command exited with code 2");
+    await page.keyboard.press("Enter");
+    await expect(raw).toHaveAttribute("aria-pressed", "false");
+    await expect(tool.locator(".terminal-output")).toBeVisible();
+    await toolSummary.focus();
     await page.evaluate(() => window.executionFixture.startSyntax());
     await expect(tool).toHaveAttribute("open", "");
     await expect(toolSummary).toBeFocused();
@@ -480,7 +490,7 @@ for (const width of [1440, 768, 320]) {
         ".reasoning-copy",
         ".tool-details > summary",
         ".tool-details-body",
-        ".tool-context"
+        ".tool-conclusion"
       ]) {
         const boxes = await page.locator(selector).evaluateAll((nodes) =>
           nodes
@@ -512,6 +522,8 @@ test("independent detail reading positions survive streamed updates and reopenin
     await page.locator(".process-segment > summary").click();
     const tool = page.locator(".tool-details").first();
     await tool.locator(":scope > summary").click();
+    await expect(tool.locator(".terminal-line")).toHaveCount(12);
+    await page.locator("[data-tool-raw]").first().click();
     const parameters = tool.locator('[data-reading-key="参数"]');
     const returned = tool.locator('[data-reading-key="返回结果"]');
     await parameters.evaluate((node) => {
@@ -582,73 +594,23 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     const bigOutMarker = "UNIQUE_LARGE_OUT_MARKER_773";
     const bigContent = `${bigArgMarker}\n${"arg-payload-line\n".repeat(400)}`;
     const bigOutput = `${bigOutMarker}\n${"output-payload-line\n".repeat(400)}`;
-    const runDir = join(dashboard.workspaceRoot, taskId, "runs", runId);
-    const contextDir = join(dashboard.workspaceRoot, taskId, "agents", "main", "context");
-    await mkdir(runDir, { recursive: true });
-    await mkdir(contextDir, { recursive: true });
-    await writeFile(join(runDir, "run.json"), JSON.stringify({ createdAt: "2026-11-23T00:00:00Z" }));
-    const userMessage = { role: "user", id: "u-lazy", content: "请生成大文件", timestamp: 1700000001000 };
-    const finalMessage = {
-      role: "assistant",
-      id: "a-lazy",
-      content: [{ type: "text", text: "已经写入完成。" }],
-      timestamp: 1700000005000,
-      stopReason: "stop"
-    };
-    const logLines = [
-      { type: "turn_start" },
-      { type: "message_start", message: userMessage },
-      { type: "message_end", message: userMessage },
-      {
-        type: "message_end",
-        message: {
-          role: "assistant",
-          timestamp: 1700000002000,
-          stopReason: "toolUse",
-          content: [
-            {
-              type: "toolCall",
-              id: "call-lazy-write",
-              name: "write",
-              arguments: { path: "docs/large.md", content: bigContent }
-            }
-          ]
-        }
-      },
-      {
-        type: "tool_execution_start",
-        toolCallId: "call-lazy-write",
-        toolName: "write",
-        args: { path: "docs/large.md", content: bigContent }
-      },
-      {
-        type: "tool_execution_end",
-        toolCallId: "call-lazy-write",
-        toolName: "write",
-        isError: false,
-        result: {
-          content: [{ type: "text", text: "preview" }],
-          details: { archivedOutput: { content: [{ type: "text", text: bigOutput }] } }
-        }
-      },
-      { type: "turn_end", message: { role: "assistant", timestamp: 1700000003000, stopReason: "toolUse" } },
-      { type: "turn_start" },
-      { type: "message_start", message: { role: "assistant", timestamp: 1700000004000, content: [] } },
-      { type: "message_end", message: finalMessage },
-      { type: "turn_end", message: finalMessage }
-    ];
-    await writeFile(join(runDir, "runtime-output.log"), `${logLines.map(JSON.stringify).join("\n")}\n`);
-    await writeFile(join(contextDir, "messages.json"), JSON.stringify([userMessage, finalMessage]));
-    await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+    await writeToolHistory(dashboard, {
       taskId,
-      goal: taskId,
-      projectId: dashboard.projectId,
-      status: "completed",
-      activeRunId: runId,
-      createdAt: "2026-11-23T00:00:00Z",
-      updatedAt: "2026-11-23T00:00:05Z"
+      runId,
+      prompt: "请生成大文件",
+      answer: "已经写入完成。",
+      calls: [
+        {
+          id: "call-lazy-write",
+          name: "write",
+          arguments: { path: "docs/large.md", content: bigContent },
+          rawResult: {
+            content: [{ type: "text", text: "preview" }],
+            details: { archivedOutput: { content: [{ type: "text", text: bigOutput }] } }
+          }
+        }
+      ]
     });
-
     const toolCalls = [];
     page.on("request", (request) => {
       if (request.url().includes("/tool-call?")) toolCalls.push(request.url());
@@ -670,8 +632,25 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     await page.locator(".process-segment > summary").click();
     expect(toolCalls).toHaveLength(0);
 
+    await expect(page.locator(".tool-context")).toHaveText("401 行");
     await page.locator(".tool-details > summary").click();
+    await expect(page.locator(".tool-line")).toHaveCount(12);
     await expect(page.locator(".tool-details-body")).toContainText(bigArgMarker);
+    await expect(page.locator(".tool-details-body")).not.toContainText(bigOutMarker);
+    await page.locator("[data-tool-more]").click();
+    const code = page.locator(".tool-lines");
+    await expect(code).toHaveClass(/has-below/);
+    await expect(code.locator("[data-chunk][data-pending]").first()).toBeAttached();
+    await expect(code.locator(".tool-line").first().locator("i")).toHaveText("1");
+    await code.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(code.locator(".tool-line").last().locator("i")).toHaveText("401");
+    await expect(code.locator(".tool-line").last().locator("code")).toHaveText("arg-payload-line");
+    await expect(code).not.toHaveClass(/has-below/);
+    await page.locator("[data-tool-more]").click();
+    await expect(page.locator(".tool-line")).toHaveCount(12);
+    await page.locator("[data-tool-raw]").click();
     await expect(page.locator(".tool-details-body")).toContainText(bigOutMarker);
     expect(toolCalls).toHaveLength(1);
 
@@ -723,5 +702,359 @@ test("first turn shows duration immediately after finish_task and keeps it while
     releaseTurn2?.();
     await dashboard.stop();
     await provider.close();
+  }
+});
+
+test("expanded tool results scroll, preserve the failed tail, and copy complete output from a preview", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "activity-examples";
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: "导出表格", projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const text = (text, details) => ({ content: [{ type: "text", text }], details });
+    const output = Array.from({ length: 240 }, (_, i) => "test " + i).join("\n");
+    const data = { issues: Array.from({ length: 32 }, (_, i) => ({ title: "Issue " + i, state: "open" })) };
+    const patch = [
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1 +1,60 @@",
+      "-old",
+      ...Array.from({ length: 60 }, (_, i) => "+line " + i)
+    ].join("\n");
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "r1",
+      prompt: "检查导出测试",
+      answer: "有一项测试失败。",
+      calls: [
+        {
+          name: "bash",
+          arguments: { command: "npm test" },
+          isError: true,
+          rawResult: text(output + "\n\nCommand exited with code 1")
+        },
+        { name: "edit", arguments: { path: "a.ts" }, rawResult: text("ok", { diff: "…", patch }) },
+        {
+          name: "mcp__tracker__list_issues",
+          arguments: { label: "导出" },
+          rawResult: text(JSON.stringify(data), data)
+        },
+        { name: "bash", arguments: { command: "git fetch origin" }, rawResult: text("(no output)") }
+      ]
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copied = text;
+          }
+        }
+      });
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const step = page.locator(".tool-step");
+    const command = step.nth(0);
+    await command.locator("summary").click();
+    await expect(command.locator(".terminal-line").first()).toHaveText("test 228");
+    await command.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(output);
+    const more = command.locator("[data-tool-more]");
+    await more.click();
+    const box = command.locator(".terminal-output");
+    await expect(command.locator(".terminal-line").last()).toHaveText("test 239");
+    await expect(box.locator("[data-pending]").first()).toBeAttached();
+    await expect
+      .poll(() => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(2);
+    await page.evaluate(() => {
+      window.copied = null;
+    });
+    await box.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(box).toHaveClass(/has-below/);
+    await expect(command.locator(".terminal-line").first()).toHaveText("test 0");
+    await command.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(output);
+    await more.click();
+    await expect(command.locator(".terminal-line")).toHaveCount(12);
+    const edit = step.nth(1);
+    await expect(edit.locator(".tool-context")).toHaveText("+60 −1");
+    await edit.locator("summary").click();
+    await expect(edit.locator(".diff-row")).toHaveCount(14);
+    await edit.locator('button[data-diff-view="split"]').click();
+    await edit.locator("[data-tool-more]").click();
+    await expect(edit.locator(".diff-split")).toBeVisible();
+    await expect(edit.locator(".diff-split")).toContainText("line 59");
+    const table = step.nth(2);
+    await table.locator("summary").click();
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+    await table.locator("[data-tool-more]").click();
+    await expect(table.locator("tbody tr")).toHaveCount(32);
+    const heading = table.locator("th").first();
+    const top = await heading.evaluate(
+      (el) => el.getBoundingClientRect().top - el.closest(".tool-table").getBoundingClientRect().top
+    );
+    await expect(table.locator(".tool-table")).toHaveClass(/has-below/);
+    await table.locator(".tool-table").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(table.locator(".tool-table")).not.toHaveClass(/has-below/);
+    expect(
+      await heading.evaluate(
+        (el) => el.getBoundingClientRect().top - el.closest(".tool-table").getBoundingClientRect().top
+      )
+    ).toBeCloseTo(top, 0);
+    await table.locator("[data-tool-more]").click();
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+
+    const quiet = step.nth(3);
+    await expect(quiet.locator("summary")).toHaveCount(0);
+    await expect(quiet).toContainText("没有输出");
+    const raw = quiet.getByRole("button", { name: "原始记录" });
+    await table.getByRole("button", { name: "原始记录" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(raw).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(quiet.locator(".is-raw")).toContainText("(no output)");
+    await expect(raw).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(quiet.locator(".is-raw")).toHaveCount(0);
+    await expect(quiet.locator("summary")).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("long file lists and web pages keep both ends readable in a bounded scroll area", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  const taskId = "long-list-and-article";
+  try {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: "查找报告", projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const listing = {
+      entries: Array.from({ length: 200 }, (_, i) => ({ path: `report-${i}.ts`, type: "file" }))
+    };
+    const article = Array.from(
+      { length: 250 },
+      (_, i) => `**Note ${i}** Results of checking the monthly report and downloading the CSV.`
+    ).join("\n\n");
+    const url = "https://docs.example.test/reports";
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "r1",
+      prompt: "查找报告",
+      answer: "已找到报告。",
+      calls: [
+        {
+          name: "browse_workspace",
+          arguments: { mode: "tree" },
+          rawResult: { details: listing, content: [{ type: "text", text: JSON.stringify(listing) }] }
+        },
+        {
+          name: "visit",
+          arguments: { url },
+          rawResult: { details: { url, title: "Reports" }, content: [{ type: "text", text: article }] }
+        }
+      ]
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    for (const [i, selector, first, last] of [
+      [0, ".tool-rows", "report-0.ts", "report-199.ts"],
+      [1, ".tool-article", "Note 0", "Note 249"]
+    ]) {
+      const step = page.locator(".tool-step").nth(i);
+      await step.locator("summary").click();
+      const box = step.locator(selector);
+      await expect(box).toContainText(first);
+      await expect(box).not.toContainText(last);
+      const button = step.locator("[data-tool-more]");
+      await button.click();
+      await expect(box).toHaveClass(/has-below/);
+      await expect(box).not.toContainText(last);
+      await box.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(box).toContainText(last);
+      await box.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(box).toContainText(first);
+      await button.click();
+      await expect(box).not.toContainText(last);
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("only an open tool loads its recorded images; stale and missing pictures never replace another call", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "tool-pictures";
+    const create = await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
+      data: { taskId, goal: "核对截图", projectId: dashboard.projectId }
+    });
+    expect(create.status()).toBe(201);
+    const shot = async (width, height) => {
+      const png = await page.screenshot({ clip: { x: 0, y: 0, width, height } });
+      return { type: "image", mimeType: "image/png", data: png.toString("base64") };
+    };
+    const first = await shot(120, 80);
+    const second = await shot(90, 90);
+    const images = [
+      { path: "chart.png", width: 120, height: 80 },
+      { path: "logo.png", width: 90, height: 90 }
+    ];
+    const picture = (details, parts) => ({
+      details,
+      content: [{ type: "text", text: JSON.stringify(details) }, ...parts]
+    });
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "shots",
+      prompt: "检查报表",
+      answer: "已核对。",
+      calls: [
+        {
+          name: "read_images",
+          id: "compare|1",
+          arguments: { images },
+          rawResult: picture({ images }, [first, second])
+        },
+        {
+          name: "browser_handoff",
+          arguments: { operation: "screenshot" },
+          rawResult: picture({ title: "Report", width: 480, height: 360 }, [{ ...first, data: "invalid" }])
+        },
+        {
+          name: "computer_act",
+          arguments: { action: { type: "click", x: 17, y: 24 } },
+          rawResult: picture({ observation: { target: { application: "Browser", title: "Report" } } }, [
+            second
+          ])
+        }
+      ]
+    });
+    const requested = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/tool-call/image")) requested.push(url);
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const steps = page.locator(".tool-step");
+    const compare = steps.first();
+    await expect(compare.locator("summary")).toContainText("chart.png 等 2 张");
+    await expect(steps.nth(1).locator("summary")).toContainText("Report");
+    expect(requested).toHaveLength(0);
+    await compare.locator("[data-tool-raw]").click();
+    await expect(compare.locator(".is-raw")).toContainText("图片二进制内容");
+    await expect(compare.locator(".is-raw")).not.toContainText(first.data);
+    expect(requested).toHaveLength(0);
+    await compare.locator("[data-tool-raw]").click();
+    const imgs = compare.locator("[data-tool-image]");
+    await expect
+      .poll(() => imgs.evaluateAll((items) => items.map((el) => el.naturalWidth)))
+      .toEqual([120, 90]);
+    await expect(compare.locator("figcaption")).toHaveText(["chart.png · 120 × 80", "logo.png · 90 × 90"]);
+    expect(requested.map((url) => url.searchParams.get("index")).sort()).toEqual(["0", "1"]);
+    for (const url of requested) {
+      expect(url.searchParams.get("runId")).toBe("shots");
+      expect(url.searchParams.get("callId")).toBe("compare|1");
+      expect(url.searchParams.size).toBe(3);
+    }
+    await compare.locator("summary").click();
+    await compare.locator("summary").click();
+    await expect(imgs.first()).toHaveAttribute("src", /^blob:/);
+    expect(requested).toHaveLength(2);
+
+    const damaged = steps.nth(1);
+    await damaged.locator("summary").click();
+    await expect(damaged).toContainText("无法显示这张图片");
+    await expect(damaged).toContainText("480 × 360");
+    const click = steps.nth(2);
+    await click.locator("summary").click();
+    await expect(click.locator("figcaption")).toHaveText("点击 (17, 24) 之后");
+    await expect.poll(() => click.locator("img").evaluate((el) => el.naturalWidth)).toBe(90);
+    expect(requested).toHaveLength(4);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a partial read copies the whole selected range but keeps the Pi continuation only in the raw record", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "partial-read";
+    const prompt = "检查导出文件里的字段映射。";
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: prompt, projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const source = Array.from({ length: 200 }, (_, i) => `  field${i + 1}: row[${i}],`).join("\n");
+    const notice = "[46 more lines in file. Use offset=210 to continue.]";
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "partial",
+      prompt,
+      answer: "已核对前 200 个字段。",
+      calls: [
+        {
+          name: "read",
+          arguments: { path: "src/export.ts", offset: 10, limit: 200 },
+          rawResult: { content: [{ type: "text", text: source + "\n\n" + notice }] }
+        }
+      ]
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (value) => {
+            window.copied = value;
+          }
+        }
+      });
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const read = page.locator(".tool-step");
+    await expect(read.locator(".tool-context")).toHaveText("10–209 行");
+    await read.locator("summary").click();
+    await expect(read.locator(".tool-note")).toHaveText("后面还有 46 行");
+    await expect(read.locator(".tool-line i").first()).toHaveText("10");
+    await read.locator(".tool-code").hover();
+    await read.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(source);
+    await read.locator("[data-tool-more]").click();
+    await read.locator(".tool-lines").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(read.locator(".tool-line i").last()).toHaveText("209");
+    await expect(read.locator(".tool-view")).not.toContainText("offset=");
+    await read.getByRole("button", { name: "原始记录" }).click();
+    await expect(read.locator(".tool-copy").last()).toContainText(notice);
+  } finally {
+    await dashboard.stop();
   }
 });

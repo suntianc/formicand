@@ -1,5 +1,5 @@
-const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const parse = (value) => {
+export const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+export const parse = (value) => {
   if (typeof value !== "string") return value;
   try {
     return JSON.parse(value);
@@ -27,14 +27,16 @@ export function technicalText(value) {
     function (key, entry) {
       // Keep binary metadata without adding megabytes of base64 to a text node.
       return key === "data" && ["image", "audio"].includes(this?.type) && typeof entry === "string"
-        ? `[${this.type === "image" ? "图片" : "音频"}二进制内容，${entry.length} 个编码字符]`
+        ? /^\[(?:图片|音频)二进制内容，\d+ 个编码字符\]$/.test(entry)
+          ? entry
+          : `[${this.type === "image" ? "图片" : "音频"}二进制内容，${entry.length} 个编码字符]`
         : entry;
     },
     2
   );
 }
 
-export function unpackToolResult(value, { includeTechnical = true } = {}) {
+export function unpackToolResult(value) {
   const raw = parse(value);
   const content = record(raw) ? textContent(raw.content) : typeof raw === "string" ? raw : "";
   const fromContent = parse(content);
@@ -55,8 +57,18 @@ export function unpackToolResult(value, { includeTechnical = true } = {}) {
   return {
     raw,
     data,
+    // A file or command can itself output JSON. Keep its literal spelling and indentation.
+    content,
     text: record(fromContent) ? "" : content,
-    technicalText: includeTechnical ? technicalText(raw) : ""
+    value: Array.isArray(fromContent)
+      ? fromContent
+      : record(raw?.structuredContent) || Array.isArray(raw?.structuredContent)
+        ? raw.structuredContent
+        : record(fromContent)
+          ? data
+          : details || (record(raw) && "content" in raw)
+            ? details
+            : raw
   };
 }
 

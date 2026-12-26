@@ -351,7 +351,7 @@ html[data-theme] .workflow-rail > .tool-step {
 html[data-theme] .workflow-rail > .live-answer {
   padding: 8px 0 10px;
 }
-html[data-theme] .tool-details > summary,
+html[data-theme] .tool-step .activity-step-head,
 html[data-theme] .reasoning-step .activity-step-head {
   display: flex;
   align-items: center;
@@ -405,35 +405,16 @@ html[data-theme] .tool-step .tool-duration {
   color: var(--color-text-3);
   font-variant-numeric: tabular-nums;
 }
-/* A tool's note (a delegated brief, a result line) is one muted line under
-   its words; the whole text is in the details. A failure keeps three. */
-html[data-theme] .tool-step .tool-context {
-  display: -webkit-box;
-  margin: 0;
-  padding-left: 24px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  color: var(--color-text-3);
-  font-size: 12.5px;
-  line-height: 20px;
-}
-html[data-theme] .tool-step .tool-context.is-failure {
-  -webkit-line-clamp: 3;
-}
-html[data-theme] .tool-step .tool-details-body {
-  margin-left: 24px;
-}
-
 /* A folded batch and a failed call keep the mark column too: a quiet dot for
    the batch, a red one for the failure, and the batch opens onto a guide. */
-html[data-theme] :is(.tool-group-details, .tool-step.is-failed .tool-details) > summary::before {
+html[data-theme] .tool-group-details > summary::before,
+html[data-theme] .tool-step.is-failed .activity-step-head::before {
   content: "";
   flex: 0 0 16px;
   height: 16px;
   background: radial-gradient(circle closest-side, var(--dot, var(--mark-batch)) 2.5px, transparent 3.2px);
 }
-html[data-theme] .tool-step.is-failed .tool-details > summary::before {
+html[data-theme] .tool-step.is-failed .activity-step-head::before {
   --dot: var(--mark-failed);
   order: -2;
 }

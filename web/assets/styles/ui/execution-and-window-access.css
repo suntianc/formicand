@@ -123,20 +123,6 @@
 .tool-details[open] .tool-chevron {
   transform: rotate(90deg);
 }
-.tool-context {
-  margin: 3px 0 0;
-  color: var(--ui-muted);
-  font: var(--ui-type-caption)/1.65 var(--ui-font);
-  overflow-wrap: anywhere;
-}
-.tool-context.is-failure {
-  color: var(--ui-muted);
-}
-.tool-details-body {
-  margin: 9px 0 3px;
-  padding: 10px 12px;
-  border-left: 1px solid var(--ui-border);
-}
 .tool-details-body section + section {
   margin-top: 12px;
 }
@@ -263,7 +249,7 @@
   .reasoning-state {
     font-size: var(--ui-type-caption);
   }
-  .tool-step .activity-step-head .tool-action {
+  .tool-step .activity-step-head > span.tool-action {
     flex-direction: column;
     align-items: stretch;
     gap: 0;

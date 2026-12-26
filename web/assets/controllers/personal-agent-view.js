@@ -10,6 +10,9 @@ import { reconcileMarkup } from "../ui/reconcile.js";
 import { copyFromButton } from "../ui/copy.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { replyTime } from "../ui/time-format.js";
+import { hydrateToolImage } from "./tool-images.js";
+import { createManagedMedia } from "./managed-media.js";
+import { createToolDetailControls } from "./tool-detail-controls.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 import { sentAttachments } from "../ui/attachment-cards.js";
@@ -224,7 +227,14 @@ const lastStep = (turn) => projectLiveActivity(turn.events, { active: false }).t
  * folded into rows of what was done (open to read each one), Formicand's
  * thinking mark while it works, and the reply with its copy action.
  */
-export function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry, jobsOf }) {
+export function createTurnView({
+  toolControls,
+  isHistoryOpen,
+  isActivityOpen,
+  isErrorOpen,
+  canRetry,
+  jobsOf
+}) {
   let detail = null;
   // A reply's view (```ui) draws only in the personal Agent's conversation.
   const markdown = (source, options = {}) =>
@@ -234,6 +244,7 @@ export function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, can
     answerHeading: queenAuthor,
     activityContext: () => ({ taskId: undefined, detail }),
     isHistoryOpen,
+    toolControls,
     isActivityOpen
   });
 
@@ -417,7 +428,18 @@ export function createPersonalAgentView({
   const activityOpen = new Map();
   /** Turns whose error card shows its details. */
   const errorOpen = new Set();
+  const pictures = createManagedMedia({
+    read: (query) => client.toolImage(query),
+    createObjectURL: (blob) => URL.createObjectURL(blob),
+    revokeObjectURL: (href) => URL.revokeObjectURL(href)
+  });
+  const toolControls = createToolDetailControls(list, (key, open) => {
+    if (open !== undefined) activityOpen.set(key, open);
+    settledMarkup.delete(key.split(":")[1]);
+    paintConversation();
+  });
   const turnMarkup = createTurnView({
+    toolControls,
     isHistoryOpen: (key) => {
       if (historyOpen.has(key)) return historyOpen.get(key);
       for (const [opened, open] of activityOpen) if (open && opened.startsWith(`${key}:`)) return true;
@@ -478,6 +500,8 @@ export function createPersonalAgentView({
       profile = null;
       historyOpen.clear();
       activityOpen.clear();
+      toolControls.clear();
+      pictures.clear();
       errorOpen.clear();
       dismissedUpdate = null;
       forgetConversation();
@@ -624,6 +648,9 @@ export function createPersonalAgentView({
     }
     pane.classList.toggle("is-greeting", !parts.length);
     reconcileMarkup(list, parts.length ? parts.join("") : queenWelcome());
+    toolControls.bind();
+    for (const image of list.querySelectorAll("img[data-tool-image]:not([data-requested])"))
+      hydrateToolImage(image, agentOffers(agentStatus, "tool-images") ? pictures.get : null);
     extras?.hydrate(list);
     if (near) list.scrollTop = list.scrollHeight;
   }

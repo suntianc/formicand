@@ -199,6 +199,10 @@ export function projectLiveActivity(events, { active = true } = {}) {
     }
     return item;
   };
+  const applySummary = (call, source) => {
+    if (source?.detailOmitted) call.detailOmitted = true;
+    if (source?.toolSummary) call.toolSummary = { ...call.toolSummary, ...source.toolSummary };
+  };
   const ensureCall = (id, index, name, runId) => {
     // A later assistant message may reuse the ID of a finished call.
     const known = id && callsById.get(id);
@@ -206,7 +210,16 @@ export function projectLiveActivity(events, { active = true } = {}) {
       known && (known.messageKey === message?.key || !known.call.completed)
         ? known
         : ensureBlock("tool", index, id);
-    item.call ||= { id, name, arguments: "", result: "", subagent: false, statusLabel: ui("调用中") };
+    item.call ||= {
+      id,
+      name,
+      arguments: "",
+      get result() {
+        return prettyValue(this.rawResult);
+      },
+      subagent: false,
+      statusLabel: ui("调用中")
+    };
     if (id) {
       item.call.id = id;
       callsById.set(id, item);
@@ -248,7 +261,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       if (part?.type === "toolCall") {
         const call = ensureCall(part.id, index, part.name, runId);
         if (part.arguments !== undefined) call.arguments = prettyValue(part.arguments);
-        if (part.detailOmitted) call.detailOmitted = true;
+        applySummary(call, part);
       }
     });
   };
@@ -306,6 +319,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
         );
         if (update.type === "toolcall_delta") call.arguments += String(update.delta || "");
         if (update.type === "toolcall_end") {
+          applySummary(call, update.toolCall);
           if (update.toolCall?.arguments !== undefined)
             call.arguments = prettyValue(update.toolCall.arguments);
           call.statusLabel = ui("执行中");
@@ -317,7 +331,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       // A replay can begin with progress or the result, without the start.
       call.executionStarted = true;
       const at = recordedToolTime(source, record);
-      if (source.detailOmitted) call.detailOmitted = true;
+      applySummary(call, source);
       if (source.args !== undefined) call.arguments = prettyValue(source.args);
       if (type === "tool_execution_start") {
         call.statusLabel = ui("执行中");
@@ -325,12 +339,11 @@ export function projectLiveActivity(events, { active = true } = {}) {
       }
       if (type === "tool_execution_update" && source.partialResult !== undefined) {
         call.rawResult = source.partialResult;
-        call.result = prettyValue(source.partialResult);
       }
       if (type === "tool_execution_end") {
         if (active && source.toolName === "visit") visits.push(source);
+        if (source.source) call.source = source.source;
         call.rawResult = userFacingResult(source.result);
-        call.result = prettyValue(call.rawResult);
         call.completed = true;
         call.failed = toolExecutionFailed(source);
         call.statusLabel = call.failed ? ui("调用失败") : ui("调用完成");

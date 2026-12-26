@@ -12,6 +12,8 @@ import { readRunRuntimeEvents, readTaskRuntimeEvents } from "../runtime/conversa
 import { DetailMetadataRevisions } from "./detail-metadata-revisions.js";
 import { readConversationWindow } from "./task-conversation-history.js";
 import type { HistoryWindow } from "../runtime/conversation-page.js";
+import { readToolImage } from "../runtime/tool-image.js";
+import type { ToolImageQuery } from "../kit/tool-image.js";
 import { extractToolCallDetail } from "../runtime/tool-event-summary.js";
 import { MainRequestStore, mainRequestPath } from "../storage/main-request-store.js";
 import { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
@@ -291,5 +293,12 @@ export function createTaskConversationService({
     return { taskId, ...found };
   }
 
-  return { taskDetails, forkConversation, messageVersion, toolCallDetail };
+  async function toolCallImage(taskId: string, query: ToolImageQuery) {
+    const { workspaceRoot } = await locateTask(taskId);
+    const image = await readToolImage(workspaceRoot, taskId, query);
+    if (!image) throw new HttpError(404, "未找到这次工具调用的图片");
+    return image;
+  }
+
+  return { taskDetails, forkConversation, messageVersion, toolCallDetail, toolCallImage };
 }

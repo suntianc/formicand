@@ -93,6 +93,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 - **渲染和滚动**　[会话视图](../web/assets/controllers/conversation-view.js)按[消息轮次](../web/assets/controllers/conversation-rounds.js)组织内容。发送后历史页移除最早几轮时，[增量渲染](../web/assets/controllers/conversation-parts.js)先对齐保留的轮次，复用已有节点。另见[虚拟滚动](../web/assets/controllers/conversation-viewport.js)、[流式更新](../web/assets/controllers/conversation-stream-view.js)和[会话视图测试](../test/conversation-view.test.js)。
 - **代码引用**　[Markdown 解析](../web/assets/markdown.js)识别带说明的代码位置，[文件引用](../web/assets/rich-blocks.js)按链接目标合并重复行号。[回复样式](../web/assets/styles/reply.css)负责分列和窄窗换行。见[解析测试](../test/markdown.test.js)和[文件定位用例](../e2e/markdown-links.spec.js)。
+- **工具详情**　[事件摘要](../src/runtime/tool-event-summary.ts)与 [Queen 的工具记录](../agent/brain/tool-activity.ts)共用[标题统计](../src/kit/tool-display-summary.ts)，在压缩前计数。[文本处理](../src/kit/tool-text.js)供摘要和界面共同识别文件续读提示、列表上限和笔记标题。Maestro 和 Queen 共用[工具行](../web/assets/controllers/conversation-activity-view.js)、[命令和文件](../web/assets/tool-content.js)、[搜索与网页](../web/assets/tool-search.js)、[团队和派活](../web/assets/tool-collaboration.js)、[项目与设置](../web/assets/tool-records.js)、[电脑和浏览器](../web/assets/tool-control.js)、[图片说明](../web/assets/tool-pictures.js)、[按需加载图片](../web/assets/controllers/tool-images.js)、[详情视图](../web/assets/ui/tool-details.js)和[展开与原始记录切换](../web/assets/controllers/tool-detail-controls.js)。超长代码、终端输出、文件列表和可分段的文章复用[文件阅读器](../web/assets/controllers/preview-lines.js)按滚动位置绘制。回归见[执行记录验收](../e2e/execution-display.spec.js)。
 - **保持阅读位置**　[左侧栏](../web/assets/controllers/sidebar-fold.js)和[文件预览](../web/assets/controllers/reader-tools.js)改变正文宽度前，用[会话布局](../web/assets/controllers/conversation-layout.js)记录当前行或跟随底部的状态。左侧栏在按下时按目标宽度排版并恢复位置，动画中再次点击时重新取样。见[侧栏开合](../e2e/sidebar-fold.spec.js)和[流式跟随](../e2e/p45-stream-scroll.spec.js)。
 - **启动或复用后端**　[启动日志](#定位故障) → [桌面连接](../desktop/backend.cjs) → [实例身份](../src/dashboard/backend-instance.ts) → [后端连接测试](../test/desktop-backend.test.js)。
 - **启动画面**　[连接与重试](../desktop/startup-feedback.cjs) → [信号接力](../desktop/startup-relay.cjs) → [桌面启动验收](../e2e/startup-desktop.spec.js)。首次连接超过 1.5 秒才显示，重试时立即显示。启动窗口禁用脚本，连接失败或系统开启减少动态效果时显示静态图。
@@ -282,6 +283,14 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 | `/api/computer`、`/api/host`                                     | [执行端窗口能力](../src/dashboard/computer-routes.ts)、宿主操作和本机原件授权                                                                                                                                                    |
 | `/api/node`、`/api/main-capacity`                                | [项目、资源与派活](../src/dashboard/node-routes.ts)、[运行名额](../src/dashboard/main-capacity-routes.ts)                                                                                                                        |
 | `/api/queen-link`、`/api/self-update`                            | 服务器版的[配对管理](../src/dashboard/queen-link-routes.ts)和[升级](../src/dashboard/self-update-routes.ts)，仅供本机宿主                                                                                                        |
+
+### 工具详情与图片
+
+- Queen 的对话记录保留约 4000 字符的工具输出。命令保留末尾，改文件保留差异，派活和搜索只记录展示字段，整份列表共用长度上限。可选的 `toolSummary` 保存截短前的统计，`clipped` 标记内容不全。旧记录没有计数且正文以「…」结束时，界面省略行数。回归见[会话工具详情](../test/tool-activity-details.test.js)。
+- 客户端展开工具行时，按需从[会话服务](../src/dashboard/task-conversation-service.ts)读取 `GET /api/tasks/:taskId/tool-call?callId=…&runId=…`。详情中的图片保留说明，二进制内容单独读取。旧记录请求文字详情时可省略 `runId`。
+- `GET /api/tasks/:taskId/tool-call/image?runId=…&callId=…&index=0` 从[指定 Run](../src/runtime/tool-image.ts)中查找唯一匹配的已结束调用。`index` 从 0 开始，只计图片。图片列表或未变动的截图可以沿用该工具结果登记的本任务图片引用，并核对摘要。Run 凭据不能调用这个接口。
+- 支持 `tool-images` 的 Queen 通过 [`GET /brain/tool-image`](../agent/service-routes.ts) 向所有者和配对的客户端提供图片，同样传这三个参数，`runId` 填本轮对话的 ID。[内存缓存](../agent/brain/tool-images.ts)只为仍在对话中的调用取图，最多保留 128 次调用、32 MiB 编码内容，重启后清空。
+- 两个取图接口使用[同一套校验](../src/kit/tool-image.ts)，三个查询参数必须各出现一次，不接收文件路径、网址或其他参数。参数无效返回 400，找不到图片返回 404。成功时返回 PNG、JPEG、GIF 或 WebP，响应标记为 `no-store`。回归见[工具取图测试](../test/tool-image.test.js)。
 
 ### 本机程序接口
 

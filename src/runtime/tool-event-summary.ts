@@ -1,5 +1,7 @@
 import { COMPLETION_CRITERIA_LIMIT, COMPLETION_CRITERION_LENGTH } from "../domain/project-development.js";
 import { isRecord } from "../kit/is-record.js";
+import { clipText, extractTextContent, unwrapArchivedOutput } from "../kit/tool-display-summary.js";
+export { toolDisplaySummary, unwrapArchivedOutput } from "../kit/tool-display-summary.js";
 
 const TOOL_ARGS_INLINE_LIMIT = 512;
 const TOOL_RESULT_INLINE_LIMIT = 512;
@@ -16,6 +18,12 @@ const SHORT_ARG_KEYS = [
   "sourcePath",
   "mode",
   "role",
+  "operation",
+  "request",
+  "q",
+  "description",
+  "reason",
+  "topic",
   "agentName",
   "name",
   "resourceId",
@@ -43,11 +51,6 @@ const LIFECYCLE_DETAIL_KEYS = new Set([
   "dispatchStatus"
 ]);
 
-function clipText(value: string, limit: number): string {
-  const chars = Array.from(value);
-  return chars.length > limit ? `${chars.slice(0, Math.max(0, limit - 1)).join("")}…` : value;
-}
-
 function safeJsonSize(value: unknown): number {
   try {
     const serialized = JSON.stringify(value) as string | undefined;
@@ -69,26 +72,6 @@ function containsBinaryPart(value: unknown): boolean {
       typeof part.data === "string" &&
       part.data.length > 0
   );
-}
-
-function extractTextContent(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    return value
-      .filter(
-        (part): part is { type: "text"; text: string } =>
-          isRecord(part) && part.type === "text" && typeof part.text === "string"
-      )
-      .map((part) => part.text)
-      .join("\n");
-  }
-  if (isRecord(value)) {
-    const details = isRecord(value.details) ? value.details : undefined;
-    const archived = isRecord(details?.archivedOutput) ? details.archivedOutput : undefined;
-    if (archived && "content" in archived) return extractTextContent(archived.content);
-    if ("content" in value) return extractTextContent(value.content);
-  }
-  return "";
 }
 
 function clipErrorExcerpt(text: string): string {
@@ -130,6 +113,7 @@ export function summarizeToolArgs(args: unknown): { args: unknown; omitted: bool
     const value = args[key];
     if (typeof value === "string" && value.length <= 160) compact[key] = value;
   }
+  if (Number.isSafeInteger(args.offset)) compact.offset = args.offset;
   if (Number.isSafeInteger(args.expectedRevision)) compact.expectedRevision = args.expectedRevision;
   if (withinCriteriaLimits(args.completionCriteria)) compact.completionCriteria = args.completionCriteria;
   return { args: compact, omitted: true };
@@ -265,21 +249,6 @@ export function summarizeToolPartialResult(partialResult: unknown): {
   };
 }
 
-/** Unwrap archivedOutput so on-demand L3 detail shows the full user-facing output. */
-function unwrapArchivedOutput(result: unknown): unknown {
-  if (!isRecord(result) || !isRecord(result.details)) return result;
-  const archived = result.details.archivedOutput;
-  if (!isRecord(archived)) return result;
-  const { archivedOutput: _archived, ...details } = result.details;
-  const { structuredContent: _structured, details: _details, ...rest } = result;
-  return {
-    ...rest,
-    content: archived.content,
-    ...(archived.structuredContent === undefined ? {} : { structuredContent: archived.structuredContent }),
-    ...(Object.keys(details).length ? { details } : {})
-  };
-}
-
 function sanitizeDetailValue(value: unknown): unknown {
   if (typeof value === "string") {
     if (value.length <= DETAIL_TEXT_LIMIT) return value;
@@ -326,6 +295,16 @@ export function extractToolCallDetail(
     const payload = record.type === "runtime_event" && isRecord(record.payload) ? record.payload : record;
     const type = payload.type;
     const recordRunId = typeof record.runId === "string" ? record.runId : undefined;
+    if (type === "message_update" && isRecord(payload.assistantMessageEvent)) {
+      const { type: kind, toolCall } = payload.assistantMessageEvent;
+      if (kind === "toolcall_end" && isRecord(toolCall) && toolCall.id === callId) {
+        found = true;
+        if (recordRunId) runId = recordRunId;
+        if (typeof toolCall.name === "string") toolName = toolCall.name;
+        if (toolCall.arguments !== undefined) args = toolCall.arguments;
+      }
+      continue;
+    }
     if (type === "message_end" || type === "turn_end") {
       const message = isRecord(payload.message) ? payload.message : undefined;
       if (message?.role === "assistant" && Array.isArray(message.content)) {

@@ -1,8 +1,9 @@
+import { parseToolImageQuery, sendToolImage } from "../kit/tool-image.js";
 import { directDeletion } from "./development-route-scope.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { readJsonBody, sendJson } from "./http.js";
+import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { readAgentTrajectory } from "../runtime/agent-trajectory.js";
 import { readJsonFile } from "./event-stream.js";
 
@@ -16,6 +17,7 @@ export async function handleTaskLifecycleRequest(
   url: URL,
   ports: Pick<
     DashboardRoutePorts,
+    | "access"
     | "locateTask"
     | "pauseTask"
     | "stopTask"
@@ -23,6 +25,7 @@ export async function handleTaskLifecycleRequest(
     | "taskLifecycle"
     | "taskDetails"
     | "toolCallDetail"
+    | "toolCallImage"
     | "taskListItem"
     | "events"
     | "compactMainContext"
@@ -38,11 +41,19 @@ export async function handleTaskLifecycleRequest(
     toolCallDetail,
     taskListItem
   } = ports;
-  const toolCallMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/tool-call$/);
+  const toolCallMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/tool-call(\/image)?$/);
   if (request.method === "GET" && toolCallMatch) {
     const taskId = decodeURIComponent(toolCallMatch[1]);
     const safeId = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
     if (!safeId.test(taskId)) throw new RequestInputError("unsafe task id");
+    if (toolCallMatch[2]) {
+      // A child Run credential is shared by runs. It cannot authorize viewing other tasks' screenshots.
+      if (ports.access.isRunRequest(request))
+        throw new HttpError(403, "请在客户端查看工具图片", "human_session_required");
+      const image = await ports.toolCallImage(taskId, parseToolImageQuery(url.searchParams));
+      sendToolImage(response, image);
+      return;
+    }
     const callId = (url.searchParams.get("callId") ?? "").trim();
     if (!callId || callId.length > 256 || /[\0\r\n]/.test(callId)) {
       sendJson(response, 400, { error: "无效的工具调用标识" });

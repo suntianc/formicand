@@ -1,3 +1,5 @@
+import { language, ui } from "./ui/language.js";
+
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const filename = (value) =>
   String(value || "")
@@ -197,8 +199,8 @@ function searchDescription(executable, arguments_) {
   if (filesOnly)
     return {
       title: "查找文件",
-      subject: paths[0] || "当前目录",
-      summary: filters.length ? `文件名：${filters[0]}` : ""
+      subject: paths[0] || ui("当前目录"),
+      summary: filters.length ? ui`文件名：${filters[0]}` : ""
     };
   if (!queries.length) return undefined;
   return {
@@ -210,7 +212,7 @@ function searchDescription(executable, arguments_) {
 
 function describeLiteralCommand(tokens) {
   const executable = filename(tokens[0]);
-  const generic = { title: "运行命令", subject: executable || "终端命令" };
+  const generic = { title: "运行命令", subject: executable || ui("终端命令") };
   const arguments_ = tokens.slice(1);
   if (/^python(?:\d+(?:\.\d+)*)?$/.test(executable)) {
     for (let index = 0; index < arguments_.length; index++) {
@@ -218,7 +220,8 @@ function describeLiteralCommand(tokens) {
       if (["-V", "--version", "-h", "--help"].includes(argument))
         return { title: "查看 Python 信息", subject: "Python" };
       if (argument === "-m") return { title: "运行 Python 模块", subject: arguments_[index + 1] || "Python" };
-      if (argument === "-c" || argument === "-") return { title: "运行 Python 代码", subject: "内联代码" };
+      if (argument === "-c" || argument === "-")
+        return { title: "运行 Python 代码", subject: ui("内联代码") };
       if (argument === "-W" || argument === "-X" || argument === "--check-hash-based-pycs") {
         index++;
         continue;
@@ -234,7 +237,7 @@ function describeLiteralCommand(tokens) {
     for (let index = 0; index < arguments_.length; index++) {
       const argument = arguments_[index];
       if (["-e", "--eval", "-p", "--print"].includes(argument) || /^--(?:eval|print)=/.test(argument))
-        return { title: "运行 JavaScript 代码", subject: "内联代码" };
+        return { title: "运行 JavaScript 代码", subject: ui("内联代码") };
       if (["-v", "--version", "-h", "--help"].includes(argument))
         return { title: "查看 Node.js 信息", subject: "Node.js" };
       if (["-r", "--require", "--import", "--loader", "--experimental-loader"].includes(argument)) {
@@ -257,7 +260,7 @@ function describeLiteralCommand(tokens) {
       (arguments_[0] === "run" || ["test", "start", "stop", "restart"].includes(task))
     )
       return {
-        title: /^(?:test|check)(?::|$)/.test(task) ? "运行测试" : "运行项目脚本",
+        title: /^(?:test|check)(?::|$)/.test(task) ? "运行测试" : "运行命令",
         subject: `${executable} ${arguments_[0] === "run" ? "run " : ""}${task}`
       };
   }
@@ -276,9 +279,9 @@ function describeLiteralCommand(tokens) {
     );
     return {
       title: "查找文件",
-      subject: directory && !directory.startsWith("-") ? directory : "当前目录",
+      subject: directory && !directory.startsWith("-") ? directory : ui("当前目录"),
       summary:
-        patternIndex >= 0 && arguments_[patternIndex + 1] ? `匹配：${arguments_[patternIndex + 1]}` : ""
+        patternIndex >= 0 && arguments_[patternIndex + 1] ? ui`匹配：${arguments_[patternIndex + 1]}` : ""
     };
   }
   if (executable === "ls" || executable === "mkdir") {
@@ -305,8 +308,13 @@ function describeLiteralCommand(tokens) {
     if (executable === "mkdir" && !paths.length) return generic;
     return {
       title: executable === "mkdir" ? "创建目录" : "查看文件列表",
-      subject: paths[0] || "当前目录",
-      summary: paths.length > 1 ? `共 ${paths.length} 个${executable === "mkdir" ? "目录" : "路径"}` : ""
+      subject: paths[0] || ui("当前目录"),
+      summary:
+        paths.length > 1
+          ? language === "en"
+            ? `${paths.length} ${executable === "mkdir" ? "folders" : "paths"}`
+            : `共 ${paths.length} 个${executable === "mkdir" ? "目录" : "路径"}`
+          : ""
     };
   }
   if (executable === "officecli") {
@@ -347,7 +355,12 @@ function describeLiteralCommand(tokens) {
       return {
         title: "导出 PDF",
         subject: filename(inputs[0]),
-        summary: inputs.length > 1 ? `共 ${inputs.length} 个输入文件` : ""
+        summary:
+          inputs.length > 1
+            ? language === "en"
+              ? `${inputs.length} input files`
+              : `共 ${inputs.length} 个输入文件`
+            : ""
       };
   }
   return generic;
@@ -369,7 +382,7 @@ function pythonHeredoc(command) {
   const lines = match[6].split(/\r?\n/);
   const closing = lines.findIndex((line) => (match[2] ? line.replace(/^\t+/, "") : line) === delimiter);
   if (closing !== lines.length - 1) return undefined;
-  return { title: "运行 Python 脚本", subject: "内嵌脚本" };
+  return { title: "运行 Python 脚本", subject: ui("内嵌脚本") };
 }
 
 export function describeCommand(value) {
@@ -378,7 +391,7 @@ export function describeCommand(value) {
     const heredoc = pythonHeredoc(args.command);
     if (heredoc) return heredoc;
   }
-  if (typeof args.command !== "string") return { title: "运行命令", subject: "终端" };
+  if (typeof args.command !== "string") return { title: "运行命令", subject: ui("终端") };
   const parsed = commandTokens(args.command);
   if (Array.isArray(args.args) && args.args.every((argument) => typeof argument === "string"))
     parsed.tokens.push(
@@ -391,7 +404,7 @@ export function describeCommand(value) {
     operatorIndex < 0 ? parsed.tokens : parsed.tokens.slice(0, operatorIndex)
   );
   const executable = firstWords[0]?.literal ? filename(firstWords[0].value) : "";
-  if (!executable) return { title: "运行命令", subject: "终端" };
+  if (!executable) return { title: "运行命令", subject: ui("终端") };
   const literal = parsed.complete && parsed.tokens.every((token) => !token.operator && token.literal);
   if (literal) return describeLiteralCommand(firstWords.map((word) => word.value));
   const operators = parsed.tokens.filter((token) => token.operator);
@@ -405,7 +418,10 @@ export function describeCommand(value) {
       const first = describeLiteralCommand(firstWords.map((word) => word.value));
       return {
         ...first,
-        summary: `${first.summary ? `${first.summary}；` : ""}首步操作，后续交给 ${filename(nextWords[0].value)}`
+        summary:
+          language === "en"
+            ? `${first.summary ? `${first.summary} · ` : ""}First step, then ${filename(nextWords[0].value)}`
+            : `${first.summary ? `${first.summary}；` : ""}首步操作，后续交给 ${filename(nextWords[0].value)}`
       };
     }
   }
@@ -414,5 +430,8 @@ export function describeCommand(value) {
   const chained =
     !operators.some((token) => token.operator === "<<") &&
     operators.some((token) => /^(?:;|&&|\|\||\||[\n\r])$/.test(token.operator));
-  return { title: "执行组合命令", subject: chained ? `${executable} 等命令` : executable };
+  return {
+    title: "执行组合命令",
+    subject: chained ? (language === "en" ? `${executable} and others` : `${executable} 等命令`) : executable
+  };
 }

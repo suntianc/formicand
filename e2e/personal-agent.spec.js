@@ -239,6 +239,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         await continueVisits.promise;
         return { name: "visit", arguments: { url: `https://${sites.shift()}.example.org/paper` } };
       }
+      if (last.role === "tool" && JSON.stringify(last.content).includes("Read image file"))
+        return { text: "图片已查看" };
       if (last.role === "tool" && JSON.stringify(last.content).includes("queen-source-42"))
         return { text: "已读取设备文件" };
       const chartGuide =
@@ -274,6 +276,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       if (/钥匙过期/.test(text))
         return { status: 401, error: { message: "Your API key has expired.", code: "expired_secret_key" } };
       if (/从中断的地方接着/.test(text)) return { text: "接着做完了" };
+      if (/查看上一步的截图/.test(text)) return { name: "read", arguments: { path: "steps.png" } };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
       if (/查一下资料/.test(text)) return { name: "visit", arguments: { url: "https://example.org/paper" } };
       if (/检查引用/.test(text)) return { name: "read_attachment", arguments: { path: "work/report.md" } };
@@ -468,8 +471,45 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await steps.locator("summary").click();
     await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
     await steps.locator(".process-segment > summary").click();
-    await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
+    const row = steps.locator(".tool-step");
+    await expect(row).toContainText("查看文件列表");
+    const raw = row.getByRole("button", { name: "原始记录" });
+    await raw.click();
+    await expect(row.locator('[data-reading-key="参数"]')).toContainText('"command": "ls"');
+    await raw.click();
+    await expect(row.locator(".tool-copy")).toHaveCount(0);
     await expect(conversation.locator(".reply-sources-chip")).toHaveCount(0);
+
+    // Pi returns the screenshot from this fixture. The paired owner retrieves the
+    // recorded pixels only on expansion; the compact history itself stays text-only.
+    const screenshot = await steps.screenshot();
+    await writeFile(join(home, "brain", "work", "steps.png"), screenshot);
+    const pictures = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/brain/tool-image?")) pictures.push(request.url());
+    });
+    await input.fill("查看上一步的截图");
+    await input.press("Enter");
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("图片已查看", {
+      timeout: 15_000
+    });
+    await writeFile(join(home, "brain", "work", "steps.png"), "replaced");
+    const images = conversation.locator(".execution-history").last();
+    await images.locator(":scope > summary").click();
+    await images.locator(".process-segment > summary").click();
+    expect(pictures).toHaveLength(0);
+    await images.locator(".tool-details > summary").click();
+    await expect(images.locator(".tool-action")).toContainText("查看图片");
+    await expect(images.locator(".tool-step")).not.toContainText("Read image file");
+    const previewImage = images.locator("img[data-tool-image]");
+    await expect(previewImage).toHaveAttribute("src", /^blob:/);
+    await expect.poll(() => previewImage.evaluate((el) => el.naturalWidth)).toBeGreaterThan(1);
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]).not.toContain("steps.png");
+    const keptPictures = await control(home, "/brain/history");
+    expect(JSON.stringify(keptPictures)).not.toContain(screenshot.toString("base64").slice(0, 64));
+    await page.screenshot({ path: test.info().outputPath("queen-tool-image.png") });
+    await images.locator(":scope > summary").click();
 
     // The pages a turn read are listed under its reply by the program, in a bubble over the conversation.
     const previews = await mockSourcePreviews(page, (url) => {
@@ -653,6 +693,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".chat-message.user")).toHaveText([
       "在吗",
       /看看目录/,
+      "查看上一步的截图",
       "查一下资料",
       "画个图",
       "先核算成本",

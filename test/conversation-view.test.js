@@ -620,7 +620,7 @@ test("unknown tool names remain identifiable and HTML in a tool name is escaped"
   assert.match(document.querySelector(".process-segment > summary").textContent, /执行操作中/);
   assert.equal(document.querySelector(".process-segment > summary img"), null);
   expandHistory(document, render);
-  assert.match(document.querySelector(".tool-action").textContent, /mcp__slides__inspect/);
+  assert.match(document.querySelector(".tool-action").textContent, /slides · inspect/);
   assert.equal(document.querySelector(".tool-action img"), null);
   assert.doesNotMatch(document.querySelector(".tool-action").textContent, /执行工具/);
 });
@@ -671,7 +671,13 @@ test("consecutive successful file and command calls compact into an expandable g
       update("toolcall_end", index, {
         toolCall: { id, name, arguments: { path: `file-${index}.txt`, command: "node check.mjs" } }
       }),
-      { type: "tool_execution_end", toolCallId: id, toolName: name, isError: failed, result: { content: [] } }
+      {
+        type: "tool_execution_end",
+        toolCallId: id,
+        toolName: name,
+        isError: failed,
+        result: { content: [{ type: "text", text: "line" }] }
+      }
     );
   };
   add(1, "read");
@@ -805,7 +811,7 @@ test("tool rows show delegation purpose and avoid repeating an already visible s
   render();
   expandHistory(document, render);
   assert.equal(document.querySelectorAll(".tool-step").length, 1);
-  assert.equal(document.querySelector(".tool-step .tool-context"), null);
+  assert.equal(document.querySelector(".tool-step .tool-context")?.textContent, "没有输出");
   const group = document.querySelector(".subagent-group");
   assert.deepEqual(
     [...group.children].map((node) => node.className),
@@ -924,6 +930,7 @@ test("all tool diagnostic sections retain independent reading positions through 
   render();
   expandHistory(document, render);
   expandDetails(document, ".tool-details", render);
+  document.querySelector("[data-tool-raw]").click();
   const parameters = document.querySelector('[data-reading-key="参数"]');
   const returned = document.querySelector('[data-reading-key="返回结果"]');
   parameters.scrollTop = 91;
@@ -1989,7 +1996,10 @@ test("running process stays collapsed with coarse live action, expands L1 -> L2 
       type: "tool_execution_start",
       toolCallId: "e1",
       toolName: "edit",
-      args: { path: "web/assets/controllers/conversation-view.js" }
+      args: {
+        path: "web/assets/controllers/conversation-view.js",
+        edits: [{ oldText: "before", newText: "after" }]
+      }
     }
   );
   render();
@@ -2912,4 +2922,61 @@ test("a folded round keeps the local refusal and the latest Direct preview acros
   assert.equal(document.querySelectorAll(".subagent-refusal").length, 1);
   assert.match(document.querySelector(".subagent-refusal").textContent, /Claude 尚未登录/);
   assert.match(document.querySelector(".direct-preview").textContent, /changed.txt/);
+});
+
+test("tool details show multiline content once, render the remaining lines on demand and retain raw records", () => {
+  const { document, state, render } = fixture("tool-content", "");
+  const lines = Array.from({ length: 20 }, (_, i) => "line " + (i + 1) + ' "value"');
+  const data = { name: "instructions", content: "First paragraph.\n\nSecond paragraph." };
+  const call = (name, args, text, details = {}, isError = false) => {
+    state.detail.runtimeEvents.push({
+      type: "tool_execution_end",
+      toolName: name,
+      toolCallId: name,
+      args,
+      result: { content: [{ type: "text", text }], details },
+      isError
+    });
+  };
+  call("bash", { command: "npm run build" }, lines.join("\n"));
+  call("run_tests", { command: "npm test" }, lines.join("\n") + "\n\nCommand exited with code 1", {}, true);
+  call("read", { path: "demo.ts", offset: 21 }, lines.join("\n"));
+  call("load_skill", { name: "instructions" }, JSON.stringify(data), data);
+  call("exec_command", { command: "git fetch origin" }, "(no output)");
+  render();
+  expandHistory(document, render);
+  assert.equal(document.querySelector(".tool-details-body"), null);
+  expandDetails(document, ".tool-details", render);
+  const [success, failure, file, guide, quiet] = document.querySelectorAll(".tool-step");
+  assert.equal(success.querySelectorAll(".terminal-line").length, 12);
+  assert.doesNotMatch(success.innerHTML, /line 13|返回结果/);
+  assert.match(success.textContent, /line 1 "value"/);
+  assert.equal(failure.querySelectorAll(".terminal-line").length, 12);
+  assert.equal(failure.querySelector(".terminal-line").textContent, lines[8]);
+  assert.match(failure.textContent, /前面还有 8 行/);
+  assert.match(failure.querySelector(".terminal-exit").textContent, /退出码 1/);
+  assert.match(file.querySelector("summary").textContent, /demo\.ts · 21–40 行/);
+  assert.equal(file.querySelectorAll(".tool-line").length, 12);
+  assert.equal(file.querySelector(".tool-line i").textContent, "21");
+  assert.equal(guide.textContent.split("First paragraph.").length, 2);
+  assert.doesNotMatch(guide.textContent, /content|details|\\n/);
+  assert.equal(quiet.querySelectorAll("summary, .tool-chevron").length, 0);
+  assert.match(quiet.textContent, /git fetch origin · 没有输出/);
+  const toggle = quiet.querySelector("[data-tool-raw]");
+  toggle.click();
+  assert.match(quiet.textContent, /返回结果.*|\(no output\)/);
+  toggle.click();
+  assert.doesNotMatch(quiet.textContent, /返回结果/);
+  success.querySelector("[data-tool-more]").click();
+  assert.equal(success.querySelectorAll(".terminal-line").length, 20);
+  success.querySelector("[data-tool-raw]").click();
+  assert.equal(success.querySelector(".terminal-line"), null);
+  assert.equal(
+    JSON.parse(success.querySelector('[data-reading-key="返回结果"]').textContent).content[0].text,
+    lines.join("\n")
+  );
+  success.querySelector("[data-tool-raw]").click();
+  assert.equal(success.querySelectorAll(".terminal-line").length, 20);
+  success.querySelector("[data-tool-more]").click();
+  assert.equal(success.querySelectorAll(".terminal-line").length, 12);
 });

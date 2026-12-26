@@ -12,6 +12,8 @@ import { envelope, type MessageChoice, type MessageSource } from "./incoming.js"
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { brainLaunch, brainModel, credentialsLine, type BrainModel } from "./launch.js";
+import { TurnImages } from "./tool-images.js";
+import type { ToolImageQuery } from "../../src/kit/tool-image.js";
 import { activityRecord, type ActivityRecord } from "./activity.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
@@ -91,6 +93,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private launched: BrainModel | undefined;
   private closing = false;
   private readonly transcript: Transcript;
+  private readonly images = new TurnImages();
 
   constructor(
     private readonly home: string,
@@ -111,6 +114,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   /** The recent turns, oldest first, for a client that has just opened the conversation. */
   history(): KeptEvent[] {
     return this.transcript.list();
+  }
+
+  toolImage(query: ToolImageQuery) {
+    return this.images.get(this.history(), query);
   }
 
   status(): BrainStatus {
@@ -387,6 +394,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     if (record.type === "message_end" && message?.role === "user") this.tell(current, true);
     const activity = activityRecord(record);
     if (!activity) return;
+    if (record.type === "tool_execution_end") this.images.remember(activity.record, record.result);
     if (activity.keep) this.keep({ type: "activity", id: current.id, record: activity.record });
     else this.publish({ type: "activity", id: current.id, record: activity.record });
     if (record.type === "message_end" && message?.role === "assistant" && message.stopReason === "error")
