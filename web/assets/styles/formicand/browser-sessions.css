@@ -40,14 +40,21 @@ html[data-theme] .browser-icon {
   align-items: center;
   justify-content: center;
   flex: none;
+  width: 16px;
+  height: 16px;
   pointer-events: none;
+}
+.browser-site-mark.is-mono {
+  background: var(--color-text-2);
+  border-radius: 4px;
+  mask: var(--site-icon) center / contain no-repeat;
 }
 html[data-theme] .browser-site-mark :is(img, .letter-mark) {
   display: grid;
   place-content: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 100%;
+  height: 100%;
   border-radius: 4px;
   object-fit: contain;
   font-size: 10px;

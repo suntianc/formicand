@@ -33,6 +33,14 @@ export function linkPreview(url) {
 
 const SAMPLE = 32;
 
+export function iconPixels(image) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SAMPLE;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(image, 0, 0, SAMPLE, SAMPLE);
+  return context.getImageData(0, 0, SAMPLE, SAMPLE).data;
+}
+
 /**
  * How an icon sits on the page, read from its pixels:
  * - "plate": much of it is dark with nothing of its own behind, so a dark page needs a light plate.
@@ -41,9 +49,6 @@ const SAMPLE = 32;
  * - "": anything else, such as a bright mark without a background.
  */
 function iconFit(image) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = SAMPLE;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
   // An SVG may change with the theme. Marks show its version for light pages, but outside the
   // document a canvas gets the one for the system's theme, so it is in the page while drawn.
   if (image.src.startsWith("data:image/svg")) {
@@ -51,9 +56,8 @@ function iconFit(image) {
     document.body.append(image);
     getComputedStyle(image).getPropertyValue("color-scheme");
   }
-  context.drawImage(image, 0, 0, SAMPLE, SAMPLE);
+  const data = iconPixels(image);
   image.remove();
-  const { data } = context.getImageData(0, 0, SAMPLE, SAMPLE);
   const linear = (value) => (value / 255) ** 2.2;
   const seen = [];
   let dark = 0;

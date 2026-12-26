@@ -4,18 +4,62 @@ import { letterMark } from "./letter-mark.js";
 import { ui } from "./language.js";
 import { copyFromButton } from "./copy.js";
 import { fingerprint } from "./fingerprint.js";
+import { iconPixels } from "../link-previews.js";
 
 const browserIcon = icon("browser-tabs", "browser-icon");
+
+// A saved PNG can come from a browser with the opposite color scheme. Only use
+// its alpha as a mask for a single near-black or near-white ink on transparency.
+function isStencil(image) {
+  const pixels = iconPixels(image);
+  let transparent = false;
+  let low = 255;
+  let high = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] < 32) {
+      transparent = true;
+      continue;
+    }
+    low = Math.min(low, pixels[i], pixels[i + 1], pixels[i + 2]);
+    high = Math.max(high, pixels[i], pixels[i + 1], pixels[i + 2]);
+    if (high - low > 24) return false;
+  }
+  return transparent && low <= high && (high <= 80 || low >= 192);
+}
+
+if (globalThis.customElements && !customElements.get("formicand-browser-mark")) {
+  customElements.define(
+    "formicand-browser-mark",
+    class extends HTMLElement {
+      connectedCallback() {
+        const src = this.dataset.icon;
+        if (!src) return;
+        delete this.dataset.icon;
+        const image = new Image();
+        image.alt = "";
+        image.onload = () => {
+          if (isStencil(image)) {
+            this.style.setProperty("--site-icon", `url("${src}")`);
+            this.classList.add("is-mono");
+            this.replaceChildren();
+          } else this.replaceChildren(image);
+        };
+        // Keep the letter mark if the PNG cannot be decoded.
+        image.src = src;
+      }
+    }
+  );
+}
 
 export function browserMark(page) {
   if (!page) return browserIcon;
   const host = URL.parse(page.url)?.hostname;
   if (!host) return browserIcon;
-  const image =
-    typeof page.icon === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(page.icon)
-      ? `<img src="${esc(page.icon)}" alt="">`
-      : letterMark(host.replace(/^www\./, ""));
-  return `<span class="browser-site-mark" aria-hidden="true">${image}</span>`;
+  const fallback = letterMark(host.replace(/^www\./, ""));
+  if (typeof page.icon !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(page.icon))
+    return `<span class="browser-site-mark" aria-hidden="true">${fallback}</span>`;
+  const key = fingerprint([host, page.icon]);
+  return `<formicand-browser-mark class="browser-site-mark" data-view-key="favicon:${key}" data-ui-owned="favicon" data-icon="${esc(page.icon)}" aria-hidden="true">${fallback}</formicand-browser-mark>`;
 }
 
 export function browserGroup({ tasks, collapsed, limit, row, unseen, rail, keepRows = false }) {

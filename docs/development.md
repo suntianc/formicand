@@ -103,7 +103,7 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 - **Chrome 扩展侧栏**　[侧栏](../scripts/browser-handoff/extension/sidebar.js) → [自动连接本机](../scripts/browser-handoff/extension/sidebar-worker.js) → [桌面转发](../desktop/browser-sidebar.cjs) → [后端归属](../src/dashboard/browser-sidebar.ts) → [网页引用](../src/runtime/browser-pages.ts)。侧栏按标签页保存选择，与桌面端共享 Task。`detail` 用 `cursor` 中的 Run 和下一条位置接续[运行输出](../src/runtime/runtime-output.ts)，只传正文增量与阶段，跨消息边界回读快照。[侧栏正文](../scripts/browser-handoff/extension/sidebar-messages.js)统一处理流式和定稿 Markdown。定稿后按编号预览摘录、定位原文，在回复下方按编号列出全部引用。回归见[侧栏会话](../test/browser-sidebar.test.js)、[引用交互](../e2e/browser-sidebar.spec.js)和[扩展实测](../test/browser-sidebar-native.test.js)。
 - **侧栏网页与进度**　[采集与定位](../scripts/browser-handoff/extension/sidebar-pages.js)共用可读正文边界。`pagePart` 上传长页分块，`send` 按顺序提交各块的哈希。[会话快照](../src/runtime/browser-snapshots.ts)放在 Task 的 `sessions/main/browser-pages/` 下，按段编号。[网页工具](../.pi/runtime/tools/workspace.ts) `read_browser_page` 通过 `id`、`start`、`limit` 和可选的 `query` 读取，返回 `nextStart` 时可续读。见[长页回归](../test/browser-sidebar-pages.test.js)。[进度行](../scripts/browser-handoff/extension/sidebar-progress.js)与桌面端共用[动作名称和分类](../scripts/browser-handoff/extension/tool-labels.js)及[思考动效](../scripts/browser-handoff/extension/thinking-motion.js)，侧栏只接收动作名称、计数和状态。
 - **侧栏输入框**　[附件列表](../scripts/browser-handoff/extension/sidebar-files.js)使用自绘文件图标。[扩展](../scripts/browser-handoff/extension/sidebar-model.js)和 [Queen](../web/assets/controllers/personal-agent-composer.js)共用[两页式选择器](../scripts/browser-handoff/extension/model-picker.js)和[样式](../scripts/browser-handoff/extension/model-picker.css)。工作区与 Agent 浮窗通过[桌面适配层](../web/assets/controllers/model-picker.js)复用其中的强度滑条。回归见[侧栏模型选择](../test/browser-sidebar-connection.test.js)、[扩展交互](../e2e/browser-sidebar.spec.js)和 [Queen 会话](../e2e/personal-agent.spec.js)。
-- **桌面端的浏览器会话**　[分组与网页图标](../web/assets/ui/browser-session.js) → [展开与收起](../web/assets/controllers/project-controller.js) → [悬停、键盘焦点与窄栏样式](../web/assets/styles/formicand/browser-sessions.css)。回归见[浏览器会话](../e2e/browser-sessions.spec.js)。
+- **桌面端的浏览器会话**　[分组与网页图标](../web/assets/ui/browser-session.js) → [展开与收起](../web/assets/controllers/project-controller.js) → [图标配色、悬停、键盘焦点与窄栏样式](../web/assets/styles/formicand/browser-sessions.css)。会话列表、输入框和回复来源共用扩展保存的 PNG。通过[像素采样](../web/assets/link-previews.js)识别透明底的黑白单色图标，用所在位置的文字色绘制，彩色和自带底色的图标保留原色。回归见[浏览器会话](../e2e/browser-sessions.spec.js)。
 - **CUA 脚本和本机窗口**　[脚本接口](../src/tools/cua-script-guest.js) → [QuickJS 调度](../src/tools/cua-script.ts) → [窗口会话](../src/kit/computer/computer-use.ts) → [平台驱动](../src/kit/computer/computer-platform.ts) → [窗口回归](../test/computer-use.test.js)。
 
 ## 架构
@@ -412,6 +412,8 @@ Maestro 和子代理的 shell 命令使用 `AI_AGENT=formicand`，长输出写�
 - **文件图标。** [文件符号表](../web/assets/file-icons.svg)复用折角纸张和内部图形。标准版命名为 `i-type-名称`，小于 20 px 使用 `i-type-名称-small`。在 [fileTypes](../web/assets/ui/file-icons.js) 登记类别、显示名、扩展名和特殊文件名。链接、引用菜单和附件卡片共用 `fileIcon`，首次使用时加载符号表。预览和下载能力独立判断。
 
 Formicand 品牌标记共用 `i-formicand-mark`。只有[设置页签名](../web/assets/styles/settings/page-head.css)通过 `--formicand-mark-dot` 把右上角圆点设为橙色，欢迎页和更新提示沿用文字颜色。
+
+[本机程序标志](../web/assets/controllers/model-sources.js)在模型设置和模型选择浮窗中共用[品牌配色](../web/assets/styles/model-popover.css)。Antigravity 按明暗使用两档蓝色，独立于审查状态色。回归见[模型设置](../e2e/model-settings.spec.js)。
 
 运行 `npm run sync:icons` 同步扩展侧栏、官网、图库和选择框背景。`npm run build:web-assets` 会先执行同步，`npm run sync:icons -- --check` 只检查差异。Queen 配对窗口和文档站各自在构建时内联所需图形。回归见[图标引用测试](../test/ui-icons.test.js)和[离线下载用例](../e2e/icon-gallery.spec.js)。
 

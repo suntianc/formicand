@@ -3,7 +3,12 @@ import { test, expect, fixtureRequest } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { fakePrograms } from "../test/fixtures/local-programs.mjs";
 import { providerConfig } from "../test/model-provider-fixture.mjs";
-import { openSettings, closeSettings, expectNoHorizontalOverflow } from "./settings-helper.js";
+import {
+  chooseAppearance,
+  openSettings,
+  closeSettings,
+  expectNoHorizontalOverflow
+} from "./settings-helper.js";
 
 const host = { scope: "global" };
 const programRow = (page, program) => page.locator(`[data-program-id="${program}"]`);
@@ -108,6 +113,31 @@ function examplePrograms() {
   ];
 }
 const missing = { program: "antigravity", status: "not_installed", settings: { enabled: true }, models: [] };
+
+test("Antigravity keeps its blue logo when the settings palette changes", async ({ page }, info) => {
+  const dashboard = await startDashboard({ defaultProject: false });
+  try {
+    await page.route("**/api/model-settings", (route) =>
+      route.fulfill({ json: { providers: exampleProviders(), modelRoles: { roles: [] } } })
+    );
+    await page.route("**/api/local-programs", (route) =>
+      route.fulfill({ json: { programs: examplePrograms() } })
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(dashboard.base);
+    const row = programRow(page, "antigravity");
+    for (const appearance of ["light", "ecosia", "yuna", "dark"]) {
+      await chooseAppearance(page, appearance);
+      await openSettings(page, "models");
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-sweep");
+      await row.screenshot({ path: info.outputPath(`antigravity-${appearance}.png`) });
+      const blue = appearance === "dark" ? "rgb(145, 187, 255)" : "rgb(50, 107, 191)";
+      await expect(row.locator(".provider-logo-mono")).toHaveCSS("background-color", blue);
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test.describe("Model settings layouts", () => {
   test.use({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });

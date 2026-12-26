@@ -1,12 +1,79 @@
 import { randomUUID } from "node:crypto";
+import { PNG } from "pngjs";
 import { test, expect, fixtureRequest } from "./renderer-test.js";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { OFFICE, pairComputers } from "./computers-fixture.js";
+import { chooseAppearance, closeSettings } from "./settings-helper.js";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
 const pageOne = { url: "https://docs.example.test/login", title: "单点登录接入指南", tabId: 30 };
 const pageTwo = { url: "https://git.example.test/example", title: "登录回调示例", tabId: 31 };
 const quote = "回调地址必须与控制台登记的地址完全一致，包括协议、端口、路径和末尾的斜杠。";
 const example = "生产环境必须配置 HTTPS 回调地址。";
+
+function sidebarClient(page, dashboard, profile) {
+  return async (data) => {
+    const result = await fixtureRequest(page, "post", dashboard.base + "/api/browser-sidebar", {
+      data: { operationId: randomUUID(), profile, ...data }
+    });
+    expect(result.ok()).toBeTruthy();
+    return result.json();
+  };
+}
+
+// A transparent cutout, or a second ink when the icon carries its own background.
+function favicon(ink, center = 0) {
+  const png = new PNG({ width: 16, height: 16 });
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++)
+      png.data.writeUInt32BE(x >= 5 && x < 11 && y >= 5 && y < 11 ? center : ink, (y * 16 + x) * 4);
+  return "data:image/png;base64," + PNG.sync.write(png).toString("base64");
+}
+
+async function pixels(mark) {
+  const { width, data } = PNG.sync.read(await mark.screenshot({ scale: "css", animations: "disabled" }));
+  return [3, 8].map((x) => data.readUInt32BE((8 * width + x) * 4));
+}
+
+async function expectContrast(mark) {
+  const [ink, background] = await pixels(mark);
+  expect(Math.abs((ink >>> 24) - (background >>> 24))).toBeGreaterThan(100);
+}
+
+test("browser favicons keep their contrast and brand colors across themes", async ({ page }, info) => {
+  const dashboard = await startConfiguredDashboard();
+  let queen;
+  try {
+    // With computer tabs the list has a light background in Ecosia and Yuna.
+    queen = await pairComputers(page, { others: [{ id: OFFICE, name: "公司电脑", online: false }] });
+    const post = sidebarClient(page, dashboard, randomUUID());
+    const group = page.locator("#browser-section");
+    const mark = async (question, icon) => {
+      const { taskId } = await post({ action: "create", question, page: { ...pageOne, icon } });
+      return group.locator(`.conversation-row:has([data-task="${taskId}"]) .browser-site-mark`);
+    };
+    const white = await mark("白色图标", favicon(0xffffffff));
+    const black = await mark("深色图标", favicon(0x1f2328ff));
+    const green = await mark("彩色图标", favicon(0x68ac25ff));
+    const tile = await mark("自带底色", favicon(0xffffffff, 0x111111ff));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(dashboard.base);
+    await expect(page.locator("#computer-tabs")).toBeVisible();
+    for (const appearance of ["light", "dark", "ecosia", "yuna"]) {
+      await chooseAppearance(page, appearance);
+      await closeSettings(page);
+      await expect(page.locator("html")).not.toHaveAttribute("data-theme-sweep");
+      await group.screenshot({ path: info.outputPath(`favicons-${appearance}.png`) });
+      await expectContrast(white);
+      await expectContrast(black);
+      expect((await pixels(green))[0]).toBe(0x68ac25ff);
+      expect(await pixels(tile)).toEqual([0xffffffff, 0x111111ff]);
+    }
+  } finally {
+    queen?.close();
+    await dashboard.stop();
+  }
+});
 
 test("browser threads stay on this computer, carry page references and move into projects", async ({
   page
@@ -30,16 +97,14 @@ test("browser threads stay on this computer, carry page references and move into
   const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, model: "protocol-fixture" });
   try {
     const profile = randomUUID();
-    const post = async (data) => {
-      const result = await fixtureRequest(page, "post", dashboard.base + "/api/browser-sidebar", {
-        data: { operationId: randomUUID(), profile, ...data }
-      });
-      expect(result.ok()).toBeTruthy();
-      return result.json();
-    };
+    const post = sidebarClient(page, dashboard, profile);
     for (const question of ["调试授权流程", "登录页的重定向问题", "把发布说明整理成表格", "梳理 API 变更点"])
       await post({ action: "create", page: pageTwo, question });
-    const { taskId } = await post({ action: "create", page: pageOne, question: pageOne.title });
+    const { taskId } = await post({
+      action: "create",
+      page: { ...pageOne, icon: favicon(0xffffffff) },
+      question: pageOne.title
+    });
     await post({
       action: "send",
       taskId,
@@ -120,6 +185,10 @@ test("browser threads stay on this computer, carry page references and move into
     expect(extraHeight).toBeLessThan(16);
     await expect(answer.locator(".browser-read")).toHaveCount(2);
     await expect(answer.locator("[data-browser-citation]")).toHaveCount(2);
+    await expectContrast(page.locator("#browser-context .browser-site-mark"));
+    await answer.locator("[data-reply-sources]").click();
+    await expectContrast(answer.locator(`.reply-source[href="${pageOne.url}"] .browser-site-mark`));
+    await page.keyboard.press("Escape");
     await expect(page.locator("#conversation")).not.toContainText("formicand_references");
     await expect(page.locator("#conversation")).not.toContainText("[[web:");
     await page.screenshot({ path: info.outputPath("browser-conversation.png") });
