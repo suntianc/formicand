@@ -1,27 +1,29 @@
-## 问题与结果
+<!-- 中文或英文都可以，用不到的部分可以删掉。Write in Chinese or English, and delete any section you don't need. -->
 
-说明触发场景和变更后的用户可见行为。
+## 改了什么 / What changed
 
-关联反馈：Refs #<issue>。合并尚不代表修复已发布；发行包验证后再关闭反馈，避免用 Closes/Fixes 提前关闭。
-从 main 建临时分支，PR 回 main；不使用长期 develop/pre-alpha 发布分支。
+<!-- 原来有什么问题，改完后用户会看到什么。界面改动请附截图。
+What was wrong, and what users will see now. Add screenshots for UI changes. -->
 
-## 接口与数据
+关联 issue / Related issue: Refs #
 
-- 涉及模块及审阅负责人：
-- 接口消费者、版本/兼容策略：
-- 数据迁移/退出恢复影响：
+<!-- 请用 Refs，不要用 Closes 或 Fixes。包含修复的版本发布后，我们再关闭 issue。
+Use Refs rather than Closes or Fixes. We close the issue once a release includes the fix. -->
 
-## 验证
+## 影响范围 / Impact
 
-- 受影响平台及架构：
-- 实测系统版本、安装方式、命令与结果：
+<!-- 接口、配置或已保存的数据有变化时，写明旧版本和旧数据怎么处理。没有就写“无”。
+If an API, setting or stored data changes, explain what happens to older versions and existing data. Otherwise write "None". -->
 
-- [ ] `npm run verify`（轻量构建、静态检查与发布 runner 自测）
-- [ ] 相关行为测试；写明实际命令与结果
-- [ ] 前端/HTTP 用户流程变化：`npm run test:browser`
-- [ ] 桌面/生命周期变更：打包后 npm run test:desktop
-- [ ] 更新中英文用户/开发文档、代码地图，以及根 `AGENTS.md` 的文档登记表
+## 验证 / Testing
 
-## 限制
+<!-- 写明系统和版本、运行的命令和结果。
+List your OS and version, the commands you ran and their results. -->
 
-写明未验证场景、所需外部凭据或人工验收项。发布变更注明目标版本、来源 SHA/tag、产物验收及 Release 草稿；已发布 tag/附件不替换，修复使用新版本。
+- [ ] `npm run verify`
+- [ ] 相关测试 / Related tests
+- [ ] 界面改动 / UI changes: `npm run test:browser`
+- [ ] 桌面改动 / Desktop changes: `npm run test:desktop`
+- [ ] 已更新相关文档 / Docs updated
+
+还没验证的 / Not tested:
