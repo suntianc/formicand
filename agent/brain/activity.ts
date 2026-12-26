@@ -1,5 +1,6 @@
 import { visitSource } from "../../src/kit/web/visit-source.js";
 import type { PiRecord } from "./pi-rpc.js";
+import { argumentSummary, clip, clipText, resultActivity } from "./tool-activity.js";
 
 /**
  * One step of a turn as the desktop shows it: a Pi session record cut down to
@@ -7,26 +8,8 @@ import type { PiRecord } from "./pi-rpc.js";
  */
 export type ActivityRecord = { type: string; occurredAt: string } & Record<string, unknown>;
 
-/** Past this many characters a string the conversation view shows is cut short. */
-const CLIP_CHARS = 4_000;
 /** A thought is read in full more often than a tool's output, so it keeps more. */
 const THOUGHT_CHARS = 20_000;
-const CLIP_ITEMS = 100;
-const CLIP_DEPTH = 6;
-
-function clipText(text: string, limit = CLIP_CHARS): string {
-  return text.length > limit ? `${text.slice(0, limit)}…` : text;
-}
-
-/** A tool's arguments or output, with long strings, long lists and deep nesting cut short. */
-function clip(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") return clipText(value);
-  if (typeof value !== "object" || value === null) return value;
-  if (depth >= CLIP_DEPTH) return "…";
-  if (Array.isArray(value)) return value.slice(0, CLIP_ITEMS).map((item) => clip(item, depth + 1));
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clip(item, depth + 1)]));
-}
-
 /** A content part of a message or tool result, without signatures or image bytes. */
 function part(value: unknown): unknown {
   const item = value as Record<string, unknown>;
@@ -34,21 +17,15 @@ function part(value: unknown): unknown {
   if (item.type === "thinking")
     return { type: "thinking", thinking: clipText(String(item.thinking ?? ""), THOUGHT_CHARS) };
   if (item.type === "toolCall")
-    return { type: "toolCall", id: item.id, name: item.name, arguments: clip(item.arguments) };
+    return {
+      type: "toolCall",
+      id: item.id,
+      name: item.name,
+      ...argumentSummary(item.name, item.arguments),
+      arguments: clip(item.arguments)
+    };
   if (item.type === "image") return { type: "image", mimeType: item.mimeType };
   return { type: item.type };
-}
-
-/** What a tool gave back: its content parts, each text cut short. */
-function toolResult(value: unknown): unknown {
-  const content = (value as { content?: unknown } | undefined)?.content;
-  if (!Array.isArray(content)) return clip(value);
-  return {
-    content: content.map((item) => {
-      const kept = part(item) as Record<string, unknown>;
-      return kept.type === "text" ? { type: "text", text: clipText(String(kept.text)) } : kept;
-    })
-  };
 }
 
 const ASSISTANT_UPDATES = new Set([
@@ -110,7 +87,9 @@ export function activityRecord(record: PiRecord): { record: ActivityRecord; keep
                   toolCall: {
                     id: call.id,
                     name: call.name,
-                    ...(update.type === "toolcall_end" ? { arguments: clip(call.arguments) } : {})
+                    ...(update.type === "toolcall_end"
+                      ? { ...argumentSummary(call.name, call.arguments), arguments: clip(call.arguments) }
+                      : {})
                   }
                 }
               : {})
@@ -120,13 +99,18 @@ export function activityRecord(record: PiRecord): { record: ActivityRecord; keep
       };
     }
     case "tool_execution_start":
-      return kept({ toolCallId: record.toolCallId, toolName: record.toolName, args: clip(record.args) });
+      return kept({
+        toolCallId: record.toolCallId,
+        toolName: record.toolName,
+        ...argumentSummary(record.toolName, record.args),
+        args: clip(record.args)
+      });
     case "tool_execution_end": {
       const source = visitSource(record);
       return kept({
         toolCallId: record.toolCallId,
         toolName: record.toolName,
-        result: toolResult(record.result),
+        ...resultActivity(record),
         isError: record.isError === true,
         ...(source ? { source } : {})
       });

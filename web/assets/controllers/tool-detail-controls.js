@@ -88,7 +88,7 @@ export function createToolDetailControls(root, redraw) {
       lists.clear();
     },
     prepare(key, sections) {
-      if (sections.some((part) => part.kind === "terminal" || part.kind === "diff"))
+      if (sections.some((part) => part.kind === "terminal" || part.kind === "diff" || part.kind === "code"))
         sources.set(key, sections);
       // Keep the markup stable through streaming. Only a newly mounted list
       // needs a source and an observer, just like the file reader.
@@ -102,7 +102,7 @@ export function createToolDetailControls(root, redraw) {
       if (!root) return;
       if (sources.size) {
         for (const block of root.querySelectorAll(
-          ".tool-block > .terminal-block,.tool-block > .diff-block"
+          ".tool-block > :is(.terminal-block, .diff-block, .tool-code)"
         )) {
           const sections = sources.get(block.closest(".tool-step").dataset.viewKey);
           const part = sections?.[block.parentElement.dataset.toolPart];

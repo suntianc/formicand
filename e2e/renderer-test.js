@@ -18,6 +18,11 @@ const sharedModules = new Map(
   })
 );
 
+sharedModules.set(
+  "/src/kit/tool-text.js",
+  fileURLToPath(new URL("../src/kit/tool-text.js", import.meta.url))
+);
+
 const authorizationGates = new WeakMap();
 
 /** Pause the next host authorization for this page before a session is minted. */

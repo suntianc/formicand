@@ -1,3 +1,4 @@
+import { noteHeading } from "../../src/kit/tool-text.js";
 import {
   article,
   countText,
@@ -35,22 +36,60 @@ function requirementRows(items, catalog = []) {
   );
 }
 
+const developmentActions = {
+  direct: ui("准备临时工作树"),
+  preview_direct: ui("改动预览"),
+  promote_direct: ui("转入正式开发"),
+  create: ui("登记开发"),
+  get: ui("查看开发记录"),
+  query: ui("列出开发记录"),
+  update: ui("更新开发记录"),
+  pause: ui("暂停开发"),
+  resume: ui("恢复开发"),
+  withdraw: ui("撤回开发"),
+  freeze_candidate: ui("冻结候选提交"),
+  attach_reviewer: ui("关联 Reviewer"),
+  complete_review: ui("完成审查"),
+  request_merge: ui("申请合入"),
+  apply_merge: ui("执行合入")
+};
+
+export function developmentTitle(action) {
+  return Object.hasOwn(developmentActions, action) ? developmentActions[action] : undefined;
+}
+
+const developmentStates = {
+  merged: ui("已合入"),
+  active: ui("开发中"),
+  paused: ui("已暂停"),
+  withdrawn: ui("已撤回"),
+  completed: ui("完成"),
+  failed: ui("失败")
+};
+const reviewStates = {
+  in_review: ui("审查中"),
+  passed: ui("独立审查通过"),
+  failed: ui("审查未通过"),
+  drifted: ui("候选提交已变化")
+};
+const mergeStates = {
+  waiting: ui("待合入"),
+  applying: ui("合入中"),
+  merged: ui("已合入"),
+  conflict: ui("合入冲突"),
+  check_failed: ui("合入检查未通过"),
+  failed: ui("合入失败")
+};
+const stateText = (labels, key) => (Object.hasOwn(labels, key) ? labels[key] : "");
+
 function developmentRows(value) {
-  const labels = {
-    merged: ui("已合入"),
-    active: ui("开发中"),
-    paused: ui("已暂停"),
-    withdrawn: ui("已撤回"),
-    completed: ui("完成"),
-    failed: ui("失败")
-  };
   return rows(
     list(value)
       .slice()
       .sort((a, b) => Number(b.status === "active") - Number(a.status === "active"))
       .map((item) => {
         const merged = item.status === "merged";
-        const state = Object.hasOwn(labels, item.status) ? labels[item.status] : firstString(item.status);
+        const state = stateText(developmentStates, item.status) || firstString(item.status);
         return {
           icon: merged ? "check" : "git-branch",
           title: firstString(item.goal, item.title, item.requirementTitle),
@@ -62,7 +101,138 @@ function developmentRows(value) {
   );
 }
 
-function project({ name, args, result, hint, preview }) {
+function reviewContent(data, hint, args) {
+  const review = data.review;
+  const state = review?.state ?? hint?.reviewState;
+  const commit = firstString(review?.commit, review?.candidate?.commit, hint?.commit);
+  const verdict = review?.reviewer?.verdict ?? review?.reviewer?.conclusion?.verdict ?? hint?.reviewerVerdict;
+  // A reviewer can respond before the review itself reaches a final state.
+  const decision =
+    verdict === "pass"
+      ? ui("Reviewer 建议通过")
+      : verdict === "changes_requested"
+        ? ui("Reviewer 要求修改")
+        : "";
+  const summary =
+    state && state !== "in_review"
+      ? stateText(reviewStates, state)
+      : decision || stateText(reviewStates, state);
+  const subject = firstString(data.development?.requirementTitle, hint?.developmentTitle, commit.slice(0, 8));
+  if (!summary && !subject) return;
+  const sections = [
+    article(firstString(review?.verdict?.summary, args.summary)),
+    rows(
+      list(review?.findings).map((item) => ({
+        icon: "list-checks",
+        title: item.title,
+        note: firstString(item.location),
+        description: item.detail
+      }))
+    )
+  ];
+  return { subject, summary, sections, flat: !hint?.reviewDetails && !sections.some(Boolean) };
+}
+
+function mergeContent(data, hint) {
+  const entries = list(data.merges);
+  const total = Array.isArray(data.merges) ? entries.length : hint?.merges;
+  if (total === 0) return flat(ui("没有待合入的改动"));
+  if (total > 1) {
+    const merged = hint?.merged ?? entries.filter((entry) => entry.state === "merged").length;
+    return {
+      subject: english ? `${merged} of ${total} merged` : `${total} 项中已合入 ${merged} 项`,
+      sections: [
+        rows(
+          entries.map((entry) => ({
+            icon: "git-branch",
+            title: entry.targetBranch,
+            side: stateText(mergeStates, entry.state),
+            description: firstString(entry.detail, names(entry.failedChecks))
+          }))
+        )
+      ]
+    };
+  }
+  const merge = entries[0] ?? data.merge;
+  const branch = firstString(merge?.targetBranch, hint?.targetBranch);
+  if (data.pending || hint?.mergePending) {
+    const running = ui("合入检查在后台运行");
+    return branch ? flat(branch, running) : flat(running);
+  }
+  const status = stateText(mergeStates, merge?.state ?? hint?.mergeState);
+  if (!status && !branch) return;
+  const sections = [
+    article(firstString(merge?.detail, names(merge?.reasons))),
+    article(names(merge?.failedChecks))
+  ];
+  return {
+    subject: branch,
+    summary: join(status, firstString(merge?.mergeCommit, hint?.mergeCommit).slice(0, 8)),
+    flat: !hint?.mergeDetails && !sections.some(Boolean),
+    sections
+  };
+}
+
+function developmentContent({ args, result, hint, preview }) {
+  if (preview) return;
+  const data = result.data;
+  if (args.action === "direct") {
+    if (Array.isArray(data.drafts) || hint?.drafts != null) {
+      const drafts = list(data.drafts);
+      return {
+        title: ui("查看临时工作树"),
+        subject: countText(hint?.drafts ?? drafts.length),
+        sections: [
+          rows(
+            drafts.map((draft) => ({ icon: "git-branch", title: firstString(draft.title, draft.draftId) }))
+          )
+        ]
+      };
+    }
+    const label = firstString(
+      data.direct?.title,
+      args.title,
+      hint?.draftTitle,
+      data.direct?.branch,
+      data.direct?.target
+    );
+    const reused = data.direct?.reused ?? hint?.reused;
+    if (label || typeof reused === "boolean")
+      return flat(label, reused === true ? ui("已复用") : reused === false ? ui("已创建") : "");
+  }
+  if (["freeze_candidate", "attach_reviewer", "complete_review"].includes(args.action))
+    return reviewContent(data, hint, args);
+  if (args.action === "request_merge" || args.action === "apply_merge") return mergeContent(data, hint);
+  if (Array.isArray(data.developments) || hint?.developments != null)
+    return {
+      subject: countText(hint?.developments ?? data.developments.length),
+      sections: [developmentRows(data.developments)]
+    };
+  const dev = data.development;
+  if (!record(dev) && !hint?.developmentTitle && !hint?.developmentStatus) return;
+  const criteria = args.completionCriteria ?? dev?.completionCriteria;
+  const branch = firstString(dev?.workspace?.branch, dev?.branch);
+  return {
+    subject: firstString(dev?.requirementTitle, hint?.developmentTitle, args.title, dev?.title),
+    summary: stateText(developmentStates, dev?.status ?? hint?.developmentStatus),
+    flat: hint?.developmentDetails === false && !hint.hasGoal,
+    sections: [
+      article(firstString(dev?.reason, args.reason, args.goal, dev?.goal, args.summary)),
+      Array.isArray(criteria) &&
+        rows(
+          criteria
+            .map((item) => ({ title: firstString(item, item?.text), icon: "circle-check" }))
+            .filter((i) => i.title),
+          { compact: true }
+        ),
+      branch && { kind: "note", text: english ? `Branch ${branch}` : `分支 ${branch}` }
+    ]
+  };
+}
+
+function project(ctx) {
+  const { name, args, result, hint, preview } = ctx;
+  if (name === "project_development" || name === "project_preview") return developmentContent(ctx);
   const data = result.data;
   if (preview || data.direct) return;
   if (args.action === "lookup" && (Array.isArray(data.lookup?.candidates) || hint?.candidates != null)) {
@@ -97,34 +267,7 @@ function project({ name, args, result, hint, preview }) {
       sections: [requirementRows(entries)]
     };
   }
-  if (args.action === "request_merge" && (data.pending || data.note))
-    return flat(
-      !data.note || data.note === "合入检查在后台运行" ? ui("合入检查在后台运行") : firstString(data.note),
-      "",
-      ui("申请合入")
-    );
-  if (Array.isArray(data.developments))
-    return { subject: countText(data.developments.length), sections: [developmentRows(data.developments)] };
-  const dev = data.development;
-  if (!record(dev)) return;
-  const creating = args.action === "create";
-  const criteria = args.completionCriteria ?? dev.completionCriteria;
-  const branch = firstString(dev.workspace?.branch, dev.branch);
-  return {
-    title: creating ? ui("登记开发") : args.action === "update" ? ui("更新开发记录") : undefined,
-    subject: firstString(dev.requirementTitle, args.title, dev.title),
-    sections: [
-      article(firstString(args.goal, dev.goal, args.summary)),
-      Array.isArray(criteria) &&
-        rows(
-          criteria
-            .map((item) => ({ title: firstString(item, item?.text), icon: "circle-check" }))
-            .filter((i) => i.title),
-          { compact: true }
-        ),
-      branch && { kind: "note", text: english ? `Branch ${branch}` : `分支 ${branch}` }
-    ]
-  };
+  return developmentContent(ctx);
 }
 
 function records({ name, args, result, hint }) {
@@ -160,11 +303,11 @@ function records({ name, args, result, hint }) {
     if (["append", "rewrite"].includes(args.action)) {
       const value = firstString(args.text, hint?.noteTitle);
       if (value) {
-        const [head, ...rest] = value.split(/\n+/);
+        const { title, body } = noteHeading(value);
         return {
           title: ui("记下笔记"),
-          subject: head,
-          sections: [article(head.length > 140 ? value : rest.join("\n"))]
+          subject: title,
+          sections: [article(!title || title.length > 140 ? value : body)]
         };
       }
       if (data.length === 0) return flat(ui("笔记已清空"));

@@ -1,3 +1,4 @@
+import { fileListing, lineCount, readExcerpt } from "../../src/kit/tool-text.js";
 import { language, ui } from "./ui/language.js";
 import { formatArtifactSize } from "./artifacts.js";
 import { record } from "./tool-diagnostics.js";
@@ -198,36 +199,54 @@ function fileContent({ name, args, result, subject, completed, omitted, hint }) 
   const { data, content } = result;
   const write = name === "write" || name === "write_file";
   const source = write ? (args.content ?? args.text) : content || firstString(data.content, data.text);
-  const text = typeof source === "string" ? source.replace(/\r\n?/g, "\n").replace(/\n$/, "") : "";
-  if (!text && !omitted && !write && !completed) return;
-  if (!text && !omitted && write && typeof source !== "string") return;
-  if (!text && !omitted && !write && !content && fields(result.value)) return;
-  const length = text ? text.split("\n").length : hint?.lines;
-  const start = !write && Number.isSafeInteger(args.offset) && args.offset > 0 ? args.offset : 1;
-  const summary = length ? linesText(length) : completed && !omitted ? ui("没有输出") : "";
-  return { summary, sections: text ? [{ kind: "code", text, path: subject, start }] : [] };
+  const original = typeof source === "string" ? source : "";
+  if (!original && !omitted && !write && !completed) return;
+  if (!original && !omitted && write && typeof source !== "string") return;
+  if (!original && !omitted && !write && !content && fields(result.value)) return;
+  const offset = !write && Number.isSafeInteger(args.offset) && args.offset > 0 ? args.offset : undefined;
+  const excerpt =
+    name === "read" ? readExcerpt(original, offset, hint?.clipped ? hint.lines : undefined) : undefined;
+  const body = (excerpt?.body ?? original).replace(/\r\n?/g, "\n");
+  const text = excerpt?.more ? body : body.replace(/\n$/, "");
+  const start = offset ?? excerpt?.start ?? hint?.start ?? 1;
+  const more = excerpt?.more ?? hint?.more ?? (!write && result.raw?.details?.truncation?.truncated);
+  const oldClip = !hint?.lines && text.endsWith("…");
+  const length =
+    (hint?.clipped || !original) && hint?.lines ? hint.lines : (excerpt?.lines ?? lineCount(original));
+  let summary = "";
+  if (length && !oldClip) {
+    const end = start + length - 1;
+    summary =
+      start > 1 || more ? (english ? `Lines ${start}–${end}` : `${start}–${end} 行`) : linesText(length);
+  } else if (!original && completed && !omitted) summary = ui("没有输出");
+  const sections = text ? [{ kind: "code", text, path: subject, start }] : [];
+  if (hint?.clipped || oldClip) sections.push({ kind: "note", text: ui("内容已截断") });
+  if (more) {
+    const notice =
+      more === true ? ui("后面还有内容") : english ? `${linesText(more)} remaining` : `后面还有 ${more} 行`;
+    sections.push({ kind: "note", text: notice });
+  }
+  return { summary, sections, clipNotice: true };
 }
 
-function fileList({ result, args, hint, omitted, name, includeDetails }) {
+function fileList({ result, args, hint, name, includeDetails }) {
   const { data, text } = result;
-  const entries =
-    data.entries ??
-    data.files ??
-    (Array.isArray(result.value)
-      ? result.value
-      : text && !/^(?:No files found|Directory is empty)/i.test(text)
-        ? text.trim().split(/\r?\n/)
-        : undefined);
-  if (!Array.isArray(entries) && !hint?.items && !/^(?:No files found|Directory is empty)/i.test(text))
-    return;
-  const items = includeDetails ? (entries ?? []).map(fileRow).filter((item) => item.title) : [];
-  const count = omitted && hint?.items != null ? hint.items : (entries?.length ?? 0);
+  const files = data.entries ?? data.files ?? (Array.isArray(result.value) ? result.value : undefined);
+  const listing = !files && text ? fileListing(name, text) : undefined;
+  const entries = files ?? listing?.entries;
+  if (!Array.isArray(entries) && hint?.items == null) return;
+  const items =
+    includeDetails && Array.isArray(entries) ? entries.map(fileRow).filter((item) => item.title) : [];
+  const count = hint?.clipped || !Array.isArray(entries) ? (hint?.items ?? 0) : entries.length;
+  const truncated =
+    data.truncated || data.truncation?.truncated || listing?.notice || hint?.listTruncated || hint?.clipped;
   const scope = firstString(args.pattern, args.path !== "." && args.path);
   return {
     subject: name === "find" ? firstString(args.pattern, scope) : scope,
     summary: count ? countText(count) : ui("没有结果"),
     hasDetails: count > 0,
-    sections: [rows(items, { compact: true }), data.truncated && article(ui("列表已截断"))]
+    clipNotice: true,
+    sections: [rows(items, { compact: true }), truncated && { kind: "note", text: ui("列表已截断") }]
   };
 }
 
@@ -279,7 +298,7 @@ function changeContent({ name, args, result, subject, hint, preview, omitted }) 
   const added = patch.match(/^\+(?!\+\+ )/gm)?.length ?? 0;
   const removed = patch.match(/^-(?!-- )/gm)?.length ?? 0;
   return {
-    summary: `+${added} −${removed}`,
+    summary: `+${hint?.added ?? added} −${hint?.removed ?? removed}`,
     sections: [{ kind: "diff", text: patch, path: subject }]
   };
 }

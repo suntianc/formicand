@@ -4,7 +4,7 @@ import { describeCommand } from "./tool-command.js";
 import { commands, firstString, toolContent, fallbackContent, english } from "./tool-content.js";
 import { explainToolFailure, technicalText, unpackToolResult, record, parse } from "./tool-diagnostics.js";
 import { collaborationContent } from "./tool-collaboration.js";
-import { recordContent } from "./tool-records.js";
+import { developmentTitle, recordContent } from "./tool-records.js";
 import { withToolPictures } from "./tool-pictures.js";
 import { controlContent } from "./tool-control.js";
 import { searchContent } from "./tool-search.js";
@@ -260,15 +260,13 @@ export function presentToolCall(call = {}, options = {}) {
     status === "completed" && direct && Array.isArray(direct.files) ? directPreview(direct) : undefined;
   const criteriaRecord =
     name === "project_development" && status === "completed" ? savedCriteria(args, result.data) : undefined;
-  const directTitle = preview
+  const actionTitle = preview
     ? ui("改动预览")
-    : direct
-      ? ui("准备临时工作树")
-      : name === "project_development" && args.action === "promote_direct"
-        ? ui("转入正式开发")
-        : undefined;
+    : name === "project_development" || name === "project_preview"
+      ? developmentTitle(args.action)
+      : undefined;
   const title =
-    directTitle ||
+    actionTitle ||
     (name === "run_tests" ? friendlyToolName(name) : description?.title || friendlyToolName(name));
   let subject = description ? toolPathLabel(description.subject, options) : argumentSubject(args, options);
   let summary = description?.summary || "";
@@ -334,6 +332,9 @@ export function presentToolCall(call = {}, options = {}) {
       fallbackContent(context)
   );
   const sections = content.sections.filter(Boolean);
+  if (includeDetails && call.toolSummary?.clipped && !content.clipNotice) {
+    sections.push({ kind: "note", text: ui("内容已截断") });
+  }
   const hasDetails = Boolean(content.hasDetails || sections.length || (call.detailOmitted && !content.flat));
   // Do not serialize either envelope until the reader asks for the original record.
   return {

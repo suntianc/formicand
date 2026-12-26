@@ -114,6 +114,21 @@
 .tool-view .tool-block > :is(figure, ul, dl) {
   margin: 0;
 }
+.tool-view .tool-code {
+  position: relative;
+}
+.tool-code > .code-block-action {
+  position: absolute;
+  inset: 5px 6px auto auto;
+  z-index: 1;
+  background: var(--reply-block-fill);
+}
+@media (hover: hover) {
+  .tool-code:not(:hover, :focus-within) > .code-block-action {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 .tool-view .tool-lines {
   overflow-x: auto;
   padding: 8px 0;

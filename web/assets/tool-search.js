@@ -57,7 +57,7 @@ function sources({ args, result, hint, includeDetails }) {
   if (!Array.isArray(records) && hint?.sources == null) return;
   const items = list(records);
   if (records?.length && !items.length) return;
-  const count = items.length || hint?.sources || 0;
+  const count = hint?.sources ?? items.length;
   return {
     subject: firstString(args.query, data.query),
     summary: count ? countText(count, "个来源", "source") : ui("没有结果"),

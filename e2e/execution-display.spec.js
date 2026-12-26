@@ -998,3 +998,63 @@ test("only an open tool loads its recorded images; stale and missing pictures ne
     await dashboard.stop();
   }
 });
+
+test("a partial read copies the whole selected range but keeps the Pi continuation only in the raw record", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const taskId = "partial-read";
+    const prompt = "检查导出文件里的字段映射。";
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal: prompt, projectId: dashboard.projectId }
+    });
+    expect(created.status()).toBe(201);
+    const source = Array.from({ length: 200 }, (_, i) => `  field${i + 1}: row[${i}],`).join("\n");
+    const notice = "[46 more lines in file. Use offset=210 to continue.]";
+    await writeToolHistory(dashboard, {
+      taskId,
+      runId: "partial",
+      prompt,
+      answer: "已核对前 200 个字段。",
+      calls: [
+        {
+          name: "read",
+          arguments: { path: "src/export.ts", offset: 10, limit: 200 },
+          rawResult: { content: [{ type: "text", text: source + "\n\n" + notice }] }
+        }
+      ]
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (value) => {
+            window.copied = value;
+          }
+        }
+      });
+    });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator(".execution-history > summary").click();
+    await page.locator(".process-segment > summary").first().click();
+    const read = page.locator(".tool-step");
+    await expect(read.locator(".tool-context")).toHaveText("10–209 行");
+    await read.locator("summary").click();
+    await expect(read.locator(".tool-note")).toHaveText("后面还有 46 行");
+    await expect(read.locator(".tool-line i").first()).toHaveText("10");
+    await read.locator(".tool-code").hover();
+    await read.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(source);
+    await read.locator("[data-tool-more]").click();
+    await read.locator(".tool-lines").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(read.locator(".tool-line i").last()).toHaveText("209");
+    await expect(read.locator(".tool-view")).not.toContainText("offset=");
+    await read.getByRole("button", { name: "原始记录" }).click();
+    await expect(read.locator(".tool-copy").last()).toContainText(notice);
+  } finally {
+    await dashboard.stop();
+  }
+});

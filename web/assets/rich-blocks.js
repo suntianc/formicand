@@ -32,7 +32,7 @@ export function sourceKey(text) {
 
 const action = (attribute, symbol, label, title = label, extra = "") =>
   `<button type="button" class="code-block-action" ${attribute} title="${title}"${extra}>${icon(symbol)}<span>${label}</span></button>`;
-const copyAction = (title) =>
+export const copyAction = (title) =>
   `<button type="button" class="code-block-action" data-code-copy title="${title}">${icon("copy")}<span data-code-copy-label>${ui("复制")}</span></button>`;
 
 const TERMINAL_LANGUAGES = new Set(["terminal", "console", "ansi", "shell-session", "output"]);

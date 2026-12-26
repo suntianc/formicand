@@ -2918,7 +2918,7 @@ test("tool details show multiline content once, render the remaining lines on de
   assert.equal(failure.querySelector(".terminal-line").textContent, lines[8]);
   assert.match(failure.textContent, /前面还有 8 行/);
   assert.match(failure.querySelector(".terminal-exit").textContent, /退出码 1/);
-  assert.match(file.querySelector("summary").textContent, /demo.ts · 20 行/);
+  assert.match(file.querySelector("summary").textContent, /demo\.ts · 21–40 行/);
   assert.equal(file.querySelectorAll(".tool-line").length, 12);
   assert.equal(file.querySelector(".tool-line i").textContent, "21");
   assert.equal(guide.textContent.split("First paragraph.").length, 2);

@@ -6,7 +6,7 @@ import { agentAvatar } from "../agent-names.js";
 import { fileIcon } from "./file-icons.js";
 import { ui } from "./language.js";
 import { renderMarkdown } from "../markdown.js";
-import { diffBlock, terminalBlock } from "../rich-blocks.js";
+import { copyAction, diffBlock, terminalBlock } from "../rich-blocks.js";
 import { countText, english, linesText, fields, shortDate, plural } from "../tool-content.js";
 import { record } from "../tool-diagnostics.js";
 
@@ -100,6 +100,7 @@ function codeMarkup(section, expanded, more, pages) {
   const lines = section.text.split("\n");
   const visible = expanded ? lines : lines.slice(0, 12);
   const language = section.path.split(".").pop();
+  const copy = copyAction(ui("复制代码"));
   if (pages && lines.length > 48) {
     const rows = pages(`code:${section.start}:${language}\n${section.text}`, {
       count: lines.length,
@@ -108,12 +109,12 @@ function codeMarkup(section, expanded, more, pages) {
       colour: { language, code: section.text },
       row: (i, coloured) => numberedLine(section.start + i, coloured ?? esc(lines[i]))
     });
-    return `<figure class="code-block tool-code"><pre class="tool-lines">${rows}</pre>${more()}</figure>`;
+    return `<figure class="code-block tool-code">${copy}<pre class="tool-lines">${rows}</pre>${more()}</figure>`;
   }
   const paint = colourLines(language, visible.join("\n"));
   paint?.advance(visible.length);
   const html = numberedLines(visible.map((line, i) => [section.start + i, paint?.lines[i] ?? esc(line)]));
-  return `<figure class="code-block tool-code">${html}${lines.length > 12 ? more(lines.length - 12) : ""}</figure>`;
+  return `<figure class="code-block tool-code">${copy}${html}${lines.length > 12 ? more(lines.length - 12) : ""}</figure>`;
 }
 
 function articleMarkup(text, expanded, more, pages) {

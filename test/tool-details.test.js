@@ -76,7 +76,7 @@ test("numbers, offsets and literal JSON survive file previews and the raw view",
   const body = '{\n  "content": "literal",\n  "foo": 2\n}\n';
   const { summary, read } = view("read", { path: "demo.json", offset: 101 }, text(body));
   assert.equal(summary.title, "读取文件");
-  assert.equal(summary.summary, "4 行");
+  assert.equal(summary.summary, "101–104 行");
   assert.equal(read().querySelector(".tool-line i").textContent, "101");
   assert.equal(
     read().querySelectorAll(".tool-line")[1].querySelector("code").textContent,
