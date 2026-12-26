@@ -8,7 +8,7 @@ import { remoteComputer } from "../ui/remote-computer.js";
 import { programDirectory, programMarkup, programRows, setupPrograms } from "./model-program-view.js";
 
 export function createModelPrograms({ panel, detail, programs, selected, createDialog, showToast }) {
-  const rows = () => programRows(programs.list());
+  const rows = () => programRows(programs.list({ forSettings: true }));
   const current = () => rows().find((item) => item.program === selected());
   const directory = panel.querySelector("[data-program-list]");
   const location = createDialog("is-program-location", ui("更换程序位置"));

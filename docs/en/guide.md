@@ -316,7 +316,8 @@ In **Settings → Models**, choose Claude, Codex or Antigravity on the left. Swi
 
 - Choose **Sign in via terminal** or **Installation guide** as needed, then **… → Check again**. When the program reports usage, you can see the percentage used and any reset times. The bar changes color above 80%. When Antigravity reports multiple quota groups, the model picker shows the selected model’s group. The program details show all groups.
 - Use the switch at the top to enable or disable a program. Each model has a **Default effort** and a **Show** switch. Turn off **Show** to hide it from the picker. Choose **… → Change program path** to enter an absolute executable path or return to **Detect automatically**.
-- The program’s **Default permissions** apply unless a role overrides them. **Automatic** checks operations against Formicand’s rules. **Full access** skips those checks. Local skills and MCP servers are enabled by default.
+- The program’s **Default permissions** apply unless a role overrides them. **Automatic** checks operations against Formicand’s rules. **Full access** skips those checks.
+- Local skills and MCP servers are enabled by default. When you change this setting, Formicand checks the program again in the background. You can keep editing its settings during the check.
 - Claude subscribers can turn on **Run under the Formicand name**. It is off by default and unavailable with API key sign-in. Click the info icon for details.
 
 Under **API providers**, search by provider or model, or filter for disabled providers. Open a provider to switch it on or off. Click **Edit** to change the connection and save. Choose **Fetch models** or **Add manually** beside the model list. For long lists, show all models or search directly.

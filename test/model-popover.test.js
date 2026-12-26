@@ -223,6 +223,39 @@ test("a redetection keeps the last result and quota, ignores a stale response an
   assert.equal(requests.length, 6);
 });
 
+test("an inheritance change keeps the settings rows without offering an unconfirmed account's models", async () => {
+  const settings = { enabled: true, inheritUserConfig: true };
+  let report = { ...ready, settings };
+  const catalog = createProgramCatalog({
+    identity: () => "host",
+    api: async () => ({ programs: [report] })
+  });
+  const row = () => catalog.list({ forSettings: true })[0];
+  await catalog.refresh();
+  for (const inheritUserConfig of [false, true]) {
+    report = {
+      program: "codex",
+      status: "unknown",
+      refreshing: true,
+      settings: { ...settings, inheritUserConfig },
+      models: []
+    };
+    await catalog.save("codex", (before) => ({ ...before, inheritUserConfig }));
+    await catalog.refresh();
+    assert.equal(row().settings.inheritUserConfig, inheritUserConfig);
+    assert.equal(row().models[0].id, "shared");
+    assert.equal(row().refreshing, true);
+    assert.equal(catalog.list()[0].status, "unknown");
+    assert.deepEqual(catalog.current()[0].models, []);
+    assert.equal(catalog.current()[0].limits, undefined);
+  }
+  report = { ...report, status: "not_logged_in", refreshing: false };
+  await catalog.refresh();
+  assert.equal(row().status, "not_logged_in");
+  assert.deepEqual(row().models, []);
+  assert.equal(row().limits, undefined);
+});
+
 test("program quota resets use the remote clock and stop retrying a stale deadline", async (t) => {
   const start = Date.UTC(2026, 0, 1);
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start + 2000 });

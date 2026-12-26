@@ -133,7 +133,8 @@
   gap: 0;
   border-radius: 7px;
 }
-.program-choice:hover {
+.program-choice:hover,
+.program-choice:has(select:focus-visible) {
   background: var(--hover-fill);
 }
 html[data-theme] .program-choice select:not([multiple], [size]) {
@@ -145,6 +146,9 @@ html[data-theme] .program-choice select:not([multiple], [size]) {
   padding: 6px 20px 6px 7px;
   font: 400 13px/20px var(--ui-font);
   cursor: pointer;
+}
+html[data-theme] .model-settings .program-choice select:not([multiple], [size]):focus-visible {
+  box-shadow: none;
 }
 html[data-theme] .program-choice select[data-program-permission] {
   color: var(--color-text);
@@ -241,8 +245,8 @@ html[data-theme] .program-choice select[data-program-permission] {
 }
 .model-settings.is-empty .provider-detail {
   height: 100%;
-  padding: 0 0 0 clamp(0px, 100% - 680px, 12px);
-  margin: 0;
+  padding-block: 0;
+  padding-inline-start: clamp(0px, 100% - 680px, 12px);
 }
 .provider-empty {
   width: min(680px, 100%);

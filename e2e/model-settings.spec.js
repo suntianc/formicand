@@ -432,6 +432,86 @@ for (const english of [false, true]) {
   });
 }
 
+test("program controls stay clear of the scrollbar and inline choices have no field ring", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 752, height: 700 });
+  await withPrograms(page, async ({ panel }) => {
+    await openSettings(page, "models");
+    await programRow(page, "claude").click();
+    const detail = panel.locator(".provider-detail");
+    const inherit = programSwitch(page, "inheritUserConfig");
+    await expect(inherit).toBeChecked();
+    await detail.hover();
+    await page.mouse.wheel(0, 1000);
+    await expect.poll(() => detail.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await expect(inherit).toBeInViewport({ ratio: 1 });
+    const right = await detail.evaluate((node) => node.getBoundingClientRect().right);
+    for (const field of [programModel(page, "lite").getByRole("switch"), inherit]) {
+      const box = await field.boundingBox();
+      expect.soft(right - box.x - box.width).toBeGreaterThanOrEqual(12);
+    }
+    await expectNoHorizontalOverflow(page, detail);
+    const permission = panel.locator("[data-program-permission]");
+    await permission.click();
+    const list = page.getByRole("listbox", { name: "默认权限" });
+    await expect(list).toBeInViewport({ ratio: 1 });
+    const end = (control) => control.evaluate((node) => node.getBoundingClientRect().right);
+    expect(Math.abs((await end(list)) - (await end(permission)))).toBeLessThanOrEqual(1);
+    await list.getByRole("option", { name: "完全访问" }).click();
+    await page.mouse.move(10, 10);
+    await expect(permission).toHaveValue("full");
+    await expect(permission).toBeFocused();
+    await expect(permission.locator("..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await permission.press("Enter");
+    await expect(list.getByRole("option", { name: "完全访问" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(permission).toBeFocused();
+    await expect(permission).toHaveCSS("box-shadow", "none");
+    await expect(permission.locator("..")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  });
+});
+
+test("switching local skills and MCP keeps the program settings in place during detection", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 752, height: 700 });
+  await withPrograms(page, async ({ fake, panel, report }) => {
+    await openSettings(page, "models");
+    await programRow(page, "claude").click();
+    const inherit = programSwitch(page, "inheritUserConfig");
+    await expect(inherit).toBeChecked();
+    const level = effort(page, "sonnet[1m]");
+    const choices = page.getByRole("listbox", { name: "Sonnet · 默认强度" });
+    await level.click();
+    await savedClick(page, choices.getByRole("option", { name: "最大" }));
+    await expect(level).toHaveValue("max");
+    const detail = panel.locator(".provider-detail");
+    const top = await detail.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+      return node.scrollTop;
+    });
+    expect(top).toBeGreaterThan(0);
+    await fake.set("claude", "hang");
+    await savedClick(page, inherit);
+    await expect.poll(async () => (await report("claude")).status).toBe("unknown");
+    await expect(inherit).toBeFocused({ timeout: 1500 });
+    await expect(inherit).not.toBeChecked();
+    await expect(programModel(page, "lite")).toBeVisible();
+    expect(await detail.evaluate((node) => node.scrollTop)).toBe(top);
+    await level.click();
+    await savedClick(page, choices.getByRole("option", { name: "自动", exact: true }));
+    await expect(level).toHaveValue("", { timeout: 1500 });
+    expect((await report("claude")).settings.modelEfforts).toEqual({});
+    await fake.set("claude", "ready", "2.1.355");
+    await savedClick(page, inherit);
+    await expect(detail.locator(".provider-head-state")).toContainText("2.1.355");
+    await expect(inherit).toBeChecked();
+    await expect(inherit).toBeFocused();
+    expect(await detail.evaluate((node) => node.scrollTop)).toBe(top);
+  });
+});
+
 test("program effort, visibility, permissions, local config and Claude identity persist across disabling and reload", async ({
   page
 }) => {

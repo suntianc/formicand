@@ -23,9 +23,14 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   --model-selected: light-dark(#eaeaea, #262729);
   --radius-search: 9px;
   --model-gap: clamp(12px, 3vw - 7px, 36px);
+  /* Give the scrolling column room past the right edge of the header. */
+  margin-inline-end: calc(-1 * var(--settings-scroll-gap));
   padding-bottom: clamp(12px, 5dvh - 16px, 29px);
   color: var(--color-text);
   font: 400 13px/1.4 var(--ui-font);
+}
+.model-settings > :not(.provider-layout) {
+  margin-inline-end: var(--settings-scroll-gap);
 }
 .model-settings:not(.is-empty) .model-settings-head {
   padding-bottom: clamp(10px, 4dvh - 11px, 25px);
@@ -242,7 +247,7 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
 .provider-detail {
   min-width: 0;
   min-height: 0;
-  padding: clamp(14px, 4dvh - 8px, 28px) 0 18px var(--model-gap);
+  padding: clamp(14px, 4dvh - 8px, 28px) var(--settings-scroll-gap) 18px var(--model-gap);
   overflow: auto;
   scrollbar-width: thin;
   container-type: inline-size;
@@ -614,6 +619,7 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
   .model-settings .provider-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
+    padding-inline-end: var(--settings-scroll-gap);
     overflow-y: auto;
   }
   .provider-list {
@@ -630,7 +636,7 @@ html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"
     padding-right: 0;
   }
   .provider-detail {
-    padding-inline-start: 0;
+    padding-inline: 0;
     overflow: visible;
   }
 }

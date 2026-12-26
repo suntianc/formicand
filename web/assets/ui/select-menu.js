@@ -12,6 +12,7 @@ import { placePopover } from "./popover-place.js";
  * Choosing an option sets the value and fires `input` and `change` as the
  * system menu would. Multi-line selects (`multiple`, `size`) keep their own list.
  * An option's `data-menu-mark` is markup the page drew for it, shown before its label.
+ * A select at the end of a row can use `data-menu-align="end"` to align the right edges.
  */
 
 const OPEN_KEYS = new Set(["ArrowDown", "ArrowUp", " ", "Enter"]);
@@ -35,7 +36,7 @@ export function installSelectMenus(doc = document) {
   const options = () =>
     current ? [...current.panel.querySelectorAll('[role="option"]:not([aria-disabled="true"])')] : [];
 
-  const close = (restoreFocus = false) => {
+  const close = (restoreFocus) => {
     if (!current) return;
     const { select, panel } = current;
     current = undefined;
@@ -45,7 +46,8 @@ export function installSelectMenus(doc = document) {
     view.removeEventListener("resize", dismiss);
     doc.removeEventListener("scroll", scrolled, true);
     doc.removeEventListener("pointerdown", outside, true);
-    if (restoreFocus && select.isConnected) select.focus({ preventScroll: true });
+    if (restoreFocus && select.isConnected)
+      select.focus({ preventScroll: true, focusVisible: restoreFocus === "keyboard" });
   };
   const dismiss = () => close();
   const scrolled = (event) => {
@@ -92,13 +94,14 @@ export function installSelectMenus(doc = document) {
     current = { select, panel };
     select.setAttribute("aria-expanded", "true");
     panel.style.minWidth = `${Math.round(select.getBoundingClientRect().width)}px`;
-    placePopover(panel, select, MAX_HEIGHT);
+    placePopover(panel, select, MAX_HEIGHT, { align: select.dataset.menuAlign });
     const selected = panel.querySelector('[aria-selected="true"]') || options()[0];
     selected?.focus({ preventScroll: true });
     selected?.scrollIntoView({ block: "nearest" });
     panel.addEventListener("click", (event) => {
       const item = event.target.closest('[role="option"]');
-      if (item && item.getAttribute("aria-disabled") !== "true") choose(item);
+      if (item && item.getAttribute("aria-disabled") !== "true")
+        choose(item, event.detail ? "pointer" : "keyboard");
     });
     panel.addEventListener("pointermove", (event) => {
       const item = event.target.closest('[role="option"]:not([aria-disabled="true"])');
@@ -110,10 +113,10 @@ export function installSelectMenus(doc = document) {
     doc.addEventListener("pointerdown", outside, true);
   };
 
-  const choose = (item) => {
+  const choose = (item, restoreFocus) => {
     const { select } = current;
     const index = Number(item.dataset.index);
-    close(true);
+    close(restoreFocus);
     if (select.selectedIndex === index) return;
     select.selectedIndex = index;
     select.dispatchEvent(new Event("input", { bubbles: true }));
@@ -136,7 +139,7 @@ export function installSelectMenus(doc = document) {
     if (event.key === "Escape" || event.key === "Tab") {
       event.preventDefault();
       event.stopPropagation();
-      close(true);
+      close("keyboard");
     } else if (event.key === "ArrowDown") move(index < 0 ? 0 : Math.min(index + 1, list.length - 1));
     else if (event.key === "ArrowUp") move(index < 0 ? list.length - 1 : Math.max(index - 1, 0));
     else if (event.key === "Home" || event.key === "PageUp") move(0);
@@ -144,7 +147,7 @@ export function installSelectMenus(doc = document) {
     else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       event.stopPropagation();
-      if (index >= 0) choose(list[index]);
+      if (index >= 0) choose(list[index], "keyboard");
     } else if (event.key.length === 1 && !event.altKey) {
       const now = Date.now();
       typed = now - typedAt > 700 ? event.key.toLowerCase() : typed + event.key.toLowerCase();
@@ -165,7 +168,7 @@ export function installSelectMenus(doc = document) {
       if (event.button !== 0 || !enhanced(select)) return;
       event.preventDefault();
       if (current?.select === select) {
-        close(true);
+        close("pointer");
         return;
       }
       select.focus({ preventScroll: true });

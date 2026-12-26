@@ -121,10 +121,16 @@ export function createProgramCatalog({ api, identity, showToast }) {
       if (
         !cached ||
         cached.status === "disabled" ||
-        cached.settings?.executablePath !== item.settings?.executablePath ||
-        cached.settings?.inheritUserConfig !== item.settings?.inheritUserConfig
+        cached.settings?.executablePath !== item.settings?.executablePath
       )
         return unavailable;
+      // Changing the config sources can change the account. Keep the settings
+      // page in place, but don't offer the old models in a picker during the check.
+      if (cached.settings?.inheritUserConfig !== item.settings?.inheritUserConfig)
+        return {
+          ...unavailable,
+          settingsPreview: cached.status === "ready" ? cached : cached.settingsPreview
+        };
       retained.add(item.program);
       return { ...cached, settings: item.settings ?? cached.settings, refreshing: true };
     });
@@ -163,6 +169,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
           : {
               ...item,
               refreshing: false,
+              settingsPreview: undefined,
               limits: undefined,
               models: item.models.map((model) => ({ ...model, exhaustedLimit: undefined })),
               status: item.status === "unknown" ? "error" : item.status
@@ -176,16 +183,17 @@ export function createProgramCatalog({ api, identity, showToast }) {
 
   // The chooser and the program page share the same pending visibility,
   // permission and effort choices, even while a save is waiting on the server.
-  function preview() {
-    if (!writes.length) return reports;
-    return reports.map((item) => {
-      let settings = item.settings;
-      for (const change of writes)
-        if (change.program === item.program && settings) settings = change.edit(settings);
-      if (settings === item.settings) return item;
+  function preview({ forSettings = false } = {}) {
+    if (!writes.length && !forSettings) return reports;
+    return reports.map((report) => {
+      const item = forSettings && report.settingsPreview ? report.settingsPreview : report;
+      let settings = report.settings;
+      if (!settings) return report;
+      for (const change of writes) if (change.program === item.program) settings = change.edit(settings);
+      if (item === report && settings === report.settings) return report;
       // Reports fold saved overrides into defaultEffort. A reset must stop showing
       // that override until the program's own default arrives with the response.
-      const savedEfforts = item.settings.modelEfforts ?? {};
+      const savedEfforts = item.settings?.modelEfforts ?? {};
       const models = item.models.map((model) => ({
         ...model,
         hidden: settings.hiddenModels?.includes(model.id) ?? model.hidden,
@@ -193,7 +201,7 @@ export function createProgramCatalog({ api, identity, showToast }) {
           settings.modelEfforts?.[model.id] ??
           (Object.hasOwn(savedEfforts, model.id) ? undefined : model.defaultEffort)
       }));
-      return { ...item, settings, models };
+      return { ...item, settings, models, refreshing: report.refreshing };
     });
   }
 
@@ -262,9 +270,9 @@ export function createProgramCatalog({ api, identity, showToast }) {
       followBackend();
       return labels.get(profileId);
     },
-    list() {
+    list(options) {
       followBackend();
-      return preview();
+      return preview(options);
     },
     save,
     login,

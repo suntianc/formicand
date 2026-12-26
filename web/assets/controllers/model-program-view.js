@@ -163,7 +163,7 @@ function toggle(field, label, checked, disabled = false) {
   return `<button type="button" role="switch" class="ui-switch" aria-label="${esc(label)}" aria-checked="${checked}" data-program-setting="${field}"${disabled ? " disabled" : ""}></button>`;
 }
 function select(attribute, label, options, selected) {
-  return `<label class="program-choice"><select ${attribute} aria-label="${esc(label)}" data-value="${esc(selected)}">
+  return `<label class="program-choice"><select ${attribute} aria-label="${esc(label)}" data-value="${esc(selected)}" data-menu-align="end">
     ${options.map(([id, text]) => `<option value="${id}"${id === selected ? " selected" : ""}>${esc(text)}</option>`).join("")}
     </select></label>`;
 }
