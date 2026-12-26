@@ -12,6 +12,7 @@ const overlays = [
   "ui-menu",
   "session-menu",
   "model-menu",
+  "model-popover",
   "toast",
   "toast-card",
   "add-project-dialog",

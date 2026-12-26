@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { runPermissionSchema } from "../local-agents/selection.js";
+import { localToolsSchema } from "../runtime/role-models.js";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
-import type { AgentScope, AgentService } from "./agent-service.js";
+import type { AgentScope } from "./agent-service.js";
+import type { DashboardRoutePorts } from "./routes.js";
 
 const scopeSchema = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("global") }).strict(),
@@ -21,6 +24,8 @@ const builtinSchema = z
     name,
     settings: z
       .object({
+        runPermission: runPermissionSchema.optional(),
+        localTools: localToolsSchema.optional(),
         profileId: z.string().trim().min(1).max(200).optional(),
         thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
         skills: nameChoice.optional(),
@@ -56,7 +61,7 @@ export async function handleAgentRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  agents: AgentService | undefined
+  { agents, access, localPrograms }: Pick<DashboardRoutePorts, "agents" | "access" | "localPrograms">
 ): Promise<boolean> {
   if (!agents || !url.pathname.startsWith("/api/agents")) return false;
   const get = () => {
@@ -64,12 +69,18 @@ export async function handleAgentRequest(
   };
   const post = async () => {
     if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+    if (access.isRunRequest(request))
+      throw new HttpError(403, "请在客户端修改 Agent，或通过 manage_agent 提交提案");
     return readJsonBody(request);
   };
   switch (url.pathname) {
     case "/api/agents":
       get();
       sendJson(response, 200, await agents.list(scopeFromQuery(url)));
+      return true;
+    case "/api/agents/models":
+      get();
+      sendJson(response, 200, { localPrograms: (await localPrograms?.availableModels()) ?? [] });
       return true;
     case "/api/agents/options":
       get();

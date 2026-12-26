@@ -140,6 +140,11 @@ export class ProtectedPaths {
   get describe(): string {
     return [...this.patterns, ...this.roots].join(", ");
   }
+
+  /** Exact read-only paths for a native sandbox, including paths that do not yet exist. */
+  get readOnlyPaths(): string[] {
+    return [...this.roots, ...this.patterns.map((pattern) => resolve(this.root, pattern))];
+  }
 }
 
 /**

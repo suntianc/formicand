@@ -64,15 +64,16 @@ test("the default-model menus and the provider directory show whole in the small
     await page.setViewportSize({ width: 1000, height: 700 });
     await page.goto(dashboard.base);
     await openModelSettings(page);
-    await page.locator('[data-provider-id="p0"]').click();
-    const menu = page.locator(".role-menu:not([hidden])");
-    const options = menu.getByRole("option");
+    const menu = page.locator("#default-model-menu");
+    const options = menu.locator(".model-results").getByRole("option");
     for (const { role, host } of roles) {
       const trigger = page.locator(`[data-role-model="${role}"]`);
       await trigger.click();
       // It opens on the model in use, wherever the list was left before.
-      await expect(menu.locator('[aria-selected="true"]')).toBeInViewport({ ratio: 0.95 });
-      if (!host.profileId) await expect(options.first()).toBeInViewport({ ratio: 0.95 });
+      await expect(menu.locator('.model-sources [aria-selected="true"]')).toBeInViewport({ ratio: 0.95 });
+      if (host.profileId)
+        await expect(menu.locator('.model-results [aria-selected="true"]')).toBeInViewport({ ratio: 0.95 });
+      else await expect(menu.locator(".model-inherit")).toBeInViewport({ ratio: 0.95 });
       await expectWhole(menu, "", options.last());
       await page.keyboard.press("Escape");
       await expect(menu).toBeHidden();

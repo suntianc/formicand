@@ -13,6 +13,7 @@ import type {
 import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import {
   builtinAgentSettings,
+  apiDelegation,
   modelRoleSnapshot,
   resolveDelegatedModelRole,
   roleConnectionEnv,
@@ -35,6 +36,10 @@ import {
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
 import { createFailureLog } from "./failure-log.js";
+import { createLocalPrograms, type LocalPrograms } from "../local-agents/programs.js";
+import { PROGRAM_LABELS } from "../local-agents/selection.js";
+import type { LocalLaunch } from "../local-agents/launch.js";
+import { fitLevel } from "../kit/model/model-levels.js";
 
 /**
  * The serving backend for delegated agent processes.
@@ -51,6 +56,7 @@ export interface SubagentBackendPorts {
   workspaceRoots(): Promise<string[]>;
   /** This host's saved configuration; read again at every start boundary. */
   config(): FormicandConfig;
+  localPrograms?: LocalPrograms;
   resolveMainModel(request: ModelRoleRequest): ResolvedModelRole;
   withDirectDraft?(
     taskId: string,
@@ -109,6 +115,16 @@ interface TrackedRun {
 const key = (input: TrackedRun) => `${input.workspaceRoot}\0${input.taskId}\0${input.runId}`;
 
 export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBackend {
+  const programs =
+    ports.localPrograms ??
+    createLocalPrograms({
+      config: () => ports.config().localPrograms,
+      async save() {
+        throw new Error("派活服务不能修改本机程序设置");
+      },
+      async changed() {}
+    });
+  const checkLocal = programs.forDispatch;
   const services = new Map<string, SubagentDispatchService>();
   const tracked = new Map<string, TrackedRun>();
   // Discovery repeats every few seconds; a lasting failure is logged once.
@@ -124,6 +140,11 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
   // queue lock every pass cost a lock per Run of every Task, every few seconds.
   const idleRuns = new Map<string, string>();
   let timer: ReturnType<typeof setInterval> | undefined;
+  const pendingMaintenance = new Set<Promise<void>>();
+  function maintainInBackground(work: Promise<void>) {
+    const trackedWork = work.finally(() => pendingMaintenance.delete(trackedWork));
+    pendingMaintenance.add(trackedWork);
+  }
   let sweeping = false;
   let stopping = false;
   /** Read through a function so a callback body does not narrow the flag to false. */
@@ -145,27 +166,77 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       ...(ports.agent ? { agent: (input) => ports.agent!(input) } : {}),
       builtinAgent: ({ role, projectDirectory }) =>
         builtinAgentSettings(ports.config(), role, projectDirectory),
+      roleProfile: (role, directory) => roleSettings(ports.config(), role, directory).profileId,
+      checkLocal,
+      recordLimit: programs.recordLimit,
       // A settled item can be the prerequisite that unblocks another one.
       // Waiting for the next sweep would delay that start by a full cycle, so
       // the run is re-evaluated as soon as its queue row is terminal.
       onSettled: (result) => {
-        void followSettled(workspaceRoot, result.taskId, result.runId).catch((error) =>
-          console.error(
-            `[formicand] starting dependent subagent work failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`
+        maintainInBackground(
+          followSettled(workspaceRoot, result.taskId, result.runId).catch((error) =>
+            console.error(
+              `[formicand] starting dependent subagent work failed: ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            )
           )
         );
       },
-      env: (input) =>
-        delegatedEnv({
-          ...input,
-          config: ports.config(),
-          resolveMainModel: ports.resolveMainModel,
-          projectRoot: ports.projectRoot,
-          configPath: ports.configPath?.(),
-          piAgentDir: ports.piAgentDir?.()
-        })
+      env: async (input) => {
+        const config = ports.config();
+        const selection = resolveDelegatedModelRole(config, input.delegation, {});
+        if (selection && "kind" in selection) {
+          const { settings, executablePath, version, subscription, offered } = await checkLocal(selection);
+          const requested = selection.thinkingLevel ?? offered?.defaultEffort;
+          const effort =
+            offered && requested
+              ? offered.levels.length
+                ? fitLevel(requested, offered.levels)
+                : undefined
+              : requested;
+          const launch: LocalLaunch = {
+            program: selection.program,
+            model: selection.model,
+            effort,
+            runPermission: selection.runPermission,
+            executablePath,
+            version,
+            inheritUserConfig: settings.inheritUserConfig,
+            formicandEntrypoint: subscription && settings.formicandEntrypoint
+          };
+          const configPath = ports.configPath?.();
+          return {
+            env: {
+              FORMICAND_LOCAL_AGENT: JSON.stringify(launch),
+              ...(configPath
+                ? { FORMICAND_CONFIG: configPath, FORMICAND_CONFIG_ROOT: dirname(configPath) }
+                : {}),
+              ...(config.subagentTimeoutMs !== undefined &&
+              process.env.FORMICAND_SUBAGENT_TIMEOUT_MS === undefined
+                ? { FORMICAND_SUBAGENT_TIMEOUT_MS: String(config.subagentTimeoutMs) }
+                : {})
+            },
+            snapshot: {
+              ...selection,
+              ...(offered?.name ? { modelName: offered.name } : {}),
+              thinkingLevel: effort,
+              connectionName: PROGRAM_LABELS[selection.program]
+            }
+          };
+        }
+        return delegatedEnv(
+          {
+            ...input,
+            config,
+            resolveMainModel: ports.resolveMainModel,
+            projectRoot: ports.projectRoot,
+            configPath: ports.configPath?.(),
+            piAgentDir: ports.piAgentDir?.()
+          },
+          selection
+        );
+      }
     });
     services.set(workspaceRoot, service);
     return service;
@@ -329,20 +400,22 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       timer = setInterval(() => {
         if (isStopping()) return;
         cycles += 1;
-        void sweep();
+        if (!sweeping) maintainInBackground(sweep());
         if (cycles % sweepEvery === 0)
-          void (async () => {
-            const roots = await ports.workspaceRoots();
-            discoveryFailures.clear("workspace roots");
-            for (const root of roots) {
-              if (isStopping()) return;
-              await discoverReported(root);
-            }
-          })().catch((error: unknown) =>
-            discoveryFailures.report(
-              "workspace roots",
-              error,
-              (failure) => `subagent discovery failed: ${failure}`
+          maintainInBackground(
+            (async () => {
+              const roots = await ports.workspaceRoots();
+              discoveryFailures.clear("workspace roots");
+              for (const root of roots) {
+                if (isStopping()) return;
+                await discoverReported(root);
+              }
+            })().catch((error: unknown) =>
+              discoveryFailures.report(
+                "workspace roots",
+                error,
+                (failure) => `subagent discovery failed: ${failure}`
+              )
             )
           );
       }, interval);
@@ -397,6 +470,8 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       stopping = true;
       if (timer) clearInterval(timer);
       timer = undefined;
+      // Finish the last queue write before a replacement backend takes ownership.
+      await Promise.all(pendingMaintenance);
       for (const workspaceRoot of services.keys())
         await releaseSubagentOwnership(workspaceRoot)
           // eslint-disable-next-line no-restricted-syntax -- 后端正在退出：释放属主失败时记录里的 pid 已不存在，下一个后端会按身份接管
@@ -404,6 +479,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       for (const service of services.values()) service.close();
       services.clear();
       tracked.clear();
+      if (!ports.localPrograms) await programs.stop();
     }
   };
 }
@@ -416,24 +492,27 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
  * written into the durable queue: only the non-sensitive snapshot is recorded
  * so the interface can label the model this launch chose.
  */
-export function delegatedEnv(input: {
-  taskId: string;
-  runId: string;
-  callId: string;
-  agentId: string;
-  role: "executor" | "reviewer";
-  delegation: DelegatedModelRequest;
-  grants: CapabilityGrant[];
-  thinkingLevel?: PiThinkingLevel;
-  projectDirectory?: string;
-  config: FormicandConfig;
-  resolveMainModel(request: ModelRoleRequest): ResolvedModelRole;
-  projectRoot: string;
-  configPath?: string;
-  piAgentDir?: string;
-}): { env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot } {
+export function delegatedEnv(
+  input: {
+    taskId: string;
+    runId: string;
+    callId: string;
+    agentId: string;
+    role: "executor" | "reviewer";
+    delegation: DelegatedModelRequest;
+    grants: CapabilityGrant[];
+    thinkingLevel?: PiThinkingLevel;
+    projectDirectory?: string;
+    config: FormicandConfig;
+    resolveMainModel(request: ModelRoleRequest): ResolvedModelRole;
+    projectRoot: string;
+    configPath?: string;
+    piAgentDir?: string;
+  },
+  resolved = resolveDelegatedModelRole(input.config, input.delegation, {})
+): { env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot } {
   // The custom Agent's level, then the role's, then the bound connection's own.
-  const bound = resolveDelegatedModelRole(input.config, input.delegation, {});
+  const bound = apiDelegation(resolved);
   // Unbound, the item runs on Main's connection: an Agent or role level still
   // wins over the level Main is running at.
   const roleLevel = roleSettings(input.config, input.role, input.delegation.projectDirectory).thinkingLevel;

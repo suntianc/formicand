@@ -23,8 +23,17 @@ export const SETTINGS_SECTIONS = [
   "about"
 ];
 
-/** What these hold belongs to the computer the page works in; the others belong to this window, but for the groups marked there. */
-const COMPUTER_SECTIONS = new Set(["models", "tools", "agents", "skills", "mcp", "memory", "archived", "storage"]);
+/** What these hold belongs to the computer the page works in; the others belong to this window. */
+const COMPUTER_SECTIONS = new Set([
+  "models",
+  "tools",
+  "agents",
+  "skills",
+  "mcp",
+  "memory",
+  "archived",
+  "storage"
+]);
 
 export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose } = {}) {
   let section = "general";
@@ -33,6 +42,7 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
   let backend;
   let previousFocus;
   const handlers = new Map();
+  const cleanups = new Set();
   const trigger = document.querySelector("#user-menu-button");
 
   const $ = (selector) => root.querySelector(selector);
@@ -72,9 +82,18 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
     for (const panel of panels()) panel.hidden = panel.dataset.settingsPanel !== section;
   }
 
+  function leaveSection() {
+    for (const cleanup of cleanups) cleanup();
+    cleanups.clear();
+  }
+
   function runSection() {
+    leaveSection();
     if (section === "tools") renderMcp();
-    for (const handler of handlers.get(section) ?? []) handler();
+    for (const handler of handlers.get(section) ?? []) {
+      const cleanup = handler();
+      if (typeof cleanup === "function") cleanups.add(cleanup);
+    }
   }
 
   function open(next) {
@@ -97,6 +116,7 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
   function close({ restoreFocus = true } = {}) {
     if (!root || root.hidden) return;
     opened = false;
+    leaveSection();
     root.hidden = true;
     if (app) app.hidden = false;
     trigger?.setAttribute("aria-expanded", "false");
@@ -155,10 +175,8 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
   function setComputer(markup) {
     if (computerMarkup === markup) return;
     computerMarkup = markup;
-    for (const mark of root.querySelectorAll("#settings-computer, [data-settings-computer]")) {
-      mark.innerHTML = markup;
-      mark.hidden = !markup;
-    }
+    const mark = $("#settings-computer");
+    if (mark) mark.innerHTML = markup;
     paint();
   }
 
@@ -174,7 +192,7 @@ export function createSettingsPages({ root, app, mcp = () => [], addMcp, onClose
     if (opened && section === "tools") renderMcp();
   }
 
-  /** Register work that has to run when its section is shown. */
+  /** A section may return a cleanup for a navigation, backend change or close. */
   function onSection(name, handler) {
     if (!handlers.has(name)) handlers.set(name, new Set());
     handlers.get(name).add(handler);

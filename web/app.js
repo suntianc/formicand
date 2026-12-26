@@ -57,6 +57,8 @@ import { createComposerMenu } from "./assets/controllers/composer-menu.js";
 
 import { showToast } from "./assets/ui/toast.js";
 import { createBackendFiles } from "./assets/controllers/backend-files.js";
+import { createRecentModels } from "./assets/controllers/model-sources.js";
+import { createProgramCatalog } from "./assets/controllers/local-programs.js";
 import { createComposerModel } from "./assets/controllers/composer-model.js";
 import { createComposerAttachments } from "./assets/controllers/composer-attachments.js";
 import { createConversationDelivery } from "./assets/controllers/conversation-delivery.js";
@@ -382,11 +384,12 @@ window.addEventListener("pagehide", () => composerSession.save());
 const humanQuestions = createHumanQuestions($("#human-questions"), {
   onError: showToast,
   // An MCP card's secrets go beside the answer, never in it.
-  submit: (taskId, requestId, answer, secrets, parts) =>
+  agentModels: () => ({ api, programs, recent, identity: settingsIdentity, onError: showToast }),
+  submit: (taskId, requestId, answer, secrets, parts, agentModel) =>
     humanAction(
       taskId,
       `human/${encodeURIComponent(requestId)}/answer`,
-      parts ? { parts } : secrets ? { answer, secrets } : { answer }
+      parts ? { parts } : { answer, secrets, agentModel }
     ),
   resume: (taskId) => humanAction(taskId, "human/resume", {}),
   onEditProposal: (proposal) => observation.openAgentProposal(proposal),
@@ -598,7 +601,17 @@ async function humanAction(taskId, action, body) {
   return result;
 }
 
+const backendId = () => management.state().backendId;
+const settingsIdentity = () => {
+  const current = management.state();
+  return current.status === "connected"
+    ? JSON.stringify([current.backendId, current.baseUrl, current.pid, current.startedAt])
+    : null;
+};
+const recent = createRecentModels(draftStorage, backendId);
+const programs = createProgramCatalog({ api, identity: settingsIdentity, showToast });
 const composerModel = createComposerModel({
+  recent,
   $,
   api,
   storage: draftStorage,
@@ -721,6 +734,8 @@ window.addEventListener("popstate", () => {
   if (state.tasks.some((task) => task.taskId === taskId)) selectConversation(taskId);
 });
 observation = createObservationSettings({
+  programs,
+  recent,
   $,
   api,
   management,
@@ -847,7 +862,8 @@ const catalog = createSessionCatalog({
   connection,
   taskNotifications,
   initialConversationTaskId,
-  connectedBackend: () => management.state().backendId,
+  connectedBackend: backendId,
+  onLocalProgramChanged: programs.changed,
   adoptArtifactTask: artifacts.adoptTask,
   resetBackendFiles: () => {
     computerUse.reset();
@@ -1083,14 +1099,12 @@ installDesktopUpdates({
 });
 const modelSettings = installDesktopSettings({
   host: observation.settingsPages.host,
+  manageAgents: observation.openAgentDirectory,
   showToast,
   api,
-  identity: () => {
-    const current = management.state();
-    return current.status === "connected"
-      ? JSON.stringify([current.backendId, current.baseUrl, current.pid, current.startedAt])
-      : null;
-  },
+  programs,
+  recent,
+  identity: settingsIdentity,
   onSaved: onModelChanged
 });
 $("#model-setup-button").addEventListener("click", () => void modelSettings.open());

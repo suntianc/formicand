@@ -179,10 +179,24 @@ function delegatedAgent(args, data, detail = {}) {
         (agent) => agent.callId === callId
       )
     : undefined;
+  const launch = entry?.program
+    ? entry
+    : callId &&
+      detail.events?.findLast((event) => event.type === "call.model_selected" && event.callId === callId)
+        ?.payload?.modelSelection;
   return {
     agentId: firstString(data.agentId, entry?.agentId) || undefined,
     name: firstString(args.agentName, args.name, data.name, data.agentName, entry?.name) || ui("子助手"),
     role: (entry?.role || args.role) === "reviewer" ? ui("审查") : ui("执行"),
+    ...(launch?.program
+      ? {
+          program: launch.program,
+          instructions: firstString(args.task, entry?.task),
+          model: firstString(launch.model),
+          modelName: firstString(launch.modelName),
+          thinkingLevel: launch.thinkingLevel
+        }
+      : {}),
     task: concise(firstString(args.task, entry?.task), 120)
   };
 }
@@ -328,6 +342,13 @@ export function presentToolCall(call = {}, options = {}) {
     statusLabel,
     resultSummary: preview ? "" : resultSummary(name, result.data, completed, status !== "completed"),
     failureReason,
+    ...(name === "call_subagent" &&
+    failed &&
+    result.data.errorCode === "local_program_unavailable" &&
+    result.data.accepted === false &&
+    typeof result.data.error === "string"
+      ? { dispatchError: result.data.error }
+      : {}),
     durationMs,
     durationLabel,
     details: detailSections.map((section) => `${section.label}\n${section.text}`).join("\n\n"),

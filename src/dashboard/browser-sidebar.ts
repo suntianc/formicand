@@ -1,3 +1,4 @@
+import { assertApiSelection } from "../local-agents/selection.js";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { z } from "zod";
@@ -370,6 +371,7 @@ export async function browserSidebar(ports: Ports, input: SidebarRequest) {
     if (stopped.refused) throw new HttpError(409, "当前没有正在运行的回合");
     return { taskId };
   }
+  assertApiSelection(input.profileId);
   const model = input.model === undefined ? undefined : ports.normalizeModel(input.model);
   const thinkingLevel =
     input.thinkingLevel === undefined

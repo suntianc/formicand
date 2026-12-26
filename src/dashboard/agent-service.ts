@@ -34,10 +34,14 @@ import {
   builtinAgentDefaults,
   builtinAgentSettings,
   projectRoleSettings,
+  roleSettings,
   type BuiltinAgentSettings,
+  assertRoleProfile,
   type BuiltinRole,
   type RoleSettings
 } from "../runtime/role-models.js";
+import { parseLocalSelection, PROGRAM_LABELS, type LocalSelection } from "../local-agents/selection.js";
+import { modelConnections } from "../runtime/model-providers.js";
 import { HttpError } from "./http.js";
 
 export type AgentScope = { scope: "global" } | { scope: "project"; projectId: string };
@@ -54,8 +58,10 @@ export interface AgentView {
   shadowedBy?: string;
   /** Built-ins are shown, not changed. */
   readonly: boolean;
-  /** Skills or MCP servers the definition names that no longer exist or are off. */
+  /** Missing or disabled model, skill and MCP references for this scope. */
   problems: string[];
+  /** The entry in problems that a live program report can supersede. */
+  localProblem?: string;
   /** A built-in Agent's settings: what this page saved, and what the place runs with. */
   builtin?: BuiltinView;
 }
@@ -95,6 +101,7 @@ export interface AgentServiceOptions {
   projectForId(
     projectId: string
   ): Promise<{ projectId: string; projectName?: string; projectDirectory?: string } | null>;
+  localProgramProblem?(selection: LocalSelection): string | undefined;
   /** Built-in Agent settings live with the host's model configuration. */
   builtins: {
     config(): FormicandConfig;
@@ -118,6 +125,8 @@ export function createAgentService(options: AgentServiceOptions) {
     };
   }
 
+  const profileIds = () => new Set(modelConnections(options.builtins.config()).profiles.map(({ id }) => id));
+
   /** Skill names and MCP servers a definition may name, for one place. */
   async function references(projectDirectory: string | undefined, trusted: boolean) {
     const entries = await listSkillEntries(
@@ -135,16 +144,28 @@ export function createAgentService(options: AgentServiceOptions) {
     const enabled = new Set(enabledMcpServers(records).map((server) => server.name));
     return {
       skills,
+      profiles: profileIds(),
       mcp: records.map((record) => ({ name: record.name, enabled: enabled.has(record.name) }))
     };
   }
 
   function problems(
-    definition: Pick<AgentDefinition, "skills" | "mcp"> | undefined,
+    definition: Pick<AgentDefinition, "skills" | "mcp" | "profile"> | undefined,
     known: Awaited<ReturnType<typeof references>>
-  ): string[] {
-    if (!definition) return [];
+  ): Pick<AgentView, "problems" | "localProblem"> {
+    if (!definition) return { problems: [] };
     const found: string[] = [];
+    let localProblem: string | undefined;
+    if (definition.profile) {
+      const local = parseLocalSelection(definition.profile);
+      if (local) {
+        localProblem =
+          options.builtins.config().localPrograms?.[local.program]?.enabled === false
+            ? PROGRAM_LABELS[local.program] + " 已停用"
+            : options.localProgramProblem?.(local);
+        if (localProblem) found.push(localProblem);
+      } else if (!known.profiles.has(definition.profile)) found.push("模型连接不存在或已停用");
+    }
     for (const skill of definition.skills ?? [])
       if (!known.skills.includes(skill)) found.push(`技能 ${skill} 不存在或已从索引移除`);
     for (const server of definition.mcp ?? []) {
@@ -152,7 +173,7 @@ export function createAgentService(options: AgentServiceOptions) {
       if (!record) found.push(`MCP 服务 ${server} 未配置`);
       else if (!record.enabled) found.push(`MCP 服务 ${server} 已停用`);
     }
-    return found;
+    return { problems: found, ...(localProblem ? { localProblem } : {}) };
   }
 
   async function views(target: AgentScope) {
@@ -198,7 +219,7 @@ export function createAgentService(options: AgentServiceOptions) {
     const config = options.builtins.config();
     const global = config.roleModels?.host?.[role] ?? {};
     const own = projectDirectory ? (projectRoleSettings(config, role, projectDirectory) ?? {}) : global;
-    const merged = { ...global, ...(projectDirectory ? own : {}) };
+    const merged = roleSettings(config, role, projectDirectory);
     const effective = builtinAgentSettings(config, role, projectDirectory);
     const definition =
       role === "main" ? MAIN_DEFINITION : BUILTIN_AGENTS.find((agent) => agent.name === role)!;
@@ -207,8 +228,9 @@ export function createAgentService(options: AgentServiceOptions) {
       source: "builtin",
       definition,
       readonly: true,
-      problems: problems(
+      ...problems(
         {
+          profile: merged.profileId,
           // Only names the user picked; the default list is the bundle's own.
           ...(merged.skills && merged.skills !== "all" ? { skills: merged.skills } : {}),
           ...(effective.mcp === "all" ? {} : { mcp: effective.mcp })
@@ -250,7 +272,7 @@ export function createAgentService(options: AgentServiceOptions) {
       ...(entry.error ? { error: entry.error } : {}),
       ...(entry.shadowedBy ? { shadowedBy: entry.shadowedBy } : {}),
       readonly: entry.source === "builtin",
-      problems: problems(entry.definition, known)
+      ...problems(entry.definition, known)
     };
   }
 
@@ -306,6 +328,12 @@ export function createAgentService(options: AgentServiceOptions) {
           "agent_definition_invalid"
         );
       const definition = parsed.data;
+      if (
+        definition.profile &&
+        !parseLocalSelection(definition.profile) &&
+        !profileIds().has(definition.profile)
+      )
+        throw new HttpError(400, "模型连接不存在或已停用", "agent_definition_invalid");
       if ((RESERVED_AGENT_NAMES as readonly string[]).includes(definition.name))
         throw new HttpError(
           409,
@@ -335,6 +363,7 @@ export function createAgentService(options: AgentServiceOptions) {
 
     /** Replace one built-in Agent's settings for the page's scope; an empty record follows the level above. */
     async saveBuiltin(target: AgentScope, name: string, settings: RoleSettings) {
+      assertRoleProfile(name, settings.profileId);
       if (!(BUILTIN_ROLES as readonly string[]).includes(name))
         throw new HttpError(404, "没有这个内置 Agent", "agent_missing");
       const projectDirectory =

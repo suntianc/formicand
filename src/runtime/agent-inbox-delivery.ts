@@ -139,7 +139,11 @@ export class AgentInboxDelivery {
    * a process that dies before its next request does not lose it.
    */
   async acknowledge(context: readonly unknown[]): Promise<void> {
-    const seen = this.identitiesIn(context);
+    await this.acknowledgeIds(this.identitiesIn(context));
+  }
+
+  /** A native CLI confirms the UUID it accepted, instead of returning a Pi context. */
+  async acknowledgeIds(seen: ReadonlySet<string>): Promise<void> {
     if (seen.size === 0) return;
     for (const message of await this.inbox.list(this.input.recipientAgentId)) {
       if (!seen.has(message.messageId)) continue;

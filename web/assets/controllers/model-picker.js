@@ -3,6 +3,8 @@ import { icon } from "../ui/icons.js";
 import { language, ui } from "../ui/language.js";
 import { createPicker } from "../../../scripts/browser-handoff/extension/model-picker.js";
 export {
+  bindEffortRail,
+  effortRailMarkup,
   DEFAULT_LEVELS,
   LEVEL_ORDER,
   nearestLevel

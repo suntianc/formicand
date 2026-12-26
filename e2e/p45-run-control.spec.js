@@ -272,11 +272,11 @@ test("an interrupted step continues once and another model can be picked from th
     await page.locator("#model-select").click();
     const menu = page.locator("#model-menu");
     await expect(menu).toBeVisible();
-    await menu.locator(".effort-model").click();
     await menu.locator('[data-model="fixture-alt"]').click();
     await expect(page.locator("#model-select .model-name")).toHaveText("fixture-alt");
     await expect(error).toBeVisible();
 
+    await page.keyboard.press("Escape");
     work.recovered = true;
     await error.getByRole("button", { name: "重试" }).click();
     await waitForTask(page, local, taskId, (detail) => detail.task.status === "completed");
@@ -340,7 +340,7 @@ test("while Main waits for Subagents the composer stays a send box, and the mode
     await expect(page.locator("#reasoning-select")).toHaveCount(0);
     await page.locator("#model-select").click();
     const menu = page.locator("#model-menu");
-    await expect(menu.locator(".effort-rail")).toBeFocused();
+    await expect(menu.getByRole("searchbox")).toBeFocused();
     await expect(menu.locator("[data-thinking-level]")).toHaveCount(5);
     await menu.locator('[data-thinking-level="medium"]').click();
     await expect(page.locator("#model-select .reasoning-name")).toHaveText("中");

@@ -1,3 +1,5 @@
+import { parseLocalSelection, type LocalProgram } from "../local-agents/selection.js";
+import { parseLocalPrograms } from "../local-agents/settings.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { existsSync } from "node:fs";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -15,7 +17,13 @@ import { NEW_CONNECTION_PROFILE } from "../kit/model/connection-profile.js";
 import { availableModels as catalogModels } from "../kit/model/model-catalog.js";
 import { modelLevels } from "../kit/model/model-levels.js";
 import { modelsDevModel } from "../kit/model/models-dev.js";
-import { launchKeyProblem, publicModelRoles, saveRoleSettings } from "../runtime/role-models.js";
+import {
+  isDelegatedModelRole,
+  launchKeyProblem,
+  publicModelRoles,
+  saveRoleSettings,
+  type RoleSettings
+} from "../runtime/role-models.js";
 import { saveUtilityModel } from "../runtime/utility-model.js";
 import {
   applyHostCredentials,
@@ -99,6 +107,7 @@ export function createModelSettings(
     if (persisted.roleModels) config.roleModels = persisted.roleModels;
     else delete config.roleModels;
     if (!persisted.utilityModel) delete config.utilityModel;
+    if (!persisted.localPrograms) delete config.localPrograms;
     applyHostCredentials(config, credentials);
   };
   /**
@@ -107,8 +116,9 @@ export function createModelSettings(
    * Allowed while a turn runs: a Main turn and a work item hold the model,
    * address and key they started with, so a change applies from the next one.
    */
-  const update = async (change: (previous: FormicandConfig) => FormicandConfig) => {
-    if (managed()) throw new RequestInputError("当前模型连接由启动环境管理，请在启动配置中修改");
+  const update = async (change: (previous: FormicandConfig) => FormicandConfig, connection = true) => {
+    if (connection && managed())
+      throw new RequestInputError("当前模型连接由启动环境管理，请在启动配置中修改");
     await withFileLock(path, async () => {
       store.reload();
       if (store.error) throw new Error(store.error);
@@ -234,9 +244,27 @@ export function createModelSettings(
     /**
      * Save one built-in Agent's settings, globally or for one project.
      */
-    async saveRole(value: { role: unknown; projectDirectory?: string; settings: unknown }) {
-      await update((previous) => withActiveConnection(saveRoleSettings(previous, value)));
+    async saveRole(value: { role: unknown; projectDirectory?: string; settings: RoleSettings }) {
+      const id = value.settings.profileId?.trim();
+      const local = isDelegatedModelRole(value.role) && (!id || Boolean(parseLocalSelection(id)));
+      // Launch environment overrides apply to API connections. Local programs keep their own settings.
+      await update((previous) => {
+        const saved = saveRoleSettings(previous, value);
+        return local ? saved : withActiveConnection(saved);
+      }, !local);
       return status();
+    },
+    /** Replace just this program's overrides. An empty record restores the defaults. */
+    async saveLocalProgram(program: LocalProgram, settings: unknown) {
+      const parsed = parseLocalPrograms({ [program]: settings })[program];
+      if (!parsed) throw new RequestInputError("缺少本机程序设置");
+      await update((previous) => {
+        const { localPrograms, ...rest } = previous;
+        const next = { ...localPrograms };
+        if (Object.keys(parsed).length) next[program] = parsed;
+        else delete next[program];
+        return Object.keys(next).length ? { ...rest, localPrograms: next } : rest;
+      }, false);
     },
     /** Choose the model for context summaries and conversation titles; empty follows each session's. */
     async saveUtility(value: Record<string, unknown>) {

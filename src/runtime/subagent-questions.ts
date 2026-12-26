@@ -38,6 +38,7 @@ export interface WaitForAnswerOptions {
    * watched: the waiter re-checks when one of them changes, rather than polling.
    */
   isCancelled?: () => Promise<boolean> | boolean;
+  signal?: AbortSignal;
   /** Durable records that change when this call is cancelled, e.g. the queue. */
   cancellationWatchPaths?: string[];
 }
@@ -214,7 +215,7 @@ export class SubagentQuestionStore {
       const question = await this.read(taskId, questionId);
       if (question.status === "answered") return { status: "answered", question };
       if (question.status === "expired") return { status: "expired", question };
-      if (await options.isCancelled?.()) return close("cancelled");
+      if (options.signal?.aborted || (await options.isCancelled?.())) return close("cancelled");
       // Main cannot answer while it is itself waiting for the user, so that
       // time does not count, and the full wait starts again when it ends.
       const main = await this.mainAwaitingUser(taskId, question.runId, started);
@@ -243,6 +244,7 @@ export class SubagentQuestionStore {
     // question record rather than trusting the notification's content. A wake
     // that lands before this subscription is seen by the first read below.
     const stopProcessWake = onProcessWake(markChanged);
+    options.signal?.addEventListener("abort", markChanged);
     try {
       for (;;) {
         const observed = version;
@@ -277,6 +279,7 @@ export class SubagentQuestionStore {
     } finally {
       stopWatching();
       stopProcessWake();
+      options.signal?.removeEventListener("abort", markChanged);
     }
   }
 
@@ -323,10 +326,10 @@ export interface AskMainInput {
   question: string;
   assumption: string;
   timeoutMs: number;
-  /** The per-attempt question budget and how many this attempt already used. */
-  maxQuestions: number;
-  asked: number;
+  /** Shared by all ask_main calls in this attempt. */
+  budget: { maxQuestions: number; asked: number };
   isCancelled?: () => Promise<boolean> | boolean;
+  signal?: AbortSignal;
   cancellationWatchPaths?: string[];
   /** Run once the question and its notification to Main are durable. */
   onRaised?: (question: SubagentQuestion) => Promise<void> | void;
@@ -358,13 +361,16 @@ export async function askMain(input: AskMainInput): Promise<AskMainOutcome> {
   if (!question) throw new Error("ask_main requires question");
   if (!assumption)
     throw new Error("ask_main requires the assumption you will follow if the question goes unanswered");
-  if (input.asked >= input.maxQuestions) {
+  const { budget } = input;
+  if (budget.asked >= budget.maxQuestions) {
     return {
       status: "refused",
-      reason: `this attempt has already used its ${input.maxQuestions} question(s)`,
+      reason: `this attempt has already used its ${budget.maxQuestions} question(s)`,
       instruction: "Decide for yourself, state the assumption you made in your final summary, and continue."
     };
   }
+  // Reserve a valid question before the first await so parallel MCP calls cannot claim the same slot.
+  budget.asked++;
   const store = new SubagentQuestionStore(input.workspaceRoot);
   // Unique per question rather than derived from the attempt: a retried
   // dispatch must be able to ask again, and a stale question from an
@@ -408,6 +414,7 @@ export async function askMain(input: AskMainInput): Promise<AskMainOutcome> {
   await input.onRaised?.(record);
   const settled = await store.waitForAnswer(input.taskId, questionId, {
     timeoutMs: input.timeoutMs,
+    signal: input.signal,
     ...(input.isCancelled ? { isCancelled: input.isCancelled } : {}),
     ...(input.cancellationWatchPaths ? { cancellationWatchPaths: input.cancellationWatchPaths } : {})
   });

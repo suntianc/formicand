@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { agentDefinitionSchema } from "../runtime/agent-definitions.js";
 import type { HumanRequest, ProposalOutcome } from "../runtime/human.js";
 import { skillRevision } from "../runtime/skill-registry.js";
 import type { DashboardRoutePorts } from "./routes.js";
@@ -5,6 +7,25 @@ import type { AgentScope } from "./agent-service.js";
 import { HttpError } from "./http.js";
 
 type Services = Pick<DashboardRoutePorts, "skills" | "agents" | "mcp">;
+
+// A choice replaces this entire tuple. An empty tuple restores role inheritance.
+const { profile, model, thinking } = agentDefinitionSchema.shape;
+const modelChoice = z.strictObject({ profile, model, thinking });
+
+export function readAgentModelChoice(request: HumanRequest, answer: string, raw: unknown) {
+  if (raw === undefined) return;
+  const proposal = request.proposal;
+  const parsed = modelChoice.safeParse(raw);
+  if (!parsed.success) throw new HttpError(400, "Agent 模型选择不合法", "agent_model_invalid");
+  if (
+    request.delivery !== "inbox" ||
+    proposal?.kind !== "agent" ||
+    (proposal.action !== "create" && proposal.action !== "update") ||
+    answer !== request.options?.[0]
+  )
+    throw new HttpError(400, "只能在确认创建或修改 Agent 时选择模型", "agent_model_invalid");
+  return parsed.data;
+}
 
 function changed(): never {
   throw new HttpError(409, "提案内容已变化，请让 Maestro 重新提出", "proposal_changed");
@@ -20,7 +41,8 @@ export async function applyProposalAnswer(
   services: Services,
   projectId: string,
   request: HumanRequest,
-  answer: string
+  answer: string,
+  choice?: ProposalOutcome["agentModel"]
 ): Promise<ProposalOutcome | undefined> {
   const proposal = request.proposal;
   if (!proposal || request.delivery !== "inbox" || proposal.kind === "mcp") return;
@@ -36,7 +58,10 @@ export async function applyProposalAnswer(
     proposal.scope === "project" ? { scope: "project", projectId } : { scope: "global" };
   if (proposal.kind === "agent") {
     if (!services.agents) throw new HttpError(503, "Agent 服务不可用");
-    const { definition, action } = proposal;
+    const { action } = proposal;
+    const definition = choice
+      ? { ...proposal.definition, profile: choice.profile, model: choice.model, thinking: choice.thinking }
+      : proposal.definition;
     if (action !== "disable" && definition.mcp?.length) {
       const servers = (await services.agents.options(target)).mcp;
       if (definition.mcp.some((name) => !servers.some((record) => record.name === name))) return changed();
@@ -47,7 +72,7 @@ export async function applyProposalAnswer(
       action === "create" ? undefined : definition.name,
       proposal
     );
-    return { applied: true };
+    return { applied: true, ...(choice ? { agentModel: choice } : {}) };
   }
   if (!services.skills) throw new HttpError(503, "技能服务不可用");
   if (proposal.kind === "skill") {

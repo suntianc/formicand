@@ -1,5 +1,6 @@
 import { hostConfigRoot, readHostFormicandConfig, type FormicandConfig } from "./config.js";
 import {
+  apiDelegation,
   DEFAULT_MODEL,
   modelRoleSnapshot,
   resolveDelegatedModelRole,
@@ -47,7 +48,7 @@ export function delegationHostConfig(env: NodeJS.ProcessEnv = process.env): Form
 export function delegationModelSelection(
   request: DelegatedModelRequest
 ): DelegatedModelSelection | undefined {
-  const selection = resolveDelegatedModelRole(delegationHostConfig(), request);
+  const selection = apiDelegation(resolveDelegatedModelRole(delegationHostConfig(), request));
   return selection ? { selection, snapshot: modelRoleSnapshot(selection) } : undefined;
 }
 

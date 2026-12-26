@@ -1,6 +1,11 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
+import {
+  parseLocalSelection,
+  isLocalModelReference,
+  runPermissionSchema
+} from "../local-agents/selection.js";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { projectTrustDecision } from "./project-trust.js";
@@ -66,7 +71,8 @@ export const agentDefinitionSchema = z
     permission: z.enum(AGENT_PERMISSIONS, { error: "权限只能是 write 或 read" }),
     /** A model on the connection the role resolves to; omitted means the role's model. */
     model: z.string().trim().min(1).max(200).optional(),
-    /** A model connection; omitted means the role's connection. */
+    runPermission: runPermissionSchema.optional(),
+    /** A provider profile or local:program#model. */
     profile: z.string().trim().min(1).max(200).optional(),
     /** Reasoning effort; omitted means the role's. */
     thinking: z.enum(THINKING_LEVELS, { error: "推理强度不合法" }).optional(),
@@ -82,6 +88,17 @@ export const agentDefinitionSchema = z
       .default("")
   })
   .superRefine((value, ctx) => {
+    try {
+      const local = parseLocalSelection(value.profile);
+      if (isLocalModelReference(value.model) || (local && value.model && value.model !== local.model))
+        ctx.addIssue({ code: "custom", path: ["model"], message: "本机程序和模型请统一写在 profile 中" });
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["profile"],
+        message: error instanceof Error ? error.message : "本机程序选择不合法"
+      });
+    }
     const allowed: readonly string[] = agentToolsFor(value.permission);
     for (const tool of value.tools ?? [])
       if (!allowed.includes(tool))
@@ -158,6 +175,7 @@ export function serializeAgentDefinition(definition: AgentDefinition): string {
     `description: ${JSON.stringify(definition.description)}`,
     `permission: ${definition.permission}`
   ];
+  if (definition.runPermission) lines.push(`runPermission: ${definition.runPermission}`);
   if (definition.profile) lines.push(`profile: ${quoted(definition.profile)}`);
   if (definition.model) lines.push(`model: ${quoted(definition.model)}`);
   if (definition.thinking) lines.push(`thinking: ${definition.thinking}`);

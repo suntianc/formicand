@@ -1,3 +1,11 @@
+import {
+  delegatedLocalSelection,
+  parseLocalSelection,
+  LocalSelectionError,
+  type LocalProgram,
+  type LocalSelection
+} from "../local-agents/selection.js";
+import { continuationSession, NEW_WORK, type ExhaustedLimit } from "../local-agents/launch.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { ReviewConclusion, ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
@@ -11,7 +19,12 @@ import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import { agentDisplayName, reserveSubagentIdentity } from "./agent-identity.js";
 import { agentProcessDirectory } from "./agent-process.js";
 import type { CapabilityGrant } from "./capability-provider.js";
-import type { BuiltinAgentSettings, DelegatedModelRequest, ModelRoleSnapshot } from "./role-models.js";
+import type {
+  BuiltinAgentSettings,
+  DelegatedModelRequest,
+  ModelRoleSnapshot,
+  ResolvedLocalModelRole
+} from "./role-models.js";
 import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import { DurableScheduler, type WorkItem } from "./scheduler.js";
 import { SubagentProcessService, type SubagentProcessResult } from "./subagent-processes.js";
@@ -74,6 +87,11 @@ export interface SubagentDispatchAccepted {
   dependsOn?: string[];
 }
 
+interface LaunchEnvironment {
+  env: NodeJS.ProcessEnv;
+  snapshot?: ModelRoleSnapshot | (ResolvedLocalModelRole & { connectionName: string });
+}
+
 export interface SubagentDispatchPorts {
   workspaceRoot: string;
   harnessRoot: string;
@@ -102,6 +120,9 @@ export interface SubagentDispatchPorts {
   agent?(input: { taskId: string; name: string }): Promise<AgentEntry & { definition: AgentDefinition }>;
   /** What the user set for a built-in role in this project, read when the item is dispatched. */
   builtinAgent?(input: { role: "executor" | "reviewer"; projectDirectory?: string }): BuiltinAgentSettings;
+  roleProfile?(role: "executor" | "reviewer", directory?: string): string | undefined;
+  checkLocal?(selection: LocalSelection): Promise<unknown>;
+  recordLimit?(program: LocalProgram, limit: ExhaustedLimit): void;
   /** Grants for the upload IDs Main named; refused here, before any work item exists. */
   grants?(input: { taskId: string; attachments: unknown }): Promise<CapabilityGrant[]>;
   /**
@@ -119,9 +140,7 @@ export interface SubagentDispatchPorts {
     delegation: DelegatedModelRequest;
     grants: CapabilityGrant[];
     thinkingLevel?: PiThinkingLevel;
-  }):
-    | { env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot }
-    | Promise<{ env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot }>;
+  }): LaunchEnvironment | Promise<LaunchEnvironment>;
   onSettled?(result: SubagentProcessResult): void | Promise<void>;
   /**
    * Bring a finished Reviewer's conclusion into the review it examined, before
@@ -161,6 +180,7 @@ interface StoredContinuation {
 }
 
 interface StoredPayload {
+  localProgram?: LocalProgram;
   task?: string;
   projectDirectory?: string;
   workItemSite?: WorkItemSite;
@@ -190,6 +210,7 @@ export class SubagentDispatchService {
       ...(ports.pollMs === undefined ? {} : { pollMs: ports.pollMs }),
       ...(ports.leaseMs === undefined ? {} : { leaseMs: ports.leaseMs }),
       envFor: async (item) => await this.envFor(item),
+      recordLimit: ports.recordLimit,
       onSettled: (result) => this.ports.onSettled?.(result),
       ...(ports.importReview ? { importReview: ports.importReview } : {})
     });
@@ -265,6 +286,20 @@ export class SubagentDispatchService {
       : undefined;
     // A rework is the same Agent: the definition the first round ran with, not a newer one.
     const agentDefinition = continued?.agentDefinition ?? named.entry?.definition;
+    // A local profile owns its model. Never carry the previous model across an API/local switch.
+    // Keep the original Agent's instructions and tools. Check its current program
+    // even when Maestro continued by call id without repeating the Agent's name.
+    const currentAgent =
+      continued?.agentDefinition && this.ports.agent
+        ? (named.entry ?? (await this.ports.agent({ taskId, name: continued.agentDefinition.name })))
+            .definition
+        : agentDefinition;
+    const profileId = request.profileId?.trim() || currentAgent?.profile;
+    const explicitModel = request.model?.trim() || undefined;
+    const local = delegatedLocalSelection(profileId, explicitModel);
+    const model =
+      explicitModel ??
+      (local || parseLocalSelection(currentAgent?.profile) ? undefined : currentAgent?.model);
     const builtinAgent = agentDefinition
       ? undefined
       : (continued?.builtinAgent ??
@@ -281,6 +316,24 @@ export class SubagentDispatchService {
         "Reviewer 需要冻结的候选版本。仅预览时请用 Executor 只读核对当前草稿，正式交付时用 promote_direct 和 freeze_candidate。"
       );
     if (request.reviewId && (role !== "reviewer" || continued)) throw new Error("reviewId 只能用于独立审查");
+    const selected = delegatedLocalSelection(
+      profileId ?? this.ports.roleProfile?.(role, task.projectDirectory),
+      model
+    );
+    if (continued) {
+      const session = await continuationSession(continued.directory, selected?.program);
+      if (!session) {
+        const files = await readdir(continued.directory).catch(whenMissing([] as string[]));
+        if (!files.some((file) => file.endsWith(".jsonl")))
+          throw new LocalSelectionError(
+            "工作项 " +
+              request.continueCallId +
+              " 没有可续接的会话记录；不能新建 Agent 冒充原上下文。" +
+              NEW_WORK
+          );
+      }
+    }
+    if (selected) await this.ports.checkLocal?.(selected);
     const requestedDevelopment =
       request.developmentId?.trim() ||
       (request.reviewId
@@ -329,14 +382,13 @@ export class SubagentDispatchService {
     };
     const capabilityGrants =
       request.attachments === undefined ? [] : await this.grants(taskId, request.attachments);
-    // Main's one-off choice wins over the Agent's own; neither falls back silently.
-    const profileId = request.profileId?.trim() || agentDefinition?.profile;
-    const model = request.model?.trim() || agentDefinition?.model;
     const delegation: DelegatedModelRequest = {
       role,
       ...(profileId ? { profileId } : {}),
       ...(model ? { model } : {}),
       ...(agentDefinition?.thinking ? { thinkingLevel: agentDefinition.thinking } : {}),
+      ...(agentDefinition ? { customAgent: true } : {}),
+      ...(agentDefinition?.runPermission ? { runPermission: agentDefinition.runPermission } : {}),
       // The user's project, not the item's checkout: its role settings are keyed by it.
       ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {})
     };
@@ -353,13 +405,14 @@ export class SubagentDispatchService {
     };
     // The item is durably visible from here on: wait/status tools and a backend
     // that adopts this Run read this row, not a notification from this process.
-    await scheduler.enqueue({
+    const work = {
       stepId: callId,
       taskId,
       runId,
       agentId,
-      importance: "normal",
+      importance: "normal" as const,
       payload: {
+        ...(selected ? { localProgram: selected.program } : {}),
         task: [reviewed?.brief, request.task].filter(Boolean).join("\n\n"),
         projectDirectory,
         ...(request.draftId ? { draftId: request.draftId } : {}),
@@ -386,7 +439,8 @@ export class SubagentDispatchService {
         ...(reviewed?.scope ? { reviewScope: reviewed.scope } : {})
       },
       maxAttempts: resolveCapabilities(task.capabilities).maxAttempts
-    });
+    };
+    await scheduler.enqueue(work, { requireIdleAgent: !!continued });
     await events.append(
       event({ taskId, runId }, callId, "call.accepted", "coordinator", {
         call: transitionCall(call, "accepted")
@@ -491,6 +545,7 @@ export class SubagentDispatchService {
     workItemSite: WorkItemSite;
     developmentId: string;
     sessionCallId: string;
+    directory: string;
     agentDefinition?: AgentDefinition;
     builtinAgent?: BuiltinAgentSettings;
   }> {
@@ -501,21 +556,14 @@ export class SubagentDispatchService {
       throw new Error(`工作项 ${fromCallId} 不是 Executor，不能续接`);
     if (!terminal(original.status))
       throw new Error(`工作项 ${fromCallId} 还没有结束（${original.status}）；不能重复执行正在运行的工作项`);
-    const inFlight = items.find(
-      (item) =>
-        ((item.payload ?? {}) as StoredPayload).continuation?.fromCallId === fromCallId &&
-        !terminal(item.status)
-    );
+    const inFlight = items.find((item) => item.agentId === original.agentId && !terminal(item.status));
     if (inFlight) throw new Error(`工作项 ${fromCallId} 已有一个续接工作项在运行（${inFlight.stepId}）`);
     if (!payload.workItemSite?.directory || !payload.workItemSite.branch || !payload.developmentId)
       throw new Error(`工作项 ${fromCallId} 没有可续接的独立需求现场`);
     const sessionCallId = sessionRoot(items, fromCallId);
     const sessionDirectory = join(taskWorkspace, "sessions", original.agentId, "pi", sessionCallId);
-    // No session folder means no record to continue; the error below says so.
-    const files = await readdir(sessionDirectory).catch(whenMissing([] as string[]));
-    if (!files.some((file) => file.endsWith(".jsonl")))
-      throw new Error(`工作项 ${fromCallId} 没有可续接的会话记录；不能新建 Agent 冒充原上下文`);
     return {
+      directory: sessionDirectory,
       agentId: original.agentId,
       workItemSite: payload.workItemSite,
       developmentId: payload.developmentId,
@@ -630,6 +678,26 @@ export class SubagentDispatchService {
     const payload = (item.payload ?? {}) as StoredPayload;
     const role = payload.delegation?.role === "reviewer" ? "reviewer" : "executor";
     const delegation: DelegatedModelRequest = payload.delegation ?? { role };
+    if (this.ports.roleProfile) {
+      const selected = delegatedLocalSelection(
+        delegation.profileId ?? this.ports.roleProfile(role, delegation.projectDirectory),
+        delegation.model
+      );
+      if (payload.localProgram && payload.localProgram !== selected?.program)
+        throw new LocalSelectionError("排队期间子助手的本机程序已改变。" + NEW_WORK);
+      if (payload.continuation)
+        await continuationSession(
+          join(
+            this.ports.workspaceRoot,
+            item.taskId,
+            "sessions",
+            item.agentId,
+            "pi",
+            payload.continuation.sessionCallId ?? payload.continuation.fromCallId
+          ),
+          selected?.program
+        );
+    }
     const resolved = this.ports.env
       ? await this.ports.env({
           taskId: item.taskId,
@@ -655,7 +723,7 @@ export class SubagentDispatchService {
   }
 }
 
-/** The call whose Pi session a continuation appends to. */
+/** The call whose original Pi or native session a continuation appends to. */
 function sessionRoot(items: WorkItem[], callId: string): string {
   let current = callId;
   for (;;) {

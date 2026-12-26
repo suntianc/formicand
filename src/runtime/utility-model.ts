@@ -1,3 +1,4 @@
+import { assertApiSelection } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections } from "./model-providers.js";
@@ -26,6 +27,7 @@ function utilitySettings(value: unknown): UtilityModelSettings {
     if (key !== "profileId") throw new Error(`辅助模型设置包含未知字段：${key}`);
   if (typeof record.profileId !== "string" || !record.profileId.trim() || record.profileId.length > 200)
     throw new Error("辅助模型设置无法读取");
+  assertApiSelection(record.profileId, "辅助模型");
   return { profileId: record.profileId.trim() };
 }
 
@@ -37,6 +39,7 @@ function utilitySettings(value: unknown): UtilityModelSettings {
 export function resolveUtilityModel(config: FormicandConfig): ResolvedModelRole | undefined {
   const profileId = config.utilityModel?.profileId;
   if (!profileId) return undefined;
+  assertApiSelection(profileId, "辅助模型");
   return resolveModelRole(config, { profileId }, {});
 }
 

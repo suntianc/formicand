@@ -32,7 +32,7 @@ export const CORE_TOOLS = [
 ];
 const GROUPS = {
   agents: {
-    description: "List or manage reusable Agent definitions. Delegate with call_subagent.",
+    description: "List local program models or manage reusable Agents. Delegate with call_subagent.",
     tools: ["manage_agent"]
   },
   images: {

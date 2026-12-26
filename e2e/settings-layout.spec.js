@@ -69,7 +69,7 @@ test("scrolling the Agent directory keeps its form and Save clear of the overlay
     await expect.poll(() => detail.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await expect(detail.locator("[data-agent-save]")).toBeInViewport({ ratio: 1 });
     const right = await detail.evaluate((node) => node.getBoundingClientRect().right);
-    for (const field of [".agent-effort", ".agent-prompt", "[data-agent-save]"]) {
+    for (const field of ["[data-agent-model]", ".agent-prompt", "[data-agent-save]"]) {
       const box = await detail.locator(field).boundingBox();
       expect.soft(right - box.x - box.width, field).toBeGreaterThanOrEqual(12);
     }
@@ -105,7 +105,9 @@ test("search focus follows the rounded field including its icon", async ({ page 
       expect.soft(style.inner, name).toBe("none");
     };
     await entry.locator("[data-agent-model]").click();
-    await check(page.locator(".role-menu:visible input[type=search]"), "model menu");
+    const modelMenu = page.locator("#agent-model-menu");
+    await expect(modelMenu.getByRole("searchbox")).toBeFocused();
+    await expect(modelMenu).toHaveCSS("border-radius", "16px");
     await page.keyboard.press("Escape");
     await entry.locator("[data-agent-directory]").click();
     await check(entry.locator("[data-agent-search]"), "agent directory");

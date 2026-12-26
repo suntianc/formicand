@@ -102,6 +102,67 @@ async function openPanel(page, locale) {
   }, catalog);
 }
 
+test("the extension keeps its two-page picker, with the shared rail, model search and keyboard return", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 400, height: 824 });
+  await openPanel(page, "zh_CN");
+  await page.evaluate(async () => {
+    const { modelPicker } = await import("./sidebar-model.js");
+    const picker = modelPicker();
+    picker.load({
+      current: "model-0",
+      mainProviderId: "primary",
+      connectionProfileId: "primary#model-0",
+      reasoningEffort: "medium",
+      providers: [
+        {
+          id: "primary",
+          name: "Fixture",
+          models: Array.from({ length: 8 }, (_, index) => ({
+            id: "model-" + index,
+            profileId: "primary#model-" + index,
+            levels: ["off", "low", "medium", "high"]
+          }))
+        }
+      ]
+    });
+    window.readModelSelection = () => picker.values();
+  });
+  const trigger = page.locator("#model");
+  await trigger.click();
+  const menu = page.locator("#model-menu");
+  const rail = menu.getByRole("slider");
+  await expect(rail).toBeFocused();
+  await expect(rail).toHaveCSS("height", "30px");
+  await expect(menu.getByRole("searchbox")).toHaveCount(0);
+  await rail.press("End");
+  await expect(rail).toHaveAttribute("aria-valuetext", "高");
+  const box = await rail.boundingBox();
+  await page.mouse.move(box.x + box.width - 9, box.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 10, box.y + 15, { steps: 4 });
+  await page.mouse.up();
+  await expect(rail).toHaveAttribute("aria-valuetext", "低");
+  await menu.locator(".effort-model").click();
+  await expect(rail).toHaveCount(0);
+  await expect(menu.getByRole("searchbox")).toBeFocused();
+  await menu.getByRole("searchbox").fill("model-7");
+  await menu.getByRole("option").click();
+  await expect(rail).toBeFocused();
+  await expect(trigger).toContainText("model-7");
+  expect(await page.evaluate(() => window.readModelSelection())).toEqual({
+    model: "model-7",
+    profileId: "primary#model-7",
+    thinkingLevel: "low"
+  });
+  await menu.locator(".effort-model").click();
+  await menu.locator(".picker-back").click();
+  await expect(rail).toBeFocused();
+  await trigger.click();
+  await expect(menu).toBeHidden();
+});
+
 for (const locale of ["zh_CN", "en"]) {
   test(
     "the " + locale + " sidebar previews, locates and lists citations in place",

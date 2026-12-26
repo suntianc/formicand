@@ -4,34 +4,53 @@ import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
-test("General refreshes the utility model without exposing the legacy trim preference", async ({ page }) => {
+const trigger = (page) => page.locator('[data-role-model="utility"]');
+const popover = (page) => page.locator("#default-model-menu");
+
+test("General no longer reads or offers the utility model and Models refreshes it on each visit", async ({
+  page
+}) => {
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     await page.goto(dashboard.base);
     await openSettings(page, "tools");
     let reads = 0;
-    await page.route("**/api/model-settings", (route) => {
-      reads++;
+    await page.route("**/api/model-settings", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const id = `model-${++reads}`;
       return route.fulfill({
-        json: { providers: [], utilityModel: `model-${reads}`, contextTrim: reads === 2 }
+        json: {
+          ...data,
+          providers: [
+            {
+              id: "fixture",
+              name: "Fixture",
+              enabled: true,
+              configured: true,
+              models: [{ id, profileId: `fixture#${id}` }]
+            }
+          ],
+          utilityModel: `fixture#${id}`,
+          contextTrim: reads === 2
+        }
       });
     });
     for (let visit = 1; visit <= 2; visit++) {
       await openSettings(page, "general");
-      await expect(page.locator("#utility-model-select")).toHaveValue(`model-${visit}`);
-      await expect(page.locator("#context-trim-toggle")).toHaveCount(0);
-      expect(reads).toBe(visit);
+      await expect(page.locator("#utility-model-select, #context-trim-toggle")).toHaveCount(0);
+      await expect(page.locator('[data-settings-panel="general"]')).not.toContainText("辅助模型");
+      expect(reads).toBe(visit - 1);
+      await openSettings(page, "models");
+      await expect(trigger(page)).toHaveText(`model-${visit}`);
       await expect(page.locator("#toast")).not.toContainText("后端已切换");
-      await openSettings(page, "tools");
     }
   } finally {
     await dashboard.stop();
   }
 });
 
-test("the general page picks the utility model from the configured models and saves it on the host", async ({
-  page
-}) => {
+test("the utility model follows the session or an API model without an effort control", async ({ page }) => {
   const dashboard = await startDashboard({ defaultProject: false });
   test.info().annotations.push({ type: "backend", description: dashboard.base });
   try {
@@ -52,24 +71,18 @@ test("the general page picks the utility model from the configured models and sa
     expect(main.status).toBe(200);
     expect(cheap.status).toBe(200);
     expect((await request("/api/model-settings")).body).not.toHaveProperty("contextTrim");
-    const openGeneral = async () => {
-      await page.locator("#user-menu-button").click();
-      await page.locator('[data-settings-section="general"]').click();
-      const select = page.locator("#utility-model-select");
-      await expect(select).toBeVisible();
-      return select;
-    };
     await page.goto(dashboard.base);
-    let select = await openGeneral();
-    await expect(select.locator("option")).toHaveText(["跟随会话模型", "main-model", "cheap-model"]);
-    await expect(page.locator("#context-trim-toggle")).toHaveCount(0);
-    await expect(page.locator("#toast")).not.toContainText("后端已切换");
-    expect(
-      await select.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.label))
-    ).toEqual(["主力", "便宜"]);
-    await expect(select).toHaveValue("");
-
-    await select.selectOption(cheap.profileId);
+    await openSettings(page, "models");
+    await expect(trigger(page)).toHaveText("跟随会话模型");
+    await trigger(page).click();
+    const menu = popover(page);
+    await expect(menu.locator("[data-source^='local:']")).toHaveCount(0);
+    await expect(menu.getByRole("slider")).toHaveCount(0);
+    await expect(menu.locator(".model-sources [data-source^='api:']")).toHaveText(["主力", "便宜"]);
+    await menu.locator(".model-sources").getByText("便宜").click();
+    await menu.locator('[data-model="cheap-model"]').click();
+    await expect(trigger(page)).toHaveText("cheap-model");
+    await expect(menu.locator(".model-effort")).toBeHidden();
     await expect
       .poll(async () => (await request("/api/model-settings")).body.utilityModel)
       .toBe(cheap.profileId);
@@ -81,21 +94,24 @@ test("the general page picks the utility model from the configured models and sa
     expect(JSON.stringify(removed.body)).toContain("辅助模型");
 
     await page.reload();
-    select = await openGeneral();
-    await expect(select).toHaveValue(cheap.profileId);
-    await select.selectOption("");
+    await openSettings(page, "models");
+    await expect(trigger(page)).toHaveText("cheap-model");
+    await trigger(page).click();
+    await menu.locator(".model-inherit").click();
+    await expect(trigger(page)).toHaveText("跟随会话模型");
     await expect.poll(async () => (await request("/api/model-settings")).body.utilityModel).toBe(null);
   } finally {
     await dashboard.stop();
   }
 });
 
-test("the sidebar and title bar show the title from the model picked in General", async ({ page }) => {
+test("the sidebar and title bar show the title from the model picked in Models", async ({ page }) => {
   const main = await modelProtocolFixture("openai-completions", () => ({ text: "已检查跳转设置。" }));
   const utility = await modelProtocolFixture("openai-completions", () => ({ text: "排查登录跳转" }));
   const dashboard = await startDashboard({ sessionTitles: true });
   try {
     const request = pageRequest(page, dashboard.base);
+    let selected;
     for (const [model, endpoint, activate] of [
       ["main-fixture", main, true],
       ["title-fixture", utility, false]
@@ -107,10 +123,14 @@ test("the sidebar and title bar show the title from the model picked in General"
         activate
       });
       expect(result.status).toBe(200);
+      if (!activate) selected = result.profileId;
     }
     await page.goto(dashboard.base);
-    await openSettings(page, "general");
-    const [selected] = await page.locator("#utility-model-select").selectOption({ label: "title-fixture" });
+    await openSettings(page, "models");
+    await trigger(page).click();
+    await popover(page).getByRole("searchbox").fill("title-fixture");
+    await popover(page).locator('[data-model="title-fixture"]').click();
+    await page.keyboard.press("Escape");
     await expect.poll(async () => (await request("/api/model-settings")).body.utilityModel).toBe(selected);
     await page.locator("#settings-back").click();
     await page.locator("#composer-input").fill("帮我看看登录后为什么又跳回首页了");

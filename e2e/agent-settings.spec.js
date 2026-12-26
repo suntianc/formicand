@@ -52,9 +52,8 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     await expect(list.locator(".skill-row-name")).toHaveText(["Maestro"]);
     await settings.locator("[data-agent-search]").clear();
     await list.getByRole("button", { name: /Reviewer/ }).click();
-    await expect(detail.getByLabel("名称")).toBeDisabled();
-    await expect(detail.getByLabel("职责")).toBeDisabled();
-    await expect(detail.getByLabel("职责")).toHaveValue("独立检查改动，找出影响交付的具体问题。");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
+    await expect(detail.locator(".agent-summary")).toHaveText("独立检查改动，找出影响交付的具体问题。");
     await expect(detail.locator("[data-agent-permission]").first()).toBeDisabled();
     await expect(detail.locator('[data-agent-tool][value="read"]')).toBeDisabled();
     await expect(detail.getByLabel("附加提示词")).toBeEnabled();
@@ -136,17 +135,16 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
         .roles;
     const host = async (role) => (await roles()).find((entry) => entry.role === role).host;
 
-    // Maestro: its duty is shown, it has no permission field and its tools are a fixed line.
+    // Maestro has no editable identity, permission or tools.
     await list.locator('[data-agent-select="builtin:main"]').click();
-    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
     await expect(detail.locator("h2")).toHaveText("Maestro");
-    await expect(detail.getByLabel("职责")).toBeDisabled();
     await expect(detail.locator("[data-agent-permission]")).toHaveCount(0);
-    await expect(detail.locator(".agent-tools-text")).toBeVisible();
+    await expect(detail.locator("[data-agent-tool]")).toHaveCount(0);
     await expect(detail.locator('[data-agent-mcp-mode-value="all"]')).toHaveAttribute("aria-checked", "true");
     await detail.locator('[data-agent-skill-mode-value="some"]').click();
     await detail.getByLabel("添加技能").selectOption("pg-migration");
-    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
+    await expect(detail.locator("#agent-name, #agent-description")).toHaveCount(0);
     await detail.locator('[data-agent-mcp-mode-value="some"]').click();
     await detail.getByLabel("附加提示词").fill("回答用中文。");
     await detail.getByRole("button", { name: "保存" }).click();
@@ -157,12 +155,15 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
     await list.locator('[data-agent-select="builtin:executor"]').click();
     await expect(detail.locator('[data-agent-mcp-mode-value="all"]')).toHaveCount(0);
     await detail.getByLabel("添加 MCP 服务").selectOption("postgres");
-    await detail.locator("[data-agent-effort]").selectOption("high");
+    await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
+    await detail.locator("[data-agent-model]").click();
+    await page.locator('#agent-model-menu [data-thinking-level="high"]').click();
+    await page.keyboard.press("Escape");
     await detail.getByRole("button", { name: "保存" }).click();
     await expect(page.locator("#toast")).toContainText("已保存");
     // The previous "saved" toast can still be visible while this request is in flight.
     await expect.poll(() => host("executor")).toEqual({ thinkingLevel: "high", mcp: ["postgres"] });
-    await expect(detail.locator(".agent-effort")).toContainText("高");
+    await expect(detail.locator("[data-agent-model]")).toContainText("高");
 
     // A project starts out following the global settings and overrides one field at a time.
     await settings.locator('[data-agent-scope-value="project"]').click();
@@ -171,6 +172,29 @@ test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a
     await executor.click();
     await expect(detail.locator(".agent-chip", { hasText: "postgres" })).toBeVisible();
     await expect(detail.getByRole("button", { name: "全部跟随全局" })).toBeDisabled();
+    await detail.locator("[data-agent-model]").click();
+    const menu = page.locator("#agent-model-menu");
+    const inherit = menu.getByRole("button", { name: /跟随全局.*browser-fixture.*高/ });
+    const rail = menu.getByRole("slider");
+    const reset = menu.getByRole("button", { name: "恢复默认" });
+    await expect(inherit).toHaveAttribute("aria-pressed", "true");
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
+    await expect(reset).toHaveCount(0);
+    await expect(menu.locator(".model-effort-label small")).toHaveText("默认");
+    await rail.locator('[data-thinking-level="low"]').click();
+    await expect(detail.locator("[data-agent-model-hint]")).toHaveText("全局：browser-fixture · 高");
+    await expect(inherit).toHaveAttribute("aria-pressed", "false");
+    await expect(detail.locator("[data-agent-model]")).not.toContainText("跟随全局");
+    await expect(detail.locator("[data-agent-model]")).toHaveAccessibleName(/browser-fixture.*低/);
+    await reset.click();
+    await expect(rail).toHaveAttribute("aria-valuetext", "高");
+    await expect(inherit).toHaveAttribute("aria-pressed", "true");
+    await expect(detail.locator("[data-agent-model-hint]")).toHaveText("跟随全局");
+    await rail.press("Home");
+    await inherit.click();
+    await expect(reset).toHaveCount(0);
+    await expect(detail.locator("[data-agent-model-hint]")).toHaveText("跟随全局");
+    await page.keyboard.press("Escape");
     await detail.getByLabel("附加提示词").fill("这个项目先跑 npm test。");
     await detail.getByRole("button", { name: "保存" }).click();
     await expect(executor).toContainText("本项目单独设置了附加提示词");

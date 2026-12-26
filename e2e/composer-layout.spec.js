@@ -42,6 +42,46 @@ async function configuredModel(page, models = [model]) {
   );
 }
 
+test("the model popover stays above the composer when opened during the move to a new session", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId: "previous", goal: "上一条会话" }
+    });
+    await page.goto(dashboard.base);
+    await page.locator('[data-task="previous"].conversation-item').click();
+    await expect(page.locator("#topbar-task")).toHaveText("上一条会话");
+    // Activate the button before the composer's entrance motion can finish.
+    await page.evaluate(async () => {
+      document.querySelector("#new-conversation").click();
+      await new Promise(requestAnimationFrame);
+      const motions = document.querySelector("#conversation-pane .composer-wrap").getAnimations();
+      const button = document.querySelector("#model-select");
+      button.focus();
+      button.click();
+      await Promise.all(motions.map((motion) => motion.finished));
+    });
+    const menu = page.locator("#model-menu");
+    await expect(menu.getByRole("searchbox")).toBeFocused();
+    await expect
+      .poll(
+        () =>
+          menu.evaluate((node) => {
+            const composer = document.querySelector("#conversation-pane .composer");
+            return Math.round(composer.getBoundingClientRect().top - node.getBoundingClientRect().bottom);
+          }),
+        { timeout: 2000 }
+      )
+      .toBe(15);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 async function checkToolbar(page, width) {
   await page.setViewportSize({ width, height: 800 });
   const composer = await page.locator("#conversation-pane .composer").boundingBox();
@@ -121,9 +161,9 @@ test("the composer keeps one compact action row with long model and project name
       expect(menu.x).toBeGreaterThanOrEqual(0);
       expect(menu.x + menu.width).toBeLessThanOrEqual(width);
       const anchor = await page.locator("#model-select").boundingBox();
-      const bar = await page.locator("#conversation-pane .composer-bar").boundingBox();
-      expect(menu.x).toBeCloseTo(Math.max(bar.x, Math.min(anchor.x, bar.x + bar.width - menu.width)), 0);
-      await page.locator("#model-menu .effort-model").click();
+      expect(menu.x).toBe(
+        Math.round(Math.max(8, Math.min(anchor.x + anchor.width - menu.width, width - 8 - menu.width)))
+      );
       await page.locator("#model-menu [data-model]").click();
       // A pick keeps the popover open; Esc closes it.
       await page.keyboard.press("Escape");

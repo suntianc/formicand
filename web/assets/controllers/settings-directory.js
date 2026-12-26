@@ -93,6 +93,8 @@ export function createSettingsDirectory({ key, panel, view, projects, onTurn, re
     const trust = $("trust");
     if (!trust) return;
     if (!project) trust.innerHTML = "";
+    else if (project.trust === "trusted" && key === "agent")
+      trust.innerHTML = ui`<span class="is-ok" title="已信任此项目">已信任<span class="sr-only">此项目</span></span><button class="settings-link" type="button" data-agent-trust-set="untrusted">撤销</button>`;
     else if (project.trust === "trusted")
       trust.innerHTML = ui`<span class="is-ok">${icon("shield-check")}</span><span>已信任此项目</span><button class="settings-link" type="button" data-${key}-trust-set="untrusted">撤销</button>`;
     else

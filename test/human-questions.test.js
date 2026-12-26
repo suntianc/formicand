@@ -14,7 +14,24 @@ import {
   humanAnswerTurn,
   answeredRequestFor
 } from "../web/assets/human-questions.js";
+import { readAgentModelChoice } from "../dist/src/dashboard/proposal-answer.js";
 import { humanAnswerTurn as runtimeAnswerTurn } from "../dist/src/runtime/human-answer-turn.js";
+
+test("model changes are confined to accepting a new or edited Agent proposal", () => {
+  const proposal = { kind: "agent", action: "update" };
+  const request = { delivery: "inbox", options: ["yes", "no"], proposal };
+  const choice = { profile: "local:claude#sonnet", thinking: "high" };
+  assert.deepEqual(readAgentModelChoice(request, "yes", choice), choice);
+  assert.deepEqual(readAgentModelChoice(request, "yes", {}), {});
+  for (const [changes, answer] of [
+    [{}, "no"],
+    [{}, "other"],
+    [{ delivery: "tool" }, "yes"],
+    ...["disable", "enable"].map((action) => [{ proposal: { ...proposal, action } }, "yes"]),
+    [{ proposal: { kind: "skill", action: "create" } }, "yes"]
+  ])
+    assert.throws(() => readAgentModelChoice({ ...request, ...changes }, answer, choice), /只能在确认/);
+});
 
 test("a submitted answer is recognised as one rather than read as a new request", () => {
   // The bug this pins: the Dashboard resumes the run by sending the answer as

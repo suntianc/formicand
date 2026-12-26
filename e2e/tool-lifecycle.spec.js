@@ -53,6 +53,18 @@ test("returned async tools retain real work status through progress, callbacks a
           task: { taskId: "fixture", status: "running" },
           runtime: { active: true },
           runtimeEvents,
+          progress: {
+            agents: [
+              {
+                callId: "one",
+                status: "running",
+                program: "claude",
+                connectionName: "Claude",
+                model: "sonnet",
+                thinkingLevel: "high"
+              }
+            ]
+          },
           coordination: {
             calls: [
               { callId: "one", status: "running" },
@@ -72,8 +84,7 @@ test("returned async tools retain real work status through progress, callbacks a
       window.lifecycleFixture = { state, render: () => view.renderConversation([user], state.detail.task) };
       window.lifecycleFixture.render();
     });
-    // A running subagent row stays directly visible in L1, one line with no disclosure, while
-    // ordinary tools fold into .process-segment.
+    // Subagent rows stay visible in L1. A local program adds expandable launch details.
     const agent = page.locator(".subagent-step").first();
     await expect(page.locator(".subagent-group > .subagent-step")).toHaveCount(2);
     // Each dispatched Subagent takes its own line under the one before.
@@ -83,9 +94,16 @@ test("returned async tools retain real work status through progress, callbacks a
     expect(second.top).toBeGreaterThanOrEqual(first.bottom - 0.5);
     expect(second.left).toBe(first.left);
     await expect(agent.locator(".subagent-status")).toHaveText("运行中");
+    const model = agent.locator("summary .subagent-model");
+    const subject = agent.locator(".tool-subject");
+    const task = "独立核验曲轴、活塞和凸轮联动";
+    await expect(model.locator('[data-logo="claude"]')).toBeVisible();
+    await expect(model).toHaveText("Claude sonnet");
+    await expect(subject).toHaveText(task);
     await expect(agent.locator("formicand-thinking")).toHaveCount(0);
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
-    await expect(agent.locator("summary")).toHaveCount(0);
+    await expect(agent.locator(".subagent-details")).toHaveJSProperty("open", false);
+    await expect(page.locator(".subagent-step").nth(1).locator("summary")).toHaveCount(0);
     for (const summary of await page.locator(".process-segment > summary").all()) await summary.click();
     await expect(page.locator(".tool-step .activity-status")).toHaveText(["询问已取消", "已入队"]);
     // Each row's mark sits on the middle of its words, whatever its state.
@@ -106,6 +124,7 @@ test("returned async tools retain real work status through progress, callbacks a
     await page.evaluate(() => {
       const fixture = window.lifecycleFixture;
       fixture.state.detail.runtime.active = false;
+      fixture.state.detail.progress.agents[0].status = "succeeded";
       fixture.state.detail.coordination = {
         calls: [{ callId: "one", status: "completed" }],
         callbackPending: ["one"]
@@ -121,6 +140,10 @@ test("returned async tools retain real work status through progress, callbacks a
     });
     await expect(agent.locator(".subagent-status")).toHaveText("完成");
     await expect(page.locator(".subagent-group")).toHaveCount(1);
+    await page.setViewportSize({ width: 752, height: 700 });
+    await expect(model).toHaveAttribute("title", "Claude · sonnet · 高");
+    await expect(subject).toHaveAttribute("title", task);
+    await expect(agent.locator(".subagent-status")).toBeInViewport();
     // A finished round's long task ellipsizes inside the reading column instead of widening its row past it.
     const widths = await page.$$eval(".subagent-group > .subagent-step", (rows) =>
       rows.map((row) => [row.getBoundingClientRect().width, row.parentElement.getBoundingClientRect().width])

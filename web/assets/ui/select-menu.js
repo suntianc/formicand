@@ -177,7 +177,7 @@ export function installSelectMenus(doc = document) {
     "keydown",
     (event) => {
       const select = event.target;
-      if (current || !enhanced(select)) return;
+      if (current || event.isComposing || event.keyCode === 229 || !enhanced(select)) return;
       if (OPEN_KEYS.has(event.key) || (event.altKey && event.key === "ArrowDown")) {
         event.preventDefault();
         open(select);

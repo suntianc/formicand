@@ -1,3 +1,16 @@
+import { z } from "zod";
+import {
+  assertApiSelection,
+  assertApiModel,
+  parseLocalSelection,
+  delegatedLocalSelection,
+  LocalSelectionError,
+  PROGRAM_LABELS,
+  runPermissionSchema,
+  type LocalSelection,
+  type RunPermission
+} from "../local-agents/selection.js";
+import { programSettings } from "../local-agents/settings.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections, type ModelConnection } from "./model-providers.js";
@@ -53,6 +66,8 @@ const ROLE_LABELS: Record<ModelRoleKey, string> = {
  * widen what the global setting narrowed.
  */
 export interface RoleSettings {
+  localTools?: LocalTool[];
+  runPermission?: RunPermission;
   profileId?: string;
   thinkingLevel?: PiThinkingLevel;
   skills?: string[] | "all";
@@ -70,6 +85,8 @@ export interface RoleModelConfig {
 
 /** What a built-in Agent runs with once defaults are applied. */
 export interface BuiltinAgentSettings {
+  localTools?: LocalTool[];
+  runPermission?: RunPermission;
   skills: string[] | "all";
   mcp: string[] | "all";
   prompt: string;
@@ -101,6 +118,9 @@ export interface ModelRoleRequest {
  * into shared data.
  */
 export interface DelegatedModelRequest {
+  /** Custom Agents inherit permission from the program, independently of the built-in role. */
+  customAgent?: boolean;
+  runPermission?: RunPermission;
   role: DelegatedModelRole;
   /** One-off connection for this work item; never saved as a role binding. */
   profileId?: string;
@@ -110,6 +130,16 @@ export interface DelegatedModelRequest {
   thinkingLevel?: PiThinkingLevel;
   /** The Task's project, whose own role settings win over the host's. */
   projectDirectory?: string;
+}
+
+/** Already safe to display. A local selection has no API connection, endpoint or key. */
+export interface ResolvedLocalModelRole extends LocalSelection {
+  kind: "local";
+  role: DelegatedModelRole;
+  source: "explicit" | "project" | "host";
+  profileId: string;
+  thinkingLevel?: PiThinkingLevel;
+  runPermission: RunPermission;
 }
 
 export interface ResolvedModelRole {
@@ -143,7 +173,18 @@ function isRoleKey(value: unknown): value is ModelRoleKey {
   return typeof value === "string" && (MODEL_ROLE_KEYS as readonly string[]).includes(value);
 }
 
-const SETTING_KEYS = ["profileId", "thinkingLevel", "skills", "mcp", "prompt"];
+/** Optional Formicand tools exposed to a local program. Never applies to the Pi tool set. */
+export const LOCAL_TOOLS = ["browse_workspace", "search", "visit"] as const;
+type LocalTool = (typeof LOCAL_TOOLS)[number];
+export const localToolsSchema = z.array(z.enum(LOCAL_TOOLS)).max(LOCAL_TOOLS.length);
+
+function parseLocalTools(value: unknown): LocalTool[] {
+  const parsed = localToolsSchema.safeParse(value);
+  if (!parsed.success) throw new RequestInputError("本机程序的附加工具不合法");
+  return LOCAL_TOOLS.filter((tool) => parsed.data.includes(tool));
+}
+
+const SETTING_KEYS = ["localTools", "profileId", "runPermission", "thinkingLevel", "skills", "mcp", "prompt"];
 
 function nameList(value: unknown, scope: string, field: string): string[] | "all" {
   if (value === "all") return value;
@@ -157,7 +198,7 @@ function nameList(value: unknown, scope: string, field: string): string[] | "all
 }
 
 /** One settings record, checked field by field; unknown fields are refused. */
-export function parseRoleSettings(value: unknown, scope: string): RoleSettings {
+export function parseRoleSettings(value: unknown, scope: string, role?: ModelRoleKey): RoleSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${scope} 的设置无法读取`);
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record))
@@ -167,7 +208,14 @@ export function parseRoleSettings(value: unknown, scope: string): RoleSettings {
     if (typeof record.profileId !== "string" || !record.profileId.trim() || record.profileId.length > 200)
       throw new Error(`${scope} 的模型设置无法读取`);
     settings.profileId = record.profileId.trim();
+    assertRoleProfile(role, settings.profileId);
+    parseLocalSelection(settings.profileId);
   }
+  if (record.localTools !== undefined) {
+    if (!isDelegatedModelRole(role)) throw new RequestInputError("只有子助手能设置本机程序的附加工具");
+    settings.localTools = parseLocalTools(record.localTools);
+  }
+  if (record.runPermission !== undefined) settings.runPermission = parseRunPermission(record.runPermission);
   if (record.thinkingLevel !== undefined)
     settings.thinkingLevel = normalizeReasoningEffort(record.thinkingLevel, `${scope} 的推理强度`);
   if (record.skills !== undefined) settings.skills = nameList(record.skills, scope, "技能");
@@ -178,6 +226,20 @@ export function parseRoleSettings(value: unknown, scope: string): RoleSettings {
     if (record.prompt.trim()) settings.prompt = record.prompt.trim();
   }
   return settings;
+}
+
+function parseRunPermission(value: unknown): RunPermission {
+  const result = runPermissionSchema.safeParse(value);
+  if (!result.success) throw new RequestInputError("运行权限只能是 auto 或 full");
+  return result.data;
+}
+
+export function assertRoleProfile(role: unknown, profileId: unknown) {
+  if (role === "main" || role === "router") assertApiSelection(profileId, apiRoleLabel(role));
+}
+
+function apiRoleLabel(role: ModelRoleKey): string {
+  return role === "router" ? "路由模型" : role === "main" ? "主对话" : "API 连接";
 }
 
 function isBuiltinRole(value: unknown): value is BuiltinRole {
@@ -197,7 +259,7 @@ export function validateRoleModelConfig(value: unknown): void {
       throw new Error("模型角色配置的主机默认无法读取");
     for (const [role, settings] of Object.entries(record.host)) {
       if (!isRoleKey(role)) throw new Error(`模型角色配置包含未知角色：${role}`);
-      parseRoleSettings(settings, ROLE_LABELS[role]);
+      parseRoleSettings(settings, ROLE_LABELS[role], role);
     }
   }
   if (record.projects !== undefined) {
@@ -208,7 +270,7 @@ export function validateRoleModelConfig(value: unknown): void {
         throw new Error(`项目 ${directory} 的角色设置无法读取`);
       for (const [role, settings] of Object.entries(roles)) {
         if (!isBuiltinRole(role)) throw new Error(`项目 ${directory} 的设置包含未知角色：${role}`);
-        parseRoleSettings(settings, `项目 ${directory} 的 ${ROLE_LABELS[role]}`);
+        parseRoleSettings(settings, `项目 ${directory} 的 ${ROLE_LABELS[role]}`, role);
       }
     }
   }
@@ -230,7 +292,12 @@ export function roleSettings(
   role: ModelRoleKey,
   projectDirectory?: string
 ): RoleSettings {
-  return { ...config.roleModels?.host?.[role], ...projectRoleSettings(config, role, projectDirectory) };
+  const settings = {
+    ...config.roleModels?.host?.[role],
+    ...projectRoleSettings(config, role, projectDirectory)
+  };
+  if (settings.profileId) settings.profileId = settings.profileId.trim();
+  return settings;
 }
 
 /** The settings a delegated process was handed, checked before it uses them. */
@@ -242,7 +309,9 @@ export function parseBuiltinAgentSettings(value: unknown): BuiltinAgentSettings 
   return {
     skills: nameList(record.skills, "内置 Agent", "技能"),
     mcp: nameList(record.mcp, "内置 Agent", " MCP "),
-    prompt: record.prompt
+    prompt: record.prompt,
+    ...(record.localTools !== undefined ? { localTools: parseLocalTools(record.localTools) } : {}),
+    ...(record.runPermission !== undefined ? { runPermission: parseRunPermission(record.runPermission) } : {})
   };
 }
 
@@ -275,10 +344,16 @@ export function builtinAgentSettings(
 ): BuiltinAgentSettings {
   const settings = roleSettings(config, role, projectDirectory);
   const defaults = builtinAgentDefaults(role);
+  const local = parseLocalSelection(settings.profileId);
+  const runPermission =
+    settings.runPermission ??
+    (local ? programSettings(config.localPrograms, local.program).runPermission : undefined);
   return {
     skills: settings.skills ?? defaults.skills,
     mcp: settings.mcp ?? defaults.mcp,
-    prompt: settings.prompt ?? defaults.prompt
+    prompt: settings.prompt ?? defaults.prompt,
+    ...(settings.localTools ? { localTools: settings.localTools } : {}),
+    ...(runPermission ? { runPermission } : {})
   };
 }
 
@@ -351,6 +426,13 @@ export function resolveModelRole(
 ): ResolvedModelRole {
   const role = request.role ?? "main";
   if (!isRoleKey(role)) throw new RequestInputError(`未知的模型角色：${String(request.role)}`);
+  const settings = roleSettings(config, role, request.projectDirectory);
+  const label = apiRoleLabel(role);
+  assertApiSelection(request.profileId, label);
+  if (!request.profileId?.trim() || !isDelegatedModelRole(role))
+    assertApiSelection(settings.profileId, label);
+  assertApiModel(request.model, label);
+  assertApiModel(request.retryModel, label);
   const registry = modelConnections(config);
   const providers = Boolean(config.modelProviders);
   const explicitProfileId = request.profileId?.trim() || undefined;
@@ -358,9 +440,12 @@ export function resolveModelRole(
   // before roles existed; it still uses the connection resolved for this Run.
   const explicitModel = request.model?.trim() || env.FORMICAND_MODEL?.trim() || undefined;
   const retryModel = request.retryModel?.trim() || undefined;
-  const sourceModel = (fallback: string) => retryModel ?? explicitModel ?? fallback;
+  const sourceModel = (fallback: string) => {
+    const model = retryModel ?? explicitModel ?? fallback;
+    assertApiModel(model, label);
+    return model;
+  };
   const sourceName = (base: RoleModelSource): RoleModelSource => (retryModel ? "retry" : base);
-  const settings = roleSettings(config, role, request.projectDirectory);
   // An explicit level (the message or Main's call) wins over the role's own,
   // which wins over the connection's default. It is fitted to the levels the
   // model offers, as the composer does, since a delegated session never passes
@@ -498,18 +583,49 @@ export function resolveDelegatedModelRole(
   config: FormicandConfig,
   request: DelegatedModelRequest,
   env: NodeJS.ProcessEnv = {}
-): ResolvedModelRole | undefined {
+): ResolvedModelRole | ResolvedLocalModelRole | undefined {
   if (!isDelegatedModelRole(request.role))
     throw new RequestInputError(`未知的委派角色：${String(request.role)}`);
   const explicitProfileId = request.profileId?.trim() || undefined;
   const explicitModel = request.model?.trim() || undefined;
-  if (
-    !explicitProfileId &&
-    !explicitModel &&
-    !delegatedRoleProfile(config, request.role, request.projectDirectory)
-  )
-    return undefined;
-  return resolveModelRole(config, request, env);
+  const { role, projectDirectory } = request;
+  const settings = roleSettings(config, role, projectDirectory);
+  const profileId = explicitProfileId ?? settings.profileId;
+  if (!profileId && !explicitModel) return undefined;
+  const local = delegatedLocalSelection(profileId, explicitModel);
+  if (!local || !profileId) return resolveModelRole(config, request, env);
+  const program = programSettings(config.localPrograms, local.program);
+  if (!program.enabled)
+    throw new LocalSelectionError(PROGRAM_LABELS[local.program] + " 已停用，请在设置中启用该程序");
+  const modelEffort = Object.hasOwn(program.modelEfforts, local.model)
+    ? program.modelEfforts[local.model]
+    : undefined;
+  const thinkingLevel = request.thinkingLevel ?? settings.thinkingLevel ?? modelEffort;
+  return {
+    kind: "local",
+    role,
+    source: explicitProfileId
+      ? "explicit"
+      : projectRoleSettings(config, role, projectDirectory)?.profileId
+        ? "project"
+        : "host",
+    profileId,
+    ...local,
+    ...(thinkingLevel ? { thinkingLevel } : {}),
+    runPermission:
+      request.runPermission ??
+      (request.customAgent ? undefined : settings.runPermission) ??
+      program.runPermission
+  };
+}
+
+/** An API-only caller must stop before constructing a Pi environment or inheriting Main's key. */
+export function apiDelegation(selection: ResolvedModelRole | ResolvedLocalModelRole | undefined) {
+  if (selection && "kind" in selection)
+    throw new LocalSelectionError(
+      PROGRAM_LABELS[selection.program] + " 是本机程序，无法通过 API 连接运行该子助手"
+    );
+  return selection;
 }
 
 /** Nothing here identifies an account or carries a secret. */
@@ -530,7 +646,7 @@ export interface PublicModelRole {
   role: ModelRoleKey;
   wired: boolean;
   host: RoleSettings | null;
-  effective: ModelRoleSnapshot | null;
+  effective: ModelRoleSnapshot | ResolvedLocalModelRole | null;
   error?: string;
 }
 
@@ -543,8 +659,11 @@ export function publicModelRoles(config: FormicandConfig): PublicModelRoles {
   const roles = MODEL_ROLE_KEYS.map((role): PublicModelRole => {
     const host = config.roleModels?.host?.[role] ?? null;
     const wired = WIRED_MODEL_ROLES.includes(role);
-    if (!wired) return { role, wired, host, effective: null };
     try {
+      if (!wired) {
+        assertRoleProfile(role, host?.profileId);
+        return { role, wired, host, effective: null };
+      }
       // A delegated role is resolved the same way its launch resolves it: with
       // the host's saved configuration only. With no binding it has no fixed
       // effective connection — delegations inherit the launching Run's.
@@ -552,6 +671,7 @@ export function publicModelRoles(config: FormicandConfig): PublicModelRoles {
         ? resolveDelegatedModelRole(config, { role })
         : resolveModelRole(config, { role });
       if (!selection) return { role, wired, host, effective: null };
+      if ("kind" in selection) return { role, wired, host, effective: selection };
       return {
         role,
         wired,
@@ -583,12 +703,19 @@ export function saveRoleSettings(
   config: FormicandConfig,
   input: { role: unknown; projectDirectory?: string; settings: unknown }
 ): FormicandConfig {
+  if (
+    input.role === "router" &&
+    input.settings &&
+    typeof input.settings === "object" &&
+    "profileId" in input.settings
+  )
+    assertRoleProfile(input.role, input.settings.profileId);
   if (!isBuiltinRole(input.role)) throw new RequestInputError("请选择有效的内置 Agent");
   const role = input.role;
   // The parser keeps only fields that are set, so an empty record means "follow the level above".
-  const parsed = parseRoleSettings(input.settings, ROLE_LABELS[role]);
+  const parsed = parseRoleSettings(input.settings, ROLE_LABELS[role], role);
   const settings = Object.keys(parsed).length ? parsed : undefined;
-  if (settings?.profileId) {
+  if (settings?.profileId && !parseLocalSelection(settings.profileId)) {
     const registry = modelConnections(config);
     if (!registry.profiles.some((profile) => profile.id === settings.profileId))
       throw new RequestInputError("模型不存在，请刷新设置后重试");

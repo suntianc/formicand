@@ -42,9 +42,12 @@ test("language switches both shell and dynamic settings, retains drafts and pers
     const english = await settings(page);
     await expect(english.getByLabel("Interface language", { exact: true })).toHaveValue("en");
     await page.locator('[data-settings-section="models"]').click();
-    await english.getByRole("button", { name: "Custom", exact: true }).click();
+    await english.getByRole("button", { name: "Add", exact: true }).click();
     const add = page.getByRole("dialog", { name: "Add provider", exact: true });
     await expect(add).toBeVisible();
+    await add.locator("[data-preset-trigger]").click();
+    await add.getByRole("button", { name: "Custom", exact: true }).click();
+    await expect(add.locator("[data-preset-trigger]")).toHaveText("Custom");
     await add.getByRole("button", { name: "Close", exact: true }).click();
     await expect(add).toBeHidden();
     await expect(page.locator("#settings-entry")).toBeVisible();

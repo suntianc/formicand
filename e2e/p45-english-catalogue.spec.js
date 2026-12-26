@@ -203,6 +203,7 @@ test("the settings sections and their dialogs read English", async ({ page }) =>
     await add.locator("[data-dialog-close]").click();
     await expect(add).toBeHidden();
 
+    await models.locator("[data-provider-id]").first().click();
     await models.locator('[data-model-settings="browser-fixture"]').click();
     const params = page.locator(".provider-dialog.is-model");
     await expect(params.locator("[data-model-save]")).toHaveText("Save");
@@ -210,9 +211,10 @@ test("the settings sections and their dialogs read English", async ({ page }) =>
     await params.locator("[data-model-cancel]").click();
     await expect(params).toBeHidden();
 
+    await page.route("**/api/local-programs", (route) => route.fulfill({ json: { programs: [] } }));
     const agents = await openBuiltinAgent(page, "executor");
     await agents.locator("[data-agent-model]").click();
-    await expect(page.locator(".role-menu:not([hidden])")).toBeVisible();
+    await expect(page.locator("#agent-model-menu")).toBeVisible();
     await expectEnglish(page, "a built-in Agent's editor and its model menu");
     await page.keyboard.press("Escape");
   } finally {

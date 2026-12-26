@@ -1,3 +1,4 @@
+import { isLocalProgram, type LocalProgram } from "../local-agents/selection.js";
 import { readRunLedger } from "./run-ledger-read.js";
 import { lstat, open, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,7 +19,10 @@ export interface SubagentProgress {
   role?: "executor" | "reviewer";
   /** Model and connection the latest attempt actually selected (no endpoint or key). */
   model?: string;
+  modelName?: string;
   connectionName?: string | null;
+  program?: LocalProgram;
+  thinkingLevel?: string;
   /** The project directory this item runs against: its development checkout when bound. */
   workspace?: string;
   /** Work items this one waits for. */
@@ -149,8 +153,25 @@ export async function readSubagentProgress(input: {
             (stepId) => !terminalCall(queue.find((candidate) => candidate.stepId === stepId)?.status)
           );
         const selected = related.filter((event) => event.type === "call.model_selected").at(-1)?.payload as
-          { modelSelection?: { role?: string; model?: string; connectionName?: string | null } } | undefined;
+          | {
+              modelSelection?: {
+                role?: string;
+                model?: string;
+                connectionName?: string | null;
+                program?: unknown;
+                modelName?: unknown;
+                thinkingLevel?: unknown;
+              };
+            }
+          | undefined;
         const selection = selected?.modelSelection;
+        const failure = related.filter((event) => event.type === "run.failed").at(-1)?.payload;
+        const timedOut =
+          item.status === "failed" &&
+          !!failure &&
+          typeof failure === "object" &&
+          "state" in failure &&
+          failure.state === "timed_out";
         const role = selection?.role ?? item.payload?.delegation?.role;
         return {
           callId: item.stepId,
@@ -158,10 +179,19 @@ export async function readSubagentProgress(input: {
           name: agentDisplayName(item.agentId),
           task: item.payload?.task ?? "",
           // A blocked item is waiting, not working: it must not read as running.
-          status: blocked ? "queued" : normalizeStatus(item.status),
+          status: blocked ? "queued" : timedOut ? "timed_out" : normalizeStatus(item.status),
           ...(role === "executor" || role === "reviewer" ? { role } : {}),
           ...(item.payload?.agentDefinition?.name ? { agent: item.payload.agentDefinition.name } : {}),
           ...(selection?.model ? { model: selection.model } : {}),
+          ...(isLocalProgram(selection?.program)
+            ? {
+                program: selection.program,
+                ...(typeof selection.modelName === "string" ? { modelName: selection.modelName } : {}),
+                ...(typeof selection.thinkingLevel === "string"
+                  ? { thinkingLevel: selection.thinkingLevel }
+                  : {})
+              }
+            : {}),
           ...(selection?.connectionName ? { connectionName: selection.connectionName } : {}),
           ...(item.payload?.projectDirectory ? { workspace: item.payload.projectDirectory } : {}),
           ...(dependsOn.length > 0 ? { dependsOn } : {}),
@@ -394,6 +424,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
 }
 
 interface TraceSummary {
+  partialText?: string;
   lastActivity?: string;
   turns: number;
   messageCount: number;
@@ -491,25 +522,28 @@ async function updateTraceSummary(path: string, cache: TraceSummaryCache): Promi
 }
 
 function consumeTraceSummary(summary: TraceSummary, line: string): void {
-  let record: {
+  type TraceEvent = {
+    type?: unknown;
     occurredAt?: string;
-    payload?: {
-      type?: unknown;
-      toolName?: unknown;
-      toolCall?: { name?: unknown };
-      message?: { role?: unknown; content?: unknown };
-    };
+    payload?: TraceEvent;
+    toolName?: unknown;
+    toolCall?: { name?: unknown };
+    message?: { role?: unknown; content?: unknown };
+    assistantMessageEvent?: { type?: unknown; delta?: unknown };
   };
+  let record: TraceEvent | null;
   try {
     record = JSON.parse(line) as typeof record;
     // eslint-disable-next-line no-restricted-syntax -- trace 行可能因进程退出而被截断，跳过这一行，摘要继续按已解析的记录累计
   } catch {
     return;
   }
-  const payload = record.payload ?? {};
+  if (!record || typeof record !== "object") return;
+  const payload = record.payload ?? record;
   const type = typeof payload.type === "string" ? payload.type : "activity";
   if (type === "turn_start") summary.turns += 1;
   if (type === "message_end") summary.messageCount += 1;
+  if (type === "message_start" && payload.message?.role === "assistant") summary.partialText = "";
   const tool =
     typeof payload.toolName === "string"
       ? payload.toolName
@@ -517,6 +551,11 @@ function consumeTraceSummary(summary: TraceSummary, line: string): void {
         ? payload.toolCall.name
         : undefined;
   if (tool) summary.lastTool = tool;
+  const delta = payload.assistantMessageEvent;
+  if (type === "message_update" && delta?.type === "text_delta" && typeof delta.delta === "string") {
+    summary.partialText = ((summary.partialText ?? "") + delta.delta).slice(-800);
+    summary.lastAssistantText = summary.partialText;
+  }
   if (payload.message?.role === "assistant") {
     const text = textFromContent(payload.message.content);
     if (text) summary.lastAssistantText = text.slice(-800);

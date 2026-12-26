@@ -1,3 +1,4 @@
+import { assertApiSelection, assertApiModel } from "../local-agents/selection.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   MAIN_CAPACITY_QUEUE_LIMIT,
@@ -62,6 +63,8 @@ export function createMainCapacityLedger({
     state.slots.filter((slot) => slot.kind === kind).length;
 
   function validate(request: MainCapacityRequest) {
+    assertApiSelection(request.submission?.profileId);
+    assertApiModel(request.model);
     const requestId = request.requestId ? identifier(request.requestId, "请求 ID") : randomUUID();
     identifier(request.projectId, "项目 ID");
     identifier(request.sessionId, "会话 ID");

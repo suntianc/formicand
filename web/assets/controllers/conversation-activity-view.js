@@ -18,6 +18,7 @@ import { icon } from "../ui/icons.js";
 import { executionElapsedMs, formatExecutionDuration } from "../execution-time.js";
 import { thinkingMark } from "../ui/thinking-mark.js";
 import { completeMarkdown, hasOpenFence } from "../ui/stream-reveal.js";
+import { dispatchReason, subagentModel } from "./subagent-model.js";
 import { agentAvatar } from "../agent-names.js";
 
 /** Tools in which Main only waits for its Subagents. */
@@ -417,6 +418,9 @@ export function createConversationActivityView({
     const preview = activity.findLast(
       (item) => item.type === "tool" && presentations.get(item.call)?.directPreview
     );
+    const notices = [
+      ...new Set(calls.map((call) => presentations.get(call)?.dispatchError).filter(Boolean))
+    ].map(dispatchNotice);
     const previewMarkup = () =>
       preview
         ? `<div class="execution-timeline direct-preview">${renderToolStep(preview.call, false, preview.key, taskId, detail, presentations.get(preview.call))}</div>`
@@ -435,6 +439,7 @@ export function createConversationActivityView({
       return {
         markup,
         ...(rawL1 && preview ? { previewMarkup } : {}),
+        ...(rawL1 && notices.length ? { notices } : {}),
         criteriaRecords,
         hasActivity: true,
         collapsible,
@@ -449,7 +454,7 @@ export function createConversationActivityView({
     const heading = settled ? ui`用时 ${settled}` : ui("处理过程");
     const body = l0Open ? `<div class="execution-timeline">${renderL1()}</div>` : "";
     return {
-      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open ? previewMarkup() : ""}${!l0Open && !stoppedRow ? endNotice : ""}`,
+      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open ? notices.join("") + previewMarkup() : ""}${!l0Open && !stoppedRow ? endNotice : ""}`,
       hasActivity: true,
       collapsible: true,
       criteriaRecords,
@@ -466,6 +471,10 @@ export function createConversationActivityView({
     const heading = settled ? ui`用时 ${settled}` : ui("处理过程");
     const body = open && leadBody ? `<div class="execution-timeline">${leadBody}</div>` : "";
     return `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${open ? ' data-l0-expanded="1" open' : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>`;
+  }
+
+  function dispatchNotice(message) {
+    return `<div class="subagent-refusal" role="status">${icon("triangle-alert")}<span>${esc(dispatchReason(message))}</span></div>`;
   }
 
   /** The Subagents one step sent out: a header row, then one line each saying who
@@ -493,7 +502,13 @@ export function createConversationActivityView({
                     : ui("运行中");
       const mark =
         agentAvatar(agent.agentId, taskId) || '<span class="tool-status-dot" aria-hidden="true"></span>';
-      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}"><div class="activity-step-head">${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(statusText)}</span></div></div>`;
+      const program = subagentModel(agent);
+      const title = `${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${program}${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(ui(statusText))}</span>`;
+      const row = program
+        ? `<details class="subagent-details" data-activity-key="${esc(item.key)}"${isActivityOpen(item.key) ? " open" : ""}><summary class="activity-step-head">${title}${icon("chevron-down")}</summary>
+          <div>${subagentModel(agent, true)}<p>${esc(agent.instructions)}</p></div></details>`
+        : `<div class="activity-step-head">${title}</div>`;
+      return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}">${row}${presentation.dispatchError ? dispatchNotice(presentation.dispatchError) : ""}</div>`;
     });
     return `<div class="activity-step subagent-group" data-view-key="${esc(group.key)}">${rows.join("")}</div>`;
   }

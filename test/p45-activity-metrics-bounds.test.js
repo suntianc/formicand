@@ -91,6 +91,36 @@ async function runFixture(t, { startedMs, output }) {
   return { root, storage, store, runRoot };
 }
 
+test("lanes use completed launch events and clear old local labels on a later API launch", async (t) => {
+  const nowMs = Date.now();
+  const { storage, store, runRoot } = await runFixture(t, { startedMs: nowMs - MINUTE, output: "" });
+  const task = await store.readTask("task");
+  const lane = async () =>
+    (await readTaskActivity({ storageRoot: storage, task, nowMs })).agents.find(
+      (row) => row.callId === "call-sub"
+    );
+  const ledger = join(runRoot, "run_events.jsonl");
+  const event = (modelSelection, callId = "call-sub") =>
+    JSON.stringify({ type: "call.model_selected", callId, payload: { modelSelection } });
+  const local = { program: "claude", model: "sonnet", modelName: "Sonnet", internal: "private" };
+  assert.equal((await lane()).program, undefined);
+  await writeFile(
+    ledger,
+    ["null", event(local, "other"), event({ ...local, model: "" }), event(local)].join("\n")
+  );
+  assert.equal((await lane()).program, undefined, "ignore other calls, invalid models and incomplete lines");
+  await appendFile(ledger, "\n");
+  const actual = await lane();
+  assert.equal(actual.program, "claude");
+  assert.equal(actual.model, "sonnet");
+  assert.equal(actual.modelName, "Sonnet");
+  assert.doesNotMatch(JSON.stringify(actual), /private/);
+  await appendFile(ledger, event({ model: "api" }) + "\n");
+  assert.equal((await lane()).program, undefined);
+  await writeFile(ledger, event({ ...local, modelName: "New" }) + "\n");
+  assert.equal((await lane()).modelName, "New", "rotation reloads the new selection");
+});
+
 const busy = (agent) => agent.samples.filter((sample) => sample.toolCalls > 0 || sample.outputBytes > 0);
 
 test(

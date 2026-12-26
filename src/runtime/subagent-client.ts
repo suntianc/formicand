@@ -1,3 +1,5 @@
+import { LocalSelectionError } from "../local-agents/selection.js";
+
 /**
  * The Main-side client for delegation.
  *
@@ -50,6 +52,8 @@ export function createSubagentClient(options: {
     });
     // eslint-disable-next-line no-restricted-syntax -- 失败响应可能不是 JSON（代理或网关返回 HTML），解析失败用空对象兜底，错误文案退回 HTTP 状态码
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok && payload.code === "local_program_unavailable" && typeof payload.error === "string")
+      throw new LocalSelectionError(payload.error);
     if (!response.ok)
       throw new Error(
         typeof payload.error === "string" && payload.error

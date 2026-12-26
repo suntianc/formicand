@@ -1,4 +1,4 @@
-import { access, constants } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 /** The first executable of this name on PATH, or undefined. On Windows it has one of the extensions a terminal adds. */
@@ -13,10 +13,10 @@ export async function findExecutable(command: string, env: NodeJS.ProcessEnv): P
       const candidate = join(directory, name);
       try {
         await access(candidate, constants.X_OK);
-        return candidate;
+        if ((await stat(candidate)).isFile()) return candidate;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code !== "ENOENT" && code !== "EACCES" && code !== "ENOTDIR") throw error;
+        if (code !== "ENOENT" && code !== "EACCES" && code !== "EPERM" && code !== "ENOTDIR") throw error;
       }
     }
   return undefined;

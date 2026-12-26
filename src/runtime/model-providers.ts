@@ -1,3 +1,4 @@
+import { assertApiModel, assertApiSelection, parseLocalSelection } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import type { FormicandConfig } from "./config.js";
@@ -214,16 +215,19 @@ export function providerConnections(config: FormicandConfig): ModelConnection[] 
 /** Main's host binding when it names a runnable model, otherwise the first model offered. */
 export function modelConnections(config: FormicandConfig): ModelConnections {
   const profiles = providerConnections(config);
-  const bound = config.roleModels?.host?.main?.profileId;
+  const bound = config.roleModels?.host?.main?.profileId?.trim();
+  assertApiSelection(bound);
   const activeId = profiles.find((profile) => profile.id === bound)?.id ?? profiles[0]?.id;
   return { version: 1, ...(activeId ? { activeId } : {}), profiles };
 }
 
 export function selectedConnection(config: FormicandConfig, input: Record<string, unknown>) {
   const registry = modelConnections(config);
+  assertApiSelection(input.profile);
   const id = input.profileId === undefined ? registry.activeId : input.profileId;
   if (id === "" || id === undefined) return undefined;
   if (typeof id !== "string") throw new RequestInputError("模型 ID 不合法");
+  assertApiSelection(id);
   const profile = registry.profiles.find((p) => p.id === id);
   if (!profile) throw new RequestInputError("模型不存在，请重新打开设置");
   return profile;
@@ -255,14 +259,18 @@ export function withActiveConnection(config: FormicandConfig): FormicandConfig {
 /** Built-in Agents and the utility model that chose a model; deleting or disabling it is refused. */
 function usedBy(config: FormicandConfig, match: (profileId: string) => boolean): string[] {
   const uses: string[] = [];
+  const references = (value?: string) => {
+    const id = value?.trim();
+    return id && !parseLocalSelection(id) && match(id);
+  };
   const roles = config.roleModels;
   for (const [role, settings] of Object.entries(roles?.host ?? {}))
-    if (settings.profileId && match(settings.profileId)) uses.push(role);
+    if (references(settings.profileId)) uses.push(role);
   for (const [directory, project] of Object.entries(roles?.projects ?? {}))
     for (const [role, settings] of Object.entries(project))
-      if (settings.profileId && match(settings.profileId)) uses.push(`${role}（${directory}）`);
+      if (references(settings.profileId)) uses.push(`${role}（${directory}）`);
   const utility = config.utilityModel?.profileId;
-  if (utility && match(utility)) uses.push("辅助模型");
+  if (references(utility)) uses.push("辅助模型");
   return uses;
 }
 
@@ -421,6 +429,8 @@ export function publicProviders(config: FormicandConfig) {
 /** The provider's account fields a probe or listing needs, from form input over the saved provider. */
 export function providerDraft(config: FormicandConfig, input: Record<string, unknown>) {
   const registry = modelProviders(config);
+  for (const field of ["id", "profileId", "profile"]) assertApiSelection(input[field], "供应商");
+  assertApiModel(input.model, "供应商");
   const saved = input.id === undefined ? undefined : findProvider(registry, input.id);
   const api = normalizeModelApi(input.api ?? saved?.api ?? "openai-completions");
   const baseUrl = parseBaseUrl(input.baseUrl ?? saved?.baseUrl);

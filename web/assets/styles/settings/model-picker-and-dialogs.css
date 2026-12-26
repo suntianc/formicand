@@ -1,14 +1,14 @@
 /* Model picker (the Agent page's model field) */
 .role-picker {
   display: flex;
-  width: 300px;
-  height: 38px;
+  min-width: 0;
+  height: 42px;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-2);
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
+  background: var(--color-card);
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
@@ -16,7 +16,11 @@
 .role-picker:hover:not(:disabled) {
   border-color: var(--color-text-3);
 }
+.role-picker[aria-expanded="true"]:not(:disabled) {
+  border-color: var(--color-hot);
+}
 .role-picker > .ui-icon {
+  flex: none;
   width: 14px;
   height: 14px;
   color: var(--color-text-3);
@@ -25,11 +29,11 @@
 .role-picker-text {
   display: flex;
   flex: 1 1 auto;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
-.role-picker-text span {
+.role-picker-text > span:not(.provider-logo) {
   overflow: hidden;
   font: 500 13px/1.35 var(--ui-font);
   text-overflow: ellipsis;
@@ -43,74 +47,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.role-picker-text.is-empty span {
-  color: var(--color-text-2);
-  font-weight: 400;
+.role-picker-text .model-reference {
+  margin-right: auto;
 }
-.role-menu {
-  position: fixed;
-  z-index: 1200;
-  display: flex;
-  width: 340px;
-  max-width: calc(100vw - 16px);
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--popover-edge, var(--color-line));
-  border-radius: calc(var(--radius-search) + 6px);
-  background: var(--popover-fill, var(--ui-panel));
-  box-shadow: var(--popover-shadow, 0 12px 32px #0006);
-}
-.role-menu[hidden] {
-  display: none;
-}
-.role-menu .search-field {
-  flex: none;
-  margin-bottom: 4px;
-}
-.role-menu-items {
-  overflow-y: auto;
-}
-.role-menu-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 8px 4px;
-  color: var(--color-text-3);
-  font: 500 11px/1.4 var(--ui-font);
-}
-.role-menu-group small {
+.role-picker-text .agent-model-source {
   margin-left: auto;
-  color: var(--ui-warning);
-}
-.role-menu-group.is-disabled > :not(small) {
-  opacity: 0.5;
-}
-.role-menu-item {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--color-text);
-  font: 400 13px/1.4 var(--ui-font);
-  text-align: left;
-  cursor: pointer;
-}
-.role-menu-item:hover:not(:disabled),
-.role-menu-item[aria-selected="true"] {
-  background: var(--color-surface-2);
-}
-.role-menu-item:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.role-menu-item .ui-icon {
-  width: 14px;
-  height: 14px;
 }
 /* Dialogs */
 .provider-dialog.modal-card {
@@ -569,40 +510,8 @@
   height: 14px;
 }
 @media (max-width: 860px) {
-  .provider-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .provider-layout {
-    overflow-y: auto;
-  }
-  /* Above the provider it opens; a long directory scrolls in about four rows. */
-  .provider-list {
-    padding: 14px 16px;
-    overflow: visible;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-line);
-  }
-  .provider-items {
-    flex: none;
-    max-height: 188px;
-  }
-  .provider-detail {
-    padding: 20px 16px;
-    overflow: visible;
-  }
-  .model-settings-head {
-    flex-wrap: wrap;
-  }
-  .model-settings-hint {
-    flex: 1 0 100%;
-    margin: 0;
-    text-align: left;
-  }
   .preset-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-  }
-  .role-picker {
-    width: 100%;
   }
 }
 /* The key field draws its own edge. */
@@ -731,4 +640,86 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
     margin-inline: 0;
     padding: 10px 0 0;
   }
+}
+
+/* Agent bindings are shared by the settings editor and confirmation cards. */
+.agent-model-row {
+  min-width: 0;
+}
+.agent-model-row .agent-model-picker {
+  width: 100%;
+  grid-column: 1 / -1;
+}
+.agent-model-picker > .model-overview-expand {
+  display: none;
+}
+.agent-model-row .agent-model-level {
+  flex: none;
+  font-size: 13px;
+}
+.agent-model-row .model-reference ~ .agent-model-name {
+  color: var(--color-text-3);
+}
+.agent-model-row:has(.agent-model-warning:not([hidden])) {
+  .agent-model-picker:not([aria-expanded="true"]) {
+    border-color: var(--color-warn);
+  }
+  .agent-model-source {
+    color: var(--color-warn);
+  }
+}
+.agent-model-warning:not([hidden]),
+[data-agent-model-summary],
+[data-agent-model-hint],
+[data-agent-follow-model] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--color-text-3);
+  font: 400 12px/18px var(--ui-font);
+}
+[data-agent-model-hint] > span:not(.provider-logo) {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+[data-agent-model-summary] {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.agent-model-warning:not([hidden]) {
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-top: 8px;
+  color: var(--color-text-2);
+}
+.agent-model-warning > .ui-icon,
+[data-agent-follow-model] > .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--color-warn);
+}
+.agent-model-warning button,
+button[data-agent-follow-model] {
+  flex: none;
+  font: 600 12px/18px var(--ui-font);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  cursor: pointer;
+  gap: 5px;
+}
+[data-agent-follow-model] > .ui-icon {
+  color: currentColor;
+}
+.agent-model-warning button {
+  margin-left: auto;
+}
+.agent-model-warning button:hover,
+[data-agent-follow-model]:hover {
+  text-decoration: underline;
 }

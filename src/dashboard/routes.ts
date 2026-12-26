@@ -1,3 +1,4 @@
+import { LocalSelectionError } from "../local-agents/selection.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
@@ -66,6 +67,8 @@ import { handleQueenLinkRequest, type QueenLink } from "./queen-link-routes.js";
 import { handleSelfUpdateRequest, type SelfUpdate } from "./self-update-routes.js";
 import type { NodeJobs } from "./node-jobs.js";
 import { handleProjectCatalogRequest } from "./project-catalog-routes.js";
+import { handleLocalProgramRequest } from "./local-program-routes.js";
+import type { LocalPrograms } from "../local-agents/programs.js";
 import { handleModelSettingsRequest } from "./model-settings-routes.js";
 import { handleTaskConversationRequest } from "./task-conversation-routes.js";
 import { handleTaskLifecycleRequest } from "./task-lifecycle-routes.js";
@@ -116,6 +119,7 @@ export interface DashboardRoutePorts {
   dashboardUrl: string;
   webSearchSettings: ReturnType<typeof createWebSearchSettings>;
   modelSettings: ReturnType<typeof createModelSettings>;
+  localPrograms?: LocalPrograms;
   workspaceRoot(): string;
   globalTaskPayload: WorkspaceDirectory["globalTaskPayload"];
   locateTask: WorkspaceDirectory["locateTask"];
@@ -311,6 +315,7 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, error: 
             : error instanceof ProjectDataError && error.code === "storage_unavailable"
               ? "项目数据存储不可用，请检查共享服务或本地数据库"
               : "服务内部错误",
+      ...(error instanceof LocalSelectionError ? { code: "local_program_unavailable" } : {}),
       ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
       ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
       ...(error instanceof ProjectDirectoryConflictError && error.restoreProject
@@ -443,7 +448,7 @@ export function createDashboardHandler(
       if (await handleSkillRequest(request, response, url, ports.skills)) return;
       if (await handleMcpRequest(request, response, url, ports.mcp)) return;
       if (await handleComposerRequest(request, response, url, ports.composer)) return;
-      if (await handleAgentRequest(request, response, url, ports.agents)) return;
+      if (await handleAgentRequest(request, response, url, ports)) return;
       if (await handleMemoryRequest(request, response, url, ports.memories)) return;
       if (await handleHistoryRequest(request, response, url, ports.history)) return;
       if (await handleStorageSpaceRequest(request, response, url, ports)) return;
@@ -453,6 +458,7 @@ export function createDashboardHandler(
       if (await handleSelfUpdateRequest(request, response, url, ports.selfUpdate, principal)) return;
       if (await handleBrowserSidebarRequest(request, response, url, ports, principal)) return;
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
+      if (await handleLocalProgramRequest(request, response, url, ports)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;
       if (await handleTaskConversationRequest(request, response, url, ports, principal)) return;
       if (await handleTaskFileRequest(request, response, url, ports)) return;

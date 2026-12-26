@@ -6,6 +6,8 @@ import { countOwedNotices } from "../../../dist/src/runtime/owed-notices.js";
 import { readSubagentProgress } from "../../../dist/src/runtime/progress.js";
 import { assessTaskCompletion } from "../../../dist/src/runtime/task-completion.js";
 import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
+import { LocalSelectionError } from "../../../dist/src/local-agents/selection.js";
+import { jsonResult } from "./tool-result.ts";
 import { createSubagentClient } from "../../../dist/src/runtime/subagent-client.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
@@ -207,7 +209,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         profileId: Type.Optional(
           Type.String({
             description:
-              "One-off model connection for this work item only; not saved as a role binding. A missing id is an error, never a fallback."
+              "One-off provider profile or local:<claude|codex|antigravity>#<model> for this work item. A missing id is an error. Omit model when the profile already selects a local model."
           })
         ),
         model: Type.Optional(
@@ -220,8 +222,6 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     ),
     executionMode: "parallel",
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
-      if (!context.baseUrl || !context.apiKey)
-        throw new Error("Formicand requires FORMICAND_API_BASE/FORMICAND_API_KEY or .formicand/config.json");
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- task 由模型以 JSON 参数传入，运行期可能缺失；空串回退后由下面的 !goal 拒绝，否则 String(undefined) 会变成 "undefined" 通过校验
       const goal = String(params.task ?? "").trim();
       if (!goal) throw new Error("call_subagent requires task");
@@ -249,24 +249,34 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       const developmentId = params.developmentId?.trim();
       if (!developmentId && !requestedReview && !continueCallId && context.files.unavailable())
         throw new Error("请先恢复工作目录，再向当前草稿派单。");
-      const accepted = await createSubagentClient({ taskId: context.taskId }).dispatch({
-        task: goal,
-        ...(!developmentId && !requestedReview && !continueCallId && context.files.draftId()
-          ? { draftId: context.files.draftId() }
-          : {}),
-        role,
-        ...(agent ? { agent } : {}),
-        ...(dependsOn.length > 0 ? { dependsOn } : {}),
-        ...(developmentId ? { developmentId } : {}),
-        ...(continueCallId ? { continueCallId } : {}),
-        ...(requestedReview ? { reviewId: requestedReview } : {}),
-        ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
-        ...(typeof params.profileId === "string" && params.profileId.trim()
-          ? { profileId: params.profileId.trim() }
-          : {}),
-        ...(typeof params.model === "string" && params.model.trim() ? { model: params.model.trim() } : {}),
-        thinkingLevel: context.currentThinkingLevel()
-      });
+      const accepted = await createSubagentClient({ taskId: context.taskId })
+        .dispatch({
+          task: goal,
+          ...(!developmentId && !requestedReview && !continueCallId && context.files.draftId()
+            ? { draftId: context.files.draftId() }
+            : {}),
+          role,
+          ...(agent ? { agent } : {}),
+          ...(dependsOn.length > 0 ? { dependsOn } : {}),
+          ...(developmentId ? { developmentId } : {}),
+          ...(continueCallId ? { continueCallId } : {}),
+          ...(requestedReview ? { reviewId: requestedReview } : {}),
+          ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
+          ...(typeof params.profileId === "string" && params.profileId.trim()
+            ? { profileId: params.profileId.trim() }
+            : {}),
+          ...(typeof params.model === "string" && params.model.trim() ? { model: params.model.trim() } : {}),
+          thinkingLevel: context.currentThinkingLevel()
+        })
+        .catch((error: unknown) => {
+          if (error instanceof LocalSelectionError) return error;
+          throw error;
+        });
+      if (accepted instanceof LocalSelectionError)
+        return jsonResult(
+          { accepted: false, errorCode: "local_program_unavailable", error: accepted.message },
+          true
+        );
       const callId = String(accepted.callId ?? "");
       const acceptedPayload = {
         callId,

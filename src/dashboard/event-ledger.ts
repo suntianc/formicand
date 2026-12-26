@@ -26,9 +26,10 @@ import { stableJson } from "./management-commands.js";
 export const LEDGER_VERSION = 1;
 export const DEFAULT_LEDGER_RECORDS = 2_000;
 
-export type ManagementScope = "project" | "task";
+export type ManagementScope = "project" | "task" | "localProgram";
 
-export type ManagementEventType = "project.changed" | "project.deleted" | "task.changed" | "task.deleted";
+export type ManagementEventType =
+  "project.changed" | "project.deleted" | "task.changed" | "task.deleted" | "localProgram.changed";
 
 export interface ManagementEventRecord {
   version: 1;
@@ -123,7 +124,7 @@ function validRecord(value: unknown): value is ManagementEventRecord {
     typeof record.backendId === "string" &&
     Number.isInteger(record.seq) &&
     typeof record.eventId === "string" &&
-    (record.scope === "project" || record.scope === "task") &&
+    (record.scope === "project" || record.scope === "task" || record.scope === "localProgram") &&
     typeof record.objectId === "string" &&
     Number.isInteger(record.revision) &&
     typeof record.type === "string" &&
@@ -137,7 +138,7 @@ function validObject(value: unknown): value is PublishedObject {
   if (!value || typeof value !== "object") return false;
   const object = value as Partial<PublishedObject>;
   return (
-    (object.scope === "project" || object.scope === "task") &&
+    (object.scope === "project" || object.scope === "task" || object.scope === "localProgram") &&
     typeof object.objectId === "string" &&
     Number.isInteger(object.revision) &&
     typeof object.digest === "string" &&
@@ -308,7 +309,7 @@ export class EventLedger {
       revisions[objectKey(object.scope, object.objectId)] = object.revision;
       if (object.deleted) continue;
       if (object.scope === "project") live.projects.push(object.objectId);
-      else live.tasks.push(object.objectId);
+      else if (object.scope === "task") live.tasks.push(object.objectId);
     }
     return { cursor: this.seq, revisions, live };
   }
@@ -375,7 +376,9 @@ export class EventLedger {
       process.kill(process.pid, "SIGKILL");
     await this.write(record);
     await this.compactIfNeeded();
-    this.observed.add(key);
+    // Local program notifications invalidate an in-memory cache. Catalog reconciliation
+    // only observes projects and tasks, so it must never tombstone these notifications.
+    if (input.scope !== "localProgram") this.observed.add(key);
     return record;
   }
 

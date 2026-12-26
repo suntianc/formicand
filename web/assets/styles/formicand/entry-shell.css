@@ -583,7 +583,7 @@ html[data-theme] .sidebar-settings .ui-icon {
   min-height: 0;
 }
 
-html[data-theme] .composer :is(#model-setup-button, .model-select, .reasoning-select) {
+html[data-theme] .composer :is(#model-setup-button, .model-select) {
   white-space: nowrap;
 }
 

@@ -304,24 +304,15 @@
 
 /* Each directory has two independent scroll areas. A thumb must never cover
    the row actions, model controls or the sticky Save button. */
-.settings-panel:is(
-  .skill-settings:not(.agent-settings),
-  .agent-settings.is-browsing,
-  .model-settings:not(.is-empty)
-) {
-  padding-bottom: clamp(14px, 8dvh - 18px, 54px);
+.settings-panel:is(.skill-settings:not(.agent-settings), .agent-settings.is-browsing) {
+  padding-bottom: var(--directory-footer-gap, clamp(14px, 8dvh - 18px, 54px));
 }
-.settings-panel:is(
-    .skill-settings:not(.agent-settings),
-    .agent-settings.is-browsing,
-    .model-settings:not(.is-empty)
-  )
-  > :is(.skill-head, .model-settings-head) {
-  margin-bottom: clamp(14px, 4dvh - 12px, 24px);
+.settings-panel:is(.skill-settings:not(.agent-settings), .agent-settings.is-browsing) > .skill-head {
+  margin-bottom: var(--directory-head-gap, clamp(14px, 4dvh - 12px, 24px));
   padding-bottom: clamp(14px, 5dvh - 14px, 31px);
   border-bottom: 1px solid var(--color-line);
 }
-.settings-panel :is(.skill-list, .provider-items) {
+.settings-panel .skill-list {
   margin-inline-end: -10px;
   padding-inline-end: 12px;
 }
@@ -330,18 +321,18 @@
     --directory-column-gap: clamp(16px, 2.35vw - 5px, 29px);
     --directory-width: clamp(210px, 32.55%, 336px);
   }
-  .settings-panel > :is(.skill-head, .model-settings-head) {
+  .settings-panel > .skill-head {
     gap: 18px;
   }
-  .settings-panel :is(.skill-body:not(.is-empty-directory), .provider-layout) {
+  .settings-panel .skill-body:not(.is-empty-directory) {
     grid-template-columns: var(--directory-width) minmax(0, 1fr);
   }
-  .settings-panel :is(.skill-list-pane, .provider-list) {
+  .settings-panel .skill-list-pane {
     min-height: 0;
     padding: 4px var(--directory-column-gap) 0 0;
     gap: 14px;
   }
-  .settings-panel :is(.skill-list-pane, .provider-list) > .search-field {
+  .settings-panel .skill-list-pane > .search-field {
     height: 39px;
     min-height: 39px;
     flex: none;
@@ -361,45 +352,31 @@
     padding-inline: 6px;
     font-size: 12px;
   }
-  .settings-panel :is(.provider-items, .skill-list) {
+  .settings-panel .skill-list {
     margin-top: 6px;
     gap: 4px;
   }
-  .settings-panel :is(.provider-item, .skill-row) {
+  .settings-panel .skill-row {
     min-height: 43px;
     flex: none;
     gap: 14px;
     padding: 7px 13px;
     font-size: 14px;
   }
-  .settings-panel :is(.provider-item, .skill-row)[aria-current="true"] {
+  .settings-panel .skill-row[aria-current="true"] {
     background: light-dark(var(--selected-fill), var(--color-raised));
   }
-  .settings-panel :is(.provider-item-name, .skill-row-name) {
+  .settings-panel .skill-row-name {
     font: 500 14px/20px var(--ui-font);
   }
-  .settings-panel :is(.provider-detail, .skill-detail) {
+  .settings-panel .skill-detail {
     padding: 0 var(--settings-scroll-gap) 0 clamp(16px, 3vw - 7px, 36px);
     margin-inline-end: calc(-1 * var(--settings-scroll-gap));
     gap: 24px;
     overflow-x: hidden;
   }
-  .settings-panel :is(.provider-detail, .skill-detail) > * {
+  .settings-panel .skill-detail > * {
     flex-shrink: 0;
-  }
-  .settings-panel .provider-head {
-    min-height: 51px;
-    gap: 24px;
-    padding-right: 6px;
-  }
-  .settings-panel .provider-head-text {
-    gap: 6px;
-  }
-  .settings-panel .provider-name-input {
-    font: 600 19px/23px var(--ui-font);
-  }
-  .settings-panel .provider-head-state {
-    font-size: 13px;
   }
   .settings-panel .skill-detail-head {
     min-height: 54px;
@@ -408,7 +385,7 @@
   .settings-panel .skill-detail-title h2 {
     font: 600 20px/28px var(--ui-font);
   }
-  .settings-panel :is(.skill-head, .model-settings-head) .app-button {
+  .settings-panel .skill-head .app-button {
     min-height: 37px;
     height: auto;
     min-width: 116px;
@@ -416,12 +393,12 @@
     border-radius: 9px;
     font-size: 13px;
   }
-  .settings-panel :is(.skill-head, .model-settings-head) .app-button.is-primary .ui-icon {
+  .settings-panel .skill-head .app-button.is-primary .ui-icon {
     display: none;
   }
 }
 
-:is(.skill-head, .model-settings-head, .settings-title-row) .app-button {
+:is(.skill-head, .settings-title-row) .app-button {
   gap: 5px;
   min-height: 28px;
   height: 28px;
@@ -429,7 +406,7 @@
   border-radius: 7px;
   font-size: 12px;
 }
-:is(.skill-head, .model-settings-head, .settings-title-row) .app-button .ui-icon {
+:is(.skill-head, .settings-title-row) .app-button .ui-icon {
   width: 13px;
   height: 13px;
 }
@@ -442,7 +419,7 @@
   .settings-panel-body > * {
     margin-top: 24px;
   }
-  .settings-panel > :is(.skill-head, .model-settings-head) {
+  .settings-panel > .skill-head {
     gap: 8px;
     flex-wrap: wrap;
   }
@@ -498,12 +475,12 @@
   color: var(--color-text);
   box-shadow: var(--selected-shadow);
 }
-:is(.skill-row, .provider-item)[aria-current="true"] {
+.skill-row[aria-current="true"] {
   position: relative;
   background: var(--selected-fill);
 }
-:is(.skill-row, .provider-item)[aria-current="true"]::before,
-:is(.skill-list, .provider-items) > .selection-glide::before {
+.skill-row[aria-current="true"]::before,
+.skill-list > .selection-glide::before {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -513,7 +490,7 @@
   border-radius: 2px;
   background: var(--color-hot);
 }
-[data-gliding~="directory"] :is(.skill-row, .provider-item)::before {
+[data-gliding~="directory"] .skill-row::before {
   visibility: hidden;
 }
 [data-configured-search]:empty {

@@ -112,7 +112,7 @@ test("a conversation keeps the model picked for it when the page starts again", 
     await expect(model).toHaveText("pref-model");
     await page.locator("#composer-input").fill("这个会话换一个模型");
     await page.locator("#model-select").click();
-    await page.locator("#model-menu .effort-model").click();
+    await page.locator("#model-menu").getByRole("option", { name: "另一连接", exact: true }).click();
     await page.locator('#model-menu [data-model="other-model"]').click();
     await expect(model).toHaveText("other-model");
     const sent = provider.requests.length;

@@ -10,6 +10,7 @@ import { createMotionGroup, playMotion, reducedMotion } from "../ui/motion.js";
 import { mountProjectDirectory } from "./project-directory.js";
 import { createMenu } from "../ui/menu.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { subagentModel } from "./subagent-model.js";
 import { agentAvatar } from "../agent-names.js";
 import { formatRunDuration } from "../run-overview.js";
 import { selectedWindowProgress } from "../context-window-progress.js";
@@ -116,7 +117,7 @@ export function createProjectController({
         : Number.isFinite(since)
           ? `<span class="subagent-time" data-live-since="${since}"></span>`
           : "";
-    return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId, task.taskId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${time}</div>`;
+    return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId, task.taskId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${subagentModel(agent)}${time}</div>`;
   };
   // The slot left of the title holds one state, a waiting question before
   // running work; a result not yet seen is a dot at the row's right end.

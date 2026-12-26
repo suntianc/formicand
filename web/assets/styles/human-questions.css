@@ -363,3 +363,133 @@ html[data-theme] #human-questions.is-expanded + .composer :is(#composer-input, .
 .question-receipt .human-answer-value {
   white-space: pre-wrap;
 }
+
+/* Leave the composer grip clear below the standalone Agent confirmation. */
+html[data-theme] #human-questions:not([hidden]):has(.agent-proposal) {
+  margin-bottom: 31px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--composer-edge);
+  border-radius: 23px;
+}
+html[data-theme] #human-questions:not([hidden]):has(.agent-proposal) + .composer {
+  border-radius: 23px;
+  box-shadow: var(--composer-shadow);
+}
+/* The grip belongs to the separate composer below, so the status can use the entire row. */
+#conversation-pane > .composer-wrap:has(#human-questions:not([hidden]) .agent-proposal) {
+  padding-bottom: 3px;
+}
+html[data-theme] #composer-tray:has(~ #human-questions:not([hidden]) .agent-proposal) .run-control {
+  margin: 0;
+}
+html[data-theme="light"]:not([data-appearance="ecosia"], [data-appearance="yuna"])
+  #work-entry:has(#human-questions:not([hidden]) .agent-proposal) {
+  --panel-fill: #fcfcfb;
+  --reply-block-fill: var(--panel-fill);
+  --composer-edge: var(--color-line-strong);
+  --composer-fill: var(--color-card);
+  --color-raised: #f3f3f2;
+  --color-card: #fff;
+  --color-text-3: #73757c;
+  --color-line: #e4e4e2;
+  --color-line-strong: #dadbdd;
+}
+/* Keep the model, permissions and tools together as the confirmation changes. */
+.agent-proposal .human-confirm-head {
+  padding-block: 11px 12px;
+  gap: 12px;
+}
+.agent-proposal .human-confirm-head .agent-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.agent-proposal .agent-model-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  padding-block: 9px;
+}
+.agent-proposal .agent-model-row .agent-model-picker {
+  grid-column: 2;
+  height: 36px;
+}
+.agent-proposal .agent-model-row .mcp-field-label,
+.agent-proposal-details .proposal-key {
+  font: 400 13px/18px var(--ui-font);
+  color: var(--color-text-3);
+}
+.agent-proposal .proposal-title {
+  gap: 4px 10px;
+  min-height: 45px;
+}
+.agent-proposal .proposal-title h3 {
+  font: 600 14px/20px var(--ui-font);
+}
+.agent-proposal .proposal-fact {
+  gap: 4px 10px;
+}
+.agent-proposal .proposal-facts {
+  gap: 6px 26px;
+  min-height: 41px;
+}
+.agent-proposal .proposal-tag {
+  color: var(--color-text);
+  font-weight: 500;
+  line-height: 25px;
+  padding-inline: 10px;
+}
+.agent-proposal .proposal-prompt {
+  padding-block: 10px 11px;
+}
+.agent-proposal .proposal-prompt summary {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.agent-proposal .proposal-prompt .proposal-fact {
+  margin-right: 16px;
+}
+.agent-proposal .proposal-prompt-preview {
+  flex-basis: 80px;
+}
+.agent-proposal .proposal-plain,
+.agent-proposal .proposal-prompt-preview,
+.agent-proposal .proposal-summary {
+  font-size: 13px;
+}
+.agent-proposal .human-card-footer {
+  padding-block: 12px 13px;
+  gap: 10px;
+}
+.agent-proposal .human-feedback {
+  background: var(--color-card);
+  border-color: var(--color-line-strong);
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.agent-proposal :is(.human-submit, .human-secondary) {
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 16px;
+  font-weight: 600;
+}
+.agent-proposal .human-secondary {
+  color: var(--color-text);
+}
+@container (width < 540px) {
+  .agent-proposal .proposal-facts {
+    gap: 6px 14px;
+  }
+  .agent-proposal .proposal-tag {
+    padding-inline: 6px;
+  }
+  .agent-proposal .proposal-prompt {
+    margin: 0;
+    padding-inline: 0;
+    background: none;
+  }
+  .agent-proposal :is(.human-submit, .human-secondary) {
+    padding-inline: 8px;
+  }
+}

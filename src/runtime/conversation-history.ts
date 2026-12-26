@@ -1,3 +1,4 @@
+import { recordedLocalModel } from "./activity-metrics.js";
 import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
 import { readFile, readdir, stat } from "node:fs/promises";
@@ -195,7 +196,7 @@ const TIMING_BOUNDARY_TYPES = new Set([
 ]);
 
 /**
- * Slim lifecycle timing boundaries across every Run of a Task.
+ * Slim lifecycle timing boundaries and local program labels across the visible Runs.
  *
  * The conversation view computes per-exchange durations from these ledger
  * boundaries. Reading only the active Run's last 30 lines drops earlier Runs
@@ -225,16 +226,34 @@ export async function readTaskTimingEvents(
       } catch {
         /* older runs may lack metadata */
       }
-      const events = ledger
-        .filter((event) => TIMING_BOUNDARY_TYPES.has(event.type))
-        .map((value) => ({
+      // Progress describes the active Run only. Preserve previous launch labels
+      // without replaying private program configuration or earlier attempts.
+      const launches = new Map<string, Record<string, unknown>>();
+      const events: Record<string, unknown>[] = [];
+      for (const value of ledger) {
+        if (value.type === "call.model_selected" && typeof value.callId === "string") {
+          const modelSelection = recordedLocalModel(value.payload);
+          if (modelSelection)
+            launches.set(value.callId, {
+              eventId: value.eventId,
+              type: value.type,
+              runId,
+              callId: value.callId,
+              occurredAt: value.occurredAt,
+              payload: { modelSelection }
+            });
+          else launches.delete(value.callId);
+        }
+        if (!TIMING_BOUNDARY_TYPES.has(value.type)) continue;
+        events.push({
           ...(typeof value.eventId === "string" ? { eventId: value.eventId } : {}),
           runId: typeof value.runId === "string" ? value.runId : runId,
           type: value.type,
           occurredAt: value.occurredAt,
           ...(value.payload?.queuedWhilePaused ? { payload: { queuedWhilePaused: true } } : {})
-        }));
-      return { runId: runId, createdAt, events };
+        });
+      }
+      return { runId, createdAt, events: [...events, ...launches.values()] };
     })
   );
   perRun.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.runId.localeCompare(b.runId));

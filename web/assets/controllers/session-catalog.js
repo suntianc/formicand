@@ -34,6 +34,7 @@ export function createSessionCatalog({
   onOnline,
   onBackendChanged,
   onCatalogChanged,
+  onLocalProgramChanged,
   composerHasUnsentContent,
   renderConversationList,
   captureScrollAnchor,
@@ -290,6 +291,7 @@ export function createSessionCatalog({
   /** Apply one live catalog event without waiting for a poll. */
   function applyCatalogEvent(record) {
     if (!record || record.backendId !== boundBackendId) return;
+    if (record.type === "localProgram.changed") return onLocalProgramChanged();
     taskNotifications.event(record);
     const hadProjects = state.projects.length > 0;
     if (!applyCatalogRecord(state, record)) return;

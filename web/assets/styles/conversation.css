@@ -164,6 +164,19 @@ html[data-theme] .composer .model-select {
   flex: 0 1 auto;
   max-width: 280px;
 }
+html[data-theme] .composer #model-select {
+  gap: 8px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  margin-right: 2px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+html[data-theme] .composer #model-select[aria-expanded="true"] {
+  background: light-dark(#e9e9e9, var(--color-surface-2));
+  color: var(--color-text-2);
+}
 html[data-theme] .composer .model-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -204,10 +217,6 @@ html[data-theme] .composer .send-button:not(:disabled) {
   border-color: transparent;
   background: var(--color-text);
   color: var(--color-on-accent);
-}
-html[data-theme] .composer .model-picker {
-  right: 0;
-  left: auto;
 }
 
 /* Queued messages wait as dashed rows above the text. */
@@ -897,15 +906,12 @@ html[data-theme] .turn-stopped .turn-stopped-note {
   display: none;
 }
 
-/* Model picker: the models list under its provider's name and mark. */
-.model-picker .picker-group {
+/* Queen lists its models below the provider name. */
+.pa-model-menu .picker-group {
   padding: 6px 8px 4px;
   color: var(--color-text-3);
   font-size: 11px;
   letter-spacing: 0.04em;
-}
-.model-picker .model-option .provider-logo {
-  flex: none;
 }
 
 /* Requirement panel without a requirement: why the phases are missing. */
@@ -984,4 +990,74 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bu
 }
 .conversation-skeleton-line {
   height: 12px;
+}
+
+/* The launch label also appears beside the running child and on its observation lane. */
+.subagent-model {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  color: var(--color-text-2);
+  font: 500 12px/17px var(--ui-font);
+  vertical-align: middle;
+}
+.subagent-model > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.subagent-details > summary {
+  cursor: pointer;
+  list-style: none;
+  border-radius: 6px;
+}
+.subagent-details > summary:hover {
+  background: var(--hover-fill);
+}
+.subagent-details > summary::-webkit-details-marker {
+  display: none;
+}
+.subagent-details > summary > .ui-icon,
+.subagent-refusal .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.subagent-details[open] > summary > .ui-icon {
+  transform: rotate(180deg);
+}
+.subagent-details > div {
+  margin: 6px 0 4px 24px;
+  color: var(--color-text-2);
+  font: 400 13px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.subagent-details > div p {
+  margin: 4px 0;
+}
+.subagent-details > div .subagent-model > span:last-child {
+  white-space: normal;
+}
+.subagent-details > summary .subagent-model {
+  flex: 0 1 auto;
+  max-width: 38%;
+}
+.subagent-details > summary .tool-subject {
+  flex: 1 6 0;
+}
+.subagent-refusal {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-block: 6px;
+  color: var(--color-text-2);
+  font: 400 13px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.subagent-refusal .ui-icon {
+  align-self: flex-start;
+  margin-top: 3px;
+  color: var(--color-warn);
 }

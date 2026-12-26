@@ -20,11 +20,12 @@ import {
   verifyProcessIdentity
 } from "./process-identity.js";
 import type { ReviewConclusion } from "./subagent-review.js";
+import type { LocalProgram } from "../local-agents/selection.js";
 
 /**
  * The process model Main and delegated agents share.
  *
- * A backend launches an agent as its own Pi process group, so the process is
+ * A backend launches each agent in its own process group, so the process is
  * not a child whose life the backend owns: a backend restart or upgrade must
  * not end work already in flight. The backend stays the manager for the rest of
  * the life of that process — it observes the exit while it is the parent, and
@@ -52,6 +53,7 @@ export interface AgentProcessDiagnostics {
 }
 
 export interface AgentProcessLaunch {
+  localProgram?: LocalProgram;
   taskId: string;
   runId: string;
   callId: string;
@@ -98,6 +100,7 @@ export interface AgentProcessLaunch {
 }
 
 export interface AgentProcessRecord {
+  localProgram?: LocalProgram;
   version: 1;
   taskId: string;
   runId: string;
@@ -315,6 +318,7 @@ export class AgentProcessHost {
       callId: input.callId,
       agentId: input.agentId,
       role: input.role,
+      ...(input.localProgram ? { localProgram: input.localProgram } : {}),
       ...(input.agent ? { agent: input.agent } : {}),
       pid,
       host: hostname(),
@@ -432,7 +436,15 @@ export class AgentProcessHost {
       await this.settle(record);
       return;
     }
-    signalGroup(record.pid, "SIGTERM");
+    if (record.localProgram) {
+      // Let the runner identify out-of-group background commands before the CLI
+      // exits and their parent relationship disappears.
+      try {
+        process.kill(record.pid, "SIGTERM");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    } else signalGroup(record.pid, "SIGTERM");
     const deadline = Date.now() + this.graceMs;
     // A process this host started reports its own exit; only one adopted
     // after a restart has to be polled.
@@ -594,6 +606,8 @@ export class AgentProcessHost {
   }
 
   private launchArgs(input: AgentProcessLaunch): string[] {
+    if (input.localProgram && input.role !== "main")
+      return [join(this.harnessRoot, "dist", "src", "local-agents", "runner.js")];
     const resident = input.mode === "resident";
     return [
       this.launcher,

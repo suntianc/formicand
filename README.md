@@ -64,7 +64,7 @@ Download the installer from [GitHub Releases](https://github.com/suntianc/formic
 
 ### First steps
 
-1. **Connect a model.** Go to **Settings → Models → Add provider**, enter an API key and pick a model that supports streaming and tool calls. **Check** sends one real request. You’re ready when you see “Connection OK · tool calls work.” [Detailed steps](docs/en/guide.md#connect-a-model)
+1. **Connect a model.** Go to **Settings → Models**, choose a provider, enter an API key and pick a model that supports streaming and tool calls. **Check** sends one real request. You’re ready when you see “Connected, tool calls available.” [Detailed steps](docs/en/guide.md#connect-a-model)
 2. **Add a project.** Select `+` next to **Project** in the sidebar, then choose a local folder or clone a Git repository. Project agents and skills can run scripts, so check their source before granting trust.
 3. **Start a session.** Select `+` next to the project name and send Maestro this message.
 

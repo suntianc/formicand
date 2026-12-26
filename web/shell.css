@@ -25,6 +25,8 @@
 @import "./assets/styles/settings/skills-and-mcp.css";
 @import "./assets/styles/settings/project-settings.css";
 @import "./assets/styles/settings/page-head.css";
+@import "./assets/styles/settings/models.css";
+@import "./assets/styles/settings/model-programs.css";
 @import "./assets/styles/settings/font-size.css";
 @import "./assets/styles/settings/marks.css";
 @import "./assets/styles/settings/archived-conversations.css";
@@ -56,6 +58,7 @@
 @import "./assets/styles/motion.css";
 @import "./assets/styles/theme-sweep.css";
 @import "./assets/styles/conversation.css";
+@import "./assets/styles/model-popover.css";
 @import "./assets/styles/human-questions.css";
 @import "./assets/styles/composer-menu.css";
 @import "./assets/styles/composer-polish.css";

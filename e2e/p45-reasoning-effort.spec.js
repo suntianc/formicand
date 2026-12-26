@@ -31,7 +31,11 @@ const connection = (baseUrl, { name, model, reasoningEffort }) => ({
 test("the composer shows and sends the Main connection's reasoning strength, and an explicit pick wins for that run", async ({
   page
 }) => {
-  const provider = await modelProtocolFixture("openai-completions", () => ({ text: "推理强度已确认" }));
+  const firstRun = Promise.withResolvers();
+  const provider = await modelProtocolFixture("openai-completions", async () => {
+    await firstRun.promise;
+    return { text: "推理强度已确认" };
+  });
   const dashboard = await startDashboard({
     config: {
       ...providerConfig([
@@ -73,8 +77,8 @@ test("the composer shows and sends the Main connection's reasoning strength, and
     await expect.poll(() => provider.requests.length, { timeout: 30_000 }).toBe(beforeFirst + 1);
     expect(provider.requests.at(-1).body.reasoning_effort).toBe("max");
 
-    // Switching the Main connection to another saved strength moves the label
-    // without a reload: the settings page tells the composer to re-read it.
+    // Changing Main mid-run must leave that run alone. Once it finishes, the
+    // unpicked conversation follows the new connection without a reload.
     await chooseRoleModel(page, "main", "low-model");
     await expect
       .poll(async () => {
@@ -85,7 +89,11 @@ test("the composer shows and sends the Main connection's reasoning strength, and
       })
       .not.toBeUndefined();
     await page.locator("#settings-back").click();
+    await expect(reasoning).toHaveText("最大");
+    firstRun.resolve();
+    await expect(page.locator("#stop-button")).toBeHidden({ timeout: 30_000 });
     await expect(reasoning).toHaveText("低");
+    await expect(page.locator("#model-select .model-name")).toHaveText("low-model");
 
     // An explicit pick is sent for this conversation; the connection stays as saved.
     await page.locator("#model-select").click();
@@ -96,6 +104,7 @@ test("the composer shows and sends the Main connection's reasoning strength, and
     await page.locator("#composer-input").fill("这次用显式选择的推理强度");
     await page.locator("#send-button").click();
     await expect.poll(() => provider.requests.length, { timeout: 30_000 }).toBe(beforeSecond + 1);
+    expect(provider.requests.at(-1).body.model).toBe("low-model");
     expect(provider.requests.at(-1).body.reasoning_effort).toBe("high");
 
     // The pick belongs to this conversation and outlives a restart of the page.
@@ -111,6 +120,7 @@ test("the composer shows and sends the Main connection's reasoning strength, and
     const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(connectionsOf(status).find((profile) => profile.name === "低连接").reasoningEffort).toBe("low");
   } finally {
+    firstRun.resolve();
     await dashboard.stop();
     await provider.close();
   }
