@@ -12,7 +12,8 @@ export function createWorkView({
   trustPrompt,
   humanQuestions,
   projectController,
-  conversationReadState,
+  showingParent,
+  markRead,
   conversationHistory,
   newSession,
   firstUse,
@@ -29,8 +30,8 @@ export function createWorkView({
   let lastReadSelection;
 
   function renderConversationList() {
-    if (lastReadSelection !== state.selected) {
-      if (state.selected) conversationReadState.setUnread(state.selected, false);
+    if (showingParent() && lastReadSelection !== state.selected) {
+      if (state.selected) markRead(state.selected);
       lastReadSelection = state.selected;
     }
     if (state.projectsLoaded) {

@@ -833,16 +833,32 @@ test("a delegate row wears its genus's ant once the agent is known", () => {
   const { document, state, render } = fixture("delegate-avatar", "");
   state.detail.runtimeEvents.push(
     update("toolcall_end", 1, {
-      toolCall: { id: "dispatch", name: "call_subagent", arguments: { task: "核对机构" } }
+      toolCall: {
+        id: "dispatch",
+        name: "call_subagent",
+        arguments: { name: "not-the-agent", task: "核对机构" }
+      }
     }),
     {
       type: "tool_execution_end",
       toolCallId: "dispatch",
-      result: { details: { accepted: true, callId: "call-one", agentId: "subagent_2", name: "Lasius" } }
+      result: {
+        details: {
+          accepted: true,
+          runId: "old-run",
+          callId: "call-one",
+          agentId: "subagent_2",
+          name: "Lasius"
+        }
+      }
     }
   );
   render();
   const row = document.querySelector(".subagent-step");
+  const target = row.querySelector("button[data-dispatch-task]");
+  assert.equal(target.querySelector("strong").textContent, "Lasius");
+  assert.equal(target.dataset.call, "call-one");
+  assert.equal(target.dataset.run, "old-run");
   assert.equal(row.querySelectorAll(".tool-status-dot").length, 0);
   assert.match(row.querySelector(".agent-avatar").getAttribute("style"), /02-cobalt\.webp/);
 });
@@ -875,7 +891,8 @@ test("a delegate row gains its local program and model when the queued work star
   assert.equal(document.querySelector(".subagent-step"), row);
   assert.equal(row.querySelector(".tool-subject").textContent, "核对链接");
   assert.equal(row.querySelector(".subagent-model [data-logo]").dataset.logo, "claude");
-  assert.match(row.querySelector(".subagent-model").textContent, /sonnet/);
+  assert.equal(row.querySelector(".subagent-model").textContent, "");
+  assert.equal(row.querySelector("[title]"), null);
   // The active Run changed. Only the launch ledger still describes this call.
   state.detail.progress = { agents: [] };
   state.detail.events = [
@@ -887,7 +904,7 @@ test("a delegate row gains its local program and model when the queued work star
     }
   ];
   render();
-  assert.match(document.querySelector(".subagent-step .subagent-model").textContent, /Sonnet 5/);
+  assert.equal(document.querySelector(".subagent-step .subagent-model").textContent, "");
   assert.equal(document.querySelector(".subagent-step [data-logo]").dataset.logo, "claude");
 });
 

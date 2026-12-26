@@ -1,4 +1,5 @@
 import { toolLabel } from "../../scripts/browser-handoff/extension/tool-labels.js";
+import { agentDisplayName } from "./agent-names.js";
 import { language, ui } from "./ui/language.js";
 import { describeCommand } from "./tool-command.js";
 import { commands, firstString, toolContent, fallbackContent, english } from "./tool-content.js";
@@ -176,16 +177,21 @@ function delegatedAgent(args, data, detail = {}) {
         (agent) => agent.callId === callId
       )
     : undefined;
-  const launch = entry?.program
+  const launch = entry?.model
     ? entry
     : callId &&
       detail.events?.findLast((event) => event.type === "call.model_selected" && event.callId === callId)
         ?.payload?.modelSelection;
+  const agentId = firstString(data.agentId, entry?.agentId) || undefined;
   return {
-    agentId: firstString(data.agentId, entry?.agentId) || undefined,
-    name: firstString(args.agentName, args.name, data.name, data.agentName, entry?.name) || ui("子助手"),
-    role: (entry?.role || args.role) === "reviewer" ? ui("审查") : ui("执行"),
-    ...(launch?.program
+    agentId,
+    callId: firstString(callId),
+    runId: firstString(data.runId),
+    name:
+      firstString(data.name, entry?.name, data.agentName) ||
+      (agentId ? agentDisplayName(agentId) : firstString(args.agentName, args.name) || ui("子助手")),
+    role: (entry?.role || data.role || args.role) === "reviewer" ? ui("审查") : ui("执行"),
+    ...(launch?.model
       ? {
           program: launch.program,
           model: firstString(launch.model),
@@ -274,7 +280,7 @@ export function presentToolCall(call = {}, options = {}) {
   summary = concise(summary);
   if (name === "call_subagent") {
     subject =
-      firstString(args.agentName, args.name, result.data.name, result.data.agentName) || ui("协作任务");
+      firstString(result.data.name, result.data.agentName, args.agentName, args.name) || ui("协作任务");
     summary = concise(args.task);
   } else if (searches.has(name) || (name === "browse_workspace" && args.mode === "search")) {
     const query = concise(firstString(args.query, args.pattern));

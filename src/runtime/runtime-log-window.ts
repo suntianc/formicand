@@ -1,7 +1,31 @@
-import { open } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import { relative } from "node:path";
 import { RuntimeLogPositions, orderedRuntimeLog, type PositionedEvent } from "./runtime-output.js";
 import { conversationMessages } from "./conversation-view.js";
+
+/** Read the exact regular file below the canonical workspace, through the
+ * same handle we checked, including on platforms without O_NOFOLLOW. */
+export async function withVerifiedLog<T>(name: string, read: (file: FileHandle) => Promise<T>) {
+  if (relative(name, await realpath(name))) return;
+  const info = await lstat(name, { bigint: true });
+  if (!info.isFile() || info.nlink !== 1n) return;
+  const file = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const opened = await file.stat({ bigint: true });
+    if (
+      opened.nlink !== 1n ||
+      opened.dev !== info.dev ||
+      opened.ino !== info.ino ||
+      relative(name, await realpath(name))
+    )
+      return;
+    return await read(file);
+  } finally {
+    await file.close();
+  }
+}
 
 interface Boundary {
   offset: number;
@@ -15,7 +39,13 @@ interface Index {
 const indexes = new Map<string, Index>();
 const MAX_BOUNDARIES = 1024;
 
-async function visitLines(handle: FileHandle, start: number, size: number, line: (bytes: Buffer) => void) {
+export async function visitLines(
+  handle: FileHandle,
+  start: number,
+  size: number,
+  line: (bytes: Buffer) => boolean | void,
+  includeTail = true
+) {
   let fragments: Buffer[] = [];
   for await (const chunk of handle.createReadStream({ start, end: size - 1, autoClose: false })) {
     const bytes = chunk as Buffer;
@@ -24,16 +54,16 @@ async function visitLines(handle: FileHandle, start: number, size: number, line:
       const part = bytes.subarray(from, nl);
       if (fragments.length) {
         fragments.push(part);
-        line(Buffer.concat(fragments));
+        if (line(Buffer.concat(fragments)) === false) return;
         fragments = [];
       } else {
-        line(part);
+        if (line(part) === false) return;
       }
       from = nl + 1;
     }
     if (from < bytes.length) fragments.push(bytes.subarray(from));
   }
-  if (fragments.length) line(Buffer.concat(fragments));
+  if (includeTail && fragments.length) line(Buffer.concat(fragments));
 }
 
 /** Absolute byte offsets and event ordinals let a suffix keep the same SSE identities as full replay. */

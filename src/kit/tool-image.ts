@@ -14,11 +14,15 @@ export interface ToolImageQuery {
   index: number;
 }
 
+export function parseToolImageIndex(index: string | null) {
+  if (!index || !/^(?:0|[1-9]\d{0,5})$/.test(index)) throw new RequestInputError("无效的工具图片标识");
+  return Number(index);
+}
+
 /** A location in a tool result. No filename, image reference or URL comes from the client. */
 export function parseToolImageQuery(query: URLSearchParams): ToolImageQuery {
   const runId = query.get("runId");
   const callId = query.get("callId");
-  const index = query.get("index");
   if (
     query.size !== 3 ||
     !runId ||
@@ -26,12 +30,10 @@ export function parseToolImageQuery(query: URLSearchParams): ToolImageQuery {
     !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(runId) ||
     !callId?.trim() ||
     callId.length > 256 ||
-    /[\0\r\n]/.test(callId) ||
-    !index ||
-    !/^(?:0|[1-9]\d{0,5})$/.test(index)
+    /[\0\r\n]/.test(callId)
   )
     throw new RequestInputError("无效的工具图片标识");
-  return { runId, callId, index: Number(index) };
+  return { runId, callId, index: parseToolImageIndex(query.get("index")) };
 }
 
 /** Only top-level image parts count. Arguments, text and nested tool values are not images. */

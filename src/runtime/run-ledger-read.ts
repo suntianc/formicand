@@ -6,6 +6,8 @@ type LedgerEvent = Record<string, unknown> & {
   callId?: string;
   payload?: {
     queuedWhilePaused?: boolean;
+    retryScheduled?: boolean;
+    state?: string;
     modelSelection?: { model?: unknown; connectionId?: unknown; thinkingLevel?: unknown };
   };
 };

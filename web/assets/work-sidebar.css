@@ -611,18 +611,34 @@ html[data-theme] .subagent-list {
 html[data-theme] .subagent-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  margin: 0;
-  /* The ant starts a few pixels right of its session's title, so the row reads
-     as part of that session; the guide runs just right of the session spinner. */
-  padding: 5px 8px 5px 15px;
+  position: relative;
+  gap: 5px;
+  height: 30px;
+  min-width: 0;
+  margin: 0 0 0 26px;
+  padding: 0 10px 0 6px;
+  text-align: left;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
+}
+html[data-theme] button.subagent-row {
+  cursor: pointer;
+}
+html[data-theme] button.subagent-row:hover {
+  background: var(--color-surface-2);
+}
+html[data-theme] .subagent-row[aria-current] {
+  background: var(--selected-fill);
+}
+html[data-theme] .subagent-row[aria-current] .subagent-name {
+  color: var(--color-text);
+  font-weight: 600;
 }
 html[data-theme] .subagent-guide {
-  position: relative;
-  flex: 0 0 10px;
-  width: 10px;
+  position: absolute;
+  left: -11px;
+  width: 11px;
   height: 20px;
 }
 html[data-theme] .subagent-guide::before,
@@ -640,30 +656,46 @@ html[data-theme] .subagent-guide::before {
 html[data-theme] .subagent-guide::after {
   left: 0;
   top: 10px;
-  width: 8px;
+  width: 11px;
   height: 1px;
 }
 html[data-theme] .subagent-row:last-child .subagent-guide::before {
   bottom: 9px;
 }
 html[data-theme] .subagent-row .agent-avatar {
-  width: 16px;
-  height: 16px;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
 }
 html[data-theme] .subagent-name {
   min-width: 0;
   overflow: hidden;
-  color: var(--color-text-2);
-  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+html[data-theme] .subagent-name:has(> span) {
+  display: inline-flex;
+}
+html[data-theme] .subagent-name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme] .subagent-name > span:last-child {
+  flex: none;
+  white-space: pre;
+}
+html[data-theme] .subagent-row .subagent-name {
+  flex: 1 1 0;
+  color: var(--color-text-2);
+  font-size: 12.5px;
+}
 html[data-theme] .subagent-time {
   flex: 0 0 auto;
-  margin-left: auto;
   color: var(--color-text-3);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 html[data-theme] .project-empty {
   padding: 6px 8px 10px 31px;
@@ -714,16 +746,4 @@ html[data-theme] .session-menu.project-clone-menu {
 }
 html[data-theme] .project-clone .project-row {
   padding-right: 64px;
-}
-
-html[data-theme] .subagent-row:has(.subagent-model) {
-  display: grid;
-  grid-template-columns: 10px 16px minmax(0, 1fr) auto;
-  row-gap: 1px;
-}
-.subagent-row .subagent-model {
-  grid-column: 3 / -1;
-  grid-row: 2;
-  color: var(--color-text-3);
-  font-size: 11px;
 }

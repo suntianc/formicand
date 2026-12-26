@@ -241,7 +241,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       callsById.delete(item.call.id);
     }
   };
-  const applySnapshot = (snapshot, runId) => {
+  const applySnapshot = (snapshot, runId, toolOffset) => {
     if (snapshot?.role !== "assistant") return;
     const content =
       typeof snapshot.content === "string" ? [{ type: "text", text: snapshot.content }] : snapshot.content;
@@ -260,6 +260,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       }
       if (part?.type === "toolCall") {
         const call = ensureCall(part.id, index, part.name, runId);
+        if (toolOffset !== undefined) call.toolOffset ??= toolOffset;
         if (part.arguments !== undefined) call.arguments = prettyValue(part.arguments);
         applySummary(call, part);
       }
@@ -328,6 +329,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
     }
     if (["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(type)) {
       const call = ensureCall(source.toolCallId, undefined, source.toolName, record?.runId);
+      if (record?.toolOffset !== undefined) call.toolOffset ??= record.toolOffset;
       // A replay can begin with progress or the result, without the start.
       call.executionStarted = true;
       const at = recordedToolTime(source, record);
@@ -354,7 +356,7 @@ export function projectLiveActivity(events, { active = true } = {}) {
       }
     }
     if (type === "message_end" || type === "turn_end") {
-      applySnapshot(source.message, record?.runId);
+      applySnapshot(source.message, record?.runId, record?.toolOffset);
       if (source.message?.role === "assistant" && ["error", "aborted"].includes(source.message.stopReason))
         interruptMessage();
       if (type === "turn_end" && turn) turn.done = true;

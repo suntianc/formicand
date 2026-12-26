@@ -60,6 +60,14 @@ In **Settings → General → Appearance**, follow the system or choose Light, D
 
 </details>
 
+### Inspect a subagent’s work
+
+Select a running subagent under its conversation in the left sidebar. To revisit a finished assignment, expand the process under the corresponding reply in the main conversation and select the assignment. Both open in the same conversation panel.
+
+Read the task Maestro assigned, follow the subagent’s replies and status, or expand a tool call to see its recorded inputs, outputs, and images. The view updates while the subagent works. Long histories appear in batches. Scroll up to see earlier steps.
+
+This view is read-only. Opening a subagent or switching from its details to Queen preserves the main conversation’s unread marker. Choose **Back to chat** or press `Esc` to return to your place in the main conversation and continue your draft.
+
 ## From a draft to delivery
 
 Imagine you're building Atlas, a map app. You want people to find their saved places offline. In **one conversation**, you can try the change, inspect the diff and read the benchmark report before deciding whether to merge.
@@ -341,7 +349,7 @@ A custom agent can follow Executor for write access or Reviewer for read-only ac
 
 You can ask Maestro to list available local programs and models, then create or update an agent. Click the model on the conversation card to change it. Confirm to save the selection shown on the card. Rejecting the proposal or sending feedback leaves the definition unchanged.
 
-Choose **Sign in** if prompted. When a limit is reached, wait for the displayed reset time or choose **Switch model**. Choose **Reselect** if a model has been removed. The conversation shows why an assignment was refused. Once a subagent starts, check its program and model in the sidebar, the conversation history or **Observe**. Expand the assignment row for details.
+Choose **Sign in** if prompted. When a limit is reached, wait for the displayed reset time or choose **Switch model**. Choose **Reselect** if a model has been removed. The conversation shows why an assignment was refused. The sidebar and assignment row use an icon for the model. Select the subagent to [inspect its work](#inspect-a-subagents-work). **Observe** shows the local program and model name at launch.
 
 Without a model assignment, Maestro uses the first model of the first enabled provider. Executor and Reviewer follow Maestro. New sessions prefer the most recent manual selection if it is still available.
 
@@ -370,7 +378,7 @@ The optional `localPrograms` section stores separate settings for `claude`, `cod
 
 Executor and Reviewer store `local:program#model-id` in `profileId`. Custom agents use `profile`. For built-in subagents, `localTools` controls the three additional tools. Omitting it enables all three and an empty array disables all three. For a custom agent, `tools` lists every allowed tool, including file and command tools. Set `runPermission` to `auto` (automatic handling) or `full` (full access). Project settings inherit each unspecified built-in role field from the global settings. When a role or custom agent omits the permission, it uses the program default, initially `auto`. Maestro, the router and the utility model require an API provider.
 
-Sign in to Claude Code, Codex or Antigravity on the backend computer and check the available models. For example, if Codex lists `gpt-5.4-mini`, set the Executor's `"profileId": "local:codex#gpt-5.4-mini"`. If Claude offers `sonnet`, use `"profileId": "local:claude#sonnet"`. The subagent uses that sign-in and needs no separate API key. The assignment row shows the program and model. When `formicandEntrypoint` is enabled and a subscription is detected, Claude runs with the Formicand entrypoint.
+Sign in to Claude Code, Codex or Antigravity on the backend computer and check the available models. For example, if Codex lists `gpt-5.4-mini`, set the Executor's `"profileId": "local:codex#gpt-5.4-mini"`. If Claude offers `sonnet`, use `"profileId": "local:claude#sonnet"`. The subagent uses that sign-in and needs no separate API key. Check the program and model in **Observe**. When `formicandEntrypoint` is enabled and a subscription is detected, Claude runs with the Formicand entrypoint.
 
 Antigravity requires `agy` 1.5.1 or later. Run `agy acp --login` in a terminal, then check the program again in Settings. If it lists `gemini-4-neon`, you can use `"profileId": "local:antigravity#gemini-4-neon"`. Each check and each assignment gets a separate temporary directory. Formicand keeps the conversation for rework in the subagent's session directory.
 

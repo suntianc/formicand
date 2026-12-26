@@ -440,7 +440,10 @@ export class SubagentDispatchService {
       },
       maxAttempts: resolveCapabilities(task.capabilities).maxAttempts
     };
-    await scheduler.enqueue(work, { requireIdleAgent: !!continued });
+    await scheduler.enqueue(work, {
+      requireIdleAgent: !!continued,
+      traceOffset: continued ? () => this.processes.continuationOffset({ taskId, runId, agentId }) : undefined
+    });
     await events.append(
       event({ taskId, runId }, callId, "call.accepted", "coordinator", {
         call: transitionCall(call, "accepted")

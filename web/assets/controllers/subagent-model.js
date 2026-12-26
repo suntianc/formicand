@@ -1,7 +1,14 @@
 import { escapeHtml as esc } from "../ui/html.js";
 import { language, ui } from "../ui/language.js";
-import { PROGRAMS, sourceLogo } from "./model-sources.js";
+import { PROGRAMS, sourceLogo, modelLogo } from "./model-sources.js";
 import { LEVEL_LABELS } from "./model-picker.js";
+
+/** The conversation uses the same family mark as the picker. Unlaunched work has no mark. */
+export function subagentModelIcon(agent, size = 13) {
+  if (!agent?.model) return "";
+  const source = Object.hasOwn(PROGRAMS, agent.program) ? { program: agent.program } : {};
+  return `<span class="subagent-model is-icon" aria-hidden="true">${modelLogo({ source, id: agent.model, name: agent.modelName }, size)}</span>`;
+}
 
 /** Show the launch record even when the program has since been disabled, removed or rebound. */
 export function subagentModel(agent) {

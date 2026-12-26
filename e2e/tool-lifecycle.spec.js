@@ -98,7 +98,8 @@ test("returned async tools retain real work status through progress, callbacks a
     const subject = agent.locator(".tool-subject");
     const task = "独立核验曲轴、活塞和凸轮联动";
     await expect(model.locator('[data-logo="claude"]')).toBeVisible();
-    await expect(model).toHaveText("Claude sonnet");
+    await expect(model).toHaveText("");
+    await expect(model).not.toHaveAttribute("title");
     await expect(subject).toHaveText(task);
     await expect(agent.locator("formicand-thinking")).toHaveCount(0);
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
@@ -140,8 +141,8 @@ test("returned async tools retain real work status through progress, callbacks a
     await expect(agent.locator(".subagent-status")).toHaveText("完成");
     await expect(page.locator(".subagent-group")).toHaveCount(1);
     await page.setViewportSize({ width: 752, height: 700 });
-    await expect(model).toHaveAttribute("title", "Claude · sonnet · 高");
-    await expect(subject).toHaveAttribute("title", task);
+    await expect(model).not.toHaveAttribute("title");
+    await expect(subject).not.toHaveAttribute("title");
     await expect(agent.locator(".subagent-status")).toBeInViewport();
     // A finished round's long task ellipsizes inside the reading column instead of widening its row past it.
     const widths = await page.$$eval(".subagent-group > .subagent-step", (rows) =>

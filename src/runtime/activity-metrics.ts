@@ -12,7 +12,7 @@ import { agentDisplayName } from "./agent-identity.js";
  * runtime output and each Subagent's trace — never from the model request path:
  * a reader on another node can rebuild the same window from disk, and nothing
  * here changes what the agents do. The payload carries counts, byte totals and
- * stage names plus the selected local program and model. Never publish conversation
+ * stage names plus the selected program and model. Never publish conversation
  * text, tool arguments or credentials.
  */
 export const ACTIVITY_SLICE_MS = 60_000;
@@ -103,9 +103,16 @@ interface WorkItemRecord {
 }
 
 /** Only display fields from an actual launch may travel with the lane or the historical call. */
-export function recordedLocalModel(payload: unknown) {
+export function recordedAgentModel(payload: unknown) {
   const choice = isRecord(payload) ? payload.modelSelection : undefined;
-  if (!isRecord(choice) || !isLocalProgram(choice.program) || !isLocalModelId(choice.model)) return;
+  if (!isRecord(choice) || !isLocalModelId(choice.model)) return;
+  if (!isLocalProgram(choice.program)) {
+    // A Pi role snapshot supplies the model family for its icon. Keep the
+    // connection, endpoint and credentials out of activity and history.
+    if (choice.program === undefined && (choice.role === "executor" || choice.role === "reviewer"))
+      return { model: choice.model };
+    return;
+  }
   return {
     program: choice.program,
     model: choice.model,
@@ -122,7 +129,7 @@ interface TraceAccumulator {
   /** Used for records that carry no time of their own, such as a tool start. */
   fallbackMs: number;
   buckets: Map<number, ActivitySample>;
-  selections?: Map<string, LocalSelection & { modelName?: string }>;
+  selections?: Map<string, NonNullable<ReturnType<typeof recordedAgentModel>>>;
   /** Start of the activity stretch in progress; a longer pause starts a new one. */
   workingSinceMs?: number;
   lastProgressMs?: number;
@@ -308,6 +315,11 @@ function stageChangedAt(state: TraceAccumulator, nowMs: number, startedMs: numbe
   return state.workingSinceMs ?? last;
 }
 
+/** Share the sidebar's incremental ledger while following an in-flight retry. */
+export async function liveAgentModel(ledgerPath: string, callId: string) {
+  return (await readTrace(ledgerPath, 0, true)).selections?.get(callId);
+}
+
 /** Read a trace, reusing everything already parsed and only reading new bytes. */
 async function readTrace(path: string, fallbackMs: number, ledger = false): Promise<TraceAccumulator> {
   const current = accumulator(path, fallbackMs);
@@ -426,7 +438,7 @@ function consume(state: TraceAccumulator, line: string): void {
   if (!isRecord(record)) return;
   if (state.selections) {
     if (record.type !== "call.model_selected" || typeof record.callId !== "string") return;
-    const choice = recordedLocalModel(record.payload);
+    const choice = recordedAgentModel(record.payload);
     if (choice) state.selections.set(record.callId, choice);
     else state.selections.delete(record.callId);
     return;

@@ -846,11 +846,12 @@ html[data-theme] .subagent-step .tool-action {
   flex: 1 1 auto;
 }
 html[data-theme] .subagent-step .tool-action strong {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 42%;
   color: var(--color-text-2);
   font-weight: 500;
 }
-html[data-theme] .subagent-step .subagent-role-tag {
+html[data-theme] .subagent-role-tag {
   flex: 0 0 auto;
   padding: 0 6px;
   border-radius: 4px;
@@ -973,7 +974,7 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bu
   height: 12px;
 }
 
-/* The launch label also appears beside the running child and on its observation lane. */
+/* The observation lane has room for the full launch label. */
 .subagent-model {
   display: inline-flex;
   align-items: center;
@@ -989,9 +990,9 @@ html[data-theme] .chat-pane .chat-message.user:not(.is-editing) .user-message-bu
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.subagent-step .subagent-model {
-  flex: 0 1 auto;
-  max-width: 38%;
+.subagent-model.is-icon {
+  flex: none;
+  line-height: 1;
 }
 .subagent-step .subagent-model ~ .tool-subject {
   flex: 1 6 0;
