@@ -1,8 +1,9 @@
 import { formicandProviderId } from "../dist/src/kit/model/model-profile.js";
 import { parseMainRequestModel } from "../dist/src/storage/main-request-store.js";
+import { once } from "node:events";
 import { access } from "node:fs/promises";
 import { existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
 import {
@@ -15,33 +16,35 @@ import { ensurePiRetryDefaults } from "../dist/src/runtime/model-retry.js";
 import { piShellEnvironment } from "../dist/src/platform/project-shell.js";
 import { launchKeyProblem, resolveModelRole, roleConnectionEnv } from "../dist/src/runtime/role-models.js";
 import { modelConnections } from "../dist/src/runtime/model-providers.js";
-import { compactAgentOutputLine } from "../dist/src/runtime/agent-output-compaction.js";
 import { installSearchToolAdapters } from "./search-tool-adapter.mjs";
 import { formicandDataPaths } from "./data-home.cjs";
-import { preflightCliShell } from "./cli-shell-compatibility.mjs";
-import { runCliProcess } from "./cli-runtime-host.mjs";
+import { reportCliStartupError } from "./cli-startup-error.mjs";
 
-export async function startPi() {
-  // Component release credentials are never model/Agent/tool credentials.
-  delete process.env.FORMICAND_COMPONENTS_GITHUB_TOKEN;
-  // A delegated agent uses the same launcher and extension as Main; only the
-  // role selects the other lifecycle. It is not a Main and must not take a Main
-  // slot, a project execution lease or Main's continuation state.
-  if (process.env.FORMICAND_AGENT_ROLE) {
-    await startDelegatedAgent();
-    return;
+// The model environment travels only over the private fork channel.
+const launcherPid = process.ppid;
+if (process.send && process.env.FORMICAND_PI_LAUNCHER_PID === String(launcherPid)) {
+  try {
+    const options = await preparePi();
+    process.send({ type: "ready", options });
+  } catch (error) {
+    reportCliStartupError(error);
+    process.exitCode = 1;
   }
+}
+
+async function preflightMain() {
   // A Main dispatched by the program must own a durable capacity slot before it
-  // does any work. Registering the process itself closes the spawn→bind window:
+  // does any work. Registering the launcher closes the spawn→bind window:
   // a child whose reservation was already released refuses to run, so recovery
   // can never hand a second slot to a process it cannot count.
+  const { preflightCliShell } = await import("./cli-shell-compatibility.mjs");
   preflightCliShell();
   const capacityGrant = process.env.FORMICAND_MAIN_CAPACITY_GRANTED;
   if (capacityGrant) {
     try {
       const { openMainCapacityGate } = await import("./main-capacity-gate.mjs");
       const capacity = await openMainCapacityGate();
-      if (!(await capacity.bindProcess(capacityGrant, process.pid)))
+      if (!(await capacity.bindProcess(capacityGrant, launcherPid)))
         throw new Error("外部 Maestro 名额已释放，未启动");
       // Children of this Main must not inherit the grant and claim the slot.
       delete process.env.FORMICAND_MAIN_CAPACITY_GRANTED;
@@ -53,9 +56,14 @@ export async function startPi() {
       process.exit(1);
     }
   }
-  let projectExecution;
-  let projectExecutionTimer;
+}
+
+async function preparePi() {
+  const stop = () => process.exit(1);
+  process.once("disconnect", stop);
   try {
+    if (process.env.FORMICAND_AGENT_ROLE) return await prepareDelegatedAgent();
+    await preflightMain();
     const harnessRoot = resolve(process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
     const executable = await resolvePiEntry(harnessRoot);
     if (!executable) {
@@ -127,30 +135,14 @@ export async function startPi() {
       taskProjectId = savedTask?.projectId;
       if (taskProjectId) {
         const { ProjectCatalog } = await import("../dist/src/workspace/project-catalog.js");
-        const { beginProjectExecution } = await import("../dist/src/workspace/project-execution.js");
         await new ProjectCatalog(workspaceRoot).withProjectLock(taskProjectId, async (project) => {
           projectDirectory = project.projectDirectory;
-          projectExecution = await beginProjectExecution(workspaceRoot, taskId);
+          process.send({ type: "project", workspaceRoot });
+          const [reply] = await once(process, "message");
+          if (!reply.ok) throw new Error(reply.error);
         });
-        // A failed refresh does not stop Main and the next 10-second tick retries; a lasting failure is logged once.
-        let refreshFailure;
-        const refreshExecution = () =>
-          projectExecution.refresh().then(
-            () => {
-              refreshFailure = undefined;
-            },
-            (error) => {
-              if (refreshFailure === error.message) return;
-              refreshFailure = error.message;
-              console.error(`[formicand] project execution refresh failed: ${error.message}`);
-            }
-          );
-        projectExecutionTimer = setInterval(() => void refreshExecution(), 10_000);
-        projectExecutionTimer.unref();
       }
     } catch (error) {
-      // eslint-disable-next-line no-restricted-syntax -- 启动失败即将以退出码 1 结束，释放执行权失败不能覆盖原始错误
-      await projectExecution?.release().catch(() => {});
       console.error(error.message);
       process.exit(1);
     }
@@ -285,28 +277,15 @@ export async function startPi() {
       PI_CODING_AGENT_DIR: agentDir,
       PI_OFFLINE: "1"
     };
-    try {
-      process.exitCode = await runCliProcess({
-        bootstrap: fileURLToPath(new URL("./cli-shell-boot.mjs", import.meta.url)),
-        executable,
-        args,
-        env: piShellEnvironment(childEnv),
-        projectDirectory
-      });
-    } finally {
-      const { MainRequestStore, mainRequestPath } = await import("../dist/src/storage/main-request-store.js");
-      await new MainRequestStore(mainRequestPath(workspaceRoot, taskId), taskId)
-        .materialize()
-        .catch((error) => {
-          console.error(
-            `[formicand] materializing request snapshot failed: ${error instanceof Error ? error.message : String(error)}`
-          );
-        });
-    }
+    return {
+      bootstrap: fileURLToPath(new URL("./cli-shell-boot.mjs", import.meta.url)),
+      executable,
+      args,
+      env: piShellEnvironment(childEnv),
+      projectDirectory
+    };
   } finally {
-    clearInterval(projectExecutionTimer);
-    // eslint-disable-next-line no-restricted-syntax -- Main 退出的 finally 里释放执行权，失败时进程已结束、状态由下次启动校正
-    await projectExecution?.release().catch(() => {});
+    process.off("disconnect", stop);
   }
 }
 
@@ -360,7 +339,7 @@ function delegatedUsesMcp() {
  * environment and the CWD. This path only adds the shared Pi flags, keeps the
  * new-capability defaults off, and hands the process to the same extension.
  */
-async function startDelegatedAgent() {
+async function prepareDelegatedAgent() {
   // The backend owns this process's connection and passes it down. A work site
   // is project code, so a config.json inside it can never supply model settings.
   const missing = ["FORMICAND_API_BASE", "FORMICAND_API_KEY", "FORMICAND_MODEL"].filter(
@@ -401,14 +380,10 @@ async function startDelegatedAgent() {
     resolve(harnessRoot, ".pi", "prompts", "formicand-subagent.md"),
     ...process.argv.slice(2)
   ];
-  const argv = process.argv.slice(2);
-  const jsonEvents = argv.some((value, index) => value === "--mode" && argv[index + 1] === "json");
-  process.exitCode = await runCliProcess({
+  return {
     executable,
     args,
     env: piShellEnvironment(process.env),
-    projectDirectory: process.cwd(),
-    // This process's stdout is the agent's durable event log.
-    ...(jsonEvents ? { compactStdoutLine: compactAgentOutputLine } : {})
-  });
+    projectDirectory: process.cwd()
+  };
 }

@@ -74,7 +74,11 @@ test("desktop file selection includes the complete Pi runtime import closure and
   const stage = join(root, "app");
   await mkdir(stage);
   t.after(() => rm(root, { recursive: true, force: true }));
-  const included = await stageRuntimeFiles(["scripts/start-pi.mjs", ".pi/extensions/formicand.ts"], stage);
+  // start-pi.mjs forks start-pi-runtime.mjs, so no import leads to it.
+  const included = await stageRuntimeFiles(
+    ["scripts/start-pi.mjs", "scripts/start-pi-runtime.mjs", ".pi/extensions/formicand.ts"],
+    stage
+  );
   assert.ok(included.size > 20, "the test must traverse real extension and compiled runtime consumers");
   // Installed production dependencies are shared; all Formicand modules are copied
   // exclusively from electron-builder's file selection into an external stage.
