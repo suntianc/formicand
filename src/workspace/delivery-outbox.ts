@@ -104,7 +104,9 @@ export class DeliveryOutbox {
     for (const file of files.filter((name) => name.endsWith(".json"))) {
       try {
         const parsed = JSON.parse(await readFile(join(this.root, file), "utf8")) as unknown;
-        const projectId = (parsed as Partial<OutboxFile> | null)?.projectId;
+        const { projectId, entries } = (parsed ?? {}) as Partial<OutboxFile>;
+        // remove() leaves an empty marker behind, and nothing in it is pending.
+        if (Array.isArray(entries) && !entries.length) continue;
         if (typeof projectId === "string" && projectId) projects.add(projectId);
       } catch (error) {
         // A file removed meanwhile has nothing pending; a damaged one is

@@ -50,3 +50,18 @@ test(
     await assert.rejects(outbox.projects(), { code: "EACCES" });
   }
 );
+
+test("a project whose deliveries all synced is no longer reported as pending", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-outbox-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const outbox = new DeliveryOutbox(root);
+  await outbox.put(intent);
+  await outbox.put({ ...intent, projectId: "project_b" });
+  assert.deepEqual((await outbox.projects()).sort(), ["project_a", "project_b"]);
+
+  await outbox.remove("project_a", intent.mergeId);
+  assert.deepEqual(await outbox.projects(), ["project_b"], "the empty marker has nothing to resume");
+
+  await outbox.put({ ...intent, mergeId: "merge_2" });
+  assert.deepEqual((await outbox.projects()).sort(), ["project_a", "project_b"]);
+});
