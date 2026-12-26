@@ -593,9 +593,15 @@ export function installModelProviders({
   const fetchDialog = createDialog("is-fetch", ui("获取模型列表"));
   let listing = [];
   let listingLoading = false;
+  let selectable = [];
   let picked = new Set();
   let filter = { text: "", kind: "all" };
   const paintPicked = () => {
+    const all = fetchDialog.body.querySelector("[data-fetch-all]");
+    const checked = selectable.filter((input) => input.checked).length;
+    all.disabled = !selectable.length;
+    all.checked = checked > 0 && checked === selectable.length;
+    all.indeterminate = checked > 0 && checked < selectable.length;
     fetchDialog.foot.querySelector("[data-fetch-count]").textContent = picked.size
       ? ui`新选 ${picked.size} 个模型`
       : "";
@@ -640,6 +646,7 @@ export function installModelProviders({
       </label>`
       );
     }
+    selectable = [...rows.querySelectorAll("input:enabled")];
     paintPicked();
   };
   const openFetch = async () => {
@@ -662,7 +669,10 @@ export function installModelProviders({
             `<button type="button" role="radio" data-fetch-kind="${id}" aria-checked="${id === "all"}">${esc(label)}</button>`
         )
         .join("")}</div></div>
-      <div class="fetch-summary"><span>${ui("模型")}</span><small data-fetch-total></small></div>
+      <div class="fetch-summary">
+        <label><input type="checkbox" data-fetch-all>${ui("全选")}</label>
+        <small data-fetch-total></small>
+      </div>
       <div class="fetch-list" data-fetch-list></div>`;
     fetchDialog.foot.innerHTML = `<small data-fetch-count></small><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-fetch-cancel>${ui("取消")}</button>
@@ -689,10 +699,14 @@ export function installModelProviders({
       renderFetch();
     }
   });
-  fetchDialog.backdrop.addEventListener("change", (event) => {
-    if (event.target.type !== "checkbox") return;
-    if (event.target.checked) picked.add(event.target.value);
-    else picked.delete(event.target.value);
+  fetchDialog.backdrop.addEventListener("change", ({ target }) => {
+    if (target.type !== "checkbox") return;
+    const inputs = target.matches("[data-fetch-all]") ? selectable : [target];
+    for (const input of inputs) {
+      input.checked = target.checked;
+      if (input.checked) picked.add(input.value);
+      else picked.delete(input.value);
+    }
     paintPicked();
   });
   fetchDialog.backdrop.addEventListener("click", async (event) => {

@@ -263,14 +263,16 @@
   border: none;
   margin-top: -8px;
 }
+.fetch-summary label,
 .fetch-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  padding-inline: 12px;
   cursor: pointer;
 }
 .fetch-item {
+  padding-block: 9px;
   content-visibility: auto;
   contain-intrinsic-block-size: auto 0px;
   min-height: 56px;
@@ -282,12 +284,14 @@
 .fetch-item:not(.is-added):hover {
   background: var(--hover-fill);
 }
+.fetch-summary input,
 .fetch-item input {
   accent-color: var(--color-hot);
 }
 .fetch-item:has(input:checked):not(.is-added) {
   background: var(--color-action-soft);
 }
+.fetch-summary label:has(input:disabled),
 .fetch-item.is-added {
   cursor: default;
   opacity: 0.6;

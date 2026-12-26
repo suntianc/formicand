@@ -322,6 +322,8 @@ In **Settings → Models**, choose Claude, Codex or Antigravity on the left. Swi
 
 Under **API providers**, search by provider or model, or filter for disabled providers. Open a provider to switch it on or off. Click **Edit** to change the connection and save. Choose **Fetch models** or **Add manually** beside the model list. For long lists, show all models or search directly.
 
+In **Fetch models**, you can search or filter by **Reasoning** or **Images**. **Select all** checks every model in the current results that you haven’t added yet. Click it again to clear those selections. Models you selected outside the current results stay selected and are included when you click **Add models**.
+
 </details>
 
 <details>

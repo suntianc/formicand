@@ -169,6 +169,7 @@ export default {
   " 获取 API Key": "",
   "API 地址：": "API address: ",
   添加并获取模型: "Add and fetch models",
+  全选: "Select all",
   已加入: "Added",
   没有匹配的模型: "No matching models",
   "服务商没有返回模型。请检查 API Key 和地址，或关闭后手动添加。":
