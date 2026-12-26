@@ -799,6 +799,11 @@ test("a model list keeps its columns whatever each model can do", async ({ page 
     await openModelSettings(page);
     await page.locator('[data-provider-id="a"]').click();
     const configured = page.locator("[data-configured-models] [data-model-id]");
+    await expect(configured).toHaveCount(models.length);
+    const marks = await configured
+      .locator(".provider-logo")
+      .evaluateAll((logos) => logos.map((logo) => logo.dataset.logo));
+    expect(marks).toEqual(["openai", "generic", "generic", "generic"]);
     for (const width of [1440, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expectColumns(configured, [...tags, "[data-model-settings]"]);

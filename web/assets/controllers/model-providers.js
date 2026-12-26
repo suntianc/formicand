@@ -180,7 +180,7 @@ export function installModelProviders({
     const rows = detail.querySelector(".provider-model-rows");
     detail.querySelector("[data-models-all]").hidden = !collapsed;
     if (!shown.length) return reconcileMarkup(rows, noConfiguredModels(provider));
-    filterModelRows(rows, shown, configuredModelRow);
+    filterModelRows(rows, shown, (model) => configuredModelRow(model, provider));
     const disabled = managed() || !!busy;
     for (const button of rows.querySelectorAll("button"))
       if (button.disabled !== disabled) button.disabled = disabled;

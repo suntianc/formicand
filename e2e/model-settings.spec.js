@@ -163,7 +163,7 @@ test.describe("Model settings layouts", () => {
           await expectWeights(page.locator(".model-default-setting .model-setting-label > span"), 6, 500);
           await shot(page, "03-设置模型-默认模型-浅.png");
           await programRow(page, "claude").click();
-          await expectWeights(page.locator(".program-model > span"), 4, 500);
+          await expectWeights(page.locator(".program-model > span[title]"), 4, 500);
           await expectWeights(page.locator(".program-preferences > div"), 3, 500);
           await expect(page.locator("[data-program-permission]")).toHaveCSS("color", "rgb(27, 27, 28)");
           await page.locator("[data-entrypoint-info]").click();
@@ -413,7 +413,14 @@ for (const english of [false, true]) {
               ]
         );
         const codex = programRow(page, "codex");
-        await expect(codex.locator(".provider-item-meta")).toHaveText("Pro 100");
+        // A ready program shows only its mark, at the same right edge in every row. Its page names the plan.
+        await expect(codex).toHaveAttribute("title", "Codex · Pro 100");
+        await expect(codex.locator(".provider-item-meta")).toHaveCount(0);
+        const dots = await panel
+          .locator("[data-program-id] .provider-dot.is-ok")
+          .evaluateAll((marks) => marks.map((dot) => dot.getBoundingClientRect().right));
+        expect(dots.length).toBeGreaterThan(1);
+        expect(new Set(dots).size).toBe(1);
         await codex.click();
         await expect(panel.locator(".provider-head-state")).toContainText(
           english ? "ChatGPT Pro 100 plan" : "ChatGPT Pro 100 订阅"

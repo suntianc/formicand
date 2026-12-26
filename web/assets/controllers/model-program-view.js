@@ -3,7 +3,7 @@ import { icon } from "../ui/icons.js";
 import { language, ui } from "../ui/language.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { quotaSummary, statusTitle } from "./model-popover-view.js";
-import { PROGRAMS, sourceLogo } from "./model-sources.js";
+import { modelLogo, PROGRAMS, sourceLogo } from "./model-sources.js";
 
 const spinner = '<formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>';
 // Short labels adapted from T3 Code's codexPlanLabel (CodexProvider.ts, MIT).
@@ -81,8 +81,10 @@ export function programDirectory(rows, selected) {
             ? ""
             : `<span class="provider-dot ${ready ? "is-ok" : "is-warn"}"></span>`;
       const state = stateLabel(item);
+      // A ready program needs no words here; its page names the plan. The mark comes last so every row lines up.
+      const label = `<span class="${enabled && ready ? "sr-only" : "provider-item-meta"}">${esc(state)}</span>`;
       return `<button type="button" class="provider-item${muted ? " is-muted" : ""}" data-view-key="${program}" data-program-id="${program}" aria-current="${selected === program}" title="${esc(name + " · " + state)}">
-      ${sourceLogo(item, 18)}<span class="provider-item-name">${name}</span>${indicator}<span class="provider-item-meta">${esc(state)}</span>
+      ${sourceLogo(item, 18)}<span class="provider-item-name">${name}</span>${label}${indicator}
     </button>`;
     })
     .join("");
@@ -167,7 +169,7 @@ function select(attribute, label, options, selected) {
     ${options.map(([id, text]) => `<option value="${id}"${id === selected ? " selected" : ""}>${esc(text)}</option>`).join("")}
     </select></label>`;
 }
-function modelRows({ models = [], settings = {} }) {
+function modelRows({ program, models = [], settings = {} }) {
   return models
     .map((model) => {
       const { id, levels = [] } = model;
@@ -182,7 +184,7 @@ function modelRows({ models = [], settings = {} }) {
           ? select(`data-program-effort="${esc(id)}"`, name + " · " + ui("默认强度"), options, level || "")
           : `<small>${esc(LEVEL_LABELS[levels[0]])}</small>`;
       return `<div class="program-model${hidden ? " is-muted" : ""}" data-view-key="${esc(id)}" data-program-model="${esc(id)}">
-      <span title="${esc(id)}">${esc(name)}</span>${id === "default" && name !== ui("默认（推荐）") ? `<small>${ui("默认")}</small>` : ""}
+      ${modelLogo({ source: { program }, id, name }, 16)}<span title="${esc(id)}">${esc(name)}</span>${id === "default" && name !== ui("默认（推荐）") ? `<small>${ui("默认")}</small>` : ""}
       <div class="program-effort">${effort}</div>${toggle("visible", ui`显示 ${name}`, !hidden)}
     </div>`;
     })

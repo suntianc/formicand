@@ -112,6 +112,9 @@
 .program-model.is-muted {
   color: var(--model-muted);
 }
+.program-model.is-muted .provider-logo {
+  opacity: 0.45;
+}
 .program-model > small {
   flex: none;
   border-radius: 5px;

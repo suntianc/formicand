@@ -9,6 +9,7 @@ import {
   providerLogo,
   requestPreview
 } from "./model-provider-display.js";
+import { modelLogo } from "./model-sources.js";
 
 export const providerState = (provider) =>
   !provider.enabled ? "off" : !provider.configured ? "warn" : provider.models.length ? "ok" : "idle";
@@ -143,8 +144,9 @@ export function providerDetailMarkup(provider, draft, locked, editing) {
 // The shared “参数” entry describes tool arguments.
 const modelSettingsLabel = language === "en" ? "Settings" : "参数";
 
-export function configuredModelRow(model) {
+export function configuredModelRow(model, provider) {
   return `<div class="provider-model-row" data-model-id="${esc(model.id)}">
+    ${modelLogo({ source: provider, id: model.id, name: model.name }, 16)}
     <span class="provider-model-text" title="${esc(model.id)}"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name && model.name !== model.id ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span>
     ${capabilityTags(model, true)}
     <button type="button" class="settings-icon-button" data-model-remove="${esc(model.id)}" aria-label="${esc(ui`移除 ${model.id}`)}" title="${esc(ui("移除模型"))}">${icon("minus")}</button>
