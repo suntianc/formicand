@@ -183,4 +183,12 @@ Formicand collects no telemetry. Apart from the requests listed under [Privacy](
 
 ## Credits and license
 
-Formicand started as a fork of [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS). Thanks to the original contributors. Formicand’s own code is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for other licenses and exceptions.
+Formicand builds on these open source projects. Thank you to everyone behind them.
+
+- **Agents** — [Pi](https://github.com/earendil-works/pi)
+- **Browser and desktop control** — [Playwright](https://github.com/microsoft/playwright) · [Cua Driver](https://github.com/trycua/cua)
+- **Interactive charts** — [Vega](https://github.com/vega/vega) · [Vega-Lite](https://github.com/vega/vega-lite)
+- **Fonts** — [Inter](https://github.com/rsms/inter) · [Iosevka](https://github.com/be5invis/Iosevka) · [Noto Sans CJK](https://github.com/notofonts/noto-cjk)
+- **Model data and logos** — [models.dev](https://models.dev) · [Lobe Icons](https://github.com/lobehub/lobe-icons)
+
+Formicand is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for other licenses and exceptions.

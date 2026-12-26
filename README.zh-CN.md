@@ -184,4 +184,12 @@ Formicand 不收集遥测数据。除[隐私说明](docs/guide.md#隐私)列出�
 
 ## 致谢与许可
 
-Formicand 最初基于 [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS) 开发，感谢原项目贡献者。自有代码采用 [MIT 许可](LICENSE)，第三方组件的许可和例外见[第三方软件说明](THIRD_PARTY_NOTICES.md)。
+感谢这些开源项目：
+
+- **Agent**　[Pi](https://github.com/earendil-works/pi)
+- **浏览器和桌面操作**　[Playwright](https://github.com/microsoft/playwright) · [Cua Driver](https://github.com/trycua/cua)
+- **交互图表**　[Vega](https://github.com/vega/vega) · [Vega-Lite](https://github.com/vega/vega-lite)
+- **字体**　[Inter](https://github.com/rsms/inter) · [Iosevka](https://github.com/be5invis/Iosevka) · [Noto Sans CJK](https://github.com/notofonts/noto-cjk)
+- **模型资料和标志**　[models.dev](https://models.dev) · [Lobe Icons](https://github.com/lobehub/lobe-icons)
+
+Formicand 采用 [MIT 许可](LICENSE)。第三方组件的许可和例外见[第三方软件说明](THIRD_PARTY_NOTICES.md)。
