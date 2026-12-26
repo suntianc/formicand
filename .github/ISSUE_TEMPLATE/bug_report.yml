@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: Formicand version / 版本
-      description: App 中查看版本。源码用户同时填写 commit。
-      placeholder: 0.1.2-beta.1
+      description: 在 App 的「关于」里查看。命令行安装的运行 `queen update check` 或 `formicand update check` 查看。源码用户同时填写 commit。
+      placeholder: 0.2.0
     validations:
       required: true
   - type: dropdown
@@ -24,6 +24,9 @@ body:
         - Mac App / DMG
         - Windows App / NSIS
         - Linux App / AppImage
+        - Queen
+        - Server edition / 服务器版（命令行安装）
+        - Browser extension / 浏览器扩展
         - Source App / 源码 App
     validations:
       required: true

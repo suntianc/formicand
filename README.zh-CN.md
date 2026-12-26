@@ -170,7 +170,24 @@ npm ci
 npm run desktop
 ```
 
-[开发入口](AGENTS.md) · [架构](docs/development.md#架构) · [测试](docs/testing.md) · [打包和发布](docs/development.md#打包和发布) · [参与贡献](CONTRIBUTING.md)
+[开发入口](AGENTS.md) · [架构](docs/development.md#架构) · [测试](docs/testing.md) · [打包和发布](docs/development.md#打包和发布)
+
+## 参与贡献
+
+欢迎报告问题、提建议，也欢迎改代码和文档。
+
+- **报告问题或提建议。** [新建 issue](https://github.com/suntianc/formicand/issues/new/choose)，按模板填写。贴日志前，先去掉密钥和个人信息。
+- **小改动。** 修错别字、补文档或修一个明确的问题，直接提 PR。
+- **大改动。** 新功能，或会影响接口和已有数据的改动，先开 issue 商量好做法再动手。
+
+提交代码分四步：
+
+1. Fork 仓库，从 `main` 建一个 `feat/` 或 `fix/` 开头的分支。
+2. 在[代码地图](docs/development.md#代码地图)里找到要改的模块。改好后补上测试，并更新相关文档。
+3. 运行 `npm run verify` 和[相关测试](docs/testing.md)。
+4. 向 `main` 提 PR，按模板写清改了什么、跑过哪些检查、还有什么没验证。一个 PR 只做一件事。
+
+代码规则和审查要求见[贡献约定](CONTRIBUTING.md)。提交的代码按 [MIT 许可](LICENSE)发布。
 
 ## 代码签名说明（Code signing policy）
 

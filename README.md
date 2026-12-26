@@ -169,7 +169,24 @@ npm ci
 npm run desktop
 ```
 
-[Developer guide](AGENTS.en.md) · [Contributing](CONTRIBUTING.en.md) · [Architecture](docs/development.md#架构) · [Testing](docs/testing.md) · [Packaging and releases](docs/development.md#打包和发布) (last three in Chinese)
+[Developer guide](AGENTS.en.md) · [Architecture](docs/development.md#架构) · [Testing](docs/testing.md) · [Packaging and releases](docs/development.md#打包和发布) (last three in Chinese)
+
+## Contributing
+
+Bug reports, ideas, code and documentation are all welcome.
+
+- **Report a bug or suggest an idea.** [Open an issue](https://github.com/suntianc/formicand/issues/new/choose) and fill in the template. Remove keys and personal details from logs first.
+- **Small changes.** For a typo, a documentation fix or a clear-cut bug, open a pull request directly.
+- **Larger changes.** For a new feature, or anything that affects interfaces or existing data, open an issue first so we can agree on the approach.
+
+To submit code:
+
+1. Fork the repository and create a branch from `main` that starts with `feat/` or `fix/`.
+2. Find the module in the [code map](docs/development.md#代码地图) (in Chinese). Make the change, add tests and update the related docs.
+3. Run `npm run verify` and the [relevant tests](docs/testing.md) (in Chinese).
+4. Open a pull request against `main`. Use the template to say what changed, which checks you ran and what remains untested. Keep each pull request to one change.
+
+See the [contributing guide](CONTRIBUTING.en.md) for code rules and review requirements. Contributions are released under the [MIT License](LICENSE).
 
 ## Code signing policy
 
