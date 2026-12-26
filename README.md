@@ -23,6 +23,7 @@
 
 <p align="center">
   <a href="#getting-started">Start</a> ·
+  <a href="#why-formicand">Compare</a> ·
   <a href="#ask-queen-to-send-work-to-any-computer">Queen</a> ·
   <a href="#ask-in-the-browser-check-the-source">Browser extension</a> ·
   <a href="#our-own-fonts-and-icons">Fonts and icons</a> ·
@@ -121,6 +122,23 @@ All 150 interface icons and 64 file type icons are drawn for Formicand.
 - **Long conversations carry on.** When a model’s context fills up, Formicand summarizes and continues. Earlier tool output can still be looked up.
 - **Search without signing up.** Web search asks several services that need no key and merges the results.
 - **Every computer in one view.** **Observe** shows progress on each online computer and takes you to the session that needs an answer. [Track work across computers](docs/en/guide.md#track-work-across-computers)
+
+## Why Formicand
+
+To write code, you install a coding agent such as [Codex](https://github.com/openai/codex), [Claude Code](https://github.com/anthropics/claude-code), [Grok Build](https://github.com/xai-org/grok-build), [Antigravity](https://antigravity.google) or [Pi](https://github.com/earendil-works/pi). To run several agents at once, you add a workspace like [Orca](https://github.com/stablyai/orca), [Paseo](https://github.com/getpaseo/paseo) or [T3 Code](https://github.com/pingdotgg/t3code). For an always-on assistant, you sign up for [dots](https://openai.com/index/introducing-dots/), [Grok Bot](https://docs.grok.com/grok-bot/overview) or [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/).
+
+**Formicand puts all three in one app, and you choose the models and the computers.**
+
+|               | Formicand                                                            | Coding agents                               | Multi-agent workspaces            | Always-on assistants           |
+| ------------- | -------------------------------------------------------------------- | ------------------------------------------- | --------------------------------- | ------------------------------ |
+| Models        | **30 providers, set separately for each role**                       | Mostly their makers' own                    | Depends on the agents you install | Chosen by the provider         |
+| Subscriptions | **Claude can write while Codex reviews**                             | Mostly their own                            | Several                           | Their own                      |
+| Review        | **Important changes can't merge until they pass independent review** | Most can review, but you decide what merges | You read the diff and decide      | Hands the result to you        |
+| Assistant     | **Queen remembers what you say and sends work to your computers**    | Not the focus                               | Orca has Bots                     | Yes                            |
+| Runs on       | **Your own computers or servers**                                    | Your computer, some also in the cloud       | Your computers or servers         | The provider's cloud computers |
+| Open source   | **MIT**                                                              | Some                                        | Yes                               | No                             |
+
+<sub>Based on public information as of December 2026. If we got something wrong, [let us know](https://github.com/suntianc/formicand/issues/new/choose). Formicand doesn't have a phone app or scheduled tasks yet.</sub>
 
 ## Getting started
 

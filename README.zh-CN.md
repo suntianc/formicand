@@ -23,6 +23,7 @@
 
 <p align="center">
   <a href="#上手">上手</a> ·
+  <a href="#为什么选-formicand">同类对比</a> ·
   <a href="#让-queen-派活给任意一台电脑">Queen</a> ·
   <a href="#在浏览器里提问点编号就回到原文">浏览器扩展</a> ·
   <a href="#字体和图标也是自家的">字体和图标</a> ·
@@ -122,6 +123,23 @@ Queen 常驻在一台电脑上，记得你说过的话。告诉她哪个项目�
 - **聊再久也接得上。** 模型装不下时自动总结换窗，原来的工具输出还能翻回来查。
 - **联网不用先注册。** 默认同时查几家不用密钥的搜索服务，结果合并去重。
 - **所有电脑一眼看全。** 「观测」汇总每台在线电脑的进度，哪件事在等你回答，点一下就到。[跨电脑查看进度](docs/guide.md#跨电脑查看进度)
+
+## 为什么选 Formicand
+
+写代码要装编程 Agent，比如 [Codex](https://github.com/openai/codex)、[Claude Code](https://github.com/anthropics/claude-code)、[Grok Build](https://github.com/xai-org/grok-build)、[Antigravity](https://antigravity.google)、[Pi](https://github.com/earendil-works/pi)。同时管几个 Agent，要装 [Orca](https://github.com/stablyai/orca)、[Paseo](https://github.com/getpaseo/paseo)、[T3 Code](https://github.com/pingdotgg/t3code) 这样的工作台。想要常驻助手，还得开通 [dots](https://openai.com/index/introducing-dots/)、[Grok Bot](https://docs.grok.com/grok-bot/overview)、[Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/)。
+
+**Formicand 把三样放进一个应用，模型和电脑都由你选。**
+
+|      | Formicand                          | 编程 Agent           | Agent 工作台     | 常驻助手       |
+| ---- | ---------------------------------- | -------------------- | ---------------- | -------------- |
+| 模型 | **30 个供应商，每个角色单独选**    | 多以自家模型为主     | 看装了哪家       | 由厂商决定     |
+| 订阅 | **可以让 Claude 写、Codex 审**     | 多数只用自家的       | 可以用多家的     | 只用自家的     |
+| 审查 | **重要改动没过独立审查，合不进去** | 多数能审，合不合你定 | 你看差异来定     | 做完交给你看   |
+| 助手 | **Queen 常驻，给各台电脑派活**     | 不是重点             | Orca 有 Bots     | 有             |
+| 位置 | **你自己的电脑或服务器**           | 你的电脑，部分有云端 | 你的电脑或服务器 | 厂商的云端电脑 |
+| 开源 | **MIT**                            | 部分开源             | 开源             | 不开源         |
+
+<sub>按各产品 2026 年 12 月的公开资料整理，有错欢迎[告诉我们](https://github.com/suntianc/formicand/issues/new/choose)。Formicand 目前还没有手机应用和定时任务。</sub>
 
 ## 上手
 
