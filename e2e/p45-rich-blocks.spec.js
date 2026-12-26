@@ -111,7 +111,10 @@ for (const scheme of ["dark", "light"])
       // In a session every file chip opens, looked up in the project folder.
       await expect(answer.locator(".file-chip")).toHaveCount(2);
       await expect(answer.locator("button.file-chip")).toHaveCount(2);
-      await expect(answer.locator(".file-chip").first()).toContainText("useChangeStages.ts:222");
+      const location = answer.getByRole("button", { name: "useChangeStages.ts L222" });
+      await expect(location.locator(".file-icon")).toBeVisible();
+      await expect(location).toHaveAttribute("data-file-line", "222");
+      await expect(answer.locator('[data-file-ref="stages.json"] .file-icon')).toBeHidden();
 
       const table = answer.locator(".table-block");
       await expect(table.locator(".code-block-language")).toHaveText("2 行 × 3 列");

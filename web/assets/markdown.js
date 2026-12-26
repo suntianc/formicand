@@ -51,7 +51,7 @@ const BARE_DRIVE_PATH =
  * preview, which makes its chip a button. With `linkify: "sites"`, file
  * previews recognize bare web URLs and only look up each site's icon.
  * `linkify: true` also recognizes local paths and looks up page titles.
- * `codeReferences` aligns lists of file locations with their explanations.
+ * `codeReferences` formats code locations in prose and aligns lists with explanations.
  * `documentAnchors` enables same-document links for the file reader.
  */
 export function renderMarkdown(source, options = {}) {
@@ -330,26 +330,20 @@ function resolveArtifactTarget(path, options) {
   return stripped ? { local: stripped, line: Number(fragment[1] || fragment[2]) || undefined } : undefined;
 }
 
-const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(?:link|file)-chip"/;
+// Keep file targets until we know whether the line is prose or a standalone reference.
+const fileFragment = (reference, display) => ({
+  ...reference,
+  ...display,
+  openable: Boolean(display.link || display.openable)
+});
+const isReference = (fragment) => typeof fragment !== "string" || fragment.startsWith('<a class="link-chip"');
 
 function inlineMarkdown(value, options, row) {
   const fragments = [];
-  // Bare paths can be protected after a later Markdown link in the same line.
-  // Associate each file with its own fragment, independent of parse order.
-  const files = [];
-  const fileChip = (reference, display) => {
-    if (row)
-      files[fragments.length] = {
-        ...reference,
-        ...display,
-        openable: Boolean(display.link || display.openable)
-      };
-    return renderFileChip(reference, display);
-  };
   const webLink = (url, label) => linkChip(url, label, { siteOnly: options.linkify === "sites" });
-  const protect = (html) => {
+  const protect = (fragment) => {
     const token = `\u0000${fragments.length}\u0000`;
-    fragments.push(html);
+    fragments.push(fragment);
     return token;
   };
   let text = String(value).replace(
@@ -361,7 +355,7 @@ function inlineMarkdown(value, options, row) {
         const artifact = isDrivePath(localPath) && resolveArtifactTarget(localPath, options);
         if (artifact)
           return protect(
-            fileChip(
+            fileFragment(
               { path: artifact.local.artifactPath, line: artifact.line },
               { link: artifact.local, title: code }
             )
@@ -369,7 +363,7 @@ function inlineMarkdown(value, options, row) {
         const reference = options.linkify === false ? undefined : fileReference(code);
         return protect(
           reference
-            ? fileChip(reference, {
+            ? fileFragment(reference, {
                 openable: Boolean(options.resolveFile?.(reference.path)),
                 ...(reference.path.startsWith(".../")
                   ? { label: code.replace(/:\d+(?:[-:]\d+)?$/, ""), title: code }
@@ -398,7 +392,7 @@ function inlineMarkdown(value, options, row) {
           : undefined;
       if (localMatch)
         return protect(
-          fileChip(
+          fileFragment(
             { path: localMatch.local.artifactPath, line: localMatch.line },
             {
               label: label.replace(/`/g, ""),
@@ -410,7 +404,7 @@ function inlineMarkdown(value, options, row) {
       const reference = localPath ? linkedFileReference(localPath) : undefined;
       if (reference && !match.startsWith("!"))
         return protect(
-          fileChip(reference, {
+          fileFragment(reference, {
             openable: Boolean(options.resolveFile?.(reference.path)),
             label: label.replace(/`/g, "")
           })
@@ -421,7 +415,7 @@ function inlineMarkdown(value, options, row) {
         !match.startsWith("!") &&
         /^(?:\.{0,2}\/)?(?:[\p{L}\p{N}_@.~ -]+\/)+$/u.test(localPath)
       ) {
-        return protect(fileChip({ path: localPath }, { label: label.replace(/`/g, "") }));
+        return protect(fileFragment({ path: localPath }, { label: label.replace(/`/g, "") }));
       }
       return protect(esc(match));
     }
@@ -467,14 +461,14 @@ function inlineMarkdown(value, options, row) {
         lead +
         protect(
           local
-            ? fileChip(
+            ? fileFragment(
                 { path: local.artifactPath, line },
                 {
                   link: { href: local.href, artifactPath: local.artifactPath, taskId: local.taskId },
                   title: line ? `${path}:${line}` : path
                 }
               )
-            : fileChip({ path, line }, { openable: Boolean(options.resolveFile?.(path)) })
+            : fileFragment({ path, line }, { openable: Boolean(options.resolveFile?.(path)) })
         )
       );
     };
@@ -491,8 +485,9 @@ function inlineMarkdown(value, options, row) {
   text = text
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, "<em>$1</em>");
-  if (row && fragments.length === 1 && text.trim() === "\u00000\u0000" && REFERENCE_CHIP.test(fragments[0]))
-    row.reference = files[0] ?? {};
+  if (row && fragments.length === 1 && text.trim() === "\u00000\u0000" && isReference(fragments[0]))
+    row.reference = typeof fragments[0] === "string" ? {} : fragments[0];
+  const inlineCode = options.codeReferences && row && !row.reference;
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
   // Inline-flex references allow a break on either side. Keep parentheses,
@@ -503,14 +498,16 @@ function inlineMarkdown(value, options, row) {
   const restore = (source) =>
     source.replace(token, (_match, open, index, close) => {
       const fragment = fragments[Number(index)] || "";
-      if (!open && !close) return fragment;
-      const content = open + fragment + close;
-      return REFERENCE_CHIP.test(fragment) ? `<span class="inline-citation">${content}</span>` : content;
+      const html =
+        typeof fragment === "string" ? fragment : renderFileChip(fragment, { ...fragment, inlineCode });
+      if (!open && !close) return html;
+      const content = open + html + close;
+      return isReference(fragment) ? `<span class="inline-citation">${content}</span>` : content;
     });
-  if (row?.describe && files.length) {
+  if (row?.describe && fragments.length) {
     // eslint-disable-next-line no-control-regex -- Match a protected leading file before restoring inline HTML.
     const lead = /^\s*\u0000(\d+)\u0000\s*(?:[:：—–]|-\s)\s*(?=\S)/.exec(text);
-    const file = lead && files[Number(lead[1])];
+    const file = lead && fragments[Number(lead[1])];
     if (file?.line) row.location = { file, description: restore(text.slice(lead[0].length)) };
   }
   return restore(text);

@@ -376,6 +376,7 @@ export function tableBlock(table, rows, columns) {
 
 const CODE_EXTENSIONS =
   "ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|c|h|cc|cpp|cxx|hpp|cs|rb|php|sh|bash|zsh|fish|ps1|bats|sql|vue|svelte|css|scss|less|html|htm|xml|dart|lua|scala|zig|nim|graphql|proto|ex|exs|erl|hs|clj|pl";
+const CODE_FILE = new RegExp(`\\.(?:${CODE_EXTENSIONS})$`, "i");
 const OTHER_EXTENSIONS =
   "json|jsonc|json5|md|mdx|markdown|rst|rtf|yml|yaml|toml|ini|txt|lock|svg|png|jpg|jpeg|gif|webp|bmp|ico|avif|heic|pdf|csv|tsv|xlsx|xls|docx|doc|pptx|zip|tar|gz|tgz|bz2|xz|7z|rar|ipynb|pen|diff|patch|mmd|mermaid";
 const SPECIAL_FILENAMES =
@@ -482,7 +483,7 @@ function fileCaption(path, line, label, codeReference) {
   const caption =
     slash < 0
       ? esc(name)
-      : `<span class="file-chip-dir">${esc(name.slice(0, slash + 1))}</span><span>${esc(name.slice(slash + 1))}</span>`;
+      : `<span class="file-chip-dir"><bdi dir="ltr">${esc(name.slice(0, slash + 1))}</bdi></span><span>${esc(name.slice(slash + 1))}</span>`;
   const extra = matching && suffix[2];
   const locator = codeReference ? `L${line}${extra || ""}` : extra ? suffix[0] : `:${line}`;
   return `<span class="file-chip-name">${caption}</span>${line ? `<span class="file-chip-line">${esc(locator)}</span>` : ""}`;
@@ -495,7 +496,7 @@ function fileCaption(path, line, label, codeReference) {
  */
 export function fileChip(
   { path, line },
-  { openable = false, label, link, title: hover, codeReference = false } = {}
+  { openable = false, label, link, title: hover, inlineCode = false, codeReference = false } = {}
 ) {
   const title = hover || (line ? `${path}:${line}` : path);
   const folder = path.endsWith("/");
@@ -504,9 +505,10 @@ export function fileChip(
     : Number.isFinite(link?.size)
       ? formatArtifactSize(link.size)
       : /\.([a-z0-9]{1,10})$/i.exec(path)?.[1].toUpperCase() || "";
-  const mark = codeReference ? icon("file-code", "file-icon") : fileIcon(path, { directory: folder });
-  const content = mark + fileCaption(path, line, label, codeReference);
-  const kind = ` data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
+  const code = codeReference || (inlineCode && (Boolean(line) || CODE_FILE.test(path)));
+  const mark = code ? icon("file-code", "file-icon") : fileIcon(path, { directory: folder });
+  const content = mark + fileCaption(path, line, label, code);
+  const kind = `${code ? " data-code-reference" : ""} data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
   if (link)
     return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${line ? ` data-file-line="${Number(line)}"` : ""}${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;
   return openable

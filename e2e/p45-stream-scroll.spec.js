@@ -39,7 +39,7 @@ for (const [width, size] of [
       expect.soft(await height()).toBe(initialHeight);
 
       const reply = [
-        "这里是项目中的几个代码引用：",
+        "对照 [week.test.js:12](test/week.test.js#L12) 可以看到以下实现：",
         "",
         "- [src/duration.js:46](src/duration.js#L46)：`parseDuration` 函数。",
         "- [test/compare.test.js:10](test/compare.test.js:10)：比较结果测试。"
@@ -51,6 +51,9 @@ for (const [width, size] of [
       await expect(page.locator("#run-control")).toBeVisible();
       const live = scroll.locator("[data-streaming-answer]");
       await expect(live).toContainText("比较结果测试。");
+      const inline = (reply) => reply.getByRole("button", { name: "week.test.js L12" });
+      await expect(inline(live).locator(".file-icon")).toBeVisible();
+      const inlineWidth = (await inline(live).boundingBox()).width;
       expect.soft(await height()).toBe(idleHeight);
       await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(100);
       // text_end can briefly add a thinking row before the final action bar arrives.
@@ -68,6 +71,7 @@ for (const [width, size] of [
       finish.resolve("");
       await expect(finals.nth(1).locator(".reply-actions")).toBeVisible();
       await expect(page.locator("#run-control")).toBeHidden();
+      expect((await inline(finals.nth(1)).boundingBox()).width).toBe(inlineWidth);
       const tops = await samples.jsonValue();
       tops.push((await finals.nth(1).locator(".markdown-body").boundingBox()).y);
       expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);

@@ -145,7 +145,11 @@ test("mixed prose keeps inline references together and standalone files in rows"
         row.querySelector(".file-icon").getBoundingClientRect().width
       ]);
     expect(await dimensions(single)).toEqual(await dimensions(grouped));
-    await expect(opening.locator(".file-icon")).toBeHidden();
+    const inline = opening.getByRole("button", { name: "entry.ts L12" });
+    await expect(inline.locator(".file-icon")).toBeVisible();
+    await expect(inline).toHaveAttribute("title", "打开 src/entry.ts:12");
+    await expect(inline.locator(".file-chip-name")).toHaveCSS("text-decoration-line", "none");
+    await expect(inline.locator(".file-chip-line")).toHaveText("L12");
 
     const geometry = await body.evaluate(async (root) => {
       await document.fonts.ready;
@@ -175,7 +179,7 @@ test("mixed prose keeps inline references together and standalone files in rows"
       };
     });
     expect(geometry).toEqual({
-      lines: ["查看这次修改的具体位置", "（entry.ts:12）。"],
+      lines: ["查看这次修改的具体位置", "（entry.tsL12）。"],
       longFileLines: 2,
       gap: 10,
       overflow: 0
@@ -531,10 +535,14 @@ test("the main panel edge resizes the sidebar without a dividing line, and setti
   }
 });
 
-test("conversation rows and steps keep their geometry on hover", async ({ page }) => {
+test("conversation rows, inline code references and steps keep their geometry on hover", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
-    await seedConversation(page, dashboard);
+    await seedConversation(
+      page,
+      dashboard,
+      "在 [week.test.js:12](test/week.test.js#L12) 里看测试。\n\n第二段正文。"
+    );
     await page.goto(dashboard.base);
     const row = page.locator(`.conversation-item[data-task="${taskId}"]`);
     await row.click();
@@ -554,16 +562,24 @@ test("conversation rows and steps keep their geometry on hover", async ({ page }
     });
     expect(gaps).toEqual({ header: 16, beforeText: 10, paragraph: 16 });
 
+    const citation = final.getByRole("button", { name: "week.test.js L12" });
+    const bounds = await citation.boundingBox();
+    const fill = await citation.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await citation.hover();
+    await expect(citation).not.toHaveCSS("background-color", fill);
+    expect(await citation.boundingBox()).toEqual(bounds);
+    expect((await final.locator("p").first().boundingBox()).height).toBe(26);
+
     // A hovered step only changes colour.
     await page.locator(".execution-history > summary").click();
     await page.locator(".process-segment > summary").click();
-    const step = page.locator(".tool-step").first();
+    const step = page.locator(".tool-step .activity-step-head").first();
     await expect(step).toBeVisible();
     await page.mouse.move(0, 0);
-    const resting = await step.locator("summary").boundingBox();
-    await step.locator("summary").hover();
+    const resting = await step.boundingBox();
+    await step.hover();
     await page.waitForTimeout(300);
-    expect(await step.locator("summary").boundingBox()).toEqual(resting);
+    expect(await step.boundingBox()).toEqual(resting);
 
     // Hover quick actions sit on the row without their own fill or a light fade mask.
     await row.hover();

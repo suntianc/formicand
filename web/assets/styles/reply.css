@@ -395,7 +395,8 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
       font-size-adjust: none;
       line-height: 1.25;
     }
-    & .file-chip .file-icon {
+    & .file-chip:not([data-code-reference]) .file-icon,
+    & span.file-chip .file-icon {
       display: none;
     }
   }
@@ -435,6 +436,50 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
     & .file-chip-line {
       flex: none;
       color: var(--reply-muted);
+    }
+    & .file-chip[data-code-reference] {
+      gap: 5px;
+      max-width: min(100%, 22em);
+      height: auto;
+      font: 400 13px/20px var(--ui-text-font);
+
+      /* Clip from the left, keeping the final slash next to the filename.
+         The inner bdi keeps the directory itself in reading order. */
+      & .file-chip-dir {
+        direction: rtl;
+      }
+      & .file-chip-line {
+        padding-inline-start: 5px;
+        border-inline-start: 1px solid var(--color-line-strong);
+        font: 600 12px/1 var(--ui-mono);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      &:is(a, button) {
+        padding: 1px 6px 1px 5px;
+        border: 1px solid var(--color-line-strong);
+        border-radius: 6px;
+        background: light-dark(var(--color-card), var(--color-raised));
+        color: var(--reply-emphasis);
+        font-weight: 600;
+
+        & .file-icon {
+          width: 15px;
+          height: 15px;
+          margin: 0;
+          color: var(--color-action);
+        }
+        & .file-chip-line {
+          color: color-mix(in srgb, var(--color-action) 75%, var(--reply-emphasis));
+        }
+        &:hover {
+          border-color: color-mix(in srgb, var(--color-action) 40%, var(--color-line));
+          background: var(--color-action-soft);
+        }
+        &:focus-visible {
+          outline-color: var(--focus-ring);
+        }
+      }
     }
     & .link-chip {
       gap: 4px;
@@ -477,7 +522,7 @@ html[data-theme="light"] .reply-source-mark > img[data-fit="fill"] {
         }
       }
     }
-    & :is(a, button):is(.file-chip, .link-chip) {
+    & :is(a, button):is(.file-chip, .link-chip):not([data-code-reference]) {
       & :is(.file-chip-name, .link-chip-title) {
         text-decoration: underline;
         text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
@@ -953,6 +998,26 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   color: var(--ui-muted);
 }
 
+/* Shorten the directory before the filename in both inline and listed locations. */
+.file-chip[data-code-reference] {
+  & .file-chip-name:has(.file-chip-dir) {
+    display: flex;
+    min-width: 0;
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > span:last-child {
+      flex: none;
+      max-width: 100%;
+    }
+  }
+  & .file-chip-dir {
+    color: var(--reply-muted);
+    font-weight: 400;
+  }
+}
+
 /* The path and line share one hit target. Size the column once for all rows,
    leaving room for the explanation even when a directory is very long. */
 .markdown-body ul.code-references {
@@ -994,21 +1059,6 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
     & .file-chip-name {
       align-self: center;
       min-width: 0;
-      &:has(.file-chip-dir) {
-        display: flex;
-      }
-      & > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      & > span:last-child {
-        flex: none;
-        max-width: 100%;
-      }
-    }
-    & .file-chip-dir {
-      color: var(--reply-muted);
-      font-weight: 400;
     }
     & .file-chip-line {
       flex: none;

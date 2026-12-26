@@ -33,6 +33,45 @@ test("a file label that already names its line shows the locator only once", () 
   );
 });
 
+test("Maestro keeps code locations in prose and preserves their labels, permissions and targets", () => {
+  const doc = documentFor(
+    [
+      "在 [week.test.js:12](test/week.test.js#L12) 里，比较 `1w2d` 和 `1周2天`。",
+      "另见 `test/zh.test.js:5`、[求和](test/sum.test.js:5) 和 `src/duration.js`。",
+      "范围（[a.js#L12-L15](src/a.js#L12-L15)），参考 [报告](/out/report.md#L7)。",
+      "",
+      "[week.test.js](test/week.test.js#L12)"
+    ].join("\n"),
+    {
+      codeReferences: true,
+      resolveFile: (path) => path !== "src/a.js",
+      resolveLocalLink: (path) =>
+        path === "/out/report.md"
+          ? { taskId: "task", artifactPath: "report.md", href: "/download" }
+          : undefined
+    }
+  );
+  assert.deepEqual(
+    [...doc.querySelectorAll("p button.file-chip")].map((chip) => [
+      chip.querySelector(".file-chip-name").textContent,
+      chip.querySelector(".file-chip-line")?.textContent,
+      chip.dataset.fileRef,
+      chip.dataset.fileLine
+    ]),
+    [
+      ["week.test.js", "L12", "test/week.test.js", "12"],
+      ["test/zh.test.js", "L5", "test/zh.test.js", "5"],
+      ["求和", "L5", "test/sum.test.js", "5"],
+      ["src/duration.js", undefined, "src/duration.js", undefined]
+    ]
+  );
+  assert.equal(doc.querySelector("p span.file-chip .file-chip-line").textContent, "L12-L15");
+  assert.equal(doc.querySelector("p a.file-chip").dataset.messageArtifact, "report.md");
+  assert.equal(doc.querySelector("p a.file-chip .file-chip-line").textContent, "L7");
+  assert.equal(doc.querySelectorAll("p code").length, 2);
+  assert.equal(doc.querySelector(".reference-list .file-chip-line").textContent, ":12");
+});
+
 test("described source locations keep their targets and inline Markdown separate from ordinary lists", () => {
   const source = [
     "- [src/duration.js:46](src/duration.js#L46)：`parseDuration` 函数。",

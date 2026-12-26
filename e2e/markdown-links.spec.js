@@ -470,7 +470,7 @@ test("file:// project links render as file chips and open the project preview at
     const final = page.locator('[data-answer-kind="final"]');
     const chip = final.locator("button.file-chip", { hasText: "desktop/main.cjs" });
     await expect(chip).toBeVisible();
-    await expect(chip.locator(".file-chip-line")).toHaveText(":2");
+    await expect(chip.locator(".file-chip-line")).toHaveText("L2");
     await expect(final.locator("a")).toHaveCount(0);
     await expect(final).toContainText(`[remote](file://other-host${url.pathname})`);
     // A full path outside the project opens too, but a drive path names a file only on Windows.
@@ -484,7 +484,7 @@ test("file:// project links render as file chips and open the project preview at
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".drawer-tab.active")).toHaveText("main.cjs");
     await expect(drawer.locator(".code-line.is-target")).toContainText("const beforeApply = true;");
-    await final.getByRole("button", { name: "main.cjs :3" }).click();
+    await final.getByRole("button", { name: "main.cjs L3" }).locator(".file-chip-line").click();
     await expect(drawer.locator(".code-line.is-target")).toContainText("// line 3");
     const table = final.locator(".table-block");
     await table.getByRole("button", { name: shortPath }).click();
