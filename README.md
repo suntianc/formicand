@@ -1,15 +1,15 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.webp">
-    <img src="docs/assets/readme-hero-light.webp" width="100%" alt="Formicand · Intelligence in concert.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/hero-dark.webp">
+    <img src="docs/assets/motion/hero-light.webp" width="100%" alt="Formicand · Intelligence in concert. A metal ring splits into three parts, then closes around an orange sphere, Queen.">
   </picture>
 </p>
 
 <h1 align="center">One AI workspace, many computers</h1>
 
 <p align="center">
-  Choose your model and write, test and review code with Maestro.<br>
-  Ask Queen to <a href="docs/en/guide.md#send-work-to-a-computer-or-switch-to-it">assign tasks</a>, then <a href="docs/en/guide.md#track-work-across-computers">track progress</a> across computers.
+  Choose your model and write code with Maestro. Ask Queen to send work to any of your computers.<br>
+  <sub>MIT licensed · Data stored on your computers · No telemetry</sub>
 </p>
 
 <p align="center">
@@ -23,24 +23,104 @@
 
 <p align="center">
   <a href="#getting-started">Start</a> ·
-  <a href="#formicand-queen">Queen</a> ·
+  <a href="#ask-queen-to-send-work-to-any-computer">Queen</a> ·
+  <a href="#ask-in-the-browser-check-the-source">Browser extension</a> ·
+  <a href="#our-own-fonts-and-icons">Fonts and icons</a> ·
   <a href="docs/en/guide.md">User guide</a> ·
   <a href="docs/en/README.md">Docs</a>&nbsp;·&nbsp;<a href="README.zh-CN.md">中文</a>
 </p>
 
 <p align="center">
+  <img src="docs/assets/motion/themes-en.webp" width="100%" alt="One workspace window changes between the light, Ecosia, Yuna and dark themes. Maestro explains the offline search results next to the requirement’s progress, criteria and changes.">
+</p>
+
+<p align="center"><sub>Four themes that spread from the top left corner. Projects and measurements shown are samples.</sub></p>
+
+## From one sentence to a merge
+
+Maestro records the completion criteria, then does the work or shares it with Executors. A read-only Reviewer checks important changes independently before they merge. [From a draft to delivery](docs/en/guide.md#from-a-draft-to-delivery)
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-en-dark.webp">
-    <img src="docs/assets/screenshots/workspace-en-light.webp" width="100%" alt="Maestro explains offline search in the Atlas project on a MacBook Pro. The panel shows the independent review, completion criteria, changed files and benchmark report.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/build-en-dark.webp">
+    <img src="docs/assets/motion/build-en-light.webp" width="100%" alt="A request is typed and sent. Two Executors commit changes on their own branches, a Reviewer ticks off each criterion, and the work merges into main.">
   </picture>
 </p>
 
-<p align="center"><sub>Screenshots use sample projects and illustrative measurements.</sub></p>
+## Ask Queen to send work to any computer
 
-- **[From a draft to delivery](docs/en/guide.md#from-a-draft-to-delivery)** — Try a change, inspect the diff and get a review in one conversation.
-- **[Read files as you chat](docs/en/guide.md#file-preview)** — Open reports and code on the right. Keep asking on the left.
-- **[Work across computers](docs/en/guide.md#send-work-to-a-computer-or-switch-to-it)** — Ask Queen to send a task to another computer, or switch to it.
-- **[Ask about web pages](docs/en/guide.md#browser-side-panel)** — Ask about several pages, then follow citations to the source.
+Queen lives on one of your computers and remembers what you tell her. Name a project and a goal, and that computer gets to work. She brings you its questions and tells you when it’s done.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/queen-en-dark.webp">
+    <img src="docs/assets/motion/queen-en-light.webp" width="100%" alt="Queen sends offline search to a MacBook Pro. A studio PC asks whether a poster should be portrait or landscape and continues after the answer. The MacBook Pro finishes and waits for approval to merge.">
+  </picture>
+</p>
+
+[Install and connect Queen](docs/en/guide.md#install-queen) · [Send work or switch computers](docs/en/guide.md#send-work-to-a-computer-or-switch-to-it) · [Install on a server without a desktop](docs/en/guide.md#install-on-a-server-without-a-desktop)
+
+## Replies you can adjust
+
+Charts, sliders and numbers work together. Drag one and the answer follows, with no need to ask again. [Queen’s interactive replies](docs/en/guide.md#formicand-queen)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/reply-en-dark.webp">
+    <img src="docs/assets/motion/reply-en-light.webp" width="100%" alt="Dragging a slider moves the alert threshold. The dashed line, the number and the point where the search becomes too slow all follow.">
+  </picture>
+</p>
+
+## Ask in the browser, check the source
+
+Add the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) to Chrome or Edge and ask about several pages from the side panel. Click a citation number to see the sentence marked on the original page. [Browser side panel](docs/en/guide.md#browser-side-panel)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/browser-en-dark.webp">
+    <img src="docs/assets/motion/browser-en-light.webp" width="100%" alt="The extension opens a side panel, where two hiking guides are selected for a question. Clicking citations 1 and 2 opens each page with the matching sentence highlighted.">
+  </picture>
+</p>
+
+## A model for every role
+
+Choose from 30 preset providers, including Ollama and LM Studio on your own machine. Executors and Reviewers can also use the Claude, Codex or Antigravity you’re already signed in to, within your existing subscription. [Models and roles](docs/en/guide.md#models-and-roles)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/models-dark.webp">
+    <img src="docs/assets/motion/models-light.webp" width="100%" alt="Maestro, Executor and Reviewer switch between different models while the logos of model services pass below.">
+  </picture>
+</p>
+
+## Our own fonts and icons
+
+[Formicand Fonts](https://github.com/suntianc/formicand-fonts) builds on Inter, Iosevka and Noto Sans CJK, retuned for text that mixes Chinese and English. It has separate faces for the interface, reading and code. In code, a Chinese character takes exactly two columns, so tables line up, and `0` and `O` or `1` and `l` are easy to tell apart. The fonts are open source and available on their own.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/fonts-dark.webp">
+    <img src="docs/assets/motion/fonts-light.webp" width="100%" alt="Large glyphs change from 永 to g, 字, 0O and 1l. Beside them, Sans, Text and Mono set Chinese and English together, with each Chinese character two columns wide in Mono.">
+  </picture>
+</p>
+
+All 150 interface icons and 64 file type icons are drawn for Formicand.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motion/icons-dark.webp">
+    <img src="docs/assets/motion/icons-light.webp" width="100%" alt="A wall of icons. A wave passes over it and turns some of them into coloured file type icons, then back.">
+  </picture>
+</p>
+
+## Small things that help
+
+- **A second pair of eyes on your prompt.** The ant peeking over the message box rewrites a rough draft clearly. You can undo it.
+- **Read as you chat.** Open reports, PDFs, Word files, spreadsheets and code on the right. Click the line number next to `search.ts` in a reply to jump to that line. [File preview](docs/en/guide.md#file-preview)
+- **Work in desktop apps.** On macOS and Windows, Maestro can click and type in the window you choose. Terminals and password managers are off limits. [Browser and desktop control](docs/en/guide.md#built-in-capabilities)
+- **Long conversations carry on.** When a model’s context fills up, Formicand summarizes and continues. Earlier tool output can still be looked up.
+- **Search without signing up.** Web search asks several services that need no key and merges the results.
+- **Every computer in one view.** **Observe** shows progress on each online computer and takes you to the session that needs an answer. [Track work across computers](docs/en/guide.md#track-work-across-computers)
 
 ## Getting started
 
@@ -69,19 +149,6 @@ Download the installer from [GitHub Releases](https://github.com/suntianc/formic
 3. **Start a session.** Select `+` next to the project name and send Maestro this message.
 
 > Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
-
-## Formicand Queen
-
-Queen is a personal assistant that runs on one of your computers. Connect the others to her and pick up the same conversation anywhere, or ask her to send a task to another computer.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en-dark.webp">
-    <img src="docs/assets/screenshots/queen-en-light.webp" width="100%" alt="Queen plots both Atlas search methods with a slider for the alert threshold. The Activity panel shows jobs on two computers and a question waiting for an answer.">
-  </picture>
-</p>
-
-[Install and connect Queen](docs/en/guide.md#install-queen) · [Send work or switch computers](docs/en/guide.md#send-work-to-a-computer-or-switch-to-it) · [Install on a server without a desktop](docs/en/guide.md#install-on-a-server-without-a-desktop)
 
 ## User guide
 

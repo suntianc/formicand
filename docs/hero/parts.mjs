@@ -5,7 +5,7 @@ import { readUiIcons } from "../../scripts/ui-icons.mjs";
 
 // The download button on the README pages and the role portraits in the user
 // guides. Raw app captures passed as arguments, named like
-// workspace-zh-light.png, also become the framed screenshots.
+// queen-zh-light.png, also become the framed screenshots.
 const assets = new URL("../assets/", import.meta.url);
 const brand = new URL("../../web/assets/brand/", import.meta.url);
 const icons = await readUiIcons();
@@ -31,7 +31,7 @@ try {
   const session = await page.context().newCDPSession(page);
   await session.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   // A page on disk may load the images next to it.
-  await page.goto(new URL("index.html", import.meta.url).href);
+  await page.goto(new URL("motion/hero.html", import.meta.url).href);
 
   async function capture(file, html, scale = 2) {
     await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}</style>${html}`);

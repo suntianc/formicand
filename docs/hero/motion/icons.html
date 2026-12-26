@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Icons drawn for Formicand</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  .stage {
+    height: 480px;
+  }
+  #wall {
+    left: 52px;
+    top: 48px;
+    display: grid;
+    grid-template-columns: repeat(18, 64px);
+    grid-auto-rows: 64px;
+    gap: 0 1.4px;
+  }
+  .cell {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .cell svg {
+    grid-area: 1 / 1;
+    font-size: 31px;
+  }
+  .cell .file {
+    font-size: 36px;
+    stroke: none;
+  }
+</style>
+<div class="stage"><div id="wall"></div></div>
+<script type="module">
+  import { $, clamp, icons, paint, scene, until } from "./stage.js";
+  const LOOP = 8000;
+  scene(LOOP, 2300);
+  const line =
+    "chat orbit layout list-checks activity layers folder folder-open search square-pen pin panel-left panel-right settings messages-square message-circle-question bell inbox sliders server crown cpu bot book-open plug brain archive team wrench palette monitor-smartphone laptop sparkles eye eye-off scan-eye lock key-round shield-check unplug database globe wifi-off git-branch git-commit flask gauge send copy pencil trash download upload save external link paperclip history undo rotate-ccw refresh browser-tabs apps nodes plus minus close more grip square pause play stop share command file-text file-plus file-code file-archive table clipboard-paste image image-plus code terminal square-terminal text wrap-text slides package chevron-left chevron-right arrow-left arrow-right arrow-up arrow-up-right switch loader check circle-check info triangle-alert zoom-in focus cube cylinder locate moon".split(
+      " "
+    );
+  const files =
+    "word excel powerpoint pdf markdown text tex csv json xml yaml toml sql database graphql protobuf typescript javascript python go rust java kotlin swift c cpp csharp ruby php dart lua zig r html css vue svelte tsx jsx shell env git container lock diff log notebook diagram nix code binary image svg audio video archive font".split(
+      " "
+    );
+  const COLUMNS = 18;
+  const cells = line.slice(0, 108).map((name, index) => {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    const column = index % COLUMNS;
+    const row = Math.floor(index / COLUMNS);
+    // Every other place turns over to a file type, each type once.
+    const file = (column + row) % 2 ? files[Math.floor(index / 2)] : undefined;
+    cell.innerHTML = `<i data-icon="${name}"></i>${file ? `<i data-icon="type-${file}" class="file"></i>` : ""}`;
+    $("#wall").append(cell);
+    return { cell, column, row };
+  });
+  // Two waves: out from the left, back from the right
+  const reach = (column, row, x, y) => Math.hypot(column - x, (row - y) * 1.15);
+  paint((now) => {
+    for (const { cell, column, row } of cells) {
+      const [face, file] = cell.children;
+      const out = clamp((now - 500 - reach(column, row, 2, 5) * 95) / 620);
+      const back = clamp((now - 4300 - reach(column, row, 15, 0) * 95) / 620);
+      const lift = Math.sin(out * Math.PI) + Math.sin(back * Math.PI);
+      cell.style.color =
+        lift > 0.02 ? `color-mix(in srgb, var(--hot) ${Math.min(1, lift * 1.3) * 100}%, var(--ink))` : "";
+      cell.style.transform = `translateY(${-10 * lift}px)`;
+      if (!file) continue;
+      const turned = out - back;
+      face.style.transform = `scaleX(${clamp(1 - turned * 2)})`;
+      file.style.transform = `scaleX(${clamp(turned * 2 - 1)})`;
+    }
+  });
+  until(icons());
+</script>

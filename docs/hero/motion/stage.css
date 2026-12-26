@@ -1,0 +1,125 @@
+/* Shared by the README animations. Colours follow the app's light and dark themes. */
+@import url("/web/assets/fonts.css");
+
+:root {
+  color-scheme: light;
+  --paper: #eeefed;
+  --glow: #fff;
+  --ink: #1b1b1c;
+  --copy: #515257;
+  --mute: #74767c;
+  --line: #dededa;
+  --card: #fdfcfa;
+  --raised: #efeeea;
+  --hot: #f25918;
+  --hot-soft: #ffe7db;
+  --ok: #157953;
+  --ok-soft: #d9efe2;
+  --warn: #9e5c09;
+  --warn-soft: #fbe9c8;
+  --wire: #b9bab8;
+  --shadow: 0 1px 2px #1c1d2010, 0 14px 38px #1c1d201c;
+  --blue: #2f6fd0;
+}
+[data-scheme="dark"] {
+  color-scheme: dark;
+  --paper: #0c0d0e;
+  --glow: #26282c;
+  --ink: #f3f3f1;
+  --copy: #bcbdc1;
+  --mute: #929398;
+  --line: #34363b;
+  --card: #1a1b1e;
+  --raised: #282a2e;
+  --hot: #ff6525;
+  --hot-soft: #45210f;
+  --ok: #80d6ae;
+  --ok-soft: #173a2c;
+  --warn: #eec071;
+  --warn-soft: #41311a;
+  --wire: #55585e;
+  --shadow: 0 1px 2px #0006, 0 16px 40px #0007;
+  --blue: #6aa5f2;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+.stage {
+  position: relative;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  border-radius: 26px;
+  background: linear-gradient(128deg, var(--glow) -20%, var(--paper) 88%);
+  color: var(--ink);
+  font: 400 20px/1.45 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+.stage > * {
+  position: absolute;
+}
+.stage svg {
+  overflow: visible;
+}
+b,
+strong {
+  font-weight: 600;
+}
+.mono {
+  font-family: var(--ui-mono);
+}
+.icon {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.bubble {
+  padding: 14px 24px;
+  border-radius: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: 22px;
+  white-space: nowrap;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-left: 2px;
+  vertical-align: -0.2em;
+  background: var(--hot);
+}
+.cursor {
+  left: 0;
+  top: 0;
+  z-index: 50;
+  width: 30px;
+  filter: drop-shadow(0 2px 3px #0005);
+}

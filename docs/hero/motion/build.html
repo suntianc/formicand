@@ -1,0 +1,492 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>One request, from draft to merge</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  #composer {
+    left: 240px;
+    top: 236px;
+    width: 800px;
+    height: 176px;
+    padding: 28px 32px;
+    border-radius: 30px;
+    font-size: 26px;
+  }
+  #ant {
+    left: 936px;
+    top: 184px;
+    width: 72px;
+    height: 54px;
+    overflow: hidden;
+  }
+  #ant img {
+    position: absolute;
+    left: -14px;
+    top: 0;
+    width: 100px;
+  }
+  .tools {
+    position: absolute;
+    left: 26px;
+    right: 22px;
+    bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 19px;
+    color: var(--copy);
+  }
+  .round {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 22px;
+  }
+  #send {
+    background: var(--ink);
+    color: var(--card);
+  }
+  #ask {
+    left: 0;
+    right: 0;
+    top: 58px;
+    display: flex;
+    justify-content: center;
+  }
+  #graph {
+    inset: 0;
+    width: 1280px;
+    height: 720px;
+    fill: none;
+    stroke-width: 5;
+    stroke-linecap: round;
+  }
+  .head {
+    left: -31px;
+    top: -31px;
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    border: 3px solid var(--card);
+    box-shadow: var(--shadow);
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 14px 0 10px;
+    border-radius: 13px;
+    font-size: 20px;
+  }
+  .chip .icon {
+    font-size: 21px;
+    stroke: none;
+  }
+  .chip em {
+    font-style: normal;
+    color: var(--ok);
+  }
+  .lane {
+    font-size: 21px;
+    color: var(--copy);
+    white-space: nowrap;
+  }
+  .lane b {
+    color: var(--ink);
+    margin-right: 8px;
+  }
+  #gate {
+    left: 838px;
+    top: 168px;
+    width: 352px;
+    padding: 20px 24px 18px;
+    font-size: 22px;
+  }
+  #gate header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 12px;
+  }
+  #gate header img {
+    width: 54px;
+    border-radius: 16px;
+  }
+  #gate header b {
+    display: block;
+    line-height: 1.2;
+  }
+  #gate small {
+    font-size: 20px;
+    color: var(--mute);
+  }
+  #gate p {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 41px;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .tick {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: 50%;
+    border: 2px solid var(--wire);
+  }
+  .tick i,
+  .stop i {
+    position: absolute;
+    inset: -2px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--ok);
+    color: var(--card);
+    font-size: 15px;
+  }
+  .tick .icon,
+  .stop .icon {
+    stroke-width: 3.6;
+  }
+  #maestro {
+    left: 76px;
+    top: 432px;
+    width: 124px;
+  }
+  #merged {
+    left: 1016px;
+    top: 536px;
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: 22px;
+    font-weight: 600;
+  }
+  #main {
+    left: 224px;
+    top: 526px;
+    color: var(--mute);
+    font-size: 21px;
+  }
+  #steps {
+    left: 230px;
+    top: 622px;
+    width: 820px;
+    display: flex;
+    justify-content: space-between;
+  }
+  #steps::before {
+    content: "";
+    position: absolute;
+    left: 60px;
+    right: 60px;
+    top: 13px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  #rail {
+    position: absolute;
+    left: 60px;
+    width: 700px;
+    top: 13px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ok);
+    transform-origin: 0 50%;
+  }
+  .stop {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    width: 120px;
+    font-size: 21px;
+    color: var(--mute);
+  }
+  .stop u {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid var(--wire);
+    background: var(--paper);
+  }
+</style>
+<div class="stage">
+  <svg id="graph" viewBox="0 0 1280 720">
+    <path id="trunk" d="M190 500H1190" stroke="var(--wire)" pathLength="1" stroke-dasharray="1" />
+    <path id="lane-a" d="M262 500C330 500 316 246 400 246H838" stroke="var(--blue)" />
+    <path id="lane-b" d="M262 500C330 500 330 376 400 376H838" stroke="var(--hot)" />
+    <path
+      id="join"
+      d="M1005 416C1005 470 1010 500 1076 500"
+      stroke="var(--ok)"
+      pathLength="1"
+      stroke-dasharray="1"
+    />
+    <g id="dots"></g>
+  </svg>
+  <img id="maestro" src="/web/assets/brand/overview.webp" alt="" />
+  <span id="main" class="mono">main</span>
+  <div id="heads"></div>
+  <div id="chips"></div>
+  <section id="gate" class="card">
+    <header>
+      <img src="/web/assets/brand/agents/07-brass.webp" alt="" />
+      <div><b>Reviewer</b><small data-text="review"></small></div>
+    </header>
+    <div id="checks"></div>
+  </section>
+  <span id="merged" class="pill"><i data-icon="git-branch"></i><span data-text="merged"></span></span>
+  <div id="steps"><div id="rail"></div></div>
+  <div id="ask"><div class="bubble" data-text="ask"></div></div>
+  <div id="ant"><img src="/web/assets/brand/polish-ant.png" alt="" /></div>
+  <section id="composer" class="card">
+    <span id="draft" class="caret"></span>
+    <div class="tools">
+      <span class="round"><i data-icon="plus"></i></span>
+      <span style="margin-left: auto">Maestro</span>
+      <span id="send" class="round"><i data-icon="arrow-up"></i></span>
+    </div>
+  </section>
+</div>
+<script type="module">
+  import {
+    $,
+    SMOOTH,
+    between,
+    icons,
+    mix,
+    paint,
+    pointer,
+    scene,
+    show,
+    t,
+    track,
+    type,
+    until
+  } from "./stage.js";
+  scene(12000, 9600);
+  const END = 11300;
+  const words = {
+    ask: t("给收藏地点加离线搜索，支持名称和城市", "Add offline search to saved places, by name or city"),
+    review: t("只读，独立核对", "Read-only, independent"),
+    merged: t("已合入", "Merged")
+  };
+  for (const holder of document.querySelectorAll("[data-text]"))
+    holder.textContent = words[holder.dataset.text];
+
+  // The request
+  show("#composer", 100, 2350, { enter: 350, y: 20 });
+  type("#draft", words.ask, 500, 1750);
+  track("#ant", [
+    [350, { opacity: 0, translate: "0 40px" }],
+    [351, { opacity: 1, translate: "0 40px" }],
+    [900, { opacity: 1, translate: "0 0" }],
+    [2150, { opacity: 1, translate: "0 0" }],
+    [2350, { opacity: 0, translate: "0 40px" }]
+  ]);
+  track("#ant img", [
+    [900, { rotate: "0deg" }],
+    [1100, { rotate: "-9deg" }],
+    [1350, { rotate: "8deg" }],
+    [1550, { rotate: "0deg" }]
+  ]);
+  pointer(
+    [
+      [1500, 1100, 560],
+      [2100, 990, 372, true],
+      [2500, 1010, 400]
+    ],
+    1500,
+    2400
+  );
+  track("#send", [
+    [2080, { scale: 1 }],
+    [2160, { scale: 0.86 }],
+    [2300, { scale: 1 }]
+  ]);
+  show("#ask", 2350, END, { y: 150, enter: 620 });
+
+  // The work: a commit graph, with the agents riding the branches
+  show("#maestro", 2650, END, { scale: 0.7, y: 0, enter: 500 });
+  // Turns when it takes the request and when the work lands; a constant turn would cost a megabyte.
+  track("#maestro", [
+    [2650, { rotate: "-70deg" }],
+    [3700, { rotate: "0deg" }],
+    [8700, { rotate: "0deg" }],
+    [9600, { rotate: "60deg" }, SMOOTH]
+  ]);
+  show("#main", 2900, END);
+  track("#trunk", [
+    [2700, { strokeDashoffset: 1, opacity: 1 }],
+    [3500, { strokeDashoffset: 0, opacity: 1 }, SMOOTH],
+    [END, { strokeDashoffset: 0, opacity: 1 }],
+    [END + 300, { strokeDashoffset: 0, opacity: 0 }]
+  ]);
+
+  const SVG = "http://www.w3.org/2000/svg";
+  function dot(x, y, colour, at, radius = 9) {
+    const circle = document.createElementNS(SVG, "circle");
+    for (const [name, value] of Object.entries({
+      cx: x,
+      cy: y,
+      r: radius,
+      fill: "var(--card)",
+      stroke: colour
+    }))
+      circle.setAttribute(name, value);
+    circle.style.transformOrigin = `${x}px ${y}px`;
+    $("#dots").append(circle);
+    show(circle, at, END, { y: 0, scale: 0.1, enter: 350 });
+  }
+  dot(262, 500, "var(--wire)", 3000);
+
+  const crews = [
+    {
+      path: $("#lane-a"),
+      face: "02-cobalt",
+      y: 246,
+      colour: "var(--blue)",
+      from: 3300,
+      name: t("本地索引", "Local index"),
+      files: [
+        [462, "search.ts", 42],
+        [662, "index.ts", 18]
+      ]
+    },
+    {
+      path: $("#lane-b"),
+      face: "03-ember",
+      y: 376,
+      colour: "var(--hot)",
+      from: 3600,
+      name: t("断网重连", "Reconnection"),
+      files: [
+        [462, "sync.ts", 27],
+        [636, "sync.test.ts", 31]
+      ]
+    }
+  ];
+  for (const { path, face, y, colour, from, name, files } of crews) {
+    const total = path.getTotalLength();
+    path.style.strokeDasharray = total;
+    const head = document.createElement("img");
+    head.src = `/web/assets/brand/agents/${face}.webp`;
+    head.className = "head";
+    head.style.position = "absolute";
+    $("#heads").append(head);
+    // Out on the branch, two stops to commit, then up to the review.
+    const reach = (x) => total - (838 - x);
+    const stops = [
+      [from, 0],
+      [from + 900, reach(files[0][0])],
+      [from + 1350, reach(files[0][0])],
+      [from + 2000, reach(files[1][0])],
+      [from + 2400, reach(files[1][0])],
+      [6200, reach(792)]
+    ];
+    const travelled = (now) => {
+      let done = 0;
+      for (let i = 1; i < stops.length; i++)
+        if (now >= stops[i - 1][0])
+          done = mix(stops[i - 1][1], stops[i][1], between(now, stops[i - 1][0], stops[i][0]));
+      return done;
+    };
+    paint((now) => {
+      const done = travelled(now);
+      // The ant waits at the end; its branch goes on into the review.
+      path.style.strokeDashoffset = total - done - 46 * between(now, 6200, 6500);
+      const point = path.getPointAtLength(done);
+      head.style.transform = `translate(${point.x}px, ${point.y}px)`;
+    });
+    track(path, [
+      [from - 1, { opacity: 0 }],
+      [from, { opacity: 1 }],
+      [END, { opacity: 1 }],
+      [END + 300, { opacity: 0 }]
+    ]);
+    track(head, [
+      [from - 100, { opacity: 0, scale: 0.3 }],
+      [from + 250, { opacity: 1, scale: 1 }],
+      [END, { opacity: 1, scale: 1 }],
+      [END + 300, { opacity: 0, scale: 1 }]
+    ]);
+    const lane = document.createElement("div");
+    lane.className = "lane";
+    lane.style.cssText = `position:absolute;left:400px;top:${y + 18}px`;
+    lane.innerHTML = `<b>Executor</b>${name}`;
+    $("#chips").append(lane);
+    show(lane, from + 500, END);
+    files.forEach(([x, file, lines], index) => {
+      const at = from + [950, 2050][index];
+      dot(x, y, colour, at);
+      const chip = document.createElement("div");
+      chip.className = "card chip mono";
+      chip.style.cssText = `position:absolute;left:${x - 74}px;top:${y - 77}px`;
+      chip.innerHTML = `<i data-icon="type-typescript"></i>${file}<em>+${lines}</em>`;
+      $("#chips").append(chip);
+      show(chip, at + 60, END, { y: 16 });
+    });
+  }
+
+  // The review
+  show("#gate", 5900, END, { y: 0, scale: 0.94 });
+  [
+    t("断网也能搜到", "Works offline"),
+    t("名称和城市都能匹配", "Matches name and city"),
+    t("重连后保留输入", "Keeps input on reconnect"),
+    t("P95 低于 100 ms", "P95 under 100 ms")
+  ].forEach((text, index) => {
+    const row = document.createElement("p");
+    row.innerHTML = `<span class="tick"><i><i data-icon="check"></i></i></span>${text}`;
+    $("#checks").append(row);
+    show(row.querySelector(".tick > i"), 6650 + index * 380, END, { y: 0, scale: 0.2, enter: 260 });
+  });
+  track("#join", [
+    [8250, { strokeDashoffset: 1, opacity: 0 }],
+    [8251, { strokeDashoffset: 1, opacity: 1 }],
+    [8750, { strokeDashoffset: 0, opacity: 1 }, SMOOTH],
+    [END, { strokeDashoffset: 0, opacity: 1 }],
+    [END + 300, { strokeDashoffset: 0, opacity: 0 }]
+  ]);
+  dot(1076, 500, "var(--ok)", 8700, 14);
+  show("#merged", 8800, END, { y: -10 });
+
+  // The five stages of the requirement panel
+  const stages = [
+    [t("需求记录", "Recorded"), 2900],
+    [t("开发", "Develop"), 6300],
+    [t("审查", "Review"), 8200],
+    [t("合入", "Merge"), 8900],
+    [t("交付", "Delivery"), 9350]
+  ];
+  show("#steps", 2700, END);
+  for (const [name, at] of stages) {
+    const stop = document.createElement("div");
+    stop.className = "stop";
+    stop.innerHTML = `<u><i><i data-icon="check"></i></i></u>${name}`;
+    $("#steps").append(stop);
+    show(stop.querySelector("u > i"), at, END, { y: 0, scale: 0.2, enter: 300 });
+    track(stop, [
+      [at, { color: "var(--mute)" }],
+      [at + 200, { color: "var(--ink)" }]
+    ]);
+  }
+  paint((now) => {
+    let share = 0;
+    stages
+      .slice(1)
+      .forEach(([, at], index) => (share += between(now, Math.max(stages[index][1], at - 900), at) / 4));
+    $("#rail").style.transform = `scaleX(${share})`;
+  });
+  until(icons());
+</script>

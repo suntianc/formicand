@@ -1,0 +1,242 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>A model for every role</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  .stage {
+    height: 560px;
+  }
+  .seat {
+    top: 56px;
+    width: 368px;
+    height: 330px;
+    border-radius: 28px;
+  }
+  .seat > * {
+    position: absolute;
+  }
+  .face {
+    left: 30px;
+    top: 30px;
+    width: 142px;
+    height: 142px;
+    border-radius: 38px;
+    background: linear-gradient(#e4e6ea, #c9ccd2);
+    overflow: hidden;
+  }
+  .face img {
+    position: absolute;
+  }
+  .reel {
+    right: 30px;
+    top: 30px;
+    width: 142px;
+    height: 142px;
+    border-radius: 38px;
+    background: var(--raised);
+    overflow: hidden;
+    -webkit-mask: linear-gradient(transparent, #000 16%, #000 84%, transparent);
+  }
+  .reel div {
+    display: grid;
+    place-items: center;
+    height: 142px;
+  }
+  .plug {
+    left: 172px;
+    top: 98px;
+    width: 24px;
+    height: 6px;
+    background: var(--hot);
+  }
+  h2 {
+    left: 32px;
+    top: 194px;
+    margin: 0;
+    font-size: 32px;
+    line-height: 1.3;
+  }
+  .names {
+    left: 32px;
+    top: 244px;
+    right: 24px;
+    height: 48px;
+    overflow: hidden;
+    font-size: 27px;
+    line-height: 48px;
+    color: var(--copy);
+  }
+  .names div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 48px;
+  }
+  .names span {
+    padding: 3px 10px;
+    border-radius: 9px;
+    background: var(--raised);
+    color: var(--mute);
+    font: 600 17px/1.4 var(--ui-mono);
+  }
+  .logo {
+    display: block;
+    width: 72px;
+    height: 72px;
+    background: center / contain no-repeat;
+  }
+  #belt {
+    display: flex;
+    gap: 62px;
+    padding-left: 62px;
+  }
+  #belt .logo {
+    width: 46px;
+    height: 46px;
+    flex: none;
+  }
+  #window {
+    left: 0;
+    right: 0;
+    top: 442px;
+    height: 46px;
+    mask: linear-gradient(90deg, transparent 2%, #000 14%, #000 86%, transparent 98%);
+  }
+</style>
+<div class="stage">
+  <div id="window"><div id="belt"></div></div>
+</div>
+<script type="module">
+  import { $, between, clamp, dark, paint, scene, track } from "./stage.js";
+  const LOOP = 9000;
+  scene(LOOP, 1300);
+  // One-colour marks take the text colour so that they stay visible on dark
+  const plain = new Set(
+    "anthropic groq lmstudio moonshot ollama openai openrouter xai xiaomimimo zai antigravity claude codex".split(
+      " "
+    )
+  );
+  const tint = { claude: "#d97757" };
+  function logo(name, folder = "providers") {
+    const mark = document.createElement("i");
+    mark.className = "logo";
+    const url = `url(/web/assets/brand/${folder}/${name}.svg)`;
+    if (plain.has(name)) {
+      mark.style.background = tint[name] ?? "var(--ink)";
+      mark.style.mask = `${url} center / contain no-repeat`;
+    } else mark.style.backgroundImage = url;
+    return mark;
+  }
+  const local = "programs";
+  const seats = [
+    {
+      name: "Maestro",
+      face: ["/web/assets/brand/overview.webp", "left:10px;top:10px;width:122px"],
+      models: [
+        ["DeepSeek", "deepseek"],
+        ["Qwen", "bailian"],
+        ["Kimi", "moonshot"]
+      ]
+    },
+    {
+      name: "Executor",
+      cell: 1,
+      models: [
+        ["Claude", "claude", local],
+        ["Codex", "codex", local],
+        ["GLM", "zhipu"]
+      ]
+    },
+    {
+      name: "Reviewer",
+      cell: 6,
+      models: [
+        ["Codex", "codex", local],
+        ["Gemini", "gemini"],
+        ["Antigravity", "antigravity", local]
+      ]
+    }
+  ];
+  const ITEM = 142;
+  const LINE = 48;
+  seats.forEach(({ name, face, cell, models }, column) => {
+    const seat = document.createElement("section");
+    seat.className = "card seat";
+    seat.style.left = `${64 + column * 392}px`;
+    // The portrait sheet holds nine ants in a 3 × 3 grid.
+    const [source, place] = face ?? [
+      "/design/assets/agents/formicand-portraits.png",
+      `width:438px;left:${-(cell % 3) * 146 - 2}px;top:${-Math.floor(cell / 3) * 146 - 2}px`
+    ];
+    seat.innerHTML = `<div class="face"><img src="${source}" style="${place}" alt=""></div><i class="plug"></i>
+      <div class="reel"><div class="strip"></div></div><h2>${name}</h2><div class="names"><div class="strip" style="display:block"></div></div>`;
+    $(".stage").append(seat);
+    const [reel, names] = seat.querySelectorAll(".strip");
+    reel.style.cssText = "display:block;height:auto";
+    names.style.height = "auto";
+    // Each turn runs past a few more logos before it lands, like a reel.
+    const passing = [
+      "openai",
+      "mistral",
+      "xai",
+      "hunyuan",
+      "minimax",
+      "ollama",
+      "volcengine",
+      "gemini",
+      "openrouter"
+    ];
+    const order = [];
+    models.forEach(([label, mark, folder], turn) => {
+      order.push({ label, mark, folder });
+      for (let step = 0; step < 3; step++)
+        order.push({ mark: passing[(turn * 3 + step + column * 2) % passing.length] });
+    });
+    order.push({ label: models[0][0], mark: models[0][1], folder: models[0][2] });
+    for (const { mark, folder } of order) {
+      const cellBox = document.createElement("div");
+      cellBox.append(logo(mark, folder));
+      reel.append(cellBox);
+    }
+    for (const [label, , folder] of [...models, models[0]]) {
+      const line = document.createElement("div");
+      line.innerHTML = `${label}<span>${folder ? "CLI" : "API"}</span>`;
+      names.append(line);
+    }
+    const turns = [2, 5, 8].map((second) => second * 1000 + column * 170 - 200);
+    paint((now) => {
+      let done = 0;
+      for (const at of turns) {
+        const share = clamp((now - at) / 900);
+        const eased = 1 - (1 - share) ** 3;
+        done += eased + (share > 0 && share < 1 ? Math.sin(share * Math.PI) * 0.02 : 0);
+      }
+      reel.style.transform = `translateY(${-done * 4 * ITEM}px)`;
+      let named = 0;
+      for (const at of turns) named += between(now, at + 250, at + 800);
+      names.style.transform = `translateY(${-named * LINE}px)`;
+    });
+    track(
+      seat.querySelector(".plug"),
+      turns.flatMap((at) => [
+        [at, { scale: "1 1" }],
+        [at + 120, { scale: "0 1" }],
+        [at + 820, { scale: "0 1" }],
+        [at + 1000, { scale: "1 1" }]
+      ])
+    );
+  });
+
+  const all =
+    "deepseek openai bailian moonshot anthropic gemini zhipu minimax xai hunyuan mistral ollama volcengine openrouter siliconflow qianfan groq together fireworks lmstudio spark byteplus zai alibabacloud".split(
+      " "
+    );
+  const belt = $("#belt");
+  for (const name of [...all, ...all.slice(0, 13)]) belt.append(logo(name));
+  // A third of the belt goes by with each turn of the reels, so the loop ends where it began.
+  const third = (all.length / 3) * (46 + 62);
+  paint((now) => {
+    const turned = [1800, 4800, 7800].reduce((sum, at) => sum + between(now, at, at + 1150), 0);
+    belt.style.transform = `translateX(${-turned * third}px)`;
+  });
+</script>

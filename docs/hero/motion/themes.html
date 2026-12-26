@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Four themes, one window</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  .stage {
+    height: 772px;
+    border-radius: 20px;
+    background: none;
+  }
+  img {
+    inset: 0;
+    width: 1280px;
+    height: 772px;
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1.5px solid #8888884d;
+    border-radius: inherit;
+  }
+</style>
+<div class="stage"></div>
+<script type="module">
+  import { $, scene, track, zh } from "./stage.js";
+  // The app's own theme change: the new colours spread from the top left corner.
+  const themes = ["light", "ecosia", "yuna", "dark"];
+  const HOLD = 2200;
+  const SWEEP = 640;
+  scene(themes.length * HOLD, HOLD + 80);
+  [...themes, themes[0]].forEach((name, index) => {
+    const picture = document.createElement("img");
+    picture.src = `themes/${zh ? "zh" : "en"}-${name}.webp`;
+    picture.alt = "";
+    $(".stage").append(picture);
+    if (index)
+      track(picture, [
+        [index * HOLD - SWEEP, { clipPath: "circle(0 at 0 0)" }],
+        [index * HOLD, { clipPath: "circle(142% at 0 0)" }, "cubic-bezier(.4,0,.2,1)"]
+      ]);
+  });
+</script>

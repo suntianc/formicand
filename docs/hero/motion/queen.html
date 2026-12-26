@@ -1,0 +1,455 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Queen hands work to every computer</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  #orbits {
+    inset: 0;
+    width: 1280px;
+    height: 720px;
+    fill: none;
+    stroke: var(--wire);
+  }
+  #queen {
+    left: 545px;
+    top: 226px;
+    width: 190px;
+  }
+  #halo {
+    left: 520px;
+    top: 201px;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    border: 2px solid var(--hot);
+  }
+  #ask,
+  #question,
+  #answer {
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+  }
+  #ask {
+    top: 56px;
+  }
+  #question,
+  #answer {
+    top: 134px;
+  }
+  .bubble {
+    font-size: 23px;
+  }
+  #question .bubble {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 12px 10px 24px;
+  }
+  .choice {
+    padding: 7px 18px;
+    border-radius: 13px;
+    background: var(--raised);
+    font-weight: 600;
+  }
+  .machine {
+    width: 330px;
+  }
+  .screen {
+    position: relative;
+    height: 196px;
+    padding: 18px 20px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--card);
+    border: 6px solid var(--bezel);
+    box-shadow: var(--shadow);
+    --bezel: #2b2d31;
+  }
+  [data-scheme="dark"] .screen {
+    --bezel: #44474e;
+  }
+  .foot {
+    margin: 0 auto;
+    background: var(--foot);
+    --foot: #b9bbbe;
+  }
+  [data-scheme="dark"] .foot {
+    --foot: #5a5d64;
+  }
+  #mac .foot {
+    width: 390px;
+    height: 13px;
+    margin-left: -30px;
+    border-radius: 3px 3px 14px 14px;
+  }
+  #pc .foot {
+    width: 110px;
+    height: 32px;
+    clip-path: polygon(24% 0, 76% 0, 100% 100%, 0 100%);
+  }
+  .machine h3 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 12px 0 0;
+    font-size: 22px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .job {
+    font-size: 21px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .job small {
+    display: block;
+    font-weight: 400;
+    font-size: 19px;
+    color: var(--mute);
+  }
+  .bar {
+    height: 10px;
+    margin-top: 14px;
+    border-radius: 5px;
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    border-radius: 5px;
+    background: var(--hot);
+    transform-origin: 0 50%;
+  }
+  .state {
+    position: absolute;
+    left: 20px;
+    bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 20px;
+    white-space: nowrap;
+  }
+  .state img {
+    width: 34px;
+    border-radius: 10px;
+  }
+  .idle {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    color: var(--mute);
+    font-size: 21px;
+  }
+  .idle .icon {
+    font-size: 30px;
+    stroke: none;
+  }
+  #rack {
+    left: 500px;
+    top: 564px;
+    width: 280px;
+  }
+  #rack h3 {
+    white-space: nowrap;
+  }
+  #rack small {
+    font-size: 21px;
+    font-weight: 400;
+    color: var(--mute);
+  }
+  #rack .unit {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    margin-bottom: 6px;
+    padding: 0 14px;
+    border-radius: 9px;
+    background: #2b2d31;
+  }
+  [data-scheme="dark"] #rack .unit {
+    background: #3a3d43;
+  }
+  .unit i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #80d6ae;
+  }
+  .unit i:nth-child(2) {
+    background: #eec071;
+  }
+  .unit::after {
+    content: "";
+    flex: 1;
+    height: 4px;
+    margin-left: 60px;
+    border-radius: 2px;
+    background: #ffffff2b;
+  }
+  .ball {
+    left: 0;
+    top: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 36% 28%, #ffd0a8, #ff7a30 34%, #e44a08 72%, #b83502);
+    box-shadow: 0 4px 12px #e44a0866;
+    offset-rotate: 0deg;
+  }
+  .ball.dark {
+    background: radial-gradient(circle at 36% 28%, #a8acb5, #42454d 34%, #17181b 72%, #000);
+    box-shadow: 0 4px 12px #0005;
+  }
+</style>
+<div class="stage">
+  <svg id="orbits" viewBox="0 0 1280 720">
+    <ellipse cx="640" cy="322" rx="300" ry="92" transform="rotate(-14 640 322)" opacity=".55" />
+    <ellipse
+      cx="640"
+      cy="322"
+      rx="400"
+      ry="118"
+      transform="rotate(11 640 322)"
+      opacity=".4"
+      stroke-dasharray="2 9"
+      stroke-linecap="round"
+      stroke-width="2"
+    />
+    <path
+      d="M640 424V556"
+      stroke="var(--hot)"
+      stroke-width="3"
+      stroke-linecap="round"
+      stroke-dasharray="1 11"
+      opacity=".8"
+    />
+  </svg>
+  <section class="machine" id="mac" style="left: 78px; top: 330px">
+    <div class="screen">
+      <div class="idle"><i data-icon="moon"></i><span data-text="idle"></span></div>
+      <div class="job"><span data-text="search"></span><small>Atlas</small></div>
+      <div class="bar"><i></i></div>
+      <div class="state working">
+        <img src="/web/assets/brand/agents/02-cobalt.webp" alt="" /><span data-text="working"></span>
+      </div>
+      <div class="state done" style="color: var(--ok); font-weight: 600">
+        <i data-icon="circle-check"></i><span data-text="ready"></span>
+      </div>
+    </div>
+    <div class="foot"></div>
+    <h3><i data-icon="os-macos"></i>MacBook Pro</h3>
+  </section>
+  <section class="machine" id="pc" style="left: 872px; top: 306px">
+    <div class="screen">
+      <div class="job"><span data-text="poster"></span><small>Trailhead</small></div>
+      <div class="bar"><i></i></div>
+      <div class="state asking" style="color: var(--warn); font-weight: 600">
+        <i data-icon="message-circle-question"></i><span data-text="asking"></span>
+      </div>
+      <div class="state working">
+        <img src="/web/assets/brand/agents/05-mint.webp" alt="" /><span data-text="working"></span>
+      </div>
+    </div>
+    <div class="foot"></div>
+    <h3><i data-icon="os-windows"></i><span data-text="pc"></span></h3>
+  </section>
+  <section id="rack">
+    <div class="unit"><i></i><i></i></div>
+    <div class="unit"><i></i><i></i></div>
+    <h3
+      style="
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        align-items: center;
+        margin: 8px 0 0;
+        font-size: 22px;
+      "
+    >
+      <i data-icon="os-linux"></i><span data-text="server"></span><small data-text="home"></small>
+    </h3>
+  </section>
+  <div id="halo"></div>
+  <img id="queen" src="/web/assets/brand/queen-icon.png" alt="" />
+  <div id="ask"><div class="bubble caret" data-text="ask"></div></div>
+  <div id="question">
+    <div class="bubble">
+      <span data-text="question"></span><span class="choice" id="pick" data-text="portrait"></span
+      ><span class="choice" data-text="landscape"></span>
+    </div>
+  </div>
+  <div id="answer">
+    <div class="bubble" style="color: var(--ok); font-weight: 600" data-text="answer"></div>
+  </div>
+</div>
+<script type="module">
+  import { $, between, icons, paint, pointer, scene, show, t, track, type, until } from "./stage.js";
+  scene(12000, 10200);
+  const END = 11400;
+  const words = {
+    ask: t(
+      "让 MacBook Pro 上的 Atlas 支持离线搜索，先别合入",
+      "Add offline search to Atlas on my MacBook Pro. Don’t merge yet."
+    ),
+    search: t("离线搜索收藏地点", "Offline place search"),
+    poster: t("生成路线海报", "Create route posters"),
+    working: t("Maestro 工作中", "Maestro is on it"),
+    ready: t("可以合入", "Ready to merge"),
+    asking: t("等你回答", "Waiting for you"),
+    idle: t("空闲", "Idle"),
+    pc: t("工作站", "Studio PC"),
+    server: t("家庭服务器", "Home server"),
+    home: t("Queen 常驻在这里", "where Queen lives"),
+    question: t("工作站问：海报用竖版还是横版？", "Studio PC asks: which layout?"),
+    portrait: t("竖版", "Portrait"),
+    landscape: t("横版", "Landscape"),
+    answer: t(
+      "离线搜索做好了，审查已通过，等你决定合入",
+      "Offline search passed review. Merge when you’re ready."
+    )
+  };
+  for (const holder of document.querySelectorAll("[data-text]"))
+    holder.textContent = words[holder.dataset.text];
+
+  // Queen swells, with a ring, whenever a message reaches or leaves her
+  const pulses = [2350, 5250, 7350, 9500];
+  track(
+    "#halo",
+    pulses.flatMap((at) => [
+      [at - 1, { opacity: 0, scale: 0.78 }, "linear"],
+      [at, { opacity: 0.8, scale: 0.78 }],
+      [at + 750, { opacity: 0, scale: 1.45 }]
+    ])
+  );
+
+  track(
+    "#queen",
+    pulses.flatMap((at) => [
+      [at - 60, { scale: 1 }],
+      [at + 100, { scale: 1.06 }],
+      [at + 520, { scale: 1 }]
+    ])
+  );
+
+  show("#ask", 150, END, { y: -14 });
+  type("#ask .bubble", words.ask, 350, 1900);
+  paint((now) => $("#ask .bubble").classList.toggle("caret", now < 2200));
+
+  // Balls carry the messages along arcs
+  function send(from, to, path, dark) {
+    const ball = document.createElement("div");
+    ball.className = dark ? "ball dark" : "ball";
+    ball.style.offsetPath = `path("${path}")`;
+    $("#halo").before(ball);
+    track(ball, [
+      [from, { offsetDistance: "0%" }],
+      [to, { offsetDistance: "100%" }, "cubic-bezier(.45,.05,.3,1)"]
+    ]);
+    track(ball, [
+      [from, { opacity: 0, scale: 0.4 }],
+      [from + 120, { opacity: 1, scale: 1 }],
+      [to - 100, { opacity: 1, scale: 1 }],
+      [to + 80, { opacity: 0, scale: 0.4 }]
+    ]);
+  }
+  const TO_MAC = "M640 320C520 190 330 200 246 420";
+  const FROM_MAC = "M246 420C330 200 520 190 640 320";
+  const TO_PC = "M640 320C760 180 950 190 1036 400";
+  const FROM_PC = "M1036 400C950 190 760 180 640 320";
+  send(2350, 3150, TO_MAC);
+  send(4500, 5250, FROM_PC, true);
+  send(7350, 8100, TO_PC);
+  send(8750, 9500, FROM_MAC, true);
+
+  // MacBook Pro takes the job, works on it, reports back
+  const bump = (selector, moments) =>
+    track(
+      selector,
+      moments.flatMap((at) => [
+        [at, { scale: 1 }],
+        [at + 110, { scale: 1.035 }],
+        [at + 480, { scale: 1 }]
+      ])
+    );
+  bump("#mac", [3130]);
+  bump("#pc", [8080]);
+  track("#mac .idle", [
+    [2950, { opacity: 1 }],
+    [3150, { opacity: 0 }],
+    [END + 200, { opacity: 0 }],
+    [12000, { opacity: 1 }]
+  ]);
+  show("#mac .job", 3200, END);
+  show("#mac .bar", 3350, END);
+  show("#mac .working", 3450, 8500, { leave: 200 });
+  show("#mac .done", 8650, END);
+  track("#mac .bar i", [
+    [3400, { scale: "0.02 1" }],
+    [5000, { scale: "0.4 1" }, "ease-in-out"],
+    [6500, { scale: "0.62 1" }, "ease-in-out"],
+    [8500, { scale: "1 1" }, "ease-in-out"]
+  ]);
+  track("#mac .bar i", [
+    [8500, { background: "var(--hot)" }],
+    [8700, { background: "var(--ok)" }]
+  ]);
+
+  // The workstation is stuck on a question; the answer sets it going again
+  show("#pc .asking", 3900, 8050, { leave: 200 });
+  track("#pc .working", [
+    [0, { opacity: 0 }],
+    [8250, { opacity: 0 }],
+    [8500, { opacity: 1 }],
+    [END, { opacity: 1 }],
+    [END + 300, { opacity: 0 }]
+  ]);
+  track("#pc .bar i", [
+    [0, { scale: "0.34 1" }],
+    [3500, { scale: "0.55 1" }, "linear"],
+    [8200, { scale: "0.55 1" }],
+    [END, { scale: "0.86 1" }, "ease-in-out"],
+    [12000, { scale: "0.34 1" }, "ease-in-out"]
+  ]);
+  show("#question", 5300, 7450, { y: 60, scale: 0.8 });
+  track("#pick", [
+    [6830, { background: "var(--raised)", color: "var(--ink)" }],
+    [6930, { background: "var(--ink)", color: "var(--card)" }]
+  ]);
+  const { x, width } = $("#pick").getBoundingClientRect();
+  pointer(
+    [
+      [5900, 980, 300],
+      [6800, x + width / 2, 172, true],
+      [7300, x + width / 2 + 30, 210]
+    ],
+    5900,
+    7300
+  );
+  show("#answer", 9550, END, { y: 60, scale: 0.8 });
+
+  // Server lights
+  document
+    .querySelectorAll(".unit i")
+    .forEach((light, index) =>
+      paint(
+        (now) =>
+          (light.style.opacity =
+            Math.sin((now / 12000) * Math.PI * 2 * (14 + index * 3) + index * 2) > -0.3 ? 1 : 0.25)
+      )
+    );
+  paint(
+    (now) =>
+      ($("#orbits").style.opacity =
+        0.75 + 0.25 * between(now, 2300, 2700) - 0.25 * between(now, END, END + 400))
+  );
+  until(icons());
+</script>

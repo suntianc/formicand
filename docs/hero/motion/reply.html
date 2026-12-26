@@ -1,0 +1,336 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Replies you can adjust</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  #ask {
+    right: 96px;
+    top: 40px;
+  }
+  #face {
+    left: 96px;
+    top: 112px;
+    width: 52px;
+  }
+  #lead {
+    left: 164px;
+    top: 118px;
+    font-size: 25px;
+    white-space: nowrap;
+  }
+  #card {
+    left: 96px;
+    top: 182px;
+    width: 1088px;
+    height: 390px;
+    padding: 0;
+  }
+  #metrics {
+    position: absolute;
+    left: 40px;
+    top: 26px;
+    bottom: 26px;
+    width: 236px;
+    display: grid;
+    align-content: space-between;
+    font-size: 21px;
+    color: var(--copy);
+  }
+  #metrics strong {
+    display: block;
+    font-size: 52px;
+    line-height: 1.05;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  #metrics em {
+    margin-left: 8px;
+    font-style: normal;
+    font-weight: 400;
+    font-size: 23px;
+    color: var(--mute);
+  }
+  #chart {
+    position: absolute;
+    left: 300px;
+    top: 0;
+    width: 760px;
+    height: 390px;
+    font-size: 19px;
+  }
+  #chart text {
+    fill: var(--mute);
+    stroke: none;
+  }
+  #chart .line {
+    fill: none;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #control {
+    left: 96px;
+    top: 592px;
+    width: 1088px;
+    height: 88px;
+    padding: 0 40px;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    font-size: 22px;
+    white-space: nowrap;
+  }
+  #slider {
+    position: relative;
+    flex: 1;
+    height: 26px;
+    border-radius: 13px;
+    background: var(--raised);
+  }
+  #fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 13px;
+    background: linear-gradient(90deg, #f2591855, var(--hot));
+  }
+  #knob {
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px #0005;
+  }
+</style>
+<div class="stage">
+  <div id="ask" class="bubble" data-text="ask"></div>
+  <img id="face" src="/web/assets/brand/queen-icon.png" alt="" />
+  <div id="lead"></div>
+  <section id="card" class="card">
+    <div id="metrics">
+      <div>
+        <span data-text="remote"></span><strong><span id="slow"></span><em>ms</em></strong>
+      </div>
+      <div>
+        <span data-text="local"></span><strong><span id="fast"></span><em>ms</em></strong>
+      </div>
+      <div>
+        <span data-text="limit"></span
+        ><strong style="color: var(--hot)"><span id="limit"></span><em>ms</em></strong>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 760 390">
+      <g id="grid"></g>
+      <path class="line" id="over" stroke="none" style="fill: var(--hot); opacity: 0.13" />
+      <path class="line" id="slow-line" stroke="var(--hot)" pathLength="1" stroke-dasharray="1" />
+      <path class="line" id="fast-line" stroke="var(--blue)" pathLength="1" stroke-dasharray="1" />
+      <g id="points"></g>
+      <g id="rule">
+        <line x1="60" x2="730" stroke="var(--ink)" stroke-width="2.5" stroke-dasharray="9 8" />
+      </g>
+      <g id="crossing">
+        <circle r="11" fill="var(--card)" stroke="var(--hot)" stroke-width="5" />
+        <g id="flag">
+          <rect y="-62" height="42" rx="12" fill="var(--ink)" />
+          <text
+            id="flag-text"
+            y="-34"
+            text-anchor="middle"
+            style="fill: var(--card); font-size: 20px; font-weight: 600"
+          ></text>
+        </g>
+      </g>
+    </svg>
+  </section>
+  <section id="control" class="card">
+    <span data-text="slider"></span>
+    <div id="slider">
+      <div id="fill"><span id="knob"></span></div>
+    </div>
+  </section>
+</div>
+<script type="module">
+  import { $, SMOOTH, between, mix, paint, pointer, scene, show, t, track, type } from "./stage.js";
+  scene(11000, 7600);
+  const END = 10450;
+  const words = {
+    ask: t(
+      "对比 Atlas 两种搜索的耗时，给我一条能调的预警线",
+      "Compare both Atlas searches with a threshold I can adjust"
+    ),
+    remote: t("远程查询 P95", "Remote P95"),
+    local: t("本地索引 P95", "Local P95"),
+    limit: t("预警阈值", "Alert threshold"),
+    slider: t("预警阈值", "Alert threshold")
+  };
+  for (const holder of document.querySelectorAll("[data-text]"))
+    holder.textContent = words[holder.dataset.text];
+
+  const data = [
+    [1, 78, 9],
+    [2, 100, 14],
+    [3, 119, 17],
+    [4, 130, 20],
+    [5, 138, 23],
+    [6, 156, 28],
+    [7, 167, 30],
+    [8, 174, 33],
+    [9, 179, 37],
+    [10, 186, 42]
+  ];
+  const X = (n) => 60 + ((n - 1) / 9) * 670;
+  const Y = (ms) => 332 - (ms / 200) * 290;
+  // A monotone curve through the points, like the one the app's charts draw.
+  const curve = (column) => {
+    const points = data.map((row) => [X(row[0]), Y(row[column])]);
+    const slopes = points.slice(1).map(([x, y], index) => (y - points[index][1]) / (x - points[index][0]));
+    const tangents = points.map((_, index) => {
+      const [before, after] = [slopes[index - 1] ?? slopes[index], slopes[index] ?? slopes[index - 1]];
+      return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+    });
+    return points
+      .map(([x, y], index) => {
+        if (!index) return `M${x} ${y}`;
+        const [px, py] = points[index - 1];
+        const third = (x - px) / 3;
+        return `C${px + third} ${py + tangents[index - 1] * third} ${x - third} ${y - tangents[index] * third} ${x} ${y}`;
+      })
+      .join("");
+  };
+  const NS = "http://www.w3.org/2000/svg";
+  const add = (parent, name, attributes, text) => {
+    const node = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text) node.textContent = text;
+    parent.append(node);
+    return node;
+  };
+  for (const ms of [0, 50, 100, 150, 200]) {
+    add($("#grid"), "line", {
+      x1: 60,
+      x2: 730,
+      y1: Y(ms),
+      y2: Y(ms),
+      stroke: "var(--line)",
+      "stroke-width": 1.5
+    });
+    add($("#grid"), "text", { x: 46, y: Y(ms) + 7, "text-anchor": "end" }, String(ms));
+  }
+  for (const n of [2, 4, 6, 8, 10])
+    add($("#grid"), "text", { x: X(n), y: 364, "text-anchor": "middle" }, t(`${n} 千`, `${n}k`));
+  $("#slow-line").setAttribute("d", curve(1));
+  $("#fast-line").setAttribute("d", curve(2));
+
+  show("#ask", 100, END, { y: 20 });
+  show("#face", 500, END, { y: 0, scale: 0.4 });
+  type(
+    "#lead",
+    t(
+      "1 万个地点时，本地搜索快了 77%。拖动滑块试试。",
+      "At 10,000 places, local search is 77% faster. Try the slider."
+    ),
+    750,
+    1700
+  );
+  show("#lead", 700, END, { y: 0 });
+  show("#card", 1500, END, { y: 26 });
+  show("#control", 1750, END, { y: 26 });
+  for (const [line, at] of [
+    ["#slow-line", 1900],
+    ["#fast-line", 2150]
+  ])
+    track(line, [
+      [at, { strokeDashoffset: 1, opacity: 0 }],
+      [at + 1, { strokeDashoffset: 1, opacity: 1 }],
+      [at + 1100, { strokeDashoffset: 0, opacity: 1 }, SMOOTH]
+    ]);
+  for (const column of [1, 2])
+    data.forEach((row, index) => {
+      const point = add($("#points"), "circle", {
+        cx: X(row[0]),
+        cy: Y(row[column]),
+        r: 6,
+        fill: column === 1 ? "var(--hot)" : "var(--blue)"
+      });
+      point.style.transformOrigin = `${X(row[0])}px ${Y(row[column])}px`;
+      show(point, 1950 + column * 200 + index * 95, 99999, { y: 0, scale: 0, enter: 260 });
+    });
+  show("#rule", 3000, 99999, { y: 0 });
+
+  // One threshold moves the rule, the number, the crossing and the shaded part
+  const stops = [
+    [3700, 100],
+    [5000, 165],
+    [5500, 165],
+    [7100, 92],
+    [7900, 92],
+    [9200, 100]
+  ];
+  const at = (now) => {
+    let value = stops[0][1];
+    for (let i = 1; i < stops.length; i++)
+      if (now >= stops[i - 1][0])
+        value = mix(stops[i - 1][1], stops[i][1], between(now, stops[i - 1][0], stops[i][0]));
+    return value;
+  };
+  const slow = $("#slow-line");
+  const total = slow.getTotalLength();
+  const samples = Array.from({ length: 1201 }, (_, index) => slow.getPointAtLength((total * index) / 1200));
+  const track_ = $("#slider").getBoundingClientRect();
+  const knobX = (value) => track_.left + 13 + (track_.width - 26) * (value / 200);
+  paint((now) => {
+    const value = at(now);
+    const rise = between(now, 1900, 2900);
+    $("#slow").textContent = Math.round(186 * rise);
+    $("#fast").textContent = Math.round(42 * rise);
+    $("#limit").textContent = Math.round(value);
+    $("#rule").style.transform = `translateY(${Y(value)}px)`;
+    $("#fill").style.width = `${knobX(value) - track_.left + 13}px`;
+    const height = Y(value);
+    const from = samples.findIndex((point) => point.y <= height);
+    const point = samples[from];
+    const seen = between(now, 3100, 3500);
+    $("#crossing").style.opacity = seen;
+    $("#crossing").style.transform = `translate(${point.x}px, ${height}px)`;
+    $("#over").setAttribute(
+      "d",
+      `M${point.x} ${height}` +
+        samples
+          .slice(from)
+          .map(({ x, y }) => `L${x} ${y}`)
+          .join("") +
+        `L730 ${height}Z`
+    );
+    $("#over").style.opacity = 0.15 * seen;
+    const places = Math.round((1 + ((point.x - 60) / 670) * 9) * 10) * 100;
+    $("#flag-text").textContent = t(
+      `${places.toLocaleString("en")} 个地点起超时`,
+      `Over from ${places.toLocaleString("en")} places`
+    );
+    const width = $("#flag-text").getComputedTextLength() + 36;
+    const lean = Math.max(-point.x + 70 + width / 2, Math.min(0, 740 - width / 2 - point.x));
+    $("#flag").style.transform = `translateX(${lean}px)`;
+    const box = $("#flag rect");
+    box.setAttribute("x", -width / 2);
+    box.setAttribute("width", width);
+  });
+  const grab = (value) => [knobX(value), 636];
+  pointer(
+    [
+      [3000, 1000, 690],
+      [3600, ...grab(100), true],
+      // Sampled, so that the pointer stays on the knob
+      ...Array.from({ length: 138 }, (_, index) => 3700 + index * 40).map((time) => [
+        time,
+        ...grab(at(time)),
+        false,
+        "linear"
+      ]),
+      [9700, knobX(100) + 60, 690]
+    ],
+    3000,
+    9700
+  );
+</script>

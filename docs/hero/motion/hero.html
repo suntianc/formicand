@@ -1,0 +1,114 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Formicand</title>
+<link rel="stylesheet" href="stage.css" />
+<style>
+  @font-face {
+    font-family: Inter;
+    font-weight: 100 900;
+    src: url("/site/assets/fonts/InterVariable.woff2") format("woff2");
+  }
+  .stage {
+    --far: #eeefed;
+    --near: #fff;
+    --hairline: #45474925;
+    --muted: #56595d;
+    --drop: #191c2038;
+    height: 400px;
+    background:
+      radial-gradient(ellipse 42% 108% at 77% 34%, var(--near), transparent 100%),
+      linear-gradient(128deg, var(--near) -60%, var(--far) 90%);
+    font-family: Inter, sans-serif;
+  }
+  [data-scheme="dark"] .stage {
+    --far: #0a0b0c;
+    --near: #313338;
+    --hairline: #ebeced28;
+    --muted: #babcbe;
+    --drop: #000a;
+  }
+  h1 {
+    left: 80px;
+    top: 107px;
+    margin: 0;
+    font-size: 118px;
+    font-weight: 610;
+    line-height: 1.05;
+    letter-spacing: -0.051em;
+  }
+  p {
+    left: 87px;
+    top: 246px;
+    margin: 0;
+    font-size: 36.5px;
+    line-height: 1.25;
+    letter-spacing: -0.032em;
+    color: var(--muted);
+  }
+  p b {
+    color: var(--hot);
+  }
+  #lines {
+    inset: 0;
+    width: 1280px;
+    height: 400px;
+    fill: none;
+    stroke: var(--hairline);
+  }
+  #world {
+    left: 758px;
+    top: -26px;
+    width: 452px;
+    height: 452px;
+  }
+  #ground {
+    left: 815px;
+    bottom: 4px;
+    width: 333px;
+    height: 29px;
+    background: radial-gradient(closest-side, var(--drop), transparent);
+    filter: blur(7px);
+  }
+</style>
+<div class="stage">
+  <svg id="lines" viewBox="0 0 1280 400">
+    <ellipse cx="983" cy="200" rx="310" ry="123" transform="rotate(-31 983 200)" />
+    <ellipse cx="983" cy="200" rx="388" ry="96" transform="rotate(51 983 200)" />
+  </svg>
+  <div id="ground"></div>
+  <canvas id="world"></canvas>
+  <h1>Formicand</h1>
+  <p>Intelligence in concert<b>.</b></p>
+</div>
+<script src="/site/assets/vendor/three-0.180.0.min.js"></script>
+<script src="/site/kinetic.js"></script>
+<script type="module">
+  import { $, between, paint, scene } from "./stage.js";
+  // The website's ring: whole, then split between three agents, then around Queen, then whole again.
+  const LOOP = 10400;
+  scene(LOOP, 3600);
+  const SIZE = 452;
+  const SCALE = 1.25;
+  const source = document.createElement("canvas");
+  const world = window.makeWorld(source);
+  world.resize(SIZE, SIZE, SCALE);
+  const picture = $("#world");
+  picture.width = picture.height = SIZE * SCALE;
+  const context = picture.getContext("2d");
+  const draw = (time, state, alpha) => {
+    world.tick(time, state, 0, 0, 1.02);
+    context.globalAlpha = alpha;
+    context.drawImage(source, 0, 0);
+  };
+  paint((now) => {
+    const state = between(now, 1100, 3000) + between(now, 4300, 6200) + between(now, 7500, 9400);
+    // Time moves with the shape and comes back with it, so the end meets the start and the rests are still.
+    const time = 21 + 1.3 * Math.sin((state / 3) * 2 * Math.PI);
+    context.globalAlpha = 1;
+    context.clearRect(0, 0, picture.width, picture.height);
+    draw(time, state, 1);
+    // At 3 the ring is whole again but its metal is darker than at 0.
+    const lighten = between(now, 8900, 9900);
+    if (lighten) draw(time, 0, lighten);
+  });
+</script>
