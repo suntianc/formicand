@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { constants } from "node:buffer";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { persistMainContext } from "../dist/src/runtime/main-context.js";
 import { writeJsonSnapshot } from "../dist/src/storage/snapshot-file.js";
 
 async function fixture(t) {
@@ -27,6 +29,19 @@ test("a snapshot interrupted between chunks leaves the original bytes in place",
     assert.ok((await fs.readFile(path, "utf8")) === original);
     assert.deepEqual(await fs.readdir(dir), ["snapshot.json"]);
   }
+});
+
+test("a conversation too long to read back as one string keeps its previous snapshot", async (t) => {
+  const { dir } = await fixture(t);
+  const paths = { directory: dir, messages: join(dir, "messages.json"), state: join(dir, "state.json") };
+  await persistMainContext(paths, [{ id: "kept" }]);
+  const state = await fs.readFile(paths.state, "utf8");
+  // Each entry serializes on its own; only the whole array passes the string limit.
+  const entry = { data: "A".repeat(Math.ceil(constants.MAX_STRING_LENGTH / 8)) };
+  await assert.rejects(persistMainContext(paths, Array(8).fill(entry)), RangeError);
+  assert.equal(await fs.readFile(paths.messages, "utf8"), '[{"id":"kept"}]\n');
+  assert.equal(await fs.readFile(paths.state, "utf8"), state);
+  assert.deepEqual((await fs.readdir(dir)).sort(), ["messages.json", "state.json"]);
 });
 
 test("large snapshot replacements preserve exact UTF-8, shortening, and existing readers", async (t) => {

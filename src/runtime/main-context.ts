@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
@@ -131,9 +132,15 @@ export async function updateMainContextRuntime(
 function* snapshotChunks(entries: readonly unknown[]) {
   const batchSize = 64 * 1024;
   let chunk = "[";
+  let length = 2;
   for (const [index, entry] of entries.entries()) {
     if (index) chunk += ",";
     const json = JSON.stringify(entry) || "null";
+    length += json.length + 1;
+    // Recovery and message edits read a snapshot back as one string. Fail as serializing the whole
+    // array would, so the previous snapshot stays instead of one they cannot read.
+    if (length > constants.MAX_STRING_LENGTH)
+      throw new RangeError("The session snapshot exceeds the maximum string length");
     if (chunk.length + json.length > batchSize) {
       yield Buffer.from(chunk);
       chunk = "";
