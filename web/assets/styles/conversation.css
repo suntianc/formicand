@@ -234,7 +234,7 @@ html[data-theme] .composer-tray .queued-message {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 16px;
+  min-height: calc(8px + 1lh);
   padding: 8px 18px 0;
   color: var(--color-text-3);
   font-size: 11px;

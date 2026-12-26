@@ -6,10 +6,26 @@ import { reconcileParts, reconcileRange } from "../ui/reconcile.js";
  * in DOM work.
  * @returns whether anything changed, the nodes that did, and how many children each part has.
  */
-export function patchConversationParts(scroll, previous, parts, partSignatures) {
+export function patchConversationParts(scroll, previous, parts, frame) {
+  const { partSignatures, exchangeKeys, exchangePartOffset } = frame;
   let changed = false;
   let bindRoots = [];
   let counts;
+  // A confirmed send can push the oldest rounds off the loaded page. Align
+  // the two pages before diffing so the visible replies keep their own DOM.
+  if (previous && previous.exchangePartOffset === exchangePartOffset && exchangeKeys.length) {
+    const dropped = previous.exchangeKeys.indexOf(exchangeKeys[0]);
+    if (dropped > 0) {
+      const sizes = [...previous.counts];
+      const signatures = [...previous.partSignatures];
+      const start = exchangePartOffset ? sizes[0] : 0;
+      const removed = sizes.splice(exchangePartOffset, dropped).reduce((sum, count) => sum + count, 0);
+      signatures.splice(exchangePartOffset, dropped);
+      reconcileRange(scroll, "", start, removed);
+      previous = { ...previous, counts: sizes, partSignatures: signatures };
+      changed = true;
+    }
+  }
   if (previous && parts.length === previous.partSignatures.length) {
     counts = [...previous.counts];
     let offset = 0;

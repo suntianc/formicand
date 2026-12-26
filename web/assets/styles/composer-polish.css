@@ -1,6 +1,23 @@
 /* Keep the grip on the top hairline, clear of scrollback and live controls. */
 #conversation-pane:not(.is-new-session) > .composer-wrap {
   padding-top: 34px;
+
+  /* Use the existing gap for run status, even before the send is acknowledged.
+     Queues and questions have their own layout above the composer. */
+  &:not(
+    :has(#queued-messages:not([hidden]), #human-questions:not([hidden]), #browser-context:not([hidden]))
+  ) {
+    padding-top: 4px;
+    & > .composer-tray {
+      min-height: var(--run-control-height);
+      @container (width < 560px) {
+        min-height: calc(var(--run-control-height) + var(--polish-clearance));
+      }
+    }
+  }
+}
+#composer-tray {
+  --polish-clearance: 38px;
 }
 html[data-theme] #composer-tray:has(#queued-messages:not([hidden])) {
   padding-bottom: 62px;
@@ -13,7 +30,7 @@ html[data-theme] #human-questions:not([hidden]) {
 }
 @container (width < 560px) {
   html[data-theme] #composer-tray:has(#queued-messages[hidden]) .run-control {
-    margin: 0 0 38px;
+    margin: 0 0 var(--polish-clearance);
   }
 }
 

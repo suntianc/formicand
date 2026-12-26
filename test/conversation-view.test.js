@@ -2113,6 +2113,43 @@ test("parking hides the pending thought until the next turn starts", () => {
   assert.match(document.querySelector("#conversation").textContent, /思考中/);
 });
 
+test("confirming a send at the history limit keeps the reader's previous code block in place", () => {
+  const { document, state, render } = fixture("page-limit", "");
+  state.detail.runtimeEvents = [];
+  const messages = Array.from({ length: 12 }, (_, i) => [
+    { role: "user", id: `u-${i}`, content: `第 ${i} 轮`, timestamp: i * 2 + 1 },
+    {
+      role: "assistant",
+      id: `a-${i}`,
+      content: `\`\`\`js\nconst n = ${i};\n\`\`\``,
+      timestamp: i * 2 + 2,
+      stopReason: "stop"
+    }
+  ]).flat();
+  const draft = { role: "user", content: "下一轮" };
+  state.localMessages = [draft];
+  render(messages);
+  const previousCode = () => document.querySelector('[data-message-id="a-11"] .code-block');
+  const block = previousCode();
+  assert.ok(block);
+  block.classList.add("is-wrapped");
+
+  // The first page now includes the acknowledged message instead of the oldest round.
+  state.localMessages = [];
+  const page = [...messages.slice(2), { ...draft, id: "confirmed", timestamp: 25 }];
+  render(page);
+  assert.equal(document.querySelector('[data-message-id="a-0"]'), null);
+  assert.equal(document.querySelectorAll(".chat-message.user").length, 12);
+  assert.ok(previousCode() === block, "the visible code block keeps its DOM and the reader's wrap setting");
+  assert.ok(previousCode().classList.contains("is-wrapped"));
+  assert.equal(document.querySelectorAll('[data-answer-kind="pending"]').length, 1);
+  state.detail.runtime.active = false;
+  state.detail.task.status = "completed";
+  render([...page, { role: "assistant", content: "已完成", timestamp: 26, stopReason: "stop" }]);
+  assert.equal(document.querySelectorAll('[data-answer-kind="final"]').length, 12);
+  assert.ok(previousCode() === block);
+});
+
 test("long conversations virtualize off-screen historical rounds into height-preserving shells", () => {
   const { document, state, render } = fixture("long-virtual", "");
   state.detail.runtime.active = false;

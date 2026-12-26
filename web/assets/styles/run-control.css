@@ -3,6 +3,9 @@
 
 /* The status and any queued messages sit above the optional question. */
 html[data-theme] .composer-tray {
+  /* The buttons can grow past 30px at the largest text setting. */
+  --run-button-line: calc(17px * var(--text-scale, 1));
+  --run-control-height: max(30px, var(--run-button-line) + 6px);
   position: relative;
   z-index: 0;
   display: flex;
@@ -27,7 +30,7 @@ html[data-theme] .composer-tray .run-control {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 30px;
+  min-height: var(--run-control-height);
   padding: 0 4px;
   color: var(--color-text-2);
   font-size: 12.5px;
@@ -162,7 +165,7 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
   font: inherit;
   font-size: 12px;
   font-weight: 500;
-  line-height: 17px;
+  line-height: var(--run-button-line, 17px);
   cursor: pointer;
 }
 .run-control-button svg {

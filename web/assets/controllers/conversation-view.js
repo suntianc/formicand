@@ -126,6 +126,7 @@ export function createConversationView({
       resolveLocalLink: (path) => resolveArtifactLink(state.detail, path),
       resolveArtifactPath: (path) => artifactReferencePath(state.detail, path),
       resolveFile,
+      codeReferences: true,
       // Bare web addresses and long paths in a reply read as chips, like written links.
       linkify: true,
       ...options
@@ -789,18 +790,11 @@ export function createConversationView({
     const trailingPart = trailingMarkup(task, { inlineEditorRendered, failure, windowProgress });
     parts.push(trailingPart);
     partSignatures.push(fingerprint(trailingPart));
-    const { changed, bindRoots, counts } = patchConversationParts(scroll, previous, parts, partSignatures);
+    const frame = { partSignatures, exchangeKeys, exchangeVirtualized, exchangePartOffset };
+    const { changed, bindRoots, counts } = patchConversationParts(scroll, previous, parts, frame);
     settleWindowDivider(scroll, task.taskId, windows, windowProgress);
     if (changed) {
-      lastRender = {
-        taskId: task.taskId,
-        firstChild: scroll.firstChild,
-        partSignatures,
-        counts,
-        exchangeKeys,
-        exchangeVirtualized,
-        exchangePartOffset
-      };
+      lastRender = { taskId: task.taskId, firstChild: scroll.firstChild, counts, ...frame };
       if (!virtualScroll && (!previous || parts.length !== previous.partSignatures.length))
         animateArrivals(scroll, task.taskId, historyPrepend);
       streamReveal.apply(scroll);

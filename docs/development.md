@@ -91,7 +91,8 @@ Windows PowerShell 中，在 `npm ci` 和 `npm run desktop` 之间设置 `$env:F
 
 ### 桌面、网页与窗口操作
 
-- **渲染和滚动**　[会话视图](../web/assets/controllers/conversation-view.js) → [消息轮次](../web/assets/controllers/conversation-rounds.js) → [虚拟滚动](../web/assets/controllers/conversation-viewport.js)和[流式更新](../web/assets/controllers/conversation-stream-view.js) → [会话视图测试](../test/conversation-view.test.js)。
+- **渲染和滚动**　[会话视图](../web/assets/controllers/conversation-view.js)按[消息轮次](../web/assets/controllers/conversation-rounds.js)组织内容。发送后历史页移除最早几轮时，[增量渲染](../web/assets/controllers/conversation-parts.js)先对齐保留的轮次，复用已有节点。另见[虚拟滚动](../web/assets/controllers/conversation-viewport.js)、[流式更新](../web/assets/controllers/conversation-stream-view.js)和[会话视图测试](../test/conversation-view.test.js)。
+- **代码引用**　[Markdown 解析](../web/assets/markdown.js)识别带说明的代码位置，[文件引用](../web/assets/rich-blocks.js)按链接目标合并重复行号。[回复样式](../web/assets/styles/reply.css)负责分列和窄窗换行。见[解析测试](../test/markdown.test.js)和[文件定位用例](../e2e/markdown-links.spec.js)。
 - **保持阅读位置**　[左侧栏](../web/assets/controllers/sidebar-fold.js)和[文件预览](../web/assets/controllers/reader-tools.js)改变正文宽度前，用[会话布局](../web/assets/controllers/conversation-layout.js)记录当前行或跟随底部的状态。左侧栏在按下时按目标宽度排版并恢复位置，动画中再次点击时重新取样。见[侧栏开合](../e2e/sidebar-fold.spec.js)和[流式跟随](../e2e/p45-stream-scroll.spec.js)。
 - **启动或复用后端**　[启动日志](#定位故障) → [桌面连接](../desktop/backend.cjs) → [实例身份](../src/dashboard/backend-instance.ts) → [后端连接测试](../test/desktop-backend.test.js)。
 - **启动画面**　[连接与重试](../desktop/startup-feedback.cjs) → [信号接力](../desktop/startup-relay.cjs) → [桌面启动验收](../e2e/startup-desktop.spec.js)。首次连接超过 1.5 秒才显示，重试时立即显示。启动窗口禁用脚本，连接失败或系统开启减少动态效果时显示静态图。

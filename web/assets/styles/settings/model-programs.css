@@ -66,7 +66,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.program-banner:has([data-program-login]) .model-setting-label > span,
+/* Inherit the title weight. Ending a :has() selector in span makes Chromium
+   revisit the syntax tokens in older replies when the composer changes. */
+.program-banner:has([data-program-login]) .model-setting-label,
 .setup-program .model-setting-label > span {
   font-weight: 600;
 }
